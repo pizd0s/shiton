@@ -2719,6 +2719,15 @@ fn foreignOf(
     if id == INT_FS_REMOVE_ALL:
         return filled("fs_remove_all_(%)", [args[0]])
 
+    if id == INT_FS_EXISTS:
+        return filled("fs_exists_(%)", [args[0]])
+
+    if id == INT_FS_READ_DIR:
+        return filled("fs_read_dir_(%, %)", [args[0], args[1]])
+
+    if id == INT_OS_GET_ENV:
+        return filled("os_get_env_(%, %)", [args[0], args[1]])
+
     if id == INT_SPAN_NEW:
         st = v.t.behind()
 

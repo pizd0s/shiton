@@ -3953,6 +3953,142 @@ fn fams():
     need(bu2.is("he"), 3080)
 
 
+// Path helpers, Set/HashSet, endian helpers, and unified number() parsing.
+fn stdlibExtras():
+    // path.sk
+    need(pathJoin("a/b", "c.sk").is("a/b/c.sk"), 3081)
+    need(pathJoin("a/b/", "c.sk").is("a/b/c.sk"), 3081)
+    need(pathJoin("/", "etc").is("/etc"), 3081)
+    need(pathJoin("a", "/abs").is("/abs"), 3081)
+    need(pathJoin("", "rel").is("rel") and pathJoin("a", "").is("a"), 3081)
+    need(pathDir("").is(".") and pathDir("foo").is("."), 3082)
+    need(pathDir("/").is("/") and pathDir("///").is("/"), 3082)
+    need(pathDir("/foo").is("/") and pathDir("a/b/c").is("a/b"), 3082)
+    need(pathDir("a/b/").is("a") and pathDir("a//b").is("a"), 3082)
+    need(pathBase("").is(".") and pathBase("/").is("/"), 3083)
+    need(pathBase("a/b/c.sk").is("c.sk") and pathBase("a/b/").is("b"), 3083)
+    need(pathExt("a/b/foo.sk").is(".sk") and pathExt("a.b/foo").is(""), 3084)
+    need(pathExt(".bashrc").is("") and pathExt("foo.tar.gz").is(".gz"), 3084)
+    need(pathExt("foo.").is(".") and pathExt("..").is(""), 3084)
+    need(pathStem("dir/foo.wasm").is("foo"), 3085)
+    need(pathStem(".bashrc").is(".bashrc"), 3085)
+    need(pathStem("a/b/foo.tar.gz").is("foo.tar"), 3085)
+    need(pathClean("").is(".") and pathClean("/").is("/"), 3086)
+    need(pathClean("///a//b/./c/..").is("/a/b"), 3086)
+    need(pathClean("a/b/../c").is("a/c") and pathClean("a/..").is("."), 3086)
+    need(pathClean("../a/..").is("..") and pathClean("/../a").is("/a"), 3086)
+
+    // Set<T> (insertion-ordered)
+    s: Set<Str>
+
+    need(s.size() == 0 and not s.has("a"), 3087)
+    s.add("b")
+    s.add("a")
+    s.add("b")
+    s.add("c")
+    need(s.size() == 3 and s.has("a") and s.has("b".all()), 3088)
+
+    order: Vec<Str>
+
+    for k in s:
+        order.pushBack(k)
+
+    need(
+        order.size() == 3
+        and order[0].is("b")
+        and order[1].is("a")
+        and order[2].is("c"),
+        3089
+    )
+
+    need(s.remove("a") and not s.remove("a") and s.size() == 2, 3090)
+    s.clear()
+    need(s.size() == 0 and not s.has("b"), 3091)
+
+    // Shared header + slice/Iter constructors.
+    s1 = Set<u32>()
+    s2 = s1
+
+    s2.add(7)
+    need(s1.size() == 1 and s1.has(u32(7)), 3092)
+
+    s3 = Set<u32>([u32(3), 1, 3, 2].all())
+
+    need(s3.size() == 3 and s3.has(u32(1)) and s3.has(u32(2)), 3093)
+
+    // HashSet<T> (unordered)
+    hs: HashSet<Str>
+
+    hs.add("x")
+    hs.add("y")
+    hs.add("x")
+    need(hs.size() == 2 and hs.has("x") and hs.has("y".all()), 3094)
+    need(hs.remove("x") and not hs.has("x") and hs.size() == 1, 3095)
+    hs.clear()
+    need(hs.size() == 0, 3096)
+
+    hs1 = HashSet<u32>()
+    hs2 = hs1
+
+    hs2.add(42)
+    need(hs1.size() == 1 and hs1.has(u32(42)), 3097)
+
+    // endian.sk
+    raw: [16]u8
+
+    putU16Le(raw.all(), 0, 0x1234)
+    putU32Le(raw.all(), 2, 0x89ab_cdef)
+    putU64Le(raw.all(), 6, 0x0123_4567_89ab_cdef)
+
+    need(
+        raw[0] == 0x34
+        and raw[1] == 0x12
+        and getU16Le(raw.all(), 0) == 0x1234
+        and getU32Le(raw.all(), 2) == 0x89ab_cdef
+        and getU64Le(raw.all(), 6) == 0x0123_4567_89ab_cdef,
+        3098
+    )
+
+    putU16Be(raw.all(), 0, 0x1234)
+    putU32Be(raw.all(), 2, 0x89ab_cdef)
+    putU64Be(raw.all(), 6, 0x0123_4567_89ab_cdef)
+
+    need(
+        raw[0] == 0x12
+        and raw[1] == 0x34
+        and getU16Be(raw.all(), 0) == 0x1234
+        and getU32Be(raw.all(), 2) == 0x89ab_cdef
+        and getU64Be(raw.all(), 6) == 0x0123_4567_89ab_cdef,
+        3099
+    )
+
+    eb: Buffer
+
+    eb.pushU16Le(0xabcd)
+    eb.pushU32Le(0x1122_3344)
+    eb.pushU64Le(0x0102_0304_0506_0708)
+    eb.pushU16Be(0xabcd)
+    eb.pushU32Be(0x1122_3344)
+    eb.pushU64Be(0x0102_0304_0506_0708)
+
+    need(
+        eb.size() == 28
+        and getU16Le(eb.all(), 0) == 0xabcd
+        and getU32Le(eb.all(), 2) == 0x1122_3344
+        and getU64Le(eb.all(), 6) == 0x0102_0304_0506_0708
+        and getU16Be(eb.all(), 14) == 0xabcd
+        and getU32Be(eb.all(), 16) == 0x1122_3344
+        and getU64Be(eb.all(), 20) == 0x0102_0304_0506_0708,
+        3100
+    )
+
+    // Unified number() via parseAccumU64.
+    need("0".number().orElse(9) == 0, 3101)
+    need("4294967295".number().orElse(0) == 0xffff_ffff, 3101)
+    need("4294967296".number() == null and "".number() == null, 3101)
+    need("+1".number() == null and "12a".number() == null, 3101)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -3987,3 +4123,4 @@ fn common(which: u32):
     interfaces()
     pythonic()
     fams()
+    stdlibExtras()

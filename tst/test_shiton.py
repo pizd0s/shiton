@@ -632,6 +632,108 @@ def binds(compiled, of_python):
     return failed
 
 
+def host_ops(compiled, parse_scans):
+    """Host OS intrinsics (getEnv, exists, readDir, readFile, writeFile,
+    tempDir, mkdirAll, fsIsDir, removeAll) match on Go and Python."""
+    prog = """@entry
+fn main(args: []Str) -> i32:
+    _ = args
+
+    v1 = getEnv("SHITON_TEST_ENV") else:
+        return 1
+
+    if not v1.is("hello"):
+        return 2
+
+    v2 = getEnv("SHITON_TEST_EMPTY") else:
+        return 3
+
+    if not v2.is(""):
+        return 4
+
+    if getEnv("SHITON_TEST_ABSENT") != null:
+        return 5
+
+    dir = tempDir("sk_host_") else:
+        return 6
+
+    defer:
+        removeAll(dir) else:
+            _ = 0
+
+    if not exists(dir) or not fsIsDir(dir):
+        return 7
+
+    sub = pathJoin(dir, "sub")
+
+    mkdirAll(sub) else:
+        return 8
+
+    f1 = pathJoin(dir, "b.txt")
+    f2 = pathJoin(dir, "a.txt")
+
+    writeFile(f1, "beta".all()) else:
+        return 9
+
+    writeFile(f2, "alpha".all()) else:
+        return 10
+
+    if not exists(f1) or fsIsDir(f1) or exists(pathJoin(dir, "nope")):
+        return 11
+
+    got = readFile(f2) else:
+        return 12
+
+    if not got.all().is("alpha"):
+        return 13
+
+    names = readDir(dir) else:
+        return 14
+
+    if (
+        names.size() != 3
+        or not names[0].is("a.txt")
+        or not names[1].is("b.txt")
+        or not names[2].is("sub")
+    ):
+        return 15
+
+    return 0
+"""
+    lib = [*(str(p) for p in sorted((ROOT / "lib" / "sk").glob("*.sk"))), *parse_scans]
+    failed = []
+    env = dict(os.environ, SHITON_TEST_ENV="hello", SHITON_TEST_EMPTY="")
+    env.pop("SHITON_TEST_ABSENT", None)
+
+    with tempfile.TemporaryDirectory() as where:
+        w = Path(where)
+        src = w / "host_ops.sk"
+        src.write_text(prog)
+
+        for out_name in ("host_ops.py", "host_ops.go"):
+            rc = subprocess.run(
+                [compiled, "cc", "-o", out_name, *lib, str(src)],
+                cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            )
+
+            if rc.returncode != 0:
+                return ["host_ops %s compile (%d): %s" % (out_name, rc.returncode, rc.stdout + rc.stderr)]
+
+        go_bin = w / "host_ops_go"
+        gb = subprocess.run(["go", "build", "-o", str(go_bin), "host_ops.go"], cwd=where, capture_output=True, text=True)
+
+        if gb.returncode != 0:
+            return ["host_ops go build: %s" % gb.stderr]
+
+        for label, cmd in (("py", [sys.executable, "-B", str(w / "host_ops.py")]), ("go", [str(go_bin)])):
+            res = subprocess.run(cmd, cwd=where, env=env, capture_output=True, text=True)
+
+            if res.returncode != 0:
+                failed.append("host_ops %s failed (%d): %s" % (label, res.returncode, res.stdout + res.stderr))
+
+    return failed
+
+
 def main():
     if len(sys.argv) != 12:
         raise SystemExit(__doc__)
@@ -643,7 +745,7 @@ def main():
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths, parse_scans), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans), *binds(compiled, of_python)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths, parse_scans), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans), *binds(compiled, of_python), *host_ops(compiled, parse_scans)]
         failed += [said for case, end in zip(test_sk.RUNS.values(), test_sk.here(test_sk.RUNS, run)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]

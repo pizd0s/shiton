@@ -162,7 +162,7 @@ WRONG = {
     # What is not to be changed.
     "fn f(n: *Node):\n    n.number = 1": "2:7: what is behind a *T, with no mut, is not to be changed",
     "fn wipe(b: *mut Buffer) b.clear()\n\nfn f(n: *Node):\n    n.text.wipe()": "4:12: wipe changes what it is of, and this is not to be changed: wipe(b: *mut Vec<u8>)",
-    "fn f(n: *Node):\n    n.text.clear()": "2:12: none of these takes (Vec<u8>)\n    clear(m: *mut HashMap<K, V>)\n    clear(m: *mut Map<K, V>)\n    clear(r: *mut Ring<T>)\n    clear(v: *mut Vec<T>)",
+    "fn f(n: *Node):\n    n.text.clear()": "2:12: none of these takes (Vec<u8>)\n    clear(m: *mut HashMap<K, V>)\n    clear(m: *mut Map<K, V>)\n    clear(r: *mut Ring<T>)\n    clear(s: *mut Set<T>)\n    clear(s: *mut HashSet<T>)\n    clear(v: *mut Vec<T>)",
     "fn f():\n    for i in irange(3):\n        i = 2": "3:9: i is not to be changed",
     "const THREE = [3]u32:\n    [0] = 1\n\nfn f():\n    THREE[0] = 2": "5:10: THREE is not to be changed",
     "fn f():\n    find(node(1)) = null": "2:5: this is no place to put a value in",
@@ -225,7 +225,7 @@ WRONG = {
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f():\n    for a, b in g(1):\n        node(a + b)": "5:9: a for is given a u32 here, not 2 values",
     "fn f():\n    for a, b in irange(3):\n        node(1)": "2:9: a for is given a u32 here, not 2 values",
     "fn f():\n    for a in 7:\n        node(1)": "2:14: a for goes through what a function yields, or what has an each(): not a number",
-    "fn f(n: *Node):\n    for a in n:\n        node(1)": "2:14: none of these takes (*Node)\n    each(m: *Map<K, V>) -> (K, V)\n    each(r: *Ring<T>) -> T\n    each(s: []T) -> T\n    each(v: *Vec<T>) -> T",
+    "fn f(n: *Node):\n    for a in n:\n        node(1)": "2:14: none of these takes (*Node)\n    each(m: *Map<K, V>) -> (K, V)\n    each(r: *Ring<T>) -> T\n    each(s: *Set<T>) -> T\n    each(s: []T) -> T\n    each(v: *Vec<T>) -> T",
     "fn f(v: *Vec<u32>):\n    for x in v:\n        x += 1": "3:9: x is not to be changed",
     "fn f(v: *Vec<u32>):\n    for x in v:\n        node(1)": "2:9: x is never read",
     "fn f(n: *Node):\n    for b in [n.text]:\n        node(u64(b.size()))": None,

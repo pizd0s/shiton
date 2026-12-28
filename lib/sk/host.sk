@@ -35,6 +35,18 @@ fn fsTempDirRaw(prefix: Str, out: *mut Str) -> i32
 fn fsRemoveAllRaw(path: Str) -> i32
 
 
+@intrinsic("fs.exists")
+fn exists(path: Str) -> bool
+
+
+@intrinsic("fs.readDir")
+fn fsReadDirRaw(path: Str, out: *mut Vec<Str>) -> i32
+
+
+@intrinsic("os.getEnv")
+fn osGetEnvRaw(name: Str, out: *mut Str) -> bool
+
+
 fn runProcess(argv: []Str, stdin: []u8) throws -> ProcResult:
     out  = ""
     err  = ""
@@ -78,3 +90,23 @@ fn removeAll(path: Str) throws:
 
     if e != 0:
         throw e
+
+
+fn readDir(path: Str) throws -> Vec<Str>:
+    out: Vec<Str>
+
+    e = fsReadDirRaw(path, &out)
+
+    if e != 0:
+        throw e
+
+    return out
+
+
+fn getEnv(name: Str) -> ?Str:
+    out = ""
+
+    if osGetEnvRaw(name, &out):
+        return out
+
+    return null

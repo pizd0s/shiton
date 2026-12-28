@@ -81,6 +81,9 @@ enum:
     INT_FS_MKDIR_ALL
     INT_FS_TEMP_DIR
     INT_FS_REMOVE_ALL
+    INT_FS_EXISTS
+    INT_FS_READ_DIR
+    INT_OS_GET_ENV
     // Library-implemented compiler hooks (@intrinsic("id")).
     INT_HOOK_ERROR
     INT_HOOK_ERROR_OK
@@ -383,6 +386,15 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("fs.removeAll"):
         return intHit(INT_FS_REMOVE_ALL, T_GO | T_PYTHON)
+
+    if id.is("fs.exists"):
+        return intHit(INT_FS_EXISTS, T_GO | T_PYTHON)
+
+    if id.is("fs.readDir"):
+        return intHit(INT_FS_READ_DIR, T_GO | T_PYTHON)
+
+    if id.is("os.getEnv"):
+        return intHit(INT_OS_GET_ENV, T_GO | T_PYTHON)
 
     return intHit(INT_NONE, 0)
 
@@ -888,8 +900,25 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and res == int(I32)
         )
 
-    if got == INT_FS_IS_DIR:
+    if got == INT_FS_IS_DIR or got == INT_FS_EXISTS:
         return n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == b
+
+    if got == INT_OS_GET_ENV:
+        return (
+            n == 2
+            and p.isTypeInt(f.params[0], INT_T_STR)
+            and p.isPtrToInt(f.params[1], INT_T_STR, true)
+            and res == b
+        )
+
+    if got == INT_FS_READ_DIR:
+        return (
+            n == 2
+            and p.isTypeInt(f.params[0], INT_T_STR)
+            and p.isPtrToInt(f.params[1], INT_T_VEC, true)
+            and p.isTypeInt(f.params[1].to().of[0], INT_T_STR)
+            and res == int(I32)
+        )
 
     if got == INT_FS_MKDIR_ALL or got == INT_FS_REMOVE_ALL:
         return (

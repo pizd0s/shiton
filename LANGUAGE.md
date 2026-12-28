@@ -1405,10 +1405,11 @@ fn main(args: []Str) -> i32:
   `clear`) rebind the `Vec<T>` in place through `*mut Vec<T>` when reallocating,
   so copies made via `b = a` must not be relied on across mutations (pass
   `*mut Vec<T>` to share, or `Vec(v.all())` to clone).
-- `Map<K, V>`, `HashMap<K, V>`, and `Ring<T>` are reference-header containers:
-  `Map<K, V>()`, `HashMap<K, V>()`, and `Ring<T>(cap)` allocate an immediately
-  shareable header, while zero-initialized containers allocate lazily on first
-  write. `clear()` mutates the header in place.
+- `Map<K, V>`, `HashMap<K, V>`, `Set<T>`, `HashSet<T>`, and `Ring<T>` are
+  reference-header containers: `Map<K, V>()`, `HashMap<K, V>()`, `Set<T>()`,
+  `HashSet<T>()`, and `Ring<T>(cap)` allocate an immediately shareable header,
+  while zero-initialized containers allocate lazily on first write. `clear()`
+  mutates the header in place.
 - Synchronous C calls accept any pointer (syscalls do not trigger GC);
   `cast<usize>(p)` remains an unsafe cast.
 - `Str` is an immutable byte string (string literals `"..."` and `Str(bytes)`):
@@ -1466,9 +1467,12 @@ is layered by target using `// sk:build`:
 - **Layer 4 (containers, strings & utilities):** `vec_generic.sk` / `vec_go.sk` /
   `vec_python.sk` / `vec_ops.sk` / `vec_common.sk`, `map_generic.sk` /
   `map_python.sk`, `hashmap_generic.sk` / `hashmap_go.sk` / `hashmap_python.sk`,
-  `hash_generic.sk` / `hash_python.sk`, `str_generic.sk` / `str_common.sk` /
-  `str_ops.sk` / `str_go.sk` / `str_python.sk`, `ring.sk`, `iter.sk`, `algo.sk`.
-- **Layer 5 (OS & I/O services):** `io.sk`, `file_wasi.sk`, `time_wasi.sk`.
+  `set.sk` (`Set<T>`, `HashSet<T>`), `hash_generic.sk` / `hash_python.sk`,
+  `str_generic.sk` / `str_common.sk` / `str_ops.sk` / `str_go.sk` /
+  `str_python.sk`, `path.sk`, `endian.sk`, `ring.sk`, `iter.sk`, `algo.sk`.
+- **Layer 5 (OS & I/O services):** `io.sk`, `file_wasi.sk` (`File`, `readFile`,
+  `writeFile`), `time_wasi.sk`, `host.sk` (`runProcess`, `absPath`, `fsIsDir`,
+  `exists`, `readDir`, `mkdirAll`, `tempDir`, `removeAll`, `getEnv`).
 
 What a target makes itself and library-implemented hooks called by the compiler
 are both declared explicitly with `@intrinsic("id")`: bodyless `fn` and

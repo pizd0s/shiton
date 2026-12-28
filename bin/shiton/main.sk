@@ -33,37 +33,6 @@ const USAGE = [
 ]
 
 
-fn readFile(path: Str) throws -> Buffer:
-    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0))
-
-    defer f.close()
-
-    return readAll(Reader(&f))
-
-
-fn writeFile(path: Str, of: []u8) throws:
-    flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    f     = File(openFile(path, flags, 0x1b6))
-
-    defer f.close()
-
-    writeAll(Writer(&f), of)
-
-
-// Base filename without its final extension ("dir/foo.wasm" -> "foo").
-fn stemOf(path: Str) -> Str:
-    base = fileOf(path).all()
-    dot  = base.size()
-
-    for i in range(base.size()) if base[i] == '.':
-        dot = i
-
-    if dot == 0:
-        return Str(base)
-
-    return Str(base.part(0, dot))
-
-
 // What a command says of a program.
 struct Options:
     flags:    Vec<Str>
@@ -273,14 +242,14 @@ fn program(args: []Str, emit: bool) throws:
 
         throw e
 
-    seenAr: HashMap<Str, bool>
+    seenAr: HashSet<Str>
 
     for i in o.files:
         path = args[i]
 
         if isArchivePath(path):
             if not seenAr.has(path):
-                seenAr[path] = true
+                seenAr.add(path)
 
                 ar = o.archives[path] else fatal("shiton: missing archive")
 
@@ -317,7 +286,7 @@ fn program(args: []Str, emit: bool) throws:
 
             throw e
 
-    outName = o.name.orElse(stemOf(to_))
+    outName = o.name.orElse(pathStem(to_))
 
     made = p.madeAs(outName, to_) else e:
         saidOf("shiton", e)

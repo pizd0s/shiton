@@ -642,6 +642,32 @@ func fsRemoveAll__(path string) int32 {
 	return wasiErrno__(os.RemoveAll(path))
 }
 
+func fsExists__(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func fsReadDir__(path string, out *[]string) int32 {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return wasiErrno__(err)
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	*out = names
+	return 0
+}
+
+func osGetEnv__(name string, out *string) bool {
+	v, ok := os.LookupEnv(name)
+	if ok {
+		*out = v
+	}
+	return ok
+}
+
 // ---- the program ------------------------------------------------------------
 
 // A program is a compiler, mostly, which is done before it has filled the memory:

@@ -832,6 +832,27 @@ def fs_remove_all_(path):
         return wasi_errno_(error.errno)
 
 
+def fs_exists_(path):
+    return os.path.exists(path)
+
+
+def fs_read_dir_(path, out):
+    try:
+        names = sorted(os.listdir(path))
+    except OSError as error:
+        return wasi_errno_(error.errno)
+    out.v = [os.fsencode(n) for n in names]
+    return 0
+
+
+def os_get_env_(name, out):
+    v = os.environ.get(os.fsdecode(name))
+    if v is None:
+        return False
+    out.v = os.fsencode(v)
+    return True
+
+
 class G:
     pass
 
@@ -1179,6 +1200,20 @@ class Token(Struct_):
 class Wrong(Struct_):
     at: object = None
     what: bytes = b''
+
+
+@dataclass(eq=False)
+class HashSet(Struct_):
+    data: object = None
+
+    def has(self, key):
+        return has_map_(Field_(self, 'data'), key)
+
+    def has_2(self, key):
+        return has_map_(Field_(self, 'data'), bytes(key))
+
+    def add(self, key):
+        put_map_(Field_(self, 'data'), key, ())
 
 
 @dataclass(eq=False)
@@ -1940,7 +1975,7 @@ class Expr(Struct_):
                     return left or right
         if (of := self.is_.get('name')) is not None:
             if 46 not in of.name:
-                put_map_(Field_(G, 'FLAGS_ASKED'), of.name, True)
+                G.FLAGS_ASKED.add(of.name)
                 return isRaised(of.name)
         raise Err(self.at.error(b'what a file is of are flags, with and, or, not and brackets'))
 
@@ -3517,7 +3552,7 @@ class Parser(Struct_):
             raise Err(self.now().error(b'sk is what the flags of the compiler are said by, sk.wasm'))
         self.i += 2
         name = self.name().text
-        put_map_(Field_(G, 'FLAGS_ASKED'), name, True)
+        G.FLAGS_ASKED.add(name)
         return filled_2(b'sk.%', name)
 
     def postfix(self, first):
@@ -3859,7 +3894,7 @@ class Program(Struct_):
             raise Err(r.at.error_2(b'no struct intrinsic "%"', id_))
         if len_vec_(Field_(r, 'types')) != 1:
             raise Err(r.at.error(b'@intrinsic("error") takes 1 type parameter'))
-        key = 73
+        key = 76
         if has_map_(Field_(self, 'intRecord'), key):
             raise Err(r.at.error(b'@intrinsic("error") is already defined'))
         put_map_(Field_(self, 'intRecord'), key, r)
@@ -3868,7 +3903,7 @@ class Program(Struct_):
     def registerHookGlobal(self, g, id_):
         if id_ != b'gc.heap':
             raise Err(g.at.error_2(b'no var intrinsic "%"', id_))
-        key = 83
+        key = 86
         if has_map_(Field_(self, 'intGlobal'), key):
             raise Err(g.at.error(b'@intrinsic("gc.heap") is already defined'))
         put_map_(Field_(self, 'intGlobal'), key, g)
@@ -4259,7 +4294,7 @@ class Program(Struct_):
         return made
 
     def errorOf(self, says_):
-        if (rec := self.hookRecord(73)) is not None:
+        if (rec := self.hookRecord(76)) is not None:
             kind = 5 if rec.isUnion else 4
             return compound(kind, rec.name, [says_])
         return compound(5, b'Error', [says_])
@@ -4699,8 +4734,12 @@ class Program(Struct_):
             return n == 4 and Field_(f, 'params').v[0].isSlice() and not Field_(f, 'params').v[0].sliceMut() and self.isTypeInt(Field_(f, 'params').v[0].to(), 1) and Field_(f, 'params').v[1].isImmutBytes() and self.isPtrToInt(Field_(f, 'params').v[2], 1, True) and self.isPtrToInt(Field_(f, 'params').v[3], 1, True) and res is int_(2)
         if got == 68 or got == 71:
             return n == 2 and self.isTypeInt(Field_(f, 'params').v[0], 1) and self.isPtrToInt(Field_(f, 'params').v[1], 1, True) and res is int_(2)
-        if got == 69:
+        if got == 69 or got == 73:
             return n == 1 and self.isTypeInt(Field_(f, 'params').v[0], 1) and res is b
+        if got == 75:
+            return n == 2 and self.isTypeInt(Field_(f, 'params').v[0], 1) and self.isPtrToInt(Field_(f, 'params').v[1], 1, True) and res is b
+        if got == 74:
+            return n == 2 and self.isTypeInt(Field_(f, 'params').v[0], 1) and self.isPtrToInt(Field_(f, 'params').v[1], 5, True) and self.isTypeInt(Field_(Field_(f, 'params').v[1].to(), 'of').v[0], 1) and res is int_(2)
         if got == 70 or got == 72:
             return n == 1 and self.isTypeInt(Field_(f, 'params').v[0], 1) and res is int_(2)
         return False
@@ -4734,35 +4773,35 @@ class Program(Struct_):
         res = f.result
         u = int_(6)
         v = nothing()
-        if got == 74:
-            return len_vec_(Field_(f, 'letters')) == 1 and n == 1 and Field_(f, 'params').v[0].kind == 12 and self.isTypeInt(res, 73) and Field_(res, 'of').v[0] is Field_(f, 'params').v[0]
-        if got == 75:
-            return len_vec_(Field_(f, 'letters')) == 1 and n == 1 and Field_(f, 'params').v[0] is int_(2) and self.isTypeInt(res, 73) and Field_(res, 'of').v[0].kind == 12
+        if got == 77:
+            return len_vec_(Field_(f, 'letters')) == 1 and n == 1 and Field_(f, 'params').v[0].kind == 12 and self.isTypeInt(res, 76) and Field_(res, 'of').v[0] is Field_(f, 'params').v[0]
+        if got == 78:
+            return len_vec_(Field_(f, 'letters')) == 1 and n == 1 and Field_(f, 'params').v[0] is int_(2) and self.isTypeInt(res, 76) and Field_(res, 'of').v[0].kind == 12
         if len_vec_(Field_(f, 'letters')) != 0:
             return False
-        if got == 76 or got == 77 or got == 78:
+        if got == 79 or got == 80 or got == 81:
             return n == 0 and res is basic(18)
-        if got == 79:
-            return n == 2 and Field_(f, 'params').v[0] is u and Field_(f, 'params').v[1] is u and res is basic(18)
-        if got == 80:
-            return n == 3 and Field_(f, 'params').v[0] is u and Field_(f, 'params').v[1] is u and Field_(f, 'params').v[2] is u and res is v
-        if got == 81:
-            return n == 2 and Field_(f, 'params').v[0] is int_(7) and Field_(f, 'params').v[1] is int_(7) and res is int_(7)
         if got == 82:
+            return n == 2 and Field_(f, 'params').v[0] is u and Field_(f, 'params').v[1] is u and res is basic(18)
+        if got == 83:
+            return n == 3 and Field_(f, 'params').v[0] is u and Field_(f, 'params').v[1] is u and Field_(f, 'params').v[2] is u and res is v
+        if got == 84:
+            return n == 2 and Field_(f, 'params').v[0] is int_(7) and Field_(f, 'params').v[1] is int_(7) and res is int_(7)
+        if got == 85:
             return n == 2 and Field_(f, 'params').v[0] is int_(3) and Field_(f, 'params').v[1] is int_(3) and res is int_(3)
-        if got == 84 or got == 85:
+        if got == 87 or got == 88:
             return n == 2 and Field_(f, 'params').v[0] is u and Field_(f, 'params').v[1] is int_(4).pointer(False).maybe() and res.isPtrTo(True)
-        if got == 86:
-            return n == 1 and Field_(f, 'params').v[0] is u and res is v
-        if got == 87:
-            return n == 1 and Field_(f, 'params').v[0].isPtrTo(False) and res is int_(4).pointer(True)
-        if got == 88:
-            return n == 2 and Field_(f, 'params').v[0] is int_(4).pointer(False) and Field_(f, 'params').v[1] is u and res is v
         if got == 89:
-            return n == 6 and Field_(f, 'params').v[0].kind == 8 and Field_(f, 'params').v[0].to().isPtrTo(True) and Field_(f, 'params').v[1] is u and Field_(f, 'params').v[2] is u and Field_(f, 'params').v[3] is u and Field_(f, 'params').v[4] is u and Field_(f, 'params').v[5] is int_(4).pointer(False).maybe() and res is Field_(f, 'params').v[0]
+            return n == 1 and Field_(f, 'params').v[0] is u and res is v
         if got == 90:
-            return n == 0 and res.isSlice() and not res.sliceMut() and self.isTypeInt(res.to(), 1)
+            return n == 1 and Field_(f, 'params').v[0].isPtrTo(False) and res is int_(4).pointer(True)
         if got == 91:
+            return n == 2 and Field_(f, 'params').v[0] is int_(4).pointer(False) and Field_(f, 'params').v[1] is u and res is v
+        if got == 92:
+            return n == 6 and Field_(f, 'params').v[0].kind == 8 and Field_(f, 'params').v[0].to().isPtrTo(True) and Field_(f, 'params').v[1] is u and Field_(f, 'params').v[2] is u and Field_(f, 'params').v[3] is u and Field_(f, 'params').v[4] is u and Field_(f, 'params').v[5] is int_(4).pointer(False).maybe() and res is Field_(f, 'params').v[0]
+        if got == 93:
+            return n == 0 and res.isSlice() and not res.sliceMut() and self.isTypeInt(res.to(), 1)
+        if got == 94:
             return n == 1 and Field_(f, 'params').v[0] is int_(2) and res is v
         return False
 
@@ -8183,11 +8222,9 @@ class Checker(Struct_):
         name = args.v[0].at.string()
         if 0 in name:
             raise Err(args.v[0].at.error(b'a file name has no 0 byte'))
-        path = Box_(None)
-        extend_buf_(path, at.path[:directory(at.path)])
-        extend_buf_(path, name)
-        rawPath = bytes(buf_all_(path))
-        if (data := get_map_(self.p.assets, normPath(rawPath))) is not None:
+        dir_ = pathDir(at.path)
+        rawPath = name if dir_ == b'.' else pathJoin(dir_, name)
+        if (data := get_map_(self.p.assets, pathClean(rawPath))) is not None:
             return kEmbed(data).asValue(int_(4).slice_(False), at)
         try:
             _got_90 = readFile(rawPath)
@@ -9014,7 +9051,7 @@ class Errors(Struct_):
 
     def wrong_(self, t, why, at):
         says_ = Field_(t, 'of').v[0]
-        if (f := self.p.hookFn(75)) is None:
+        if (f := self.p.hookFn(78)) is None:
             raise Err(at.error(b'the library has no @intrinsic("error.why")'))
         letters = Letters()
         letters.put(Field_(f, 'letters').v[0], says_)
@@ -9030,7 +9067,7 @@ class Errors(Struct_):
     def right(self, t, v, at):
         says_ = Field_(t, 'of').v[0]
         of_ = orElse(v, kUnit().asValue(nothing(), at))
-        if (f := self.p.hookFn(74)) is None:
+        if (f := self.p.hookFn(77)) is None:
             raise Err(at.error(b'the library has no @intrinsic("error.ok")'))
         letters = Letters()
         letters.put(Field_(f, 'letters').v[0], says_)
@@ -10191,6 +10228,15 @@ class Go(Struct_):
                 break
             if id_ == 72:
                 _gives_133 = b'fsRemoveAll'
+                break
+            if id_ == 73:
+                _gives_133 = b'fsExists'
+                break
+            if id_ == 74:
+                _gives_133 = b'fsReadDir'
+                break
+            if id_ == 75:
+                _gives_133 = b'osGetEnv'
                 break
             fatal(b'shiton: unhandled intrinsic in Go')
             break
@@ -12562,6 +12608,12 @@ class Py(Struct_):
             return filled_5(b'fs_temp_dir_(%, %)', [args[0], args[1]])
         if id_ == 72:
             return filled_5(b'fs_remove_all_(%)', [args[0]])
+        if id_ == 73:
+            return filled_5(b'fs_exists_(%)', [args[0]])
+        if id_ == 74:
+            return filled_5(b'fs_read_dir_(%, %)', [args[0], args[1]])
+        if id_ == 75:
+            return filled_5(b'os_get_env_(%, %)', [args[0], args[1]])
         if id_ == 22:
             st = v.t.behind()
             self.ofNoThings(v, st.to())
@@ -13145,7 +13197,7 @@ class Iface_Reader_:
     def __init__(self, v):
         self.v = v
 
-    def read_I76_(self, p0):
+    def read_I79_(self, p0):
         return self.v.iface_Reader_read(p0)
 
 
@@ -13155,7 +13207,7 @@ class Iface_Writer_:
     def __init__(self, v):
         self.v = v
 
-    def write_I75_(self, p0):
+    def write_I78_(self, p0):
         return iface_Writer_write(self.v, p0)
 
 
@@ -13165,7 +13217,7 @@ class Iface_Writer__2_:
     def __init__(self, v):
         self.v = v
 
-    def write_I75_(self, p0):
+    def write_I78_(self, p0):
         return self.v.iface_Writer_write(p0)
 
 
@@ -13175,31 +13227,31 @@ class Iface_JsonSink_:
     def __init__(self, v):
         self.v = v
 
-    def onNull_I108_(self):
+    def onNull_I111_(self):
         return self.v.iface_JsonSink_onNull()
 
-    def onBool_I108_(self, p0):
+    def onBool_I111_(self, p0):
         return self.v.iface_JsonSink_onBool(p0)
 
-    def onNumber_I108_(self, p0):
+    def onNumber_I111_(self, p0):
         return self.v.iface_JsonSink_onNumber(p0)
 
-    def onString_I108_(self, p0):
+    def onString_I111_(self, p0):
         return self.v.iface_JsonSink_onString(p0)
 
-    def onKey_I108_(self, p0):
+    def onKey_I111_(self, p0):
         return self.v.iface_JsonSink_onKey(p0)
 
-    def onArrayBegin_I108_(self):
+    def onArrayBegin_I111_(self):
         return self.v.iface_JsonSink_onArrayBegin()
 
-    def onArrayEnd_I108_(self):
+    def onArrayEnd_I111_(self):
         return self.v.iface_JsonSink_onArrayEnd()
 
-    def onObjectBegin_I108_(self):
+    def onObjectBegin_I111_(self):
         return self.v.iface_JsonSink_onObjectBegin()
 
-    def onObjectEnd_I108_(self):
+    def onObjectEnd_I111_(self):
         return self.v.iface_JsonSink_onObjectEnd()
 
 
@@ -13438,7 +13490,7 @@ def copy(dst, src):
     buf = bytearray(16384)
     total = 0
     while True:
-        n = src.read_I76_(buf)
+        n = src.read_I79_(buf)
         if n == 0:
             return total
         writeAll(dst, buf[:n])
@@ -13448,7 +13500,7 @@ def copy(dst, src):
 def writeAll(dst, bytes_):
     left = bytes_
     while len(left) != 0:
-        n = dst.write_I75_(left)
+        n = dst.write_I78_(left)
         if n == 0:
             onWriteZero()
         left = left[n:]
@@ -13461,19 +13513,19 @@ def onWriteZero():
 def readArchive(path, raw):
     if len(raw) < 12 or raw[:4] != G.AR_MAGIC:
         raise Err(badArchive(path, b'not a shiton archive'))
-    ver = getU32(raw, 4)
+    ver = getU32Le(raw, 4)
     if ver != 1:
         raise Err(badArchive(path, b'unsupported shiton archive version'))
-    count = getU32(raw, 8)
+    count = getU32Le(raw, 8)
     pos = 12
     entries = Box_(None)
     for _u_181 in range(count):
         if pos > len(raw) or len(raw) - pos < 16:
             raise Err(badArchive(path, b'truncated shiton archive index'))
-        kind = getU32(raw, pos)
-        nameLen = getU32(raw, pos + 4)
-        dataOff = getU32(raw, pos + 8)
-        dataLen = getU32(raw, pos + 12)
+        kind = getU32Le(raw, pos)
+        nameLen = getU32Le(raw, pos + 4)
+        dataOff = getU32Le(raw, pos + 8)
+        dataLen = getU32Le(raw, pos + 12)
         pos += 16
         if kind > 2 or nameLen > len(raw) - pos:
             raise Err(badArchive(path, b'corrupt shiton archive index'))
@@ -13494,7 +13546,7 @@ def placeOf(path, line):
     return Token(text=b'', path=path, line=line, column=1)
 
 
-def getU32(s, at):
+def getU32Le(s, at):
     return s[at] | (s[at + 1] << 8 & 4294967295) | (s[at + 2] << 16 & 4294967295) | (s[at + 3] << 24 & 4294967295)
 
 
@@ -13614,15 +13666,15 @@ def wasiStderr(bytes_):
 def archiveNames(rawPaths):
     norms = Box_(None)
     baseCounts = Box_(None)
-    seenNorm = Box_(None)
+    seenNorm = HashSet()
     allAbs = len(rawPaths) > 0
     for p in rawPaths:
-        n = normPath(p)
+        n = pathClean(p)
         push_vec_(norms, n)
         if len(n) == 0 or at(n, 0).v != 47:
             allAbs = False
-        if not has_map_(seenNorm, n):
-            put_map_(seenNorm, n, True)
+        if not seenNorm.has(n):
+            seenNorm.add(n)
             base = fileOf(n)
             put_map_(baseCounts, base, orElse(get_map_(baseCounts, base), 0) + 1)
     out = Box_(None)
@@ -13640,15 +13692,25 @@ def archiveNames(rawPaths):
     return out.v
 
 
-def normPath(path):
+def pathClean(path):
     s = path
     if len(s) == 0:
-        return b''
+        return b'.'
     abs_ = s[0] == 47
     parts = Box_(None)
     for seg in split(s, 47):
         if len(seg) != 0 and seg != b'.':
-            push_vec_(parts, seg)
+            if seg == b'..':
+                if len_vec_(parts) != 0 and parts.v[len_vec_(parts) - 1] != b'..':
+                    _u_183 = pop_vec_(parts)
+                elif not abs_:
+                    push_vec_(parts, seg)
+            else:
+                push_vec_(parts, seg)
+    if len_vec_(parts) == 0:
+        if abs_:
+            return b'/'
+        return b'.'
     b = Box_(None)
     if abs_:
         push_buf_(b, 47)
@@ -13664,8 +13726,8 @@ def split(s, by):
     while at < len(s):
         item = upTo(s[at:], by)
         yield item
-        _t_183 = len(item) + 1
-        at += _t_183
+        _t_184 = len(item) + 1
+        at += _t_184
 
 
 def upTo(s, b):
@@ -13690,7 +13752,10 @@ def commonDir(paths):
     if len(paths) == 0:
         return 0
     first = paths[0]
-    best = directory(first)
+    best = 0
+    for i in range(len(first)):
+        if first[i] == 47:
+            best = i + 1
     for i in range(1, len(paths)):
         s = paths[i]
         lim = min(best, len(s))
@@ -13701,14 +13766,6 @@ def commonDir(paths):
             k -= 1
         best = k
     return best
-
-
-def directory(path):
-    size = 0
-    for i in range(len(path)):
-        if path[i] == 47:
-            size = i + 1
-    return size
 
 
 def sortEntries(entries):
@@ -13726,27 +13783,27 @@ def lessBytes(a, b):
 def packArchive(entries):
     indexSize = 12
     for e in entries:
-        _t_184 = 16 + len(e.name)
-        indexSize += _t_184
+        _t_185 = 16 + len(e.name)
+        indexSize += _t_185
     b = Box_(None)
     extend_buf_(b, G.AR_MAGIC)
-    putU32(b, 1)
-    putU32(b, len(entries))
+    pushU32Le(b, 1)
+    pushU32Le(b, len(entries))
     off = indexSize
     for e in entries:
-        putU32(b, e.kind)
-        putU32(b, len(e.name))
-        putU32(b, off)
-        putU32(b, len(e.data))
+        pushU32Le(b, e.kind)
+        pushU32Le(b, len(e.name))
+        pushU32Le(b, off)
+        pushU32Le(b, len(e.data))
         extend_buf_(b, e.name)
-        _t_185 = len(e.data)
-        off += _t_185
+        _t_186 = len(e.data)
+        off += _t_186
     for e in entries:
         extend_buf_(b, e.data)
     return b.v
 
 
-def putU32(b, n):
+def pushU32Le(b, n):
     push_buf_(b, n & 255)
     push_buf_(b, n >> 8 & 255)
     push_buf_(b, n >> 16 & 255)
@@ -13756,17 +13813,17 @@ def putU32(b, n):
 def writeAs(path, of):
     try:
         writeFile(path, of)
-    except Err as _err_186:
-        e = _err_186.why
+    except Err as _err_187:
+        e = _err_187.why
         saidOf(path, e)
         raise Err(e)
 
 
-def writeFile(path, of):
+def writeFile(path, data):
     flags = 524865
     f = File(openFile(path, flags, 438))
     try:
-        writeAll(Iface_Writer__2_(f), of)
+        writeAll(Iface_Writer__2_(f), data)
     finally:
         f.close()
 
@@ -13784,43 +13841,43 @@ def program(args, emit):
         if isArchivePath(path):
             try:
                 o.loadArchive(path)
-            except Err as _err_187:
-                e = _err_187.why
+            except Err as _err_188:
+                e = _err_188.why
                 saidOf(path, e)
                 raise Err(e)
     try:
         o.raiseAll()
-    except Err as _err_188:
-        e = _err_188.why
+    except Err as _err_189:
+        e = _err_189.why
         saidOf(b'shiton', e)
         raise Err(e)
-    seenAr = Box_(None)
+    seenAr = HashSet()
     for i in (Field_(o, 'files').v or ()):
         path = args[i]
         if isArchivePath(path):
-            if not has_map_(seenAr, path):
-                put_map_(seenAr, path, True)
+            if not seenAr.has(path):
+                seenAr.add(path)
                 if (ar := get_map_(Field_(o, 'archives'), path)) is None:
                     fatal(b'shiton: missing archive')
                 try:
                     o.parsedArchive(ar)
-                except Err as _err_189:
-                    e = _err_189.why
+                except Err as _err_190:
+                    e = _err_190.why
                     saidOf(path, e)
                     raise Err(e)
         else:
             try:
                 o.parsed(path)
-            except Err as _err_190:
-                e = _err_190.why
+            except Err as _err_191:
+                e = _err_191.why
                 saidOf(path, e)
                 raise Err(e)
     if not o.given:
         o.names.add(bytes(G.WASI_NAMES))
     try:
         p = checked(Field_(o, 'items'), o.names, Field_(o, 'assets'))
-    except Err as _err_191:
-        e = _err_191.why
+    except Err as _err_192:
+        e = _err_192.why
         saidOf(b'shiton', e)
         raise Err(e)
     if (to_ := o.to) is None:
@@ -13828,15 +13885,15 @@ def program(args, emit):
     if not isRaised(b'python'):
         try:
             p.unthrown()
-        except Err as _err_192:
-            e = _err_192.why
+        except Err as _err_193:
+            e = _err_193.why
             saidOf(b'shiton', e)
             raise Err(e)
-    outName = orElse(o.name, stemOf(to_))
+    outName = orElse(o.name, pathStem(to_))
     try:
         made = p.madeAs(outName, to_)
-    except Err as _err_193:
-        e = _err_193.why
+    except Err as _err_194:
+        e = _err_194.why
         saidOf(b'shiton', e)
         raise Err(e)
     writeAs(to_, made)
@@ -13864,14 +13921,32 @@ def named(kind, name):
 
 
 def number(s):
-    n = 0
-    for b in s:
-        if b < 48 or b > 57 or n > 4294967295:
-            return None
-        n = n * 10 + (b - 48)
-    if len(s) == 0 or n > 4294967295:
+    if (n := parseAccumU64(s, 10, 4294967295)) is None:
         return None
     return n
+
+
+def parseAccumU64(digits, base, limit):
+    if len(digits) == 0:
+        return None
+    b = base
+    val = 0
+    for ch in digits:
+        d = 0
+        if ch >= 48 and ch <= 57:
+            d = ch - 48
+        elif ch >= 97 and ch <= 122:
+            d = ch - 97 + 10
+        elif ch >= 65 and ch <= 90:
+            d = ch - 65 + 10
+        else:
+            return None
+        if d >= b:
+            return None
+        if val > (limit - d) // b:
+            return None
+        val = val * b + d
+    return val
 
 
 def int_(which):
@@ -13892,7 +13967,7 @@ def nothing():
 
 def noNames():
     n = NamesOfC()
-    for _u_194 in range(8):
+    for _u_195 in range(8):
         added_box_(Field_(n, 'of'), None)
     return n
 
@@ -13950,7 +14025,7 @@ def know(all_, binds):
 
 
 def raise_(flag):
-    put_map_(Field_(G, 'FLAGS_UP'), flag, True)
+    G.FLAGS_UP.add(flag)
 
 
 def filled(what, of):
@@ -13981,19 +14056,19 @@ def filled_3(what, a, b, d):
         if letter != 37:
             push_buf_(made, letter)
         else:
-            _t_196 = made
+            _t_197 = made
             while True:
                 if at == 0:
-                    _gives_195 = a
+                    _gives_196 = a
                     break
                 elif at == 1:
-                    _gives_195 = b
+                    _gives_196 = b
                     break
                 else:
-                    _gives_195 = d
+                    _gives_196 = d
                     break
                 break
-            extend_buf_(_t_196, _gives_195)
+            extend_buf_(_t_197, _gives_196)
             at += 1
     return bytes(buf_all_(made))
 
@@ -14021,7 +14096,7 @@ def isBuilt(path, of):
     if not begins(line, G.BUILDING):
         return True
     asks = Box_(None)
-    for _u_197 in range(count):
+    for _u_198 in range(count):
         push_buf_(asks, 32)
     extend_buf_(asks, line[count:])
     l = lexer(path, while_(buf_all_(asks), unnamed))
@@ -14100,8 +14175,8 @@ def quotedIn(s):
     while i < len(s):
         if s[i] == s[0]:
             return i + 1
-        _t_198 = 2 if s[i] == 92 else 1
-        i += _t_198
+        _t_199 = 2 if s[i] == 92 else 1
+        i += _t_199
     return None
 
 
@@ -14118,7 +14193,7 @@ def filled_4(what, a, b):
 
 
 def isRaised(flag):
-    return has_map_(Field_(G, 'FLAGS_UP'), bytes(flag))
+    return G.FLAGS_UP.has_2(flag)
 
 
 def lex(path, of):
@@ -14129,7 +14204,7 @@ def lex(path, of):
     if (open_ := pop_vec_(Field_(l, 'brackets'))) is not None:
         raise Err(open_.error_3(b'% is not closed', quoted(open_.text)))
     l.line += 1
-    for _u_199 in range(1, len_vec_(Field_(l, 'depths'))):
+    for _u_200 in range(1, len_vec_(Field_(l, 'depths'))):
         l.put(9, 1)
     l.put(11, 1)
     return l
@@ -14164,16 +14239,16 @@ def checked(items, names, assets):
             p.function(item.at, f)
     p.flattenIfaces()
     p.apart()
-    for _u_200, alias in map_items_(Field_(p, 'aliases')):
+    for _u_201, alias in map_items_(Field_(p, 'aliases')):
         letters = asLetters(Field_(alias, 'types'))
         p.aliased_2(alias, vec_all_(Field_(letters, 'types')), alias.at)
-    for _u_201, g in map_items_(Field_(p, 'globals_')):
+    for _u_202, g in map_items_(Field_(p, 'globals_')):
         p.knownGlobal(g)
-    for _u_202, fns in map_items_(Field_(p, 'functions')):
+    for _u_203, fns in map_items_(Field_(p, 'functions')):
         for f in (Field_(fns, 'of').v or ()):
             if len_vec_(Field_(f, 'letters')) == 0 and not f.foreign and not f.isIface:
                 p.instance(f, Letters(), None)
-    for _u_203, record in map_items_(Field_(p, 'records')):
+    for _u_204, record in map_items_(Field_(p, 'records')):
         if len_vec_(Field_(record, 'types')) == 0:
             for i in range(len_vec_(Field_(record, 'fields'))):
                 field = Field_(record, 'fields').v[i]
@@ -14287,18 +14362,18 @@ def kLogic(op):
 
 
 def bindsOf(op):
-    _got_204 = get_map_(Field_(G, 'KNOWN'), op)
-    if _got_204 is None:
+    _got_205 = get_map_(Field_(G, 'KNOWN'), op)
+    if _got_205 is None:
         return 0
-    return _got_204
+    return _got_205
 
 
 def folded(op, a, b, at, t):
     got_ = foldedIn(op, a.copy(), b.copy(), at, t)
-    _got_205 = None if got_ is None else got_.copy()
-    if _got_205 is None:
+    _got_206 = None if got_ is None else got_.copy()
+    if _got_206 is None:
         raise Err(at.error(b'a number too large for the compiler'))
-    return _got_205
+    return _got_206
 
 
 def foldedIn(op, a, b, at, t):
@@ -14405,35 +14480,35 @@ def jsonObject(obj):
 def parseJson_2(text, sink):
     line = Box_(1)
     col = Box_(1)
-    def _fn_206(tag, flag, data):
+    def _fn_207(tag, flag, data):
         if tag == 0:
-            return sink.onNull_I108_()
+            return sink.onNull_I111_()
         if tag == 1:
-            return sink.onBool_I108_(flag)
+            return sink.onBool_I111_(flag)
         if tag == 2:
-            return sink.onNumber_I108_(data)
+            return sink.onNumber_I111_(data)
         if tag == 3:
-            return sink.onString_I108_(data)
+            return sink.onString_I111_(data)
         if tag == 4:
-            return sink.onKey_I108_(data)
+            return sink.onKey_I111_(data)
         if tag == 5:
-            return sink.onArrayBegin_I108_()
+            return sink.onArrayBegin_I111_()
         if tag == 6:
-            return sink.onArrayEnd_I108_()
+            return sink.onArrayEnd_I111_()
         if tag == 7:
-            return sink.onObjectBegin_I108_()
-        return sink.onObjectEnd_I108_()
-    emit = _fn_206
+            return sink.onObjectBegin_I111_()
+        return sink.onObjectEnd_I111_()
+    emit = _fn_207
     if (err := py_parse_json_(text, emit, line, col)) is not None:
         return ParseError(line.v, col.v, err)
     return None
 
 
 def get(v, key):
-    _u_207 = v
-    _got_208 = (_u_207.val,) if _u_207.tag == 'obj' else None
-    if _got_208 is not None:
-        o = _got_208[0]
+    _u_208 = v
+    _got_209 = (_u_208.val,) if _u_208.tag == 'obj' else None
+    if _got_209 is not None:
+        o = _got_209[0]
         o = Box_(o)
         return get_map_(o, key)
     return None
@@ -14801,6 +14876,43 @@ def kWrap():
     return Kind('vWrap', ())
 
 
+def pathDir(path):
+    s = path
+    if len(s) == 0:
+        return b'.'
+    while len(s) > 1 and s[len(s) - 1] == 47:
+        s = s[:len(s) - 1]
+    if len(s) == 1 and s[0] == 47:
+        return b'/'
+    slash = len(s)
+    for i in range(len(s)):
+        if s[i] == 47:
+            slash = i
+    if slash == len(s):
+        return b'.'
+    if slash == 0:
+        return b'/'
+    while slash > 1 and s[slash - 1] == 47:
+        slash -= 1
+    return bytes(s[:slash])
+
+
+def pathJoin(a, b):
+    if len(b) == 0:
+        return a
+    if len(a) == 0 or at(b, 0).v == 47:
+        return b
+    sa = a
+    while len(sa) > 1 and sa[len(sa) - 1] == 47:
+        sa = sa[:len(sa) - 1]
+    out = Box_(None)
+    extend_buf_(out, sa)
+    if sa[len(sa) - 1] != 47:
+        push_buf_(out, 47)
+    extend_buf_(out, b)
+    return bytes(buf_all_(out))
+
+
 def kEmbed(bytes_):
     return Kind('vEmbed', bytes_)
 
@@ -14824,15 +14936,15 @@ def kIfaceNarrow(offset):
 def hexed(n):
     digits = Box_(None)
     left = n
-    _out_209 = False
+    _out_210 = False
     while True:
         while True:
             push_buf_(digits, at(b'0123456789abcdef', left & 15 & 4294967295).v)
             left >>= 4
             if left == 0:
-                _out_209 = True
+                _out_210 = True
                 break
-        if _out_209:
+        if _out_210:
             break
         break
     made = Box_(None)
@@ -14975,6 +15087,12 @@ def lookupCompilerFn(id_):
         return intHit(71, 6)
     if id_ == b'fs.removeAll':
         return intHit(72, 6)
+    if id_ == b'fs.exists':
+        return intHit(73, 6)
+    if id_ == b'fs.readDir':
+        return intHit(74, 6)
+    if id_ == b'os.getEnv':
+        return intHit(75, 6)
     return intHit(0, 0)
 
 
@@ -14984,51 +15102,76 @@ def intHit(id_, targets):
 
 def lookupHookFn(id_):
     if id_ == b'error.ok':
-        return 74
-    if id_ == b'error.why':
-        return 75
-    if id_ == b'trap.notFits':
-        return 76
-    if id_ == b'trap.byZero':
         return 77
-    if id_ == b'trap.pastShift':
+    if id_ == b'error.why':
         return 78
-    if id_ == b'trap.outside':
+    if id_ == b'trap.notFits':
         return 79
-    if id_ == b'trap.insidePart':
+    if id_ == b'trap.byZero':
         return 80
-    if id_ == b'math.mulU64':
+    if id_ == b'trap.pastShift':
         return 81
-    if id_ == b'math.mulI64':
+    if id_ == b'trap.outside':
         return 82
-    if id_ == b'gc.new':
+    if id_ == b'trap.insidePart':
+        return 83
+    if id_ == b'math.mulU64':
         return 84
-    if id_ == b'gc.more':
+    if id_ == b'math.mulI64':
         return 85
-    if id_ == b'gc.room':
-        return 86
-    if id_ == b'gc.pushed':
+    if id_ == b'gc.new':
         return 87
-    if id_ == b'gc.marked':
+    if id_ == b'gc.more':
         return 88
-    if id_ == b'gc.resizedFam':
+    if id_ == b'gc.room':
         return 89
-    if id_ == b'rt.started':
+    if id_ == b'gc.pushed':
         return 90
-    if id_ == b'rt.ended':
+    if id_ == b'gc.marked':
         return 91
+    if id_ == b'gc.resizedFam':
+        return 92
+    if id_ == b'rt.started':
+        return 93
+    if id_ == b'rt.ended':
+        return 94
     return 0
 
 
-def stemOf(path):
-    base = fileOf(path)
+def pathStem(path):
+    base = pathBase(path)
+    ext = pathExt(base)
+    return bytes(base[:len(base) - len(ext)])
+
+
+def pathBase(path):
+    s = path
+    if len(s) == 0:
+        return b'.'
+    while len(s) > 1 and s[len(s) - 1] == 47:
+        s = s[:len(s) - 1]
+    if len(s) == 1 and s[0] == 47:
+        return b'/'
+    slash = len(s)
+    for i in range(len(s)):
+        if s[i] == 47:
+            slash = i
+    if slash == len(s):
+        return bytes(s)
+    return bytes(s[slash + 1:])
+
+
+def pathExt(path):
+    base = pathBase(path)
+    if base == b'.' or base == b'..' or base == b'/':
+        return b''
     dot = len(base)
     for i in range(len(base)):
         if base[i] == 46:
             dot = i
-    if dot == 0:
-        return bytes(base)
-    return bytes(base[:dot])
+    if dot == 0 or dot == len(base):
+        return b''
+    return bytes(base[dot:])
 
 
 def words_2(of, all_):
@@ -15331,10 +15474,10 @@ def anyBreakTo(all_, label):
 
 
 def areIdle(vs):
-    def _fn_210():
+    def _fn_211():
         for v in vs:
             yield v.isIdle()
-    return all_(Iter_(_fn_210))
+    return all_(Iter_(_fn_211))
 
 
 def all_(items):
@@ -15345,17 +15488,17 @@ def all_(items):
 
 
 def orElse(x, fallback):
-    _got_211 = x
-    if _got_211 is None:
+    _got_212 = x
+    if _got_212 is None:
         return fallback
-    return _got_211
+    return _got_212
 
 
 def orElse_2(x, fallback):
-    _got_212 = None if x is None else x.copy()
-    if _got_212 is None:
+    _got_213 = None if x is None else x.copy()
+    if _got_213 is None:
         return fallback.copy()
-    return _got_212
+    return _got_213
 
 
 def sort(s, less):
@@ -15617,22 +15760,22 @@ G.INTS = None
 G.PLAIN = None
 G.C_GROUP_NAMES = b'functions consts values vars types structs opaque absent'
 G.KNOWN = None
-G.FLAGS_UP = None
+G.FLAGS_UP = HashSet()
 G.BUILDING = b'// sk:build'
 G.TOKEN_MARKS = b'<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^='
 G.HEADERS = b'if when for while loop step block defer unsafe throw break'
 G.BODY_HEADERS = b'if when for while loop step block defer unsafe'
 G.ASSIGNS = b'= += -= *= /= %= <<= >>= &= |= ^='
-G.FLAGS_ASKED = None
+G.FLAGS_ASKED = HashSet()
 G.ESCAPES = b'a\x07b\x08f\x0cn\nr\rt\tv\x0b\\\\\'\'""'
 G.WASI_NAMES = b'{\n"consts": {\n"EACCES": ["i32", 2],\n"EAGAIN": ["i32", 6],\n"EBADF": ["i32", 8],\n"EEXIST": ["i32", 20],\n"EFAULT": ["i32", 21],\n"EINTR": ["i32", 27],\n"EINVAL": ["i32", 28],\n"EIO": ["i32", 29],\n"EISDIR": ["i32", 31],\n"ENAMETOOLONG": ["i32", 37],\n"ENOENT": ["i32", 44],\n"ENOMEM": ["i32", 48],\n"ENOTDIR": ["i32", 54],\n"EPERM": ["i32", 63],\n"ERANGE": ["i32", 68],\n"O_APPEND": ["i32", 1024],\n"O_CLOEXEC": ["i32", 524288],\n"O_CREAT": ["i32", 64],\n"O_RDONLY": ["i32", 0],\n"O_RDWR": ["i32", 2],\n"O_TRUNC": ["i32", 512],\n"O_WRONLY": ["i32", 1],\n"STDERR_FILENO": ["i32", 2],\n"STDIN_FILENO": ["i32", 0],\n"STDOUT_FILENO": ["i32", 1],\n"WASI_CLOCK_MONOTONIC": ["u32", 1],\n"WASI_CLOCK_REALTIME": ["u32", 0],\n"WASI_FD_APPEND": ["u32", 1],\n"WASI_LOOKUP_SYMLINK_FOLLOW": ["u32", 1],\n"WASI_O_CREAT": ["u32", 1],\n"WASI_O_DIRECTORY": ["u32", 2],\n"WASI_O_EXCL": ["u32", 4],\n"WASI_O_TRUNC": ["u32", 8]\n},\n"values": {\n\n},\n"functions": {\n"args_get": {"params": [["argv", ["*mut", "u32"]], ["argv_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"args_sizes_get": {"params": [["argc", ["*mut", "u32"]], ["argv_buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"clock_time_get": {"params": [["id", "u32"], ["precision", "u64"], ["time", ["*mut", "u64"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_get": {"params": [["environ", ["*mut", "u32"]], ["environ_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_sizes_get": {"params": [["count", ["*mut", "u32"]], ["buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_close": {"params": [["fd", "i32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_dir_name": {"params": [["fd", "i32"], ["path", ["*mut", "u8"]], ["path_len", "u32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_get": {"params": [["fd", "i32"], ["buf", ["*mut", ["struct", "wasi_prestat"]]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_read": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_iovec"]]], ["iovs_len", "u32"], ["nread", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_write": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_ciovec"]]], ["iovs_len", "u32"], ["nwritten", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"gc_collect": {"params": [["full", "u32"]], "result": "void", "module": "shiton_gc", "collects": true},\n"gc_manual": {"params": [["on", "u32"]], "result": "void", "module": "shiton_gc"},\n"gc_new": {"params": [["size", "u32"], ["map", ["*", "u8"]]], "result": ["*mut", "u8"], "module": "shiton_gc", "collects": true},\n"gc_room": {"params": [["heap", ["*mut", "u8"]], ["size", "u32"]], "result": "void", "module": "shiton_gc"},\n"path_open": {"params": [["dirfd", "i32"], ["dirflags", "u32"], ["path", ["*", "u8"]], ["path_len", "u32"], ["oflags", "u32"], ["fs_rights_base", "u64"], ["fs_rights_inheriting", "u64"], ["fdflags", "u32"], ["opened_fd", ["*mut", "i32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"proc_exit": {"params": [["rval", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1"}\n},\n"vars": {\n\n},\n"structs": {\n"wasi_ciovec": {"size": 8, "align": 4, "fields": [["buf", ["*", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_iovec": {"size": 8, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_prestat": {"size": 8, "align": 4, "fields": [["tag", "u8", 0], ["name_len", "u32", 4]]}\n},\n"opaque": [\n\n],\n"types": {\n\n},\n"absent": {\n\n}\n}\n'
 G.NEXT_VAR_ID = 0
 G.NEXT_LABEL_ID = 0
 G.NEXT_GOT_ID = 0
 G.GO_WORDS = [b'break case chan const continue default defer else for func go ', b'goto if import interface map package range return select ', b'struct switch type var any bool string true false nil iota len ', b'cap append copy make new min max clear close complex delete ', b'imag panic print println real recover int uint int8 int16 ', b'int32 int64 uint8 uint16 uint32 uint64 uintptr float32 float64 ', b'error byte rune comparable fallthrough debug fmt os syscall ', b'time unsafe main init']
-G.GO_RUNTIME = b'//go:build go1.23\n\n// What a program of Shiton stands on, as Go: it is the first part of each file\n// bin/shiton/go.sk writes. What ends in __ or has c__ before it is ours: no name\n// of a program is so.\n//\n// A *T is a pointer of Go\'s, nil where a ?*T is none; what else may be none is\n// a maybe__. A []T is a slice, and so is a Vec, whose room is all its own. An\n// error is a panic, for the first who has an else.\npackage main\n\nimport (\n\t"bytes"\n\t"errors"\n\t"fmt"\n\t"os"\n\t"os/exec"\n\t"path/filepath"\n\t"runtime/debug"\n\t"syscall"\n\t"time"\n\t"unsafe"\n)\n\ntype signed__ interface {\n\t~int8 | ~int16 | ~int32 | ~int64\n}\n\ntype unsigned__ interface {\n\t~uint8 | ~uint16 | ~uint32 | ~uint64\n}\n\ntype int__ interface{ signed__ | unsigned__ }\n\ntype maybe__[T any] struct {\n\tv  T\n\tok bool\n}\n\nfunc some__[T any](x T) maybe__[T] { return maybe__[T]{x, true} }\n\n// ---- the end of a program ---------------------------------------------------\n\n// Of what the language does not let be, as a wasm has it: status 134 is an\n// abort\'s.\nfunc stop__(text string) {\n\tos.Stderr.WriteString("sk: " + text + "\\n")\n\tos.Exit(134)\n}\n\nfunc over__() { stop__("a number does not fit") }\n\nfunc outside__(at, count int) { stop__(fmt.Sprintf("%d of %d", at, count)) }\n\n// ---- numbers ----------------------------------------------------------------\n\nfunc add__[T signed__](a, b T) T {\n\tc := a + b\n\tif (c < a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc addU__[T unsigned__](a, b T) T {\n\tc := a + b\n\tif c < a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc sub__[T signed__](a, b T) T {\n\tc := a - b\n\tif (c > a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc subU__[T unsigned__](a, b T) T {\n\tif b > a {\n\t\tover__()\n\t}\n\treturn a - b\n}\n\nfunc mul__[T signed__](a, b T) T {\n\tc := a * b\n\tif b != 0 && (c/b != a || b == -1 && a < 0 && c < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc mulU__[T unsigned__](a, b T) T {\n\tc := a * b\n\tif b != 0 && c/b != a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc quotient__[T signed__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\tif b == -1 && a < 0 && -a < 0 {\n\t\tover__()\n\t}\n\treturn a / b\n}\n\nfunc quotientU__[T unsigned__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\treturn a / b\n}\n\nfunc rest__[T signed__](a, b T) T { return a - quotient__(a, b)*b }\n\nfunc restU__[T unsigned__](a, b T) T { return a - quotientU__(a, b)*b }\n\nfunc by__[T int__](x T, width uint64) uint64 {\n\tif x < 0 || uint64(x) >= width {\n\t\tstop__("a shift by more than there is")\n\t}\n\treturn uint64(x)\n}\n\nfunc to__[T, S int__](x S) T {\n\ty := T(x)\n\tif S(y) != x || (y < 0) != (x < 0) {\n\t\tover__()\n\t}\n\treturn y\n}\n\nfunc bit__[T int__](x bool) T {\n\tif x {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc and__(a, b bool) bool { return a && b }\nfunc or__(a, b bool) bool  { return a || b }\n\n// ---- places -----------------------------------------------------------------\n\nfunc in__(at, count uint32) uint32 {\n\tif at >= count {\n\t\toutside__(int(at), int(count))\n\t}\n\treturn at\n}\n\nfunc at__[T any](s []T, at uint32) *T {\n\tif uint64(at) >= uint64(len(s)) {\n\t\toutside__(int(at), len(s))\n\t}\n\treturn &s[at]\n}\n\n// Where the first is, or would be: of none of what there is room for, too.\nfunc items__[T any](s []T) *T { return unsafe.SliceData(s) }\n\nfunc part__[T any](s []T, off, count uint32) []T {\n\tif uint64(off) > uint64(len(s)) || uint64(count) > uint64(len(s))-uint64(off) {\n\t\toutside__(int(uint64(off)+uint64(count)), len(s))\n\t}\n\treturn s[off : off+count]\n}\n\nfunc pushBack__[T any](v *[]T, item T) struct{} {\n\t*v = append(*v, item)\n\treturn struct{}{}\n}\n\nfunc append__[T any](v *[]T, items []T) struct{} {\n\t*v = append(*v, items...)\n\treturn struct{}{}\n}\n\nfunc popNil__[T any](v *[]T) T {\n\tvar zero T\n\ts := *v\n\tn := len(s)\n\tif n == 0 {\n\t\treturn zero\n\t}\n\tx := s[n-1]\n\ts[n-1] = zero\n\t*v = s[:n-1]\n\treturn x\n}\n\nfunc popMaybe__[T any](v *[]T) maybe__[T] {\n\ts := *v\n\tn := len(s)\n\tif n == 0 {\n\t\treturn maybe__[T]{}\n\t}\n\tvar zero T\n\tx := s[n-1]\n\ts[n-1] = zero\n\t*v = s[:n-1]\n\treturn some__(x)\n}\n\nfunc cut__[T any](v *[]T, count uint32) struct{} {\n\ts := *v\n\tif uint64(count) > uint64(len(s)) {\n\t\toutside__(int(count), len(s))\n\t}\n\tclear(s[count:])\n\t*v = s[:count]\n\treturn struct{}{}\n}\n\nfunc clear__[T any](v *[]T) struct{} {\n\tclear(*v)\n\t*v = nil\n\treturn struct{}{}\n}\n\nfunc hasMap__[K comparable, V any](m *map[K]V, k K) bool {\n\t_, ok := (*m)[k]\n\treturn ok\n}\n\nfunc hasMapBytes__[V any](m *map[string]V, k []byte) bool {\n\t_, ok := (*m)[string(k)]\n\treturn ok\n}\n\nfunc getMapNil__[K comparable, V any](m *map[K]V, k K) V {\n\treturn (*m)[k]\n}\n\nfunc getMapBytesNil__[V any](m *map[string]V, k []byte) V {\n\treturn (*m)[string(k)]\n}\n\nfunc getMapMaybe__[K comparable, V any](m *map[K]V, k K) maybe__[V] {\n\tv, ok := (*m)[k]\n\tif !ok {\n\t\treturn maybe__[V]{}\n\t}\n\treturn some__(v)\n}\n\nfunc getMapBytesMaybe__[V any](m *map[string]V, k []byte) maybe__[V] {\n\tv, ok := (*m)[string(k)]\n\tif !ok {\n\t\treturn maybe__[V]{}\n\t}\n\treturn some__(v)\n}\n\nfunc putMap__[K comparable, V any](m *map[K]V, k K, v V) struct{} {\n\tif *m == nil {\n\t\t*m = make(map[K]V)\n\t}\n\t(*m)[k] = v\n\treturn struct{}{}\n}\n\nfunc removeMap__[K comparable, V any](m *map[K]V, k K) bool {\n\tif *m == nil {\n\t\treturn false\n\t}\n\t_, ok := (*m)[k]\n\tif ok {\n\t\tdelete(*m, k)\n\t}\n\treturn ok\n}\n\nfunc removeMapBytes__[V any](m *map[string]V, k []byte) bool {\n\tif *m == nil {\n\t\treturn false\n\t}\n\t_, ok := (*m)[string(k)]\n\tif ok {\n\t\tdelete(*m, string(k))\n\t}\n\treturn ok\n}\n\nfunc clearMap__[K comparable, V any](m *map[K]V) struct{} {\n\tclear(*m)\n\treturn struct{}{}\n}\n\nfunc added__[T any](v *[]T) *T {\n\tvar zero T\n\t*v = append(*v, zero)\n\treturn &(*v)[len(*v)-1]\n}\n\nfunc copy__[T any](to, of []T) struct{} {\n\tif len(of) > len(to) {\n\t\toutside__(len(of), len(to))\n\t}\n\tcopy(to, of)\n\treturn struct{}{}\n}\n\nfunc resizeVec__[T any](v *[]T, count uint32) struct{} {\n\ts := *v\n\tn := int(count)\n\tif n <= len(s) {\n\t\tclear(s[n:])\n\t\t*v = s[:n]\n\t\treturn struct{}{}\n\t}\n\tif n <= cap(s) {\n\t\told := len(s)\n\t\t*v = s[:n]\n\t\tclear((*v)[old:])\n\t\treturn struct{}{}\n\t}\n\tmore := make([]T, n, max(cap(s)*2, n))\n\tcopy(more, s)\n\t*v = more\n\treturn struct{}{}\n}\n\nfunc swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }\n\nfunc bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }\n\n// ---- what is made, and what ends --------------------------------------------\n\nfunc made__[T any](construct func(x *T)) T {\n\tvar x T\n\tconstruct(&x)\n\treturn x\n}\n\nfunc madeNew__[T any](construct func(x *T)) *T {\n\tx := new(T)\n\tconstruct(x)\n\treturn x\n}\n\nfunc ptr__[T any](x T) *T { return &x }\n\n// A for of one turn, whose steps are those of a block: whatever leaves it, the\n// end is come to.\nfunc ending__(end func()) func(func() bool) {\n\treturn func(steps func() bool) {\n\t\tdefer end()\n\t\tsteps()\n\t}\n}\n\n// ---- WASI preview1 host runtime ---------------------------------------------\n\ntype c__wasi_ciovec struct {\n\tbuf     *uint8\n\tbuf_len uint32\n}\n\ntype c__wasi_iovec struct {\n\tbuf     *uint8\n\tbuf_len uint32\n}\n\ntype c__wasi_prestat struct {\n\ttag      uint8\n\tname_len uint32\n}\n\nvar startTime__ = time.Now()\n\nfunc wasiErrno__(err error) int32 {\n\tif err == nil {\n\t\treturn 0\n\t}\n\tif errors.Is(err, exec.ErrNotFound) {\n\t\treturn 44\n\t}\n\tvar e syscall.Errno\n\tif errors.As(err, &e) {\n\t\tswitch e {\n\t\tcase syscall.EACCES:\n\t\t\treturn 2\n\t\tcase syscall.EAGAIN:\n\t\t\treturn 6\n\t\tcase syscall.EBADF:\n\t\t\treturn 8\n\t\tcase syscall.EEXIST:\n\t\t\treturn 20\n\t\tcase syscall.EFAULT:\n\t\t\treturn 21\n\t\tcase syscall.EINTR:\n\t\t\treturn 27\n\t\tcase syscall.EINVAL:\n\t\t\treturn 28\n\t\tcase syscall.EIO:\n\t\t\treturn 29\n\t\tcase syscall.EISDIR:\n\t\t\treturn 31\n\t\tcase syscall.ENAMETOOLONG:\n\t\t\treturn 37\n\t\tcase syscall.ENOENT:\n\t\t\treturn 44\n\t\tcase syscall.ENOMEM:\n\t\t\treturn 48\n\t\tcase syscall.ENOTDIR:\n\t\t\treturn 54\n\t\tcase syscall.EPERM:\n\t\t\treturn 63\n\t\tcase syscall.ERANGE:\n\t\t\treturn 68\n\t\t}\n\t}\n\treturn 29\n}\n\nfunc c__proc_exit(status int32) { os.Exit(int(status & 0xff)) }\n\nfunc c__fd_read(fd int32, iovs *c__wasi_iovec, iovs_len uint32, nread *uint32) int32 {\n\tif iovs_len == 0 {\n\t\t*nread = 0\n\t\treturn 0\n\t}\n\tvecs := unsafe.Slice(iovs, iovs_len)\n\tfor _, iov := range vecs {\n\t\tif iov.buf_len == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tbuf := unsafe.Slice(iov.buf, iov.buf_len)\n\t\tfor {\n\t\t\tn, err := syscall.Read(int(fd), buf)\n\t\t\tif err == syscall.EINTR {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn wasiErrno__(err)\n\t\t\t}\n\t\t\t*nread = uint32(n)\n\t\t\treturn 0\n\t\t}\n\t}\n\t*nread = 0\n\treturn 0\n}\n\nfunc c__fd_write(fd int32, iovs *c__wasi_ciovec, iovs_len uint32, nwritten *uint32) int32 {\n\tif iovs_len == 0 {\n\t\t*nwritten = 0\n\t\treturn 0\n\t}\n\tvecs := unsafe.Slice(iovs, iovs_len)\n\tfor _, iov := range vecs {\n\t\tif iov.buf_len == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tbuf := unsafe.Slice(iov.buf, iov.buf_len)\n\t\tfor {\n\t\t\tn, err := syscall.Write(int(fd), buf)\n\t\t\tif err == syscall.EINTR {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn wasiErrno__(err)\n\t\t\t}\n\t\t\t*nwritten = uint32(n)\n\t\t\treturn 0\n\t\t}\n\t}\n\t*nwritten = 0\n\treturn 0\n}\n\nfunc c__fd_close(fd int32) int32 {\n\treturn wasiErrno__(syscall.Close(int(fd)))\n}\n\nfunc c__fd_prestat_get(fd int32, buf *c__wasi_prestat) int32 {\n\tif fd == 3 || fd == 4 {\n\t\tbuf.tag = 0\n\t\tbuf.name_len = 1\n\t\treturn 0\n\t}\n\treturn 8\n}\n\nfunc c__fd_prestat_dir_name(fd int32, path *uint8, path_len uint32) int32 {\n\tvar ch byte\n\tswitch fd {\n\tcase 3:\n\t\tch = \'.\'\n\tcase 4:\n\t\tch = \'/\'\n\tdefault:\n\t\treturn 8\n\t}\n\tif path_len > 0 {\n\t\tunsafe.Slice(path, path_len)[0] = ch\n\t}\n\treturn 0\n}\n\nfunc c__path_open(dirfd int32, dirflags uint32, path *uint8, path_len uint32, oflags uint32, rightsBase uint64, rightsInh uint64, fdflags uint32, openedFd *int32) int32 {\n\trel := ""\n\tif path_len > 0 {\n\t\trel = string(unsafe.Slice(path, path_len))\n\t}\n\tvar full string\n\tswitch dirfd {\n\tcase 3:\n\t\tfull = rel\n\tcase 4:\n\t\tif rel == "." || rel == "" {\n\t\t\tfull = "/"\n\t\t} else {\n\t\t\tfull = "/" + rel\n\t\t}\n\tdefault:\n\t\treturn 8\n\t}\n\twantRead := rightsBase&0x2 != 0\n\twantWrite := rightsBase&0x40 != 0\n\tflags := syscall.O_CLOEXEC\n\tswitch {\n\tcase wantRead && wantWrite:\n\t\tflags |= syscall.O_RDWR\n\tcase wantWrite:\n\t\tflags |= syscall.O_WRONLY\n\tdefault:\n\t\tflags |= syscall.O_RDONLY\n\t}\n\tif oflags&1 != 0 {\n\t\tflags |= syscall.O_CREAT\n\t}\n\tif oflags&2 != 0 {\n\t\tflags |= syscall.O_DIRECTORY\n\t}\n\tif oflags&4 != 0 {\n\t\tflags |= syscall.O_EXCL\n\t}\n\tif oflags&8 != 0 {\n\t\tflags |= syscall.O_TRUNC\n\t}\n\tif fdflags&1 != 0 {\n\t\tflags |= syscall.O_APPEND\n\t}\n\tfor {\n\t\tfd, err := syscall.Open(full, flags, 0o666)\n\t\tif err == syscall.EINTR {\n\t\t\tcontinue\n\t\t}\n\t\tif err != nil {\n\t\t\treturn wasiErrno__(err)\n\t\t}\n\t\t*openedFd = int32(fd)\n\t\treturn 0\n\t}\n}\n\nfunc c__clock_time_get(id uint32, precision uint64, out *uint64) int32 {\n\tif id == 0 {\n\t\t*out = uint64(time.Now().UnixNano())\n\t} else {\n\t\t*out = uint64(time.Since(startTime__).Nanoseconds())\n\t}\n\treturn 0\n}\n\n// ---- host OS intrinsics -----------------------------------------------------\n\nfunc procRun__(argv []string, stdin []byte, out *string, errOut *string) int32 {\n\tif len(argv) == 0 {\n\t\treturn -28\n\t}\n\tcmd := exec.Command(argv[0], argv[1:]...)\n\tif len(stdin) > 0 {\n\t\tcmd.Stdin = bytes.NewReader(stdin)\n\t}\n\tvar so, se bytes.Buffer\n\tcmd.Stdout = &so\n\tcmd.Stderr = &se\n\terr := cmd.Run()\n\t*out = so.String()\n\t*errOut = se.String()\n\tif err == nil {\n\t\treturn 0\n\t}\n\tvar ee *exec.ExitError\n\tif errors.As(err, &ee) {\n\t\tcode := ee.ExitCode()\n\t\tif code < 0 {\n\t\t\treturn 128\n\t\t}\n\t\treturn int32(code)\n\t}\n\treturn -wasiErrno__(err)\n}\n\nfunc fsAbs__(path string, out *string) int32 {\n\tabs, err := filepath.Abs(path)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tif resolved, err := filepath.EvalSymlinks(abs); err == nil {\n\t\tabs = resolved\n\t}\n\t*out = abs\n\treturn 0\n}\n\nfunc fsIsDir__(path string) bool {\n\tinfo, err := os.Stat(path)\n\treturn err == nil && info.IsDir()\n}\n\nfunc fsMkdirAll__(path string) int32 {\n\tif path == "" {\n\t\treturn 0\n\t}\n\treturn wasiErrno__(os.MkdirAll(path, 0o777))\n}\n\nfunc fsTempDir__(prefix string, out *string) int32 {\n\tdir, err := os.MkdirTemp("", prefix)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tif resolved, err := filepath.EvalSymlinks(dir); err == nil {\n\t\tdir = resolved\n\t}\n\t*out = dir\n\treturn 0\n}\n\nfunc fsRemoveAll__(path string) int32 {\n\treturn wasiErrno__(os.RemoveAll(path))\n}\n\n// ---- the program ------------------------------------------------------------\n\n// A program is a compiler, mostly, which is done before it has filled the memory:\n// the collector may come later than Go has it, unless GOGC says when.\nfunc run__(main func(args []string) int32) {\n\tif os.Getenv("GOGC") == "" {\n\t\tdebug.SetGCPercent(400)\n\t}\n\tc__proc_exit(main(os.Args))\n}\n'
+G.GO_RUNTIME = b'//go:build go1.23\n\n// What a program of Shiton stands on, as Go: it is the first part of each file\n// bin/shiton/go.sk writes. What ends in __ or has c__ before it is ours: no name\n// of a program is so.\n//\n// A *T is a pointer of Go\'s, nil where a ?*T is none; what else may be none is\n// a maybe__. A []T is a slice, and so is a Vec, whose room is all its own. An\n// error is a panic, for the first who has an else.\npackage main\n\nimport (\n\t"bytes"\n\t"errors"\n\t"fmt"\n\t"os"\n\t"os/exec"\n\t"path/filepath"\n\t"runtime/debug"\n\t"syscall"\n\t"time"\n\t"unsafe"\n)\n\ntype signed__ interface {\n\t~int8 | ~int16 | ~int32 | ~int64\n}\n\ntype unsigned__ interface {\n\t~uint8 | ~uint16 | ~uint32 | ~uint64\n}\n\ntype int__ interface{ signed__ | unsigned__ }\n\ntype maybe__[T any] struct {\n\tv  T\n\tok bool\n}\n\nfunc some__[T any](x T) maybe__[T] { return maybe__[T]{x, true} }\n\n// ---- the end of a program ---------------------------------------------------\n\n// Of what the language does not let be, as a wasm has it: status 134 is an\n// abort\'s.\nfunc stop__(text string) {\n\tos.Stderr.WriteString("sk: " + text + "\\n")\n\tos.Exit(134)\n}\n\nfunc over__() { stop__("a number does not fit") }\n\nfunc outside__(at, count int) { stop__(fmt.Sprintf("%d of %d", at, count)) }\n\n// ---- numbers ----------------------------------------------------------------\n\nfunc add__[T signed__](a, b T) T {\n\tc := a + b\n\tif (c < a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc addU__[T unsigned__](a, b T) T {\n\tc := a + b\n\tif c < a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc sub__[T signed__](a, b T) T {\n\tc := a - b\n\tif (c > a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc subU__[T unsigned__](a, b T) T {\n\tif b > a {\n\t\tover__()\n\t}\n\treturn a - b\n}\n\nfunc mul__[T signed__](a, b T) T {\n\tc := a * b\n\tif b != 0 && (c/b != a || b == -1 && a < 0 && c < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc mulU__[T unsigned__](a, b T) T {\n\tc := a * b\n\tif b != 0 && c/b != a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc quotient__[T signed__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\tif b == -1 && a < 0 && -a < 0 {\n\t\tover__()\n\t}\n\treturn a / b\n}\n\nfunc quotientU__[T unsigned__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\treturn a / b\n}\n\nfunc rest__[T signed__](a, b T) T { return a - quotient__(a, b)*b }\n\nfunc restU__[T unsigned__](a, b T) T { return a - quotientU__(a, b)*b }\n\nfunc by__[T int__](x T, width uint64) uint64 {\n\tif x < 0 || uint64(x) >= width {\n\t\tstop__("a shift by more than there is")\n\t}\n\treturn uint64(x)\n}\n\nfunc to__[T, S int__](x S) T {\n\ty := T(x)\n\tif S(y) != x || (y < 0) != (x < 0) {\n\t\tover__()\n\t}\n\treturn y\n}\n\nfunc bit__[T int__](x bool) T {\n\tif x {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc and__(a, b bool) bool { return a && b }\nfunc or__(a, b bool) bool  { return a || b }\n\n// ---- places -----------------------------------------------------------------\n\nfunc in__(at, count uint32) uint32 {\n\tif at >= count {\n\t\toutside__(int(at), int(count))\n\t}\n\treturn at\n}\n\nfunc at__[T any](s []T, at uint32) *T {\n\tif uint64(at) >= uint64(len(s)) {\n\t\toutside__(int(at), len(s))\n\t}\n\treturn &s[at]\n}\n\n// Where the first is, or would be: of none of what there is room for, too.\nfunc items__[T any](s []T) *T { return unsafe.SliceData(s) }\n\nfunc part__[T any](s []T, off, count uint32) []T {\n\tif uint64(off) > uint64(len(s)) || uint64(count) > uint64(len(s))-uint64(off) {\n\t\toutside__(int(uint64(off)+uint64(count)), len(s))\n\t}\n\treturn s[off : off+count]\n}\n\nfunc pushBack__[T any](v *[]T, item T) struct{} {\n\t*v = append(*v, item)\n\treturn struct{}{}\n}\n\nfunc append__[T any](v *[]T, items []T) struct{} {\n\t*v = append(*v, items...)\n\treturn struct{}{}\n}\n\nfunc popNil__[T any](v *[]T) T {\n\tvar zero T\n\ts := *v\n\tn := len(s)\n\tif n == 0 {\n\t\treturn zero\n\t}\n\tx := s[n-1]\n\ts[n-1] = zero\n\t*v = s[:n-1]\n\treturn x\n}\n\nfunc popMaybe__[T any](v *[]T) maybe__[T] {\n\ts := *v\n\tn := len(s)\n\tif n == 0 {\n\t\treturn maybe__[T]{}\n\t}\n\tvar zero T\n\tx := s[n-1]\n\ts[n-1] = zero\n\t*v = s[:n-1]\n\treturn some__(x)\n}\n\nfunc cut__[T any](v *[]T, count uint32) struct{} {\n\ts := *v\n\tif uint64(count) > uint64(len(s)) {\n\t\toutside__(int(count), len(s))\n\t}\n\tclear(s[count:])\n\t*v = s[:count]\n\treturn struct{}{}\n}\n\nfunc clear__[T any](v *[]T) struct{} {\n\tclear(*v)\n\t*v = nil\n\treturn struct{}{}\n}\n\nfunc hasMap__[K comparable, V any](m *map[K]V, k K) bool {\n\t_, ok := (*m)[k]\n\treturn ok\n}\n\nfunc hasMapBytes__[V any](m *map[string]V, k []byte) bool {\n\t_, ok := (*m)[string(k)]\n\treturn ok\n}\n\nfunc getMapNil__[K comparable, V any](m *map[K]V, k K) V {\n\treturn (*m)[k]\n}\n\nfunc getMapBytesNil__[V any](m *map[string]V, k []byte) V {\n\treturn (*m)[string(k)]\n}\n\nfunc getMapMaybe__[K comparable, V any](m *map[K]V, k K) maybe__[V] {\n\tv, ok := (*m)[k]\n\tif !ok {\n\t\treturn maybe__[V]{}\n\t}\n\treturn some__(v)\n}\n\nfunc getMapBytesMaybe__[V any](m *map[string]V, k []byte) maybe__[V] {\n\tv, ok := (*m)[string(k)]\n\tif !ok {\n\t\treturn maybe__[V]{}\n\t}\n\treturn some__(v)\n}\n\nfunc putMap__[K comparable, V any](m *map[K]V, k K, v V) struct{} {\n\tif *m == nil {\n\t\t*m = make(map[K]V)\n\t}\n\t(*m)[k] = v\n\treturn struct{}{}\n}\n\nfunc removeMap__[K comparable, V any](m *map[K]V, k K) bool {\n\tif *m == nil {\n\t\treturn false\n\t}\n\t_, ok := (*m)[k]\n\tif ok {\n\t\tdelete(*m, k)\n\t}\n\treturn ok\n}\n\nfunc removeMapBytes__[V any](m *map[string]V, k []byte) bool {\n\tif *m == nil {\n\t\treturn false\n\t}\n\t_, ok := (*m)[string(k)]\n\tif ok {\n\t\tdelete(*m, string(k))\n\t}\n\treturn ok\n}\n\nfunc clearMap__[K comparable, V any](m *map[K]V) struct{} {\n\tclear(*m)\n\treturn struct{}{}\n}\n\nfunc added__[T any](v *[]T) *T {\n\tvar zero T\n\t*v = append(*v, zero)\n\treturn &(*v)[len(*v)-1]\n}\n\nfunc copy__[T any](to, of []T) struct{} {\n\tif len(of) > len(to) {\n\t\toutside__(len(of), len(to))\n\t}\n\tcopy(to, of)\n\treturn struct{}{}\n}\n\nfunc resizeVec__[T any](v *[]T, count uint32) struct{} {\n\ts := *v\n\tn := int(count)\n\tif n <= len(s) {\n\t\tclear(s[n:])\n\t\t*v = s[:n]\n\t\treturn struct{}{}\n\t}\n\tif n <= cap(s) {\n\t\told := len(s)\n\t\t*v = s[:n]\n\t\tclear((*v)[old:])\n\t\treturn struct{}{}\n\t}\n\tmore := make([]T, n, max(cap(s)*2, n))\n\tcopy(more, s)\n\t*v = more\n\treturn struct{}{}\n}\n\nfunc swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }\n\nfunc bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }\n\n// ---- what is made, and what ends --------------------------------------------\n\nfunc made__[T any](construct func(x *T)) T {\n\tvar x T\n\tconstruct(&x)\n\treturn x\n}\n\nfunc madeNew__[T any](construct func(x *T)) *T {\n\tx := new(T)\n\tconstruct(x)\n\treturn x\n}\n\nfunc ptr__[T any](x T) *T { return &x }\n\n// A for of one turn, whose steps are those of a block: whatever leaves it, the\n// end is come to.\nfunc ending__(end func()) func(func() bool) {\n\treturn func(steps func() bool) {\n\t\tdefer end()\n\t\tsteps()\n\t}\n}\n\n// ---- WASI preview1 host runtime ---------------------------------------------\n\ntype c__wasi_ciovec struct {\n\tbuf     *uint8\n\tbuf_len uint32\n}\n\ntype c__wasi_iovec struct {\n\tbuf     *uint8\n\tbuf_len uint32\n}\n\ntype c__wasi_prestat struct {\n\ttag      uint8\n\tname_len uint32\n}\n\nvar startTime__ = time.Now()\n\nfunc wasiErrno__(err error) int32 {\n\tif err == nil {\n\t\treturn 0\n\t}\n\tif errors.Is(err, exec.ErrNotFound) {\n\t\treturn 44\n\t}\n\tvar e syscall.Errno\n\tif errors.As(err, &e) {\n\t\tswitch e {\n\t\tcase syscall.EACCES:\n\t\t\treturn 2\n\t\tcase syscall.EAGAIN:\n\t\t\treturn 6\n\t\tcase syscall.EBADF:\n\t\t\treturn 8\n\t\tcase syscall.EEXIST:\n\t\t\treturn 20\n\t\tcase syscall.EFAULT:\n\t\t\treturn 21\n\t\tcase syscall.EINTR:\n\t\t\treturn 27\n\t\tcase syscall.EINVAL:\n\t\t\treturn 28\n\t\tcase syscall.EIO:\n\t\t\treturn 29\n\t\tcase syscall.EISDIR:\n\t\t\treturn 31\n\t\tcase syscall.ENAMETOOLONG:\n\t\t\treturn 37\n\t\tcase syscall.ENOENT:\n\t\t\treturn 44\n\t\tcase syscall.ENOMEM:\n\t\t\treturn 48\n\t\tcase syscall.ENOTDIR:\n\t\t\treturn 54\n\t\tcase syscall.EPERM:\n\t\t\treturn 63\n\t\tcase syscall.ERANGE:\n\t\t\treturn 68\n\t\t}\n\t}\n\treturn 29\n}\n\nfunc c__proc_exit(status int32) { os.Exit(int(status & 0xff)) }\n\nfunc c__fd_read(fd int32, iovs *c__wasi_iovec, iovs_len uint32, nread *uint32) int32 {\n\tif iovs_len == 0 {\n\t\t*nread = 0\n\t\treturn 0\n\t}\n\tvecs := unsafe.Slice(iovs, iovs_len)\n\tfor _, iov := range vecs {\n\t\tif iov.buf_len == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tbuf := unsafe.Slice(iov.buf, iov.buf_len)\n\t\tfor {\n\t\t\tn, err := syscall.Read(int(fd), buf)\n\t\t\tif err == syscall.EINTR {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn wasiErrno__(err)\n\t\t\t}\n\t\t\t*nread = uint32(n)\n\t\t\treturn 0\n\t\t}\n\t}\n\t*nread = 0\n\treturn 0\n}\n\nfunc c__fd_write(fd int32, iovs *c__wasi_ciovec, iovs_len uint32, nwritten *uint32) int32 {\n\tif iovs_len == 0 {\n\t\t*nwritten = 0\n\t\treturn 0\n\t}\n\tvecs := unsafe.Slice(iovs, iovs_len)\n\tfor _, iov := range vecs {\n\t\tif iov.buf_len == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tbuf := unsafe.Slice(iov.buf, iov.buf_len)\n\t\tfor {\n\t\t\tn, err := syscall.Write(int(fd), buf)\n\t\t\tif err == syscall.EINTR {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn wasiErrno__(err)\n\t\t\t}\n\t\t\t*nwritten = uint32(n)\n\t\t\treturn 0\n\t\t}\n\t}\n\t*nwritten = 0\n\treturn 0\n}\n\nfunc c__fd_close(fd int32) int32 {\n\treturn wasiErrno__(syscall.Close(int(fd)))\n}\n\nfunc c__fd_prestat_get(fd int32, buf *c__wasi_prestat) int32 {\n\tif fd == 3 || fd == 4 {\n\t\tbuf.tag = 0\n\t\tbuf.name_len = 1\n\t\treturn 0\n\t}\n\treturn 8\n}\n\nfunc c__fd_prestat_dir_name(fd int32, path *uint8, path_len uint32) int32 {\n\tvar ch byte\n\tswitch fd {\n\tcase 3:\n\t\tch = \'.\'\n\tcase 4:\n\t\tch = \'/\'\n\tdefault:\n\t\treturn 8\n\t}\n\tif path_len > 0 {\n\t\tunsafe.Slice(path, path_len)[0] = ch\n\t}\n\treturn 0\n}\n\nfunc c__path_open(dirfd int32, dirflags uint32, path *uint8, path_len uint32, oflags uint32, rightsBase uint64, rightsInh uint64, fdflags uint32, openedFd *int32) int32 {\n\trel := ""\n\tif path_len > 0 {\n\t\trel = string(unsafe.Slice(path, path_len))\n\t}\n\tvar full string\n\tswitch dirfd {\n\tcase 3:\n\t\tfull = rel\n\tcase 4:\n\t\tif rel == "." || rel == "" {\n\t\t\tfull = "/"\n\t\t} else {\n\t\t\tfull = "/" + rel\n\t\t}\n\tdefault:\n\t\treturn 8\n\t}\n\twantRead := rightsBase&0x2 != 0\n\twantWrite := rightsBase&0x40 != 0\n\tflags := syscall.O_CLOEXEC\n\tswitch {\n\tcase wantRead && wantWrite:\n\t\tflags |= syscall.O_RDWR\n\tcase wantWrite:\n\t\tflags |= syscall.O_WRONLY\n\tdefault:\n\t\tflags |= syscall.O_RDONLY\n\t}\n\tif oflags&1 != 0 {\n\t\tflags |= syscall.O_CREAT\n\t}\n\tif oflags&2 != 0 {\n\t\tflags |= syscall.O_DIRECTORY\n\t}\n\tif oflags&4 != 0 {\n\t\tflags |= syscall.O_EXCL\n\t}\n\tif oflags&8 != 0 {\n\t\tflags |= syscall.O_TRUNC\n\t}\n\tif fdflags&1 != 0 {\n\t\tflags |= syscall.O_APPEND\n\t}\n\tfor {\n\t\tfd, err := syscall.Open(full, flags, 0o666)\n\t\tif err == syscall.EINTR {\n\t\t\tcontinue\n\t\t}\n\t\tif err != nil {\n\t\t\treturn wasiErrno__(err)\n\t\t}\n\t\t*openedFd = int32(fd)\n\t\treturn 0\n\t}\n}\n\nfunc c__clock_time_get(id uint32, precision uint64, out *uint64) int32 {\n\tif id == 0 {\n\t\t*out = uint64(time.Now().UnixNano())\n\t} else {\n\t\t*out = uint64(time.Since(startTime__).Nanoseconds())\n\t}\n\treturn 0\n}\n\n// ---- host OS intrinsics -----------------------------------------------------\n\nfunc procRun__(argv []string, stdin []byte, out *string, errOut *string) int32 {\n\tif len(argv) == 0 {\n\t\treturn -28\n\t}\n\tcmd := exec.Command(argv[0], argv[1:]...)\n\tif len(stdin) > 0 {\n\t\tcmd.Stdin = bytes.NewReader(stdin)\n\t}\n\tvar so, se bytes.Buffer\n\tcmd.Stdout = &so\n\tcmd.Stderr = &se\n\terr := cmd.Run()\n\t*out = so.String()\n\t*errOut = se.String()\n\tif err == nil {\n\t\treturn 0\n\t}\n\tvar ee *exec.ExitError\n\tif errors.As(err, &ee) {\n\t\tcode := ee.ExitCode()\n\t\tif code < 0 {\n\t\t\treturn 128\n\t\t}\n\t\treturn int32(code)\n\t}\n\treturn -wasiErrno__(err)\n}\n\nfunc fsAbs__(path string, out *string) int32 {\n\tabs, err := filepath.Abs(path)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tif resolved, err := filepath.EvalSymlinks(abs); err == nil {\n\t\tabs = resolved\n\t}\n\t*out = abs\n\treturn 0\n}\n\nfunc fsIsDir__(path string) bool {\n\tinfo, err := os.Stat(path)\n\treturn err == nil && info.IsDir()\n}\n\nfunc fsMkdirAll__(path string) int32 {\n\tif path == "" {\n\t\treturn 0\n\t}\n\treturn wasiErrno__(os.MkdirAll(path, 0o777))\n}\n\nfunc fsTempDir__(prefix string, out *string) int32 {\n\tdir, err := os.MkdirTemp("", prefix)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tif resolved, err := filepath.EvalSymlinks(dir); err == nil {\n\t\tdir = resolved\n\t}\n\t*out = dir\n\treturn 0\n}\n\nfunc fsRemoveAll__(path string) int32 {\n\treturn wasiErrno__(os.RemoveAll(path))\n}\n\nfunc fsExists__(path string) bool {\n\t_, err := os.Stat(path)\n\treturn err == nil\n}\n\nfunc fsReadDir__(path string, out *[]string) int32 {\n\tentries, err := os.ReadDir(path)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tnames := make([]string, len(entries))\n\tfor i, e := range entries {\n\t\tnames[i] = e.Name()\n\t}\n\t*out = names\n\treturn 0\n}\n\nfunc osGetEnv__(name string, out *string) bool {\n\tv, ok := os.LookupEnv(name)\n\tif ok {\n\t\t*out = v\n\t}\n\treturn ok\n}\n\n// ---- the program ------------------------------------------------------------\n\n// A program is a compiler, mostly, which is done before it has filled the memory:\n// the collector may come later than Go has it, unless GOGC says when.\nfunc run__(main func(args []string) int32) {\n\tif os.Getenv("GOGC") == "" {\n\t\tdebug.SetGCPercent(400)\n\t}\n\tc__proc_exit(main(os.Args))\n}\n'
 G.PY_WORDS = [b'ArithmeticError AssertionError AttributeError BaseException', b'BaseExceptionGroup BlockingIOError BrokenPipeError BufferError', b'BytesWarning ChildProcessError ConnectionAbortedError', b'ConnectionError ConnectionRefusedError ConnectionResetError', b'DeprecationWarning EOFError Ellipsis EncodingWarning', b'EnvironmentError Exception ExceptionGroup False FileExistsError', b'FileNotFoundError FloatingPointError FutureWarning GeneratorExit', b'IOError ImportError ImportWarning IndentationError IndexError', b'InterruptedError IsADirectoryError KeyError KeyboardInterrupt', b'LookupError MemoryError ModuleNotFoundError NameError None', b'NotADirectoryError NotImplemented NotImplementedError OSError', b'OverflowError PendingDeprecationWarning PermissionError', b'ProcessLookupError PythonFinalizationError RecursionError', b'ReferenceError ResourceWarning RuntimeError RuntimeWarning', b'StopAsyncIteration StopIteration SyntaxError SyntaxWarning', b'SystemError SystemExit TabError TimeoutError True TypeError', b'UnboundLocalError UnicodeDecodeError UnicodeEncodeError', b'UnicodeError UnicodeTranslateError UnicodeWarning UserWarning', b'ValueError Warning ZeroDivisionError _ _IncompleteInputError', b'__build_class__ __debug__ __doc__ __import__ __loader__ __name__', b'__package__ __spec__ abs aiter all and anext any as ascii assert', b'async await bin bool break breakpoint bytearray bytes callable', b'case chr class classmethod compile complex continue copyright', b'credits def del delattr dict dir divmod elif else enumerate errno eval', b'except exec exit filter finally float for format from frozenset', b'getattr global globals hasattr hash help hex id if import in input', b'int is isinstance issubclass iter lambda len license list locals', b'map match max memoryview min next nonlocal not object oct open or', b'ord os pass pow print property quit raise range repr return', b'reversed round set setattr slice sorted staticmethod str sum super', b'sys threading time try tuple type vars while with yield zip', b'dataclass Err G Struct_ Union_ Box_ Field_ Item_ Iter_ run_', b'signed_ quot_ rem_ copy_ set_ swap_ swap_box_', b'filled_ len_vec_ vec_all_ buf_all_ bytes_vec_ part_vec_ part_buf_', b'part_bytes_ push_vec_ push_buf_ extend_vec_ extend_buf_ pop_vec_', b'pop_double_ cut_vec_ clear_vec_ resize_buf_ resize_vec_ added_', b'added_box_ added_buf_ only_ only_box_ vec_iter_ has_map_ get_map_', b'get_double_ find_map_ put_map_ remove_map_ clear_map_ map_items_', b'map_iter_ get_bytes_ put_bytes_ wasi_errno_ as_type_']
-G.PY_RUNTIME = b'# Runtime for Shiton compiled to Python (bin/shiton/python.sk), aimed at\n# readable, idiomatic bootstrap code.\nfrom dataclasses import dataclass, field as _field, fields as _fields\nimport datetime\nimport errno\nimport json\nimport math\nimport os\nimport shutil\nimport subprocess\nimport sys\nimport tempfile\nimport threading\nimport time\nimport tomllib\n\n\nclass Err(Exception):\n    def __init__(self, why):\n        self.why = why\n\n\ndef ended_(status):\n    sys.stdout.flush()\n    sys.stderr.flush()\n    os._exit(status)\n\n\ndef signed_(x, bits):\n    x &= (1 << bits) - 1\n    return x - (1 << bits) if x >> (bits - 1) else x\n\n\ndef quot_(a, b):\n    return a // b if (a < 0) == (b < 0) else -(-a // b)\n\n\ndef rem_(a, b):\n    return a - quot_(a, b) * b\n\n\nclass Box_:\n    __slots__ = ("v",)\n\n    def __init__(self, v):\n        self.v = v\n\n\nclass Field_:\n    __slots__ = ("of", "name")\n\n    def __init__(self, of, name):\n        self.of, self.name = of, name\n\n    @property\n    def v(self):\n        return getattr(self.of, self.name)\n\n    @v.setter\n    def v(self, value):\n        setattr(self.of, self.name, value)\n\n    def __eq__(self, other):\n        return isinstance(other, Field_) and self.of is other.of and self.name == other.name\n\n\nclass Item_:\n    __slots__ = ("of", "at")\n\n    def __init__(self, of, at):\n        self.of, self.at = of, at\n\n    @property\n    def v(self):\n        return self.of[self.at]\n\n    @v.setter\n    def v(self, value):\n        self.of[self.at] = value\n\n    def __eq__(self, other):\n        return isinstance(other, Item_) and self.of is other.of and self.at == other.at\n\n    def __getitem__(self, s):\n        if isinstance(s, slice):\n            stop = None if s.stop is None else self.at + s.stop\n            return self.of[self.at + (s.start or 0):stop:s.step]\n        return self.of[self.at + s]\n\n\nclass Struct_:\n    _vals = {}\n    _names = None\n\n    def __init_subclass__(cls):\n        super().__init_subclass__()\n        cls._names = None\n\n    @classmethod\n    def _field_names(cls):\n        if cls._names is None:\n            cls._names = tuple(f.name for f in _fields(cls))\n        return cls._names\n\n    def copy(self):\n        out = self.__class__.__new__(self.__class__)\n        vals = self._vals\n        for name in self._field_names():\n            v = getattr(self, name)\n            setattr(out, name, copy_(v, vals[name]) if name in vals else v)\n        return out\n\n    def set(self, other):\n        vals = self._vals\n        for name in self._field_names():\n            v = getattr(other, name)\n            if name in vals:\n                cur = getattr(self, name)\n                if cur is None or v is None or isinstance(cur, tuple) or isinstance(v, tuple):\n                    setattr(self, name, copy_(v, vals[name]))\n                else:\n                    set_(cur, v, vals[name])\n            else:\n                setattr(self, name, v)\n\n    def swap(self, other):\n        if self is other:\n            return\n        vals = self._vals\n        for name in self._field_names():\n            a, b = getattr(self, name), getattr(other, name)\n            if name in vals and not (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):\n                swap_(a, b, vals[name])\n            else:\n                setattr(self, name, b)\n                setattr(other, name, a)\n\n\n_UNSET = object()\n\n\nclass Union_:\n    __slots__ = ("tag", "val")\n    _tag0 = ""\n    _val0 = staticmethod(lambda: None)\n    _vals = {}\n\n    def __init__(self, tag=None, val=_UNSET):\n        if tag is None:\n            self.tag = self._tag0\n            self.val = self._val0()\n        else:\n            self.tag = tag\n            self.val = self._val0() if val is _UNSET else val\n\n    def get(self, tag):\n        if self.tag != tag:\n            return None\n        if tag in self._vals:\n            return copy_(self.val, self._vals[tag])\n        return self.val\n\n    def at(self, tag):\n        return self.val if self.tag == tag else None\n\n    def field(self, tag):\n        return Field_(self, "val") if self.tag == tag else None\n\n    def copy(self):\n        v = copy_(self.val, self._vals[self.tag]) if self.tag in self._vals else self.val\n        return self.__class__(self.tag, v)\n\n    def set(self, other):\n        self.tag = other.tag\n        self.val = copy_(other.val, self._vals[other.tag]) if other.tag in self._vals else other.val\n\n    def swap(self, other):\n        self.tag, other.tag = other.tag, self.tag\n        self.val, other.val = other.val, self.val\n\n\ndef copy_(x, deep=0):\n    if deep:\n        return [copy_(e, deep - 1) for e in x]\n    if isinstance(x, (Struct_, Union_, bytearray, list)):\n        return x.copy()\n    if isinstance(x, tuple):\n        return tuple(copy_(e) for e in x)\n    return x\n\n\ndef set_(to, src, deep=0):\n    if deep:\n        for i, b in enumerate(src):\n            a = to[i]\n            if deep == 1 and (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):\n                to[i] = copy_(b)\n            else:\n                set_(a, b, deep - 1)\n    elif isinstance(to, (Struct_, Union_)):\n        to.set(src)\n    else:\n        to[:] = src\n\n\ndef swap_(a, b, deep=0):\n    if a is b:\n        return\n    if deep:\n        for i in range(len(a)):\n            x, y = a[i], b[i]\n            if deep == 1 and (x is None or y is None or isinstance(x, tuple) or isinstance(y, tuple)):\n                a[i], b[i] = y, x\n            else:\n                swap_(x, y, deep - 1)\n    elif isinstance(a, (Struct_, Union_)):\n        a.swap(b)\n    else:\n        a[:], b[:] = b[:], a[:]\n\n\ndef swap_box_(a, b):\n    a.v, b.v = b.v, a.v\n\n\ndef filled_(of, *parts):\n    for at, x in parts:\n        of[at] = x\n    return of\n\n\ndef len_vec_(b):\n    v = b.v\n    return 0 if v is None else len(v)\n\n\ndef vec_all_(b):\n    v = b.v\n    return [] if v is None else v\n\n\ndef buf_all_(b):\n    v = b.v\n    return bytearray() if v is None else v\n\n\ndef bytes_vec_(b):\n    v = b.v\n    return b"" if v is None else bytes(v)\n\n\ndef part_vec_(b, off, count):\n    v = b.v\n    return [] if v is None else v[off:off + count]\n\n\ndef part_buf_(b, off, count):\n    v = b.v\n    return bytearray() if v is None else v[off:off + count]\n\n\ndef part_bytes_(b, off, count):\n    v = b.v\n    return b"" if v is None else bytes(v[off:off + count])\n\n\ndef push_vec_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.append(x)\n\n\ndef push_buf_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = bytearray()\n    v.append(x)\n\n\ndef extend_vec_(b, items):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.extend(items)\n\n\ndef extend_buf_(b, items):\n    v = b.v\n    if v is None:\n        v = b.v = bytearray()\n    v.extend(items)\n\n\ndef pop_vec_(b):\n    v = b.v\n    return v.pop() if v else None\n\n\ndef pop_double_(b):\n    v = b.v\n    return (v.pop(),) if v else None\n\n\ndef cut_vec_(b, n):\n    v = b.v\n    if v is not None:\n        del v[n:]\n\n\ndef clear_vec_(b):\n    v = b.v\n    if v is not None:\n        v.clear()\n\n\ndef resize_buf_(b, n):\n    v = b.v\n    if v is None:\n        if not n:\n            return\n        v = b.v = bytearray()\n    if n < len(v):\n        del v[n:]\n    elif n > len(v):\n        v.extend(bytes(n - len(v)))\n\n\ndef resize_vec_(b, n, make):\n    v = b.v\n    if v is None:\n        if not n:\n            return\n        v = b.v = []\n    if n < len(v):\n        del v[n:]\n    elif n > len(v):\n        v.extend(make() for _ in range(n - len(v)))\n\n\ndef added_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.append(x)\n    return v[-1]\n\n\ndef added_box_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.append(x)\n    return Item_(v, len(v) - 1)\n\n\ndef added_buf_(b):\n    v = b.v\n    if v is None:\n        v = b.v = bytearray()\n    v.append(0)\n    return Item_(v, len(v) - 1)\n\n\ndef only_(b, pred):\n    v = b.v\n    if v is not None:\n        v[:] = [x for x in v if pred(x)]\n\n\ndef only_box_(b, pred):\n    v = b.v\n    if v is not None:\n        v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]\n\n\ndef vec_iter_(b):\n    v = b.v\n    return iter(() if v is None else v)\n\n\ndef has_map_(b, k):\n    d = b.v\n    return d is not None and k in d\n\n\ndef get_map_(b, k):\n    d = b.v\n    return None if d is None else d.get(k)\n\n\ndef get_double_(b, k):\n    d = b.v\n    return (d[k],) if d is not None and k in d else None\n\n\ndef find_map_(b, k):\n    d = b.v\n    return Item_(d, k) if d is not None and k in d else None\n\n\ndef put_map_(b, k, val):\n    d = b.v\n    if d is None:\n        d = b.v = {}\n    d[k] = val\n\n\ndef remove_map_(b, k):\n    d = b.v\n    if d is not None and k in d:\n        del d[k]\n        return True\n    return False\n\n\ndef clear_map_(b):\n    d = b.v\n    if d is not None:\n        d.clear()\n\n\ndef map_items_(b):\n    d = b.v\n    return [] if d is None else list(d.items())\n\n\ndef map_iter_(b):\n    d = b.v\n    return iter(() if d is None else list(d.items()))\n\n\nclass Iter_:\n    __slots__ = ("make", "args")\n\n    def __init__(self, make, *args):\n        self.make, self.args = make, args\n\n    def __iter__(self):\n        return self.make(*self.args)\n\n    def __call__(self, put):\n        for x in self:\n            if put(x):\n                return\n\n\n@dataclass(eq=False)\nclass c__wasi_ciovec(Struct_):\n    buf: object = None\n    buf_len: object = 0\n\n\n@dataclass(eq=False)\nclass c__wasi_iovec(Struct_):\n    buf: object = None\n    buf_len: object = 0\n\n\n@dataclass(eq=False)\nclass c__wasi_prestat(Struct_):\n    tag: object = 0\n    name_len: object = 0\n\n\n_WASI_ERRNO = {\n    errno.EACCES: 2,\n    errno.EAGAIN: 6,\n    errno.EBADF: 8,\n    errno.EEXIST: 20,\n    errno.EFAULT: 21,\n    errno.EINTR: 27,\n    errno.EINVAL: 28,\n    errno.EIO: 29,\n    errno.EISDIR: 31,\n    errno.ENAMETOOLONG: 37,\n    errno.ENOENT: 44,\n    errno.ENOMEM: 48,\n    errno.ENOTDIR: 54,\n    errno.EPERM: 63,\n    errno.ERANGE: 68,\n}\n\n\ndef wasi_errno_(code):\n    return _WASI_ERRNO.get(code, 29)\n\n\ndef get_bytes_(of, count):\n    if not count:\n        return b""\n    return bytes(of.of[of.at:of.at + count] if isinstance(of, Item_) else of[:count])\n\n\ndef put_bytes_(to, data):\n    if not data:\n        return\n    if isinstance(to, Item_):\n        to.of[to.at:to.at + len(data)] = data\n    else:\n        to[:len(data)] = data\n\n\ndef c__proc_exit(status):\n    ended_(status & 0xff)\n\n\ndef c__fd_read(fd, iovs, iovs_len, nread):\n    if not iovs_len:\n        nread.v = 0\n        return 0\n    vecs = [iovs[i] for i in range(iovs_len)] if isinstance(iovs, (list, Item_)) else [iovs]\n    for iov in vecs:\n        if not iov.buf_len:\n            continue\n        try:\n            got = os.read(fd, iov.buf_len)\n        except OSError as error:\n            return wasi_errno_(error.errno)\n        put_bytes_(iov.buf, got)\n        nread.v = len(got)\n        return 0\n    nread.v = 0\n    return 0\n\n\ndef c__fd_write(fd, iovs, iovs_len, nwritten):\n    if not iovs_len:\n        nwritten.v = 0\n        return 0\n    vecs = [iovs[i] for i in range(iovs_len)] if isinstance(iovs, (list, Item_)) else [iovs]\n    for iov in vecs:\n        if not iov.buf_len:\n            continue\n        try:\n            n = os.write(fd, get_bytes_(iov.buf, iov.buf_len))\n        except OSError as error:\n            return wasi_errno_(error.errno)\n        nwritten.v = n\n        return 0\n    nwritten.v = 0\n    return 0\n\n\ndef c__fd_close(fd):\n    try:\n        os.close(fd)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef c__fd_prestat_get(fd, buf):\n    if fd in (3, 4):\n        buf.tag = 0\n        buf.name_len = 1\n        return 0\n    return 8\n\n\ndef c__fd_prestat_dir_name(fd, path, path_len):\n    if fd == 3:\n        put_bytes_(path, b"."[:path_len])\n        return 0\n    if fd == 4:\n        put_bytes_(path, b"/"[:path_len])\n        return 0\n    return 8\n\n\ndef c__path_open(dirfd, dirflags, path, path_len, oflags, rights_base, rights_inh, fdflags, opened_fd):\n    rel = get_bytes_(path, path_len)\n    if dirfd == 3:\n        full = rel\n    elif dirfd == 4:\n        full = b"/" if rel in (b".", b"") else b"/" + rel\n    else:\n        return 8\n    want_read = bool(rights_base & 0x2)\n    want_write = bool(rights_base & 0x40)\n    flags = getattr(os, "O_CLOEXEC", 0)\n    if want_read and want_write:\n        flags |= os.O_RDWR\n    elif want_write:\n        flags |= os.O_WRONLY\n    else:\n        flags |= os.O_RDONLY\n    if oflags & 1:\n        flags |= os.O_CREAT\n    if oflags & 2:\n        flags |= getattr(os, "O_DIRECTORY", 0)\n    if oflags & 4:\n        flags |= os.O_EXCL\n    if oflags & 8:\n        flags |= os.O_TRUNC\n    if fdflags & 1:\n        flags |= os.O_APPEND\n    try:\n        opened_fd.v = os.open(full, flags, 0o666)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef c__clock_time_get(clock_id, precision, out_t):\n    out_t.v = time.time_ns() if clock_id == 0 else time.monotonic_ns()\n    return 0\n\n\nclass _JsonNum:\n    __slots__ = ("raw",)\n\n    def __init__(self, s):\n        self.raw = s.encode("ascii")\n\n\nclass _JsonObj:\n    __slots__ = ("pairs",)\n\n    def __init__(self, pairs):\n        self.pairs = pairs\n\n\ndef _json_bad_const(s):\n    raise ValueError("invalid JSON constant: " + s)\n\n\ndef py_parse_json_(raw, emit, out_line, out_col):\n    b = bytes(raw)\n    if b.startswith(b"\\xef\\xbb\\xbf"):\n        out_line.v, out_col.v = 1, 1\n        return b"unexpected UTF-8 BOM"\n    try:\n        text = b.decode("utf-8")\n    except UnicodeDecodeError as e:\n        out_line.v, out_col.v = 1, 1\n        return str(e).encode("utf-8")\n    try:\n        doc = json.loads(\n            text,\n            parse_int=_JsonNum,\n            parse_float=_JsonNum,\n            parse_constant=_json_bad_const,\n            object_pairs_hook=_JsonObj,\n        )\n    except json.JSONDecodeError as e:\n        out_line.v, out_col.v = e.lineno, e.colno\n        return e.msg.encode("utf-8")\n    except (ValueError, RecursionError) as e:\n        out_line.v, out_col.v = 1, 1\n        return str(e).encode("utf-8")\n\n    # Iterative traversal so deep nesting never hits Python recursion limits.\n    stack = [(0, doc, 0)]\n    while stack:\n        kind, val, depth = stack.pop()\n        if kind == 1:\n            if not emit(6, False, b""):\n                return b"aborted by sink"\n            continue\n        if kind == 2:\n            if not emit(8, False, b""):\n                return b"aborted by sink"\n            continue\n        if kind == 3:\n            try:\n                kb = val.encode("utf-8")\n            except UnicodeEncodeError:\n                return b"unpaired surrogate escape"\n            if not emit(4, False, kb):\n                return b"aborted by sink"\n            continue\n        if val is None:\n            if not emit(0, False, b""):\n                return b"aborted by sink"\n        elif isinstance(val, bool):\n            if not emit(1, val, b""):\n                return b"aborted by sink"\n        elif isinstance(val, _JsonNum):\n            if not emit(2, False, val.raw):\n                return b"aborted by sink"\n        elif isinstance(val, str):\n            try:\n                sb = val.encode("utf-8")\n            except UnicodeEncodeError:\n                return b"unpaired surrogate escape"\n            if not emit(3, False, sb):\n                return b"aborted by sink"\n        elif isinstance(val, list):\n            if depth >= 512:\n                return b"nesting too deep"\n            if not emit(5, False, b""):\n                return b"aborted by sink"\n            stack.append((1, None, depth))\n            for item in reversed(val):\n                stack.append((0, item, depth + 1))\n        elif isinstance(val, _JsonObj):\n            if depth >= 512:\n                return b"nesting too deep"\n            if not emit(7, False, b""):\n                return b"aborted by sink"\n            stack.append((2, None, depth))\n            for k, v in reversed(val.pairs):\n                stack.append((0, v, depth + 1))\n                stack.append((3, k, depth + 1))\n    return None\n\n\ndef py_parse_toml_(raw, emit):\n    b = bytes(raw)\n    if b.startswith(b"\\xef\\xbb\\xbf"):\n        b = b[3:]\n    try:\n        text = b.decode("utf-8")\n        doc = tomllib.loads(text)\n    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:\n        return str(e).encode("utf-8")\n\n    def walk_val(val, depth):\n        if isinstance(val, bool):\n            return None if emit(1, 3, b"true" if val else b"false") else b"aborted"\n        if isinstance(val, int):\n            if val < -(1 << 63) or val > (1 << 63) - 1:\n                return b"integer out of range"\n            return None if emit(1, 1, str(val).encode("ascii")) else b"aborted"\n        if isinstance(val, float):\n            if math.isnan(val):\n                sb = b"nan"\n            elif math.isinf(val):\n                sb = b"inf" if val > 0 else b"-inf"\n            else:\n                sb = repr(val).encode("ascii")\n            return None if emit(1, 2, sb) else b"aborted"\n        if isinstance(val, str):\n            return None if emit(1, 0, val.encode("utf-8")) else b"aborted"\n        if isinstance(val, datetime.datetime):\n            kind = 4 if val.tzinfo is not None else 5\n            return None if emit(1, kind, val.isoformat().encode("ascii")) else b"aborted"\n        if isinstance(val, datetime.date):\n            return None if emit(1, 6, val.isoformat().encode("ascii")) else b"aborted"\n        if isinstance(val, datetime.time):\n            s = val.isoformat()\n            if val.microsecond:\n                s = s.rstrip("0")\n            return None if emit(1, 7, s.encode("ascii")) else b"aborted"\n        if isinstance(val, list):\n            if depth >= 64:\n                return b"nesting too deep"\n            if not emit(2, 0, b""):\n                return b"aborted"\n            for item in val:\n                err = walk_val(item, depth + 1)\n                if err is not None:\n                    return err\n            return None if emit(3, 0, b"") else b"aborted"\n        if isinstance(val, dict):\n            if depth >= 64:\n                return b"nesting too deep"\n            if not emit(4, 0, b""):\n                return b"aborted"\n            for k, v in val.items():\n                if not emit(0, 0, k.encode("utf-8")):\n                    return b"aborted"\n                err = walk_val(v, depth + 1)\n                if err is not None:\n                    return err\n            return None if emit(5, 0, b"") else b"aborted"\n        return b"unsupported TOML value"\n\n    for k, v in doc.items():\n        if not emit(0, 0, k.encode("utf-8")):\n            return b"aborted"\n        err = walk_val(v, 0)\n        if err is not None:\n            return err\n    return None\n\n\ndef proc_run_(argv, stdin, out, err_out):\n    if not argv:\n        return -28\n    try:\n        got = subprocess.run(argv, input=bytes(stdin), capture_output=True)\n    except OSError as error:\n        return -wasi_errno_(error.errno)\n    out.v = got.stdout\n    err_out.v = got.stderr\n    return (128 - got.returncode) if got.returncode < 0 else got.returncode\n\n\ndef fs_abs_(path, out):\n    try:\n        out.v = os.fsencode(os.path.realpath(os.fsdecode(path)))\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef fs_is_dir_(path):\n    return os.path.isdir(path)\n\n\ndef fs_mkdir_all_(path):\n    if not path:\n        return 0\n    try:\n        os.makedirs(path, exist_ok=True)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef fs_temp_dir_(prefix, out):\n    try:\n        d = tempfile.mkdtemp(prefix=os.fsdecode(prefix))\n        out.v = os.fsencode(os.path.realpath(d))\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef fs_remove_all_(path):\n    if not os.path.lexists(path):\n        return 0\n    try:\n        if os.path.isdir(path) and not os.path.islink(path):\n            shutil.rmtree(path)\n        else:\n            os.unlink(path)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\nclass G:\n    pass\n\n\ndef run_(main):\n    def go():\n        try:\n            ended_(main([os.fsencode(arg) for arg in sys.argv]) & 0xff)\n        except BaseException:\n            sys.excepthook(*sys.exc_info())\n            ended_(70)\n\n    sys.setrecursionlimit(1 << 20)\n    threading.stack_size(1 << 28)\n    t = threading.Thread(target=go)\n    t.start()\n    t.join()\n'
+G.PY_RUNTIME = b'# Runtime for Shiton compiled to Python (bin/shiton/python.sk), aimed at\n# readable, idiomatic bootstrap code.\nfrom dataclasses import dataclass, field as _field, fields as _fields\nimport datetime\nimport errno\nimport json\nimport math\nimport os\nimport shutil\nimport subprocess\nimport sys\nimport tempfile\nimport threading\nimport time\nimport tomllib\n\n\nclass Err(Exception):\n    def __init__(self, why):\n        self.why = why\n\n\ndef ended_(status):\n    sys.stdout.flush()\n    sys.stderr.flush()\n    os._exit(status)\n\n\ndef signed_(x, bits):\n    x &= (1 << bits) - 1\n    return x - (1 << bits) if x >> (bits - 1) else x\n\n\ndef quot_(a, b):\n    return a // b if (a < 0) == (b < 0) else -(-a // b)\n\n\ndef rem_(a, b):\n    return a - quot_(a, b) * b\n\n\nclass Box_:\n    __slots__ = ("v",)\n\n    def __init__(self, v):\n        self.v = v\n\n\nclass Field_:\n    __slots__ = ("of", "name")\n\n    def __init__(self, of, name):\n        self.of, self.name = of, name\n\n    @property\n    def v(self):\n        return getattr(self.of, self.name)\n\n    @v.setter\n    def v(self, value):\n        setattr(self.of, self.name, value)\n\n    def __eq__(self, other):\n        return isinstance(other, Field_) and self.of is other.of and self.name == other.name\n\n\nclass Item_:\n    __slots__ = ("of", "at")\n\n    def __init__(self, of, at):\n        self.of, self.at = of, at\n\n    @property\n    def v(self):\n        return self.of[self.at]\n\n    @v.setter\n    def v(self, value):\n        self.of[self.at] = value\n\n    def __eq__(self, other):\n        return isinstance(other, Item_) and self.of is other.of and self.at == other.at\n\n    def __getitem__(self, s):\n        if isinstance(s, slice):\n            stop = None if s.stop is None else self.at + s.stop\n            return self.of[self.at + (s.start or 0):stop:s.step]\n        return self.of[self.at + s]\n\n\nclass Struct_:\n    _vals = {}\n    _names = None\n\n    def __init_subclass__(cls):\n        super().__init_subclass__()\n        cls._names = None\n\n    @classmethod\n    def _field_names(cls):\n        if cls._names is None:\n            cls._names = tuple(f.name for f in _fields(cls))\n        return cls._names\n\n    def copy(self):\n        out = self.__class__.__new__(self.__class__)\n        vals = self._vals\n        for name in self._field_names():\n            v = getattr(self, name)\n            setattr(out, name, copy_(v, vals[name]) if name in vals else v)\n        return out\n\n    def set(self, other):\n        vals = self._vals\n        for name in self._field_names():\n            v = getattr(other, name)\n            if name in vals:\n                cur = getattr(self, name)\n                if cur is None or v is None or isinstance(cur, tuple) or isinstance(v, tuple):\n                    setattr(self, name, copy_(v, vals[name]))\n                else:\n                    set_(cur, v, vals[name])\n            else:\n                setattr(self, name, v)\n\n    def swap(self, other):\n        if self is other:\n            return\n        vals = self._vals\n        for name in self._field_names():\n            a, b = getattr(self, name), getattr(other, name)\n            if name in vals and not (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):\n                swap_(a, b, vals[name])\n            else:\n                setattr(self, name, b)\n                setattr(other, name, a)\n\n\n_UNSET = object()\n\n\nclass Union_:\n    __slots__ = ("tag", "val")\n    _tag0 = ""\n    _val0 = staticmethod(lambda: None)\n    _vals = {}\n\n    def __init__(self, tag=None, val=_UNSET):\n        if tag is None:\n            self.tag = self._tag0\n            self.val = self._val0()\n        else:\n            self.tag = tag\n            self.val = self._val0() if val is _UNSET else val\n\n    def get(self, tag):\n        if self.tag != tag:\n            return None\n        if tag in self._vals:\n            return copy_(self.val, self._vals[tag])\n        return self.val\n\n    def at(self, tag):\n        return self.val if self.tag == tag else None\n\n    def field(self, tag):\n        return Field_(self, "val") if self.tag == tag else None\n\n    def copy(self):\n        v = copy_(self.val, self._vals[self.tag]) if self.tag in self._vals else self.val\n        return self.__class__(self.tag, v)\n\n    def set(self, other):\n        self.tag = other.tag\n        self.val = copy_(other.val, self._vals[other.tag]) if other.tag in self._vals else other.val\n\n    def swap(self, other):\n        self.tag, other.tag = other.tag, self.tag\n        self.val, other.val = other.val, self.val\n\n\ndef copy_(x, deep=0):\n    if deep:\n        return [copy_(e, deep - 1) for e in x]\n    if isinstance(x, (Struct_, Union_, bytearray, list)):\n        return x.copy()\n    if isinstance(x, tuple):\n        return tuple(copy_(e) for e in x)\n    return x\n\n\ndef set_(to, src, deep=0):\n    if deep:\n        for i, b in enumerate(src):\n            a = to[i]\n            if deep == 1 and (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):\n                to[i] = copy_(b)\n            else:\n                set_(a, b, deep - 1)\n    elif isinstance(to, (Struct_, Union_)):\n        to.set(src)\n    else:\n        to[:] = src\n\n\ndef swap_(a, b, deep=0):\n    if a is b:\n        return\n    if deep:\n        for i in range(len(a)):\n            x, y = a[i], b[i]\n            if deep == 1 and (x is None or y is None or isinstance(x, tuple) or isinstance(y, tuple)):\n                a[i], b[i] = y, x\n            else:\n                swap_(x, y, deep - 1)\n    elif isinstance(a, (Struct_, Union_)):\n        a.swap(b)\n    else:\n        a[:], b[:] = b[:], a[:]\n\n\ndef swap_box_(a, b):\n    a.v, b.v = b.v, a.v\n\n\ndef filled_(of, *parts):\n    for at, x in parts:\n        of[at] = x\n    return of\n\n\ndef len_vec_(b):\n    v = b.v\n    return 0 if v is None else len(v)\n\n\ndef vec_all_(b):\n    v = b.v\n    return [] if v is None else v\n\n\ndef buf_all_(b):\n    v = b.v\n    return bytearray() if v is None else v\n\n\ndef bytes_vec_(b):\n    v = b.v\n    return b"" if v is None else bytes(v)\n\n\ndef part_vec_(b, off, count):\n    v = b.v\n    return [] if v is None else v[off:off + count]\n\n\ndef part_buf_(b, off, count):\n    v = b.v\n    return bytearray() if v is None else v[off:off + count]\n\n\ndef part_bytes_(b, off, count):\n    v = b.v\n    return b"" if v is None else bytes(v[off:off + count])\n\n\ndef push_vec_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.append(x)\n\n\ndef push_buf_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = bytearray()\n    v.append(x)\n\n\ndef extend_vec_(b, items):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.extend(items)\n\n\ndef extend_buf_(b, items):\n    v = b.v\n    if v is None:\n        v = b.v = bytearray()\n    v.extend(items)\n\n\ndef pop_vec_(b):\n    v = b.v\n    return v.pop() if v else None\n\n\ndef pop_double_(b):\n    v = b.v\n    return (v.pop(),) if v else None\n\n\ndef cut_vec_(b, n):\n    v = b.v\n    if v is not None:\n        del v[n:]\n\n\ndef clear_vec_(b):\n    v = b.v\n    if v is not None:\n        v.clear()\n\n\ndef resize_buf_(b, n):\n    v = b.v\n    if v is None:\n        if not n:\n            return\n        v = b.v = bytearray()\n    if n < len(v):\n        del v[n:]\n    elif n > len(v):\n        v.extend(bytes(n - len(v)))\n\n\ndef resize_vec_(b, n, make):\n    v = b.v\n    if v is None:\n        if not n:\n            return\n        v = b.v = []\n    if n < len(v):\n        del v[n:]\n    elif n > len(v):\n        v.extend(make() for _ in range(n - len(v)))\n\n\ndef added_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.append(x)\n    return v[-1]\n\n\ndef added_box_(b, x):\n    v = b.v\n    if v is None:\n        v = b.v = []\n    v.append(x)\n    return Item_(v, len(v) - 1)\n\n\ndef added_buf_(b):\n    v = b.v\n    if v is None:\n        v = b.v = bytearray()\n    v.append(0)\n    return Item_(v, len(v) - 1)\n\n\ndef only_(b, pred):\n    v = b.v\n    if v is not None:\n        v[:] = [x for x in v if pred(x)]\n\n\ndef only_box_(b, pred):\n    v = b.v\n    if v is not None:\n        v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]\n\n\ndef vec_iter_(b):\n    v = b.v\n    return iter(() if v is None else v)\n\n\ndef has_map_(b, k):\n    d = b.v\n    return d is not None and k in d\n\n\ndef get_map_(b, k):\n    d = b.v\n    return None if d is None else d.get(k)\n\n\ndef get_double_(b, k):\n    d = b.v\n    return (d[k],) if d is not None and k in d else None\n\n\ndef find_map_(b, k):\n    d = b.v\n    return Item_(d, k) if d is not None and k in d else None\n\n\ndef put_map_(b, k, val):\n    d = b.v\n    if d is None:\n        d = b.v = {}\n    d[k] = val\n\n\ndef remove_map_(b, k):\n    d = b.v\n    if d is not None and k in d:\n        del d[k]\n        return True\n    return False\n\n\ndef clear_map_(b):\n    d = b.v\n    if d is not None:\n        d.clear()\n\n\ndef map_items_(b):\n    d = b.v\n    return [] if d is None else list(d.items())\n\n\ndef map_iter_(b):\n    d = b.v\n    return iter(() if d is None else list(d.items()))\n\n\nclass Iter_:\n    __slots__ = ("make", "args")\n\n    def __init__(self, make, *args):\n        self.make, self.args = make, args\n\n    def __iter__(self):\n        return self.make(*self.args)\n\n    def __call__(self, put):\n        for x in self:\n            if put(x):\n                return\n\n\n@dataclass(eq=False)\nclass c__wasi_ciovec(Struct_):\n    buf: object = None\n    buf_len: object = 0\n\n\n@dataclass(eq=False)\nclass c__wasi_iovec(Struct_):\n    buf: object = None\n    buf_len: object = 0\n\n\n@dataclass(eq=False)\nclass c__wasi_prestat(Struct_):\n    tag: object = 0\n    name_len: object = 0\n\n\n_WASI_ERRNO = {\n    errno.EACCES: 2,\n    errno.EAGAIN: 6,\n    errno.EBADF: 8,\n    errno.EEXIST: 20,\n    errno.EFAULT: 21,\n    errno.EINTR: 27,\n    errno.EINVAL: 28,\n    errno.EIO: 29,\n    errno.EISDIR: 31,\n    errno.ENAMETOOLONG: 37,\n    errno.ENOENT: 44,\n    errno.ENOMEM: 48,\n    errno.ENOTDIR: 54,\n    errno.EPERM: 63,\n    errno.ERANGE: 68,\n}\n\n\ndef wasi_errno_(code):\n    return _WASI_ERRNO.get(code, 29)\n\n\ndef get_bytes_(of, count):\n    if not count:\n        return b""\n    return bytes(of.of[of.at:of.at + count] if isinstance(of, Item_) else of[:count])\n\n\ndef put_bytes_(to, data):\n    if not data:\n        return\n    if isinstance(to, Item_):\n        to.of[to.at:to.at + len(data)] = data\n    else:\n        to[:len(data)] = data\n\n\ndef c__proc_exit(status):\n    ended_(status & 0xff)\n\n\ndef c__fd_read(fd, iovs, iovs_len, nread):\n    if not iovs_len:\n        nread.v = 0\n        return 0\n    vecs = [iovs[i] for i in range(iovs_len)] if isinstance(iovs, (list, Item_)) else [iovs]\n    for iov in vecs:\n        if not iov.buf_len:\n            continue\n        try:\n            got = os.read(fd, iov.buf_len)\n        except OSError as error:\n            return wasi_errno_(error.errno)\n        put_bytes_(iov.buf, got)\n        nread.v = len(got)\n        return 0\n    nread.v = 0\n    return 0\n\n\ndef c__fd_write(fd, iovs, iovs_len, nwritten):\n    if not iovs_len:\n        nwritten.v = 0\n        return 0\n    vecs = [iovs[i] for i in range(iovs_len)] if isinstance(iovs, (list, Item_)) else [iovs]\n    for iov in vecs:\n        if not iov.buf_len:\n            continue\n        try:\n            n = os.write(fd, get_bytes_(iov.buf, iov.buf_len))\n        except OSError as error:\n            return wasi_errno_(error.errno)\n        nwritten.v = n\n        return 0\n    nwritten.v = 0\n    return 0\n\n\ndef c__fd_close(fd):\n    try:\n        os.close(fd)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef c__fd_prestat_get(fd, buf):\n    if fd in (3, 4):\n        buf.tag = 0\n        buf.name_len = 1\n        return 0\n    return 8\n\n\ndef c__fd_prestat_dir_name(fd, path, path_len):\n    if fd == 3:\n        put_bytes_(path, b"."[:path_len])\n        return 0\n    if fd == 4:\n        put_bytes_(path, b"/"[:path_len])\n        return 0\n    return 8\n\n\ndef c__path_open(dirfd, dirflags, path, path_len, oflags, rights_base, rights_inh, fdflags, opened_fd):\n    rel = get_bytes_(path, path_len)\n    if dirfd == 3:\n        full = rel\n    elif dirfd == 4:\n        full = b"/" if rel in (b".", b"") else b"/" + rel\n    else:\n        return 8\n    want_read = bool(rights_base & 0x2)\n    want_write = bool(rights_base & 0x40)\n    flags = getattr(os, "O_CLOEXEC", 0)\n    if want_read and want_write:\n        flags |= os.O_RDWR\n    elif want_write:\n        flags |= os.O_WRONLY\n    else:\n        flags |= os.O_RDONLY\n    if oflags & 1:\n        flags |= os.O_CREAT\n    if oflags & 2:\n        flags |= getattr(os, "O_DIRECTORY", 0)\n    if oflags & 4:\n        flags |= os.O_EXCL\n    if oflags & 8:\n        flags |= os.O_TRUNC\n    if fdflags & 1:\n        flags |= os.O_APPEND\n    try:\n        opened_fd.v = os.open(full, flags, 0o666)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef c__clock_time_get(clock_id, precision, out_t):\n    out_t.v = time.time_ns() if clock_id == 0 else time.monotonic_ns()\n    return 0\n\n\nclass _JsonNum:\n    __slots__ = ("raw",)\n\n    def __init__(self, s):\n        self.raw = s.encode("ascii")\n\n\nclass _JsonObj:\n    __slots__ = ("pairs",)\n\n    def __init__(self, pairs):\n        self.pairs = pairs\n\n\ndef _json_bad_const(s):\n    raise ValueError("invalid JSON constant: " + s)\n\n\ndef py_parse_json_(raw, emit, out_line, out_col):\n    b = bytes(raw)\n    if b.startswith(b"\\xef\\xbb\\xbf"):\n        out_line.v, out_col.v = 1, 1\n        return b"unexpected UTF-8 BOM"\n    try:\n        text = b.decode("utf-8")\n    except UnicodeDecodeError as e:\n        out_line.v, out_col.v = 1, 1\n        return str(e).encode("utf-8")\n    try:\n        doc = json.loads(\n            text,\n            parse_int=_JsonNum,\n            parse_float=_JsonNum,\n            parse_constant=_json_bad_const,\n            object_pairs_hook=_JsonObj,\n        )\n    except json.JSONDecodeError as e:\n        out_line.v, out_col.v = e.lineno, e.colno\n        return e.msg.encode("utf-8")\n    except (ValueError, RecursionError) as e:\n        out_line.v, out_col.v = 1, 1\n        return str(e).encode("utf-8")\n\n    # Iterative traversal so deep nesting never hits Python recursion limits.\n    stack = [(0, doc, 0)]\n    while stack:\n        kind, val, depth = stack.pop()\n        if kind == 1:\n            if not emit(6, False, b""):\n                return b"aborted by sink"\n            continue\n        if kind == 2:\n            if not emit(8, False, b""):\n                return b"aborted by sink"\n            continue\n        if kind == 3:\n            try:\n                kb = val.encode("utf-8")\n            except UnicodeEncodeError:\n                return b"unpaired surrogate escape"\n            if not emit(4, False, kb):\n                return b"aborted by sink"\n            continue\n        if val is None:\n            if not emit(0, False, b""):\n                return b"aborted by sink"\n        elif isinstance(val, bool):\n            if not emit(1, val, b""):\n                return b"aborted by sink"\n        elif isinstance(val, _JsonNum):\n            if not emit(2, False, val.raw):\n                return b"aborted by sink"\n        elif isinstance(val, str):\n            try:\n                sb = val.encode("utf-8")\n            except UnicodeEncodeError:\n                return b"unpaired surrogate escape"\n            if not emit(3, False, sb):\n                return b"aborted by sink"\n        elif isinstance(val, list):\n            if depth >= 512:\n                return b"nesting too deep"\n            if not emit(5, False, b""):\n                return b"aborted by sink"\n            stack.append((1, None, depth))\n            for item in reversed(val):\n                stack.append((0, item, depth + 1))\n        elif isinstance(val, _JsonObj):\n            if depth >= 512:\n                return b"nesting too deep"\n            if not emit(7, False, b""):\n                return b"aborted by sink"\n            stack.append((2, None, depth))\n            for k, v in reversed(val.pairs):\n                stack.append((0, v, depth + 1))\n                stack.append((3, k, depth + 1))\n    return None\n\n\ndef py_parse_toml_(raw, emit):\n    b = bytes(raw)\n    if b.startswith(b"\\xef\\xbb\\xbf"):\n        b = b[3:]\n    try:\n        text = b.decode("utf-8")\n        doc = tomllib.loads(text)\n    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:\n        return str(e).encode("utf-8")\n\n    def walk_val(val, depth):\n        if isinstance(val, bool):\n            return None if emit(1, 3, b"true" if val else b"false") else b"aborted"\n        if isinstance(val, int):\n            if val < -(1 << 63) or val > (1 << 63) - 1:\n                return b"integer out of range"\n            return None if emit(1, 1, str(val).encode("ascii")) else b"aborted"\n        if isinstance(val, float):\n            if math.isnan(val):\n                sb = b"nan"\n            elif math.isinf(val):\n                sb = b"inf" if val > 0 else b"-inf"\n            else:\n                sb = repr(val).encode("ascii")\n            return None if emit(1, 2, sb) else b"aborted"\n        if isinstance(val, str):\n            return None if emit(1, 0, val.encode("utf-8")) else b"aborted"\n        if isinstance(val, datetime.datetime):\n            kind = 4 if val.tzinfo is not None else 5\n            return None if emit(1, kind, val.isoformat().encode("ascii")) else b"aborted"\n        if isinstance(val, datetime.date):\n            return None if emit(1, 6, val.isoformat().encode("ascii")) else b"aborted"\n        if isinstance(val, datetime.time):\n            s = val.isoformat()\n            if val.microsecond:\n                s = s.rstrip("0")\n            return None if emit(1, 7, s.encode("ascii")) else b"aborted"\n        if isinstance(val, list):\n            if depth >= 64:\n                return b"nesting too deep"\n            if not emit(2, 0, b""):\n                return b"aborted"\n            for item in val:\n                err = walk_val(item, depth + 1)\n                if err is not None:\n                    return err\n            return None if emit(3, 0, b"") else b"aborted"\n        if isinstance(val, dict):\n            if depth >= 64:\n                return b"nesting too deep"\n            if not emit(4, 0, b""):\n                return b"aborted"\n            for k, v in val.items():\n                if not emit(0, 0, k.encode("utf-8")):\n                    return b"aborted"\n                err = walk_val(v, depth + 1)\n                if err is not None:\n                    return err\n            return None if emit(5, 0, b"") else b"aborted"\n        return b"unsupported TOML value"\n\n    for k, v in doc.items():\n        if not emit(0, 0, k.encode("utf-8")):\n            return b"aborted"\n        err = walk_val(v, 0)\n        if err is not None:\n            return err\n    return None\n\n\ndef proc_run_(argv, stdin, out, err_out):\n    if not argv:\n        return -28\n    try:\n        got = subprocess.run(argv, input=bytes(stdin), capture_output=True)\n    except OSError as error:\n        return -wasi_errno_(error.errno)\n    out.v = got.stdout\n    err_out.v = got.stderr\n    return (128 - got.returncode) if got.returncode < 0 else got.returncode\n\n\ndef fs_abs_(path, out):\n    try:\n        out.v = os.fsencode(os.path.realpath(os.fsdecode(path)))\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef fs_is_dir_(path):\n    return os.path.isdir(path)\n\n\ndef fs_mkdir_all_(path):\n    if not path:\n        return 0\n    try:\n        os.makedirs(path, exist_ok=True)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef fs_temp_dir_(prefix, out):\n    try:\n        d = tempfile.mkdtemp(prefix=os.fsdecode(prefix))\n        out.v = os.fsencode(os.path.realpath(d))\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef fs_remove_all_(path):\n    if not os.path.lexists(path):\n        return 0\n    try:\n        if os.path.isdir(path) and not os.path.islink(path):\n            shutil.rmtree(path)\n        else:\n            os.unlink(path)\n        return 0\n    except OSError as error:\n        return wasi_errno_(error.errno)\n\n\ndef fs_exists_(path):\n    return os.path.exists(path)\n\n\ndef fs_read_dir_(path, out):\n    try:\n        names = sorted(os.listdir(path))\n    except OSError as error:\n        return wasi_errno_(error.errno)\n    out.v = [os.fsencode(n) for n in names]\n    return 0\n\n\ndef os_get_env_(name, out):\n    v = os.environ.get(os.fsdecode(name))\n    if v is None:\n        return False\n    out.v = os.fsencode(v)\n    return True\n\n\nclass G:\n    pass\n\n\ndef run_(main):\n    def go():\n        try:\n            ended_(main([os.fsencode(arg) for arg in sys.argv]) & 0xff)\n        except BaseException:\n            sys.excepthook(*sys.exc_info())\n            ended_(70)\n\n    sys.setrecursionlimit(1 << 20)\n    threading.stack_size(1 << 28)\n    t = threading.Thread(target=go)\n    t.start()\n    t.join()\n'
 G.USAGE = [b'usage: shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME]', b'           [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...', b'       shiton ar -o OUT.a [--c NAMES.json]... FILE...', b'       shiton ar -t LIB.a', b'       shiton bind CLANG OUT.json LIBC-INCLUDE [--of DIR|TAR] [--with DIR|TAR]... HEADER...', b'       shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...', b'       shiton fmt FILE.sk...']
 
 

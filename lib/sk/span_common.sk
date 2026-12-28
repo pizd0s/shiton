@@ -32,15 +32,7 @@ fn after(s: []u8, start: Str) -> ?[]u8:
 
 // The number that digits are: none of what is no number, or too great a one.
 fn number(s: []u8) -> ?u32:
-    n = u64(0)
-
-    for b in s:
-        if b < '0' or b > '9' or n > 0xffff_ffff:
-            return null
-
-        n = n * 10 + (b - '0')
-
-    if not s.size() or n > 0xffff_ffff:
+    n = parseAccumU64(s, 10, u64(0xffff_ffff)) else:
         return null
 
     return u32(n)

@@ -11,23 +11,6 @@
 const RAGEL_USAGE = "usage: ragel [-o OUT.sk] [-I DIR]... [--flat | --comb] [--stats] INPUT.rl"
 
 
-fn readAllFile(path: Str) throws -> Buffer:
-    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0))
-
-    defer f.close()
-
-    return readAll(Reader(&f))
-
-
-fn writeAllFile(path: Str, data: []u8) throws:
-    flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    f     = File(openFile(path, flags, 0x1b6))
-
-    defer f.close()
-
-    writeAll(Writer(&f), data)
-
-
 fn fileExists(path: Str) -> bool:
     fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0) else:
         return false
@@ -125,7 +108,7 @@ fn main(args: []Str) -> i32:
     input = inPath else:
         fatal(RAGEL_USAGE)
 
-    raw = readAllFile(input) else e:
+    raw = readFile(input) else e:
         fatal(Str(filled("ragel: cannot read input: ", words(e))))
 
     spec = parseRagelFile(input, raw.all(), incDirs)
@@ -138,7 +121,7 @@ fn main(args: []Str) -> i32:
     code = emitShiton(spec, &dfa, &tbl)
 
     if dst = outPath:
-        writeAllFile(dst, code.all()) else e:
+        writeFile(dst, code.all()) else e:
             fatal(Str(filled("ragel: cannot write output: ", words(e))))
     else:
         stdout = File(c.STDOUT_FILENO)

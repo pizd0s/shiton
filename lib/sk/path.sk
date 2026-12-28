@@ -1,0 +1,146 @@
+// Pure POSIX '/' path manipulation helpers, common to all targets.
+
+
+// Joins two path segments; if b is absolute, returns b.
+fn pathJoin(a: Str, b: Str) -> Str:
+    if not b.size():
+        return a
+
+    if not a.size() or b[0] == '/':
+        return b
+
+    sa = a.all()
+
+    while sa.size() > 1 and sa[sa.size() - 1] == '/':
+        sa = sa.part(0, sa.size() - 1)
+
+    out: Buffer
+
+    out.append(sa)
+
+    if sa[sa.size() - 1] != '/':
+        out.pushBack('/')
+
+    out.append(b)
+
+    return Str(out.all())
+
+
+// Directory component of a path (trailing '/' stripped before splitting).
+fn pathDir(path: Str) -> Str:
+    s = path.all()
+
+    if not s.size():
+        return "."
+
+    while s.size() > 1 and s[s.size() - 1] == '/':
+        s = s.part(0, s.size() - 1)
+
+    if s.size() == 1 and s[0] == '/':
+        return "/"
+
+    slash = s.size()
+
+    for i in range(s.size()) if s[i] == '/':
+        slash = i
+
+    if slash == s.size():
+        return "."
+
+    if slash == 0:
+        return "/"
+
+    while slash > 1 and s[slash - 1] == '/':
+        slash -= 1
+
+    return Str(s.part(0, slash))
+
+
+// Last path component (trailing '/' stripped; "/" -> "/", "" -> ".").
+fn pathBase(path: Str) -> Str:
+    s = path.all()
+
+    if not s.size():
+        return "."
+
+    while s.size() > 1 and s[s.size() - 1] == '/':
+        s = s.part(0, s.size() - 1)
+
+    if s.size() == 1 and s[0] == '/':
+        return "/"
+
+    slash = s.size()
+
+    for i in range(s.size()) if s[i] == '/':
+        slash = i
+
+    if slash == s.size():
+        return Str(s)
+
+    return Str(s.rest(slash + 1))
+
+
+// Final extension including '.' ("a/foo.sk" -> ".sk", ".bashrc" -> "").
+fn pathExt(path: Str) -> Str:
+    base = pathBase(path).all()
+
+    if base.is(".") or base.is("..") or base.is("/"):
+        return ""
+
+    dot = base.size()
+
+    for i in range(base.size()) if base[i] == '.':
+        dot = i
+
+    if dot == 0 or dot == base.size():
+        return ""
+
+    return Str(base.rest(dot))
+
+
+// Base filename without its final extension ("dir/foo.wasm" -> "foo").
+fn pathStem(path: Str) -> Str:
+    base = pathBase(path)
+    ext  = pathExt(base)
+
+    return Str(base.all().part(0, base.size() - ext.size()))
+
+
+// Lexical path normalization: collapses '//', removes '.', resolves '..'.
+fn pathClean(path: Str) -> Str:
+    s = path.all()
+
+    if not s.size():
+        return "."
+
+    abs = s[0] == '/'
+
+    parts: Vec<[]u8>
+
+    for seg in s.split('/') if seg.size() and not seg.is("."):
+        if seg.is(".."):
+            if parts.size() and not parts[parts.size() - 1].is(".."):
+                _ = parts.pop()
+            else if not abs:
+                parts.pushBack(seg)
+        else:
+            parts.pushBack(seg)
+
+    if not parts.size():
+        if abs:
+            return "/"
+
+        return "."
+
+    b: Buffer
+
+    if abs:
+        b.pushBack('/')
+
+    for i in range(parts.size()):
+        if i:
+            b.pushBack('/')
+
+        b.append(parts[i])
+
+    return Str(b.all())

@@ -832,6 +832,27 @@ def fs_remove_all_(path):
         return wasi_errno_(error.errno)
 
 
+def fs_exists_(path):
+    return os.path.exists(path)
+
+
+def fs_read_dir_(path, out):
+    try:
+        names = sorted(os.listdir(path))
+    except OSError as error:
+        return wasi_errno_(error.errno)
+    out.v = [os.fsencode(n) for n in names]
+    return 0
+
+
+def os_get_env_(name, out):
+    v = os.environ.get(os.fsdecode(name))
+    if v is None:
+        return False
+    out.v = os.fsencode(v)
+    return True
+
+
 class G:
     pass
 

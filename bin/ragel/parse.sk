@@ -8,7 +8,7 @@ struct RagelParser:
     path:     Str
     incDirs:  Vec<Str>
     spec:     *mut MachineSpec
-    included: HashMap<Str, bool>
+    included: HashSet<Str>
 
 
 fn parseFail(p: *RagelParser, msg: Str) -> Never:
@@ -115,12 +115,13 @@ fn parseRagelFile(path: Str, src: []u8, incDirs: Vec<Str>) -> *mut MachineSpec:
     spec = newMachineSpec()
 
     p = RagelParser:
-        src     = src
-        at      = 0
-        line    = 1
-        path    = path
-        incDirs = incDirs
-        spec    = spec
+        src      = src
+        at       = 0
+        line     = 1
+        path     = path
+        incDirs  = incDirs
+        spec     = spec
+        included = HashSet<Str>()
 
     p.parseHost(true)
 
@@ -384,9 +385,9 @@ fn parseInclude(p: *mut RagelParser):
     if p.included.has(full):
         return
 
-    p.included[full] = true
+    p.included.add(full)
 
-    raw = readAllFile(full) else:
+    raw = readFile(full) else:
         p.parseFail("cannot read included file")
 
     sub = RagelParser:
@@ -401,48 +402,15 @@ fn parseInclude(p: *mut RagelParser):
     sub.parseHost(false)
 
 
-fn dirOf(path: Str) -> Str:
-    s    = path.all()
-    last = usize(0)
-    seen = false
-
-    for i in range(s.size()) if s[i] == '/':
-        last = i
-        seen = true
-
-    if not seen:
-        return "."
-
-    if last == 0:
-        return "/"
-
-    return Str(s.part(0, last))
-
-
-fn joinPath(dir: Str, name: Str) -> Str:
-    if name.size() and name.all()[0] == '/':
-        return name
-
-    if dir.is("."):
-        return name
-
-    b: Buffer
-
-    b.append(dir)
-    b.pushBack('/')
-    b.append(name)
-
-    return Str(b.all())
-
-
 fn resolveInclude(p: *RagelParser, name: Str) -> Str:
-    cand = joinPath(dirOf(p.path), name)
+    dir  = pathDir(p.path)
+    cand = block if dir.is(".") break name else break pathJoin(dir, name)
 
     if fileExists(cand):
         return cand
 
-    for dir in p.incDirs:
-        alt = joinPath(dir, name)
+    for d in p.incDirs:
+        alt = block if d.is(".") break name else break pathJoin(d, name)
 
         if fileExists(alt):
             return alt

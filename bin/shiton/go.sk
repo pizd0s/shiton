@@ -1487,6 +1487,15 @@ fn foreign(
         if id == INT_FS_REMOVE_ALL:
             break "fsRemoveAll"
 
+        if id == INT_FS_EXISTS:
+            break "fsExists"
+
+        if id == INT_FS_READ_DIR:
+            break "fsReadDir"
+
+        if id == INT_OS_GET_ENV:
+            break "osGetEnv"
+
         fatal("shiton: unhandled intrinsic in Go")
 
     return filled("%__(%)", [helper, args.listed()])

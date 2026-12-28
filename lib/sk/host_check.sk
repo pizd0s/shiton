@@ -52,3 +52,26 @@ fn removeAll(path: Str) throws:
 
     if false:
         throw 0
+
+
+fn exists(path: Str) -> bool:
+    _ = path
+
+    return false
+
+
+fn readDir(path: Str) throws -> Vec<Str>:
+    _ = path
+
+    if false:
+        throw 0
+
+    out: Vec<Str>
+
+    return out
+
+
+fn getEnv(name: Str) -> ?Str:
+    _ = name
+
+    return null
