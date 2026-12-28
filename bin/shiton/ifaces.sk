@@ -1,0 +1,974 @@
+// Pure AST desugaring of `interface` declarations into structs and functions.
+//
+// Each interface `I<T...>` lowers to:
+//   struct I_Obj: tag_: u8
+//   struct I_VTable<T...>: (embedded sub-vtables + own method fn pointers)
+//   struct I<T...>: tbl_: *I_VTable<T...>; obj_: *mut I_Obj (or *I_Obj)
+//   @inline fn method(self: I<T...>, ...): tail self.tbl_...method(self.obj_, ...)
+//   fn construct(self_: *mut I<T...>, val_: *mut Impl): (const static vtable)
+//   @inline fn construct(self_: *mut Sub<...>, src_: I<T...>): (O(1) narrowing)
+
+
+struct IfaceMethodInfo:
+    name:       Str
+    at:         *Token
+    recMut:     bool
+    params:     Vec<Shape>
+    paramNames: Vec<?*Token>
+    result:     ?Shape
+    throws_:    bool
+    originName: Str
+    originArgs: Vec<Shape>
+    path:       Vec<Str>
+
+
+struct IfaceEmbedInfo:
+    targetName: Str
+    targetArgs: Vec<Shape>
+    path:       Vec<Str>
+    fieldName:  Str
+
+
+struct IfaceInfo:
+    name:         Str
+    at:           *Token
+    first:        *Token
+    ast:          *mut Interface
+    state:        u32 // 0 = new, 1 = visiting, 2 = done
+    isMut:        bool
+    directEmbeds: Vec<IfaceEmbedInfo>
+    allEmbeds:    Vec<IfaceEmbedInfo>
+    ownMethods:   Vec<IfaceMethodInfo>
+    slots:        Vec<IfaceMethodInfo>
+
+
+fn ifaceObjName(name: Str) -> Str return filled("%_Obj", [name])
+fn ifaceVtName(name: Str) -> Str return filled("%_VTable", [name])
+
+
+fn pickImplLetter(used: []Str) -> Str:
+    pool = "IXYZUVWABCDEFGHJKLMNOPQRST".all()
+
+    for i in range(pool.size()):
+        cand  = Str(pool.part(i, 1))
+        taken = false
+
+        for u in used if u.same(cand):
+            taken = true
+
+        if not taken:
+            return cand
+
+    fatal("shiton: too many type parameters on interface")
+
+
+fn namedShape(name: Str, args: []Shape, at: *Token) -> Shape:
+    xs: Vec<Shape>
+
+    xs.append(args)
+
+    return asShape(&Named(name, xs), at)
+
+
+fn simpleShape(name: Str, at: *Token) -> Shape:
+    none: Vec<Shape>
+
+    return asShape(&Named(name, none), at)
+
+
+fn ptrShape(changes: bool, to_: Shape, at: *Token) -> Shape:
+    return asShape(&PointerTo(changes, to_), at)
+
+
+fn shapeSame(a: *Shape, b: *Shape) -> bool:
+    if ma = a.is.maybeOf:
+        if mb = b.is.maybeOf:
+            return shapeSame(&ma.of, &mb.of)
+
+        return false
+
+    if pa = a.is.pointerTo:
+        if pb = b.is.pointerTo:
+            return pa.changes == pb.changes and shapeSame(&pa.of, &pb.of)
+
+        return false
+
+    if sa = a.is.sliceOf:
+        if sb = b.is.sliceOf:
+            return sa.changes == sb.changes and shapeSame(&sa.of, &sb.of)
+
+        return false
+
+    if ta = a.is.tupleOf:
+        if tb = b.is.tupleOf:
+            if ta.items.size() != tb.items.size():
+                return false
+
+            for i in range(ta.items.size()):
+                if not shapeSame(&ta.items[i], &tb.items[i]):
+                    return false
+
+            return true
+
+        return false
+
+    if fa = a.is.fnOf:
+        if fb = b.is.fnOf:
+            ha = fa.head
+            hb = fb.head
+
+            if ha.throws_ != hb.throws_ or ha.params.size() != hb.params.size():
+                return false
+
+            for i in range(ha.params.size()):
+                p1 = ha.params[i].of
+                p2 = hb.params[i].of
+
+                if p1 == null or p2 == null:
+                    if p1 != null or p2 != null:
+                        return false
+                else if s1 = p1 if s2 = p2 if not shapeSame(&s1, &s2):
+                    return false
+
+            r1 = ha.result
+            r2 = hb.result
+
+            if r1 == null or r2 == null:
+                return r1 == null and r2 == null
+
+            if s1 = r1 if s2 = r2:
+                return shapeSame(&s1, &s2)
+
+            return false
+
+        return false
+
+    if na = a.is.named:
+        if nb = b.is.named:
+            if not na.name.same(nb.name) or na.args.size() != nb.args.size():
+                return false
+
+            for i in range(na.args.size()):
+                if not shapeSame(&na.args[i], &nb.args[i]):
+                    return false
+
+            return true
+
+        return false
+
+    return false
+
+
+fn shapesSame(a: []Shape, b: []Shape) -> bool:
+    if a.size() != b.size():
+        return false
+
+    for i in range(a.size()) if not shapeSame(&a[i], &b[i]):
+        return false
+
+    return true
+
+
+fn shapeSubst(s: *Shape, params: []Str, args: []Shape) -> Shape:
+    if not params.size():
+        return *s
+
+    if x = s.is.maybeOf:
+        return asShape(&MaybeOf(shapeSubst(&x.of, params, args)), s.at)
+
+    if x = s.is.pointerTo:
+        return asShape(
+            &PointerTo(x.changes, shapeSubst(&x.of, params, args)),
+            s.at
+        )
+
+    if x = s.is.sliceOf:
+        return asShape(
+            &SliceOf(x.changes, shapeSubst(&x.of, params, args)),
+            s.at
+        )
+
+    if x = s.is.arrayOf:
+        return asShape(&ArrayOf(x.count, shapeSubst(&x.of, params, args)), s.at)
+
+    if x = s.is.tupleOf:
+        items: Vec<Shape>
+
+        for i in range(x.items.size()):
+            items.pushBack(shapeSubst(&x.items[i], params, args))
+
+        return asShape(&TupleOf(items), s.at)
+
+    if x = s.is.fnOf:
+        h = x.head
+
+        ps: Vec<Param>
+
+        for i in range(h.params.size()):
+            of: ?Shape
+
+            if sh = h.params[i].of:
+                of = shapeSubst(&sh, params, args)
+
+            ps.pushBack(Param(h.params[i].name, of))
+
+        res: ?Shape
+
+        if r = h.result:
+            res = shapeSubst(&r, params, args)
+
+        return asShape(FnOf(&Head(ps, h.throws_, res)), s.at)
+
+    if x = s.is.named:
+        if not x.args.size() for i in range(params.size()):
+            if x.name.same(params[i]):
+                return args[i]
+
+        xs: Vec<Shape>
+
+        for i in range(x.args.size()):
+            xs.pushBack(shapeSubst(&x.args[i], params, args))
+
+        return asShape(&Named(x.name, xs), s.at)
+
+    return *s
+
+
+fn ifaceSelfArgs(types: []Str, at: *Token) -> Vec<Shape>:
+    out: Vec<Shape>
+
+    for t in types:
+        out.pushBack(simpleShape(t, at))
+
+    return out
+
+
+fn unsafeCastExpr(target: Shape, inner: Expr, at: *Token) -> Expr:
+    castTypes: Vec<Shape>
+
+    castTypes.pushBack(target)
+
+    castArgs = &Args()
+
+    castArgs.of.pushBack(inner)
+
+    castCall   = asExpr(&Call(null, "cast", castTypes, castArgs), at)
+    unsafeBody = &Body()
+
+    unsafeBody.steps.pushBack(asStep(Break("", castCall), at, at))
+
+    blockBody = &Body()
+
+    blockBody.steps.pushBack(asStep(Unsafe(unsafeBody), at, at))
+
+    return asExpr(Giving(atNamed(at, "block"), "", null, blockBody), at)
+
+
+fn pathExpr(base: Expr, path: []Str, at: *Token) -> Expr:
+    cur = base
+
+    for seg in path:
+        cur = asExpr(&Field(cur, seg), at)
+
+    return cur
+
+
+fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
+    if info.state == 2:
+        return
+
+    if info.state == 1:
+        throw info.at.error("interface % embeds itself", info.name)
+
+    info.state = 1
+
+    selfArgs = ifaceSelfArgs(info.ast.types.all(), info.at)
+    selfSh   = namedShape(info.name, selfArgs.all(), info.at)
+
+    for i in range(info.ast.embeds.size()):
+        embSh = &info.ast.embeds[i]
+
+        embNamed = embSh.is.named else:
+            throw embSh.at.error(
+                "interface % embeds only interfaces",
+                info.name
+            )
+
+        sub = (*infos)[embNamed.name] else:
+            throw embSh.at.error(
+                "interface % embeds only interfaces, not %",
+                [info.name, embNamed.name]
+            )
+
+        if embNamed.args.size() != sub.ast.types.size():
+            throw embSh.at.error(
+                "% is of % types, not of %",
+                [
+                    sub.name,
+                    said(num(sub.ast.types.size())),
+                    said(num(embNamed.args.size()))
+                ]
+            )
+
+        resolveIface(infos, sub)
+
+        if sub.isMut:
+            info.isMut = true
+
+        fname = filled("e%_", [said(num(i))])
+
+        dPath: Vec<Str>
+
+        dPath.pushBack(fname)
+
+        dArgs: Vec<Shape>
+
+        dArgs.append(embNamed.args.all())
+
+        info.directEmbeds.pushBack(
+            IfaceEmbedInfo(sub.name, dArgs, dPath, fname)
+        )
+
+        // Record direct and transitive embed paths (deduplicating diamonds).
+        hasDirect = false
+
+        for prev in info.allEmbeds:
+            if (
+                prev.targetName.same(sub.name)
+                and shapesSame(prev.targetArgs.all(), embNamed.args.all())
+            ):
+                hasDirect = true
+
+        if not hasDirect:
+            eArgs: Vec<Shape>
+            ePath: Vec<Str>
+
+            eArgs.append(embNamed.args.all())
+            ePath.pushBack(fname)
+
+            info.allEmbeds.pushBack(
+                IfaceEmbedInfo(sub.name, eArgs, ePath, fname)
+            )
+
+        for te in sub.allEmbeds:
+            tArgs: Vec<Shape>
+
+            for j in range(te.targetArgs.size()):
+                tArgs.pushBack(
+                    shapeSubst(
+                        &te.targetArgs[j],
+                        sub.ast.types.all(),
+                        embNamed.args.all()
+                    )
+                )
+
+            hasTrans = false
+
+            for prev in info.allEmbeds:
+                if (
+                    prev.targetName.same(te.targetName)
+                    and shapesSame(prev.targetArgs.all(), tArgs.all())
+                ):
+                    hasTrans = true
+
+            if not hasTrans:
+                tPath: Vec<Str>
+
+                tPath.pushBack(fname)
+                tPath.append(te.path.all())
+
+                info.allEmbeds.pushBack(
+                    IfaceEmbedInfo(te.targetName, tArgs, tPath, fname)
+                )
+
+        // Inherit slots from sub, deduplicating identical diamond origins.
+        for sl in sub.slots:
+            oArgs: Vec<Shape>
+
+            for j in range(sl.originArgs.size()):
+                oArgs.pushBack(
+                    shapeSubst(
+                        &sl.originArgs[j],
+                        sub.ast.types.all(),
+                        embNamed.args.all()
+                    )
+                )
+
+            dupSame = false
+
+            for prev in info.slots if prev.name.same(sl.name):
+                if (
+                    prev.originName.same(sl.originName)
+                    and shapesSame(prev.originArgs.all(), oArgs.all())
+                ):
+                    dupSame = true
+                else:
+                    throw embSh.at.error(
+                        "method % is declared twice in interface %",
+                        [sl.name, info.name]
+                    )
+
+            if not dupSame:
+                sParams: Vec<Shape>
+
+                for j in range(sl.params.size()):
+                    sParams.pushBack(
+                        shapeSubst(
+                            &sl.params[j],
+                            sub.ast.types.all(),
+                            embNamed.args.all()
+                        )
+                    )
+
+                sNames: Vec<?*Token>
+
+                sNames.append(sl.paramNames.all())
+
+                sRes: ?Shape
+
+                if r = sl.result:
+                    sRes = shapeSubst(
+                        &r,
+                        sub.ast.types.all(),
+                        embNamed.args.all()
+                    )
+
+                sPath: Vec<Str>
+
+                sPath.pushBack(fname)
+                sPath.append(sl.path.all())
+
+                info.slots.pushBack(
+                    IfaceMethodInfo(
+                        sl.name,
+                        sl.at,
+                        sl.recMut,
+                        sParams,
+                        sNames,
+                        sRes,
+                        sl.throws_,
+                        sl.originName,
+                        oArgs,
+                        sPath
+                    )
+                )
+
+    for m in info.ast.methods:
+        m.name.isNamed()
+
+        for prev in info.slots if prev.name.same(m.name.text):
+            throw m.name.error(
+                "method % is declared twice in interface %",
+                [m.name.text, info.name]
+            )
+
+        if not m.head.params.size():
+            throw m.name.error(
+                "first parameter of % in interface % is %, *% or *mut %",
+                [m.name.text, info.name, info.name, info.name, info.name]
+            )
+
+        sh0 = m.head.params[0].of else fatal("shiton: untyped iface param")
+
+        recMut = false
+        recTo  = sh0
+
+        if ptr = sh0.is.pointerTo:
+            recMut = ptr.changes
+            recTo  = ptr.of
+
+        if not shapeSame(&recTo, &selfSh):
+            throw sh0.at.error(
+                "first parameter of % in interface % is %, *% or *mut %",
+                [m.name.text, info.name, info.name, info.name, info.name]
+            )
+
+        if recMut:
+            info.isMut = true
+
+        sParams: Vec<Shape>
+        sNames: Vec<?*Token>
+
+        sNames.pushBack(m.head.params[0].name)
+
+        for i in range(1, m.head.params.size()):
+            shi = m.head.params[i].of else fatal("shiton: untyped iface param")
+
+            sParams.pushBack(shi)
+            sNames.pushBack(m.head.params[i].name)
+
+        oArgs = ifaceSelfArgs(info.ast.types.all(), m.name)
+
+        emptyPath: Vec<Str>
+
+        mi = IfaceMethodInfo(
+            m.name.text,
+            m.name,
+            recMut,
+            sParams,
+            sNames,
+            m.head.result,
+            m.head.throws_,
+            info.name,
+            oArgs,
+            emptyPath
+        )
+
+        info.ownMethods.pushBack(mi)
+
+        oArgs2 = ifaceSelfArgs(info.ast.types.all(), m.name)
+
+        sParams2: Vec<Shape>
+        sNames2: Vec<?*Token>
+        emptyPath2: Vec<Str>
+
+        sParams2.append(sParams.all())
+        sNames2.append(sNames.all())
+
+        info.slots.pushBack(
+            IfaceMethodInfo(
+                m.name.text,
+                m.name,
+                recMut,
+                sParams2,
+                sNames2,
+                m.head.result,
+                m.head.throws_,
+                info.name,
+                oArgs2,
+                emptyPath2
+            )
+        )
+
+    info.state = 2
+
+
+fn buildVTableExpr(
+    infos: *Map<Str, *mut IfaceInfo>,
+    info: *IfaceInfo,
+    typeArgs: []Shape,
+    implLetter: Str,
+    at: *Token
+) -> Expr:
+    vtShape = namedShape(ifaceVtName(info.name), typeArgs, at)
+    parts   = &Parts()
+
+    for i in range(info.directEmbeds.size()):
+        emb = &info.directEmbeds[i]
+
+        sub = (*infos)[emb.targetName] else fatal("shiton: missing sub iface")
+
+        subArgs: Vec<Shape>
+
+        for j in range(emb.targetArgs.size()):
+            subArgs.pushBack(
+                shapeSubst(&emb.targetArgs[j], info.ast.types.all(), typeArgs)
+            )
+
+        subExpr = buildVTableExpr(infos, sub, subArgs.all(), implLetter, at)
+
+        parts.of.pushBack(Part(at, emb.fieldName, null, subExpr))
+
+    objType = simpleShape(ifaceObjName(info.name), at)
+
+    for m in info.ownMethods:
+        mat      = m.at
+        objParam = ptrShape(m.recMut, objType, mat)
+
+        lParams: Vec<Param>
+
+        lParams.pushBack(Param(atNamed(mat, "obj_"), objParam))
+
+        callArgs = &Args()
+
+        for j in range(m.params.size()):
+            pt = shapeSubst(&m.params[j], info.ast.types.all(), typeArgs)
+            pn = filled("a%_", [said(num(j))])
+
+            lParams.pushBack(Param(atNamed(mat, pn), pt))
+            callArgs.of.pushBack(asExpr(Name(pn), mat))
+
+        lRes: ?Shape
+
+        if r = m.result:
+            lRes = shapeSubst(&r, info.ast.types.all(), typeArgs)
+
+        lHead = &Head(lParams, m.throws_, lRes)
+        lBody = &Body()
+
+        // p_ = block unsafe break cast<*[mut] Impl>(obj_)
+        implPtr  = ptrShape(m.recMut, simpleShape(implLetter, mat), mat)
+        castExpr = unsafeCastExpr(implPtr, asExpr(Name("obj_"), mat), mat)
+
+        lBody.steps.pushBack(
+            asStep(
+                &Assign("=", asExpr(Name("p_"), atNamed(mat, "p_")), castExpr),
+                mat,
+                mat
+            )
+        )
+
+        // [return] p_.method(a0_, ...)
+        callTypes: Vec<Shape>
+
+        mCall = asExpr(
+            &Call(asExpr(Name("p_"), mat), m.name, callTypes, callArgs),
+            mat
+        )
+
+        if lRes != null:
+            lBody.steps.pushBack(asStep(Return(mCall), mat, mat))
+        else:
+            lBody.steps.pushBack(asStep(Say(mCall), mat, mat))
+
+        lam = asExpr(&Lambda(lHead, lBody), mat)
+
+        parts.of.pushBack(Part(mat, m.name, null, lam))
+
+    if not parts.of.size():
+        parts.of.pushBack(Part(at, "tag_", null, asExpr(Literal("0"), at)))
+
+    return asExpr(Whole(vtShape, parts), at)
+
+
+fn emitIfaceItems(
+    infos: *Map<Str, *mut IfaceInfo>,
+    info: *IfaceInfo,
+    out: *mut Vec<Item>
+):
+    at      = info.at
+    first   = info.first
+    objName = ifaceObjName(info.name)
+    vtName  = ifaceVtName(info.name)
+
+    // 1. struct Name_Obj: tag_: u8
+    objTypes: Vec<Str>
+    objFields: Vec<Slot>
+
+    objFields.pushBack(Slot(atNamed(at, "tag_"), simpleShape("u8", at)))
+
+    objStruct = &Struct(objTypes, objFields, false, false, Said())
+
+    out.pushBack(asItem(objStruct, atNamed(at, objName), first))
+
+    // 2. struct Name_VTable<T...>: (direct embed sub-vtables + own fn pointers)
+    vtTypes: Vec<Str>
+
+    vtTypes.append(info.ast.types.all())
+
+    vtFields: Vec<Slot>
+
+    for emb in info.directEmbeds:
+        subVt = namedShape(
+            ifaceVtName(emb.targetName),
+            emb.targetArgs.all(),
+            at
+        )
+
+        vtFields.pushBack(Slot(atNamed(at, emb.fieldName), subVt))
+
+    objSh = simpleShape(objName, at)
+
+    for m in info.ownMethods:
+        fnParams: Vec<Param>
+
+        fnParams.pushBack(Param(null, ptrShape(m.recMut, objSh, m.at)))
+
+        for j in range(m.params.size()):
+            fnParams.pushBack(Param(null, m.params[j]))
+
+        fnSh = asShape(FnOf(&Head(fnParams, m.throws_, m.result)), m.at)
+
+        vtFields.pushBack(Slot(atNamed(m.at, m.name), fnSh))
+
+    if not vtFields.size():
+        vtFields.pushBack(Slot(atNamed(at, "tag_"), simpleShape("u8", at)))
+
+    vtStruct = &Struct(vtTypes, vtFields, false, false, Said())
+
+    out.pushBack(asItem(vtStruct, atNamed(at, vtName), first))
+
+    // 3. struct Name<T...>: tbl_: *Name_VTable<T...>; obj_: *[mut] Name_Obj
+    selfArgs = ifaceSelfArgs(info.ast.types.all(), at)
+    selfSh   = namedShape(info.name, selfArgs.all(), at)
+    vtSelfSh = namedShape(vtName, selfArgs.all(), at)
+
+    ifaceTypes: Vec<Str>
+
+    ifaceTypes.append(info.ast.types.all())
+
+    ifaceFields: Vec<Slot>
+
+    ifaceFields.pushBack(
+        Slot(atNamed(at, "tbl_"), ptrShape(false, vtSelfSh, at))
+    )
+
+    ifaceFields.pushBack(
+        Slot(atNamed(at, "obj_"), ptrShape(info.isMut, objSh, at))
+    )
+
+    ifaceStruct = &Struct(ifaceTypes, ifaceFields, false, false, Said())
+
+    out.pushBack(asItem(ifaceStruct, at, first))
+
+    // 4. @inline wrapper functions for every slot (own + embedded)
+    for sl in info.slots:
+        sat = sl.at
+
+        p0Name = block if tok = sl.paramNames[0]:
+            if tok.text.is("_"):
+                break "self_"
+
+            break tok.text
+        else:
+            break "self_"
+
+        wParams: Vec<Param>
+
+        wParams.pushBack(Param(atNamed(sat, p0Name), selfSh))
+
+        argNames: Vec<Str>
+
+        for j in range(sl.params.size()):
+            an = block if tok = sl.paramNames[j + 1]:
+                if tok.text.is("_") or tok.text.same(p0Name):
+                    break filled("a%_", [said(num(j))])
+
+                taken = false
+
+                for prev in argNames if prev.same(tok.text):
+                    taken = true
+
+                if taken:
+                    break filled("a%_", [said(num(j))])
+
+                break tok.text
+            else:
+                break filled("a%_", [said(num(j))])
+
+            argNames.pushBack(an)
+            wParams.pushBack(Param(atNamed(sat, an), sl.params[j]))
+
+        wHead = &Head(wParams, sl.throws_, sl.result)
+        wBody = &Body()
+
+        tblExpr = pathExpr(
+            asExpr(&Field(asExpr(Name(p0Name), sat), "tbl_"), sat),
+            sl.path.all(),
+            sat
+        )
+
+        rawObj = asExpr(&Field(asExpr(Name(p0Name), sat), "obj_"), sat)
+
+        objExpr = block if sl.path.size():
+            origObj = ptrShape(
+                sl.recMut,
+                simpleShape(ifaceObjName(sl.originName), sat),
+                sat
+            )
+
+            break unsafeCastExpr(origObj, rawObj, sat)
+        else:
+            break rawObj
+
+        wArgs = &Args()
+
+        wArgs.of.pushBack(objExpr)
+
+        for an in argNames:
+            wArgs.of.pushBack(asExpr(Name(an), sat))
+
+        wCallTypes: Vec<Shape>
+
+        wCall = asExpr(&Call(tblExpr, sl.name, wCallTypes, wArgs), sat)
+
+        wBody.steps.pushBack(asStep(Tail(wCall), sat, sat))
+
+        wTypes: Vec<Str>
+
+        wTypes.append(info.ast.types.all())
+
+        wSaid = Said:
+            inline = true
+
+        wFn = &Function(wTypes, wHead, wBody, false, wSaid)
+
+        out.pushBack(asItem(wFn, atNamed(sat, sl.name), sat))
+
+    // 5. Generic duck-typing constructor:
+    //    fn construct(self_: *mut Name<T...>, val_: *[mut] Impl)
+    implLetter = pickImplLetter(info.ast.types.all())
+
+    cTypes: Vec<Str>
+
+    cTypes.append(info.ast.types.all())
+    cTypes.pushBack(implLetter)
+
+    cParams: Vec<Param>
+
+    cParams.pushBack(Param(atNamed(at, "self_"), ptrShape(true, selfSh, at)))
+
+    cParams.pushBack(
+        Param(
+            atNamed(at, "val_"),
+            ptrShape(info.isMut, simpleShape(implLetter, at), at)
+        )
+    )
+
+    cHead  = &Head(cParams, false, null)
+    cBody  = &Body()
+    vtExpr = buildVTableExpr(infos, info, selfArgs.all(), implLetter, at)
+
+    cBody.steps.pushBack(asStep(&Const(atNamed(at, "tbl_"), vtExpr), at, at))
+
+    cBody.steps.pushBack(
+        asStep(
+            &Assign(
+                "=",
+                asExpr(&Field(asExpr(Name("self_"), at), "tbl_"), at),
+                asExpr(&Unary("&", asExpr(Name("tbl_"), at)), at)
+            ),
+            at,
+            at
+        )
+    )
+
+    cBody.steps.pushBack(
+        asStep(
+            &Assign(
+                "=",
+                asExpr(&Field(asExpr(Name("self_"), at), "obj_"), at),
+                unsafeCastExpr(
+                    ptrShape(info.isMut, objSh, at),
+                    asExpr(Name("val_"), at),
+                    at
+                )
+            ),
+            at,
+            at
+        )
+    )
+
+    cSaid = Said:
+        inline = true
+
+    cFn = &Function(cTypes, cHead, cBody, false, cSaid)
+
+    out.pushBack(asItem(cFn, atNamed(at, "construct"), first))
+
+    // 6. Zero-cost narrowing constructors for every embedded interface:
+    //    @inline fn construct(self_: *mut Sub<...>, src_: Name<T...>)
+    for emb in info.allEmbeds:
+        sub = (*infos)[emb.targetName] else fatal("shiton: missing sub iface")
+
+        targetSh = namedShape(emb.targetName, emb.targetArgs.all(), at)
+
+        targetObj = ptrShape(
+            sub.isMut,
+            simpleShape(ifaceObjName(emb.targetName), at),
+            at
+        )
+
+        nTypes: Vec<Str>
+
+        nTypes.append(info.ast.types.all())
+
+        nParams: Vec<Param>
+
+        nParams.pushBack(
+            Param(atNamed(at, "self_"), ptrShape(true, targetSh, at))
+        )
+
+        nParams.pushBack(Param(atNamed(at, "src_"), selfSh))
+
+        nHead = &Head(nParams, false, null)
+        nBody = &Body()
+
+        subTbl = pathExpr(
+            asExpr(&Field(asExpr(Name("src_"), at), "tbl_"), at),
+            emb.path.all(),
+            at
+        )
+
+        nBody.steps.pushBack(
+            asStep(
+                &Assign(
+                    "=",
+                    asExpr(&Field(asExpr(Name("self_"), at), "tbl_"), at),
+                    asExpr(&Unary("&", subTbl), at)
+                ),
+                at,
+                at
+            )
+        )
+
+        nBody.steps.pushBack(
+            asStep(
+                &Assign(
+                    "=",
+                    asExpr(&Field(asExpr(Name("self_"), at), "obj_"), at),
+                    unsafeCastExpr(
+                        targetObj,
+                        asExpr(&Field(asExpr(Name("src_"), at), "obj_"), at),
+                        at
+                    )
+                ),
+                at,
+                at
+            )
+        )
+
+        nSaid = Said:
+            inline = true
+
+        nFn = &Function(nTypes, nHead, nBody, false, nSaid)
+
+        out.pushBack(asItem(nFn, atNamed(at, "construct"), first))
+
+
+fn desugarIfaces(items: *Vec<Item>) throws -> Vec<Item>:
+    infos: Map<Str, *mut IfaceInfo>
+    order: Vec<*mut IfaceInfo>
+
+    for i in range(items.size()):
+        item = &(*items)[i]
+
+        if iface = item.is.iface:
+            name = item.at.text
+
+            item.at.isNamed()
+
+            if infos.has(name):
+                throw item.at.error("% is there already", name)
+
+            info = &IfaceInfo:
+                name  = name
+                at    = item.at
+                first = item.first
+                ast   = iface
+
+            infos[name] = info
+
+            order.pushBack(info)
+
+    out: Vec<Item>
+
+    if not order.size():
+        out.append(items.all())
+
+        return out
+
+    for info in order:
+        resolveIface(&infos, info)
+
+    for i in range(items.size()):
+        item = &(*items)[i]
+
+        if item.is.iface != null:
+            info = infos[item.at.text] else fatal("shiton: missing iface info")
+
+            emitIfaceItems(&infos, info, &out)
+        else:
+            out.pushBack(*item)
+
+    return out

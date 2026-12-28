@@ -3504,6 +3504,48 @@ interface IfaceBigRes:
     fn bigOf(b: *IfaceBigRes) -> IfaceBig
 
 
+interface DiaBase:
+    fn diaVal(d: *DiaBase) -> u32
+
+
+interface DiaLeft:
+    DiaBase
+    fn diaL(d: *DiaLeft) -> u32
+
+
+interface DiaRight:
+    DiaBase
+    fn diaR(d: *DiaRight) -> u32
+
+
+interface DiaAll:
+    DiaLeft
+    DiaRight
+
+
+struct DiaBox:
+    v: u32
+
+
+fn diaVal(d: *DiaBox) -> u32 return d.v
+fn diaL(d: *DiaBox) -> u32 return d.v + 10
+fn diaR(d: *DiaBox) -> u32 return d.v + 20
+
+
+fn localConstTable(i: usize) -> *u32:
+    const tbl = [u32(10), 20, 30]
+
+    return &tbl[i]
+
+
+fn callReadFn(
+    f: fn(r: Reader, buf: []mut u8) throws -> usize,
+    r: Reader,
+    buf: []mut u8
+) throws -> usize:
+    return f(r, buf)
+
+
 struct IfaceBig:
     a: u64
     b: u64
@@ -3864,6 +3906,46 @@ fn interfaces():
     be = IfaceBare(&mem)
 
     IfaceEmpty(be).noop()
+
+    // Diamond interface embedding and narrowing along all paths.
+    db  = DiaBox(5)
+    da  = DiaAll(&db)
+    dl  = DiaLeft(da)
+    dr  = DiaRight(da)
+    db0 = DiaBase(da)
+    db1 = DiaBase(dl)
+    db2 = DiaBase(dr)
+
+    need(
+        da.diaVal() == 5
+        and da.diaL() == 15
+        and da.diaR() == 25
+        and dl.diaVal() == 5
+        and dr.diaVal() == 5
+        and db0.diaVal() == 5
+        and db1.diaVal() == 5
+        and db2.diaVal() == 5,
+        265
+    )
+
+    // Function pointer to an interface method.
+    br6 = BytesReader("fn".all())
+
+    fb: [2]u8
+
+    fnN = callReadFn(read, Reader(&br6), fb.all()) else fatal("iface fn ptr")
+
+    need(fnN == 2 and fb.all().is("fn"), 266)
+
+    // Function-local static const table (and compiles check with rollback).
+    need(
+        *localConstTable(0) == 10
+        and *localConstTable(1) == 20
+        and *localConstTable(2) == 30
+        and compiles(Reader(&br6))
+        and not compiles(Reader(&db)),
+        267
+    )
 
 
 // ---- pythonic helpers (iter.sk, algo.sk, str_ops.sk) ------------------------

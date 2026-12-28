@@ -1042,6 +1042,12 @@ fn simple(o: *mut Pieces, s: *Local):
     o.add(typed(&s.of))
 
 
+fn simple(o: *mut Pieces, s: *Const):
+    o.add("const ")
+    o.add(s.name.text)
+    o.add(" = ")
+
+
 fn simple(o: *mut Pieces, s: *Names):
     o.names(&s.names)
     o.add(" = ")
@@ -1725,6 +1731,8 @@ fn bindName(y: *mut Styler, name: Str):
 fn bindStep(y: *mut Styler, s: *Step):
     if l = s.is.local_:
         y.bindName(l.name.text)
+    else if cs = s.is.const_:
+        y.bindName(cs.name.text)
     else if n = s.is.names_:
         for tok in n.names:
             y.bindName(tok.text)
@@ -1750,7 +1758,7 @@ fn stepKind(
 
             return STEP_ASSIGN
 
-        if s.is.names_ != null:
+        if s.is.names_ != null or s.is.const_ != null:
             return STEP_BIND
 
         return STEP_CALL
@@ -1781,7 +1789,7 @@ fn stepKind(
     if s.is.local_ != null:
         return STEP_LOCAL
 
-    if s.is.names_ != null:
+    if s.is.names_ != null or s.is.const_ != null:
         return STEP_BIND
 
     if a = s.is.assign_:
@@ -1804,6 +1812,9 @@ fn putAligned(y: *mut Styler, s: *Step, depth: usize, line: u32):
         ko.express(&a.to)
 
         op = a.op
+    else if cs = s.is.const_:
+        ko.add("const ")
+        ko.add(cs.name.text)
     else if n = s.is.names_:
         ko.names(&n.names)
 

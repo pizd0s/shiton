@@ -145,7 +145,7 @@ struct BaseOf:
 fn hasRefs(e: *mut Escape, t: *Type) throws -> bool:
     kind = t.kind
 
-    if kind == IS_POINTER or kind == IS_INTERFACE:
+    if kind == IS_POINTER:
         return true
 
     if kind == IS_FUNCTION:
@@ -434,19 +434,6 @@ fn evalCall(
     if calleeInst.fn_.foreign:
         return e.evalForeign(g, calleeInst, args, v)
 
-    if calleeInst.fn_.isIface:
-        a0 = e.eval(g, args[0])
-
-        if calleeInst.params[0].kind == IS_POINTER:
-            g.addDeref(a0, NODE_HEAP)
-        else:
-            g.addEdge(a0, NODE_HEAP)
-
-        for i in range(1, args.size()):
-            g.addEdge(e.eval(g, args[i]), NODE_HEAP)
-
-        return NODE_NONE
-
     callee = e.fnOf(calleeInst)
 
     argNodes: Vec<u32>
@@ -697,15 +684,6 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
     if callee = is_.vConstruct:
         return e.evalCall(g, callee, v.of.all(), v, not callee.fn_.foreign)
-
-    if impl = is_.vIfaceMake:
-        for thunk in impl.thunks:
-            _ = e.fnOf(thunk)
-
-        return e.eval(g, v.of[0])
-
-    if is_.vIfaceNarrow != null:
-        return e.eval(g, v.of[0])
 
     if callee = is_.vCall:
         res = e.evalCall(g, callee, v.of.all(), v, false)
@@ -1254,9 +1232,20 @@ fn solveFn(g: *mut EscFn) -> bool:
     return changed
 
 
+fn walkGlobal(e: *mut Escape, v: *mut Value) throws:
+    if inst = v.is.vFunction:
+        _ = e.fnOf(inst)
+
+    for of in v.of:
+        e.walkGlobal(of)
+
+
 fn analyzeEscapes(p: *mut Program) throws:
     e = &Escape:
         p = p
+
+    for _, g in p.globals if v = g.value:
+        e.walkGlobal(v)
 
     for inst in p.all:
         _ = e.fnOf(inst)

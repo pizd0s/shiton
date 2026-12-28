@@ -1123,7 +1123,7 @@ fn streamed():
 ```
 
 ```sk wrong
-// needs a *mut
+// none of these takes (*PrefixReader)
 fn badMut(s: *PrefixReader) -> Reader:
     return Reader(s)
 ```
@@ -1136,18 +1136,24 @@ fn badZero():
     _ = r
 ```
 
+- `interface` lowers directly to regular structs and functions: an opaque tag
+  struct, a static `const` vtable struct of function pointers (emitted once per
+  concrete type in read-only data), a two-pointer fat-handle struct `(tbl, obj)`,
+  inline forwarding methods, and `construct` overloads for duck-typed adaptation
+  and zero-cost embedded narrowing.
 - A method taking `*mut I` makes the interface mutating (`I(&x)` requires
   `*mut T`); an interface whose methods all take `*I` or `I` accepts `*T` (and
   `*mut T`).
-- Satisfaction is checked lazily on `I(&x)` by compiling a synthetic thunk per
-  slot calling `self.m(args...)`: a non-throwing function satisfies a `throws`
-  interface method automatically.
-- Embedded interfaces narrow by value with zero allocation (`Reader(rc)`,
-  `Closer(rc)`).
+- Satisfaction is checked lazily on `I(&x)` via the generated generic
+  `construct`: a non-throwing function satisfies a `throws` interface method
+  automatically.
+- Embedded interfaces (including diamond embeddings) narrow by value with zero
+  allocation (`Reader(rc)`, `Closer(rc)`).
 - Interfaces have no zero value (`r: Reader` without initialization is an error)
-  and no `==` between values (only `== null` / `!= null` on `?I`). On wasm an
-  interface is `(vtable, data)` (8 bytes, `?I` uses `vtable == 0` for `null`);
-  in Go it compiles directly to a native Go `interface`.
+  and no `==` between values (only `== null` / `!= null` on `?I`). Because
+  interface methods are normal functions, they can also be passed as function
+  values (e.g. passing `read` where `fn(Reader, []mut u8) throws -> usize` is
+  expected).
 - Standard streaming I/O lives in `lib/sk/io.sk` (`Reader`, `Writer`, `Closer`,
   `ReadCloser`, `WriteCloser`, `ReadWriteCloser`, `BytesReader`, `Buffer.write`,
   `copy`, `readAll`, `writeAll`) and `lib/sk/file_wasi.sk` (`File`).

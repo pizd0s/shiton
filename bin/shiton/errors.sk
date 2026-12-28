@@ -18,11 +18,12 @@ struct Thrower:
 
 
 struct Errors:
-    p:      *mut Program
-    asked:  HashMap<*Type, *Asks>
-    within: Vec<*mut Thrower>
-    made:   HashMap<u32, bool>
-    count:  u32
+    p:           *mut Program
+    asked:       HashMap<*Type, *Asks>
+    within:      Vec<*mut Thrower>
+    made:        HashMap<u32, bool>
+    globalsDone: HashMap<Str, bool>
+    count:       u32
 
 
 // A value that takes steps: a block, which is left with it.
@@ -73,10 +74,18 @@ fn unthrown(p: *mut Program) throws:
 
     // Protocol functions of Error (errorOk, errorWhy, value, error) are
     // instantiated on demand and checked here.
-    for _, g in p.globals if v = g.value:
-        g.value = e.value(v)
+    more = true
 
-    while i < p.all.size():
+    while more or i < p.all.size():
+        more = false
+
+        for gname, g in p.globals if not e.globalsDone.has(gname):
+            e.globalsDone[gname] = true
+
+            if v = g.value:
+                g.value = e.value(v)
+                more    = true
+
         while i < p.all.size() step i += 1:
             e.function(p.all[i])
 
@@ -89,7 +98,7 @@ fn unthrown(p: *mut Program) throws:
 fn function(e: *mut Errors, x: *mut Instance) throws:
     f = x.fn_
 
-    if f.foreign or f.isIface or e.made.has(x.id):
+    if f.foreign or e.made.has(x.id):
         return
 
     e.made[x.id] = true

@@ -840,23 +840,27 @@ WRONG = {
     "@unsafe\nstruct A:\n    n: u32": "2:1: @unsafe is of a function",
     "@unsafe\nvar X: u32": "2:1: @unsafe is of a function",
     "@intrinsic(\"swap\")\nfn badSwapBody(a: *mut T, b: *mut T) return": "2:4: no function intrinsic \"swap\"",
-    # Interfaces: lazy duck-typed construction, embedding, nullability, errors.
-    "struct NoMethod:\n    n: u32\n\nfn f():\n    x = NoMethod(1)\n    _ = Reader(&x)": "6:9: none of these takes (*mut NoMethod, []mut u8)\n    read(f: *mut File, buf: []mut u8) throws -> u32\n    read(r: *mut BytesReader, buf: []mut u8) -> u32\n    read(r: Reader, buf: []mut u8) throws -> u32\n    read(r: ReadCloser, buf: []mut u8) throws -> u32\n    read(r: ReadWriteCloser, buf: []mut u8) throws -> u32",
-    "struct BadRet:\n    n: u32\n\nfn read(b: *mut BadRet, buf: []mut u8) -> bool:\n    _ = buf\n    return b.n != 0\n\nfn f():\n    x = BadRet(1)\n    _ = Reader(&x)": "10:9: this is a bool, and a u32 is needed",
-    "interface NoThrow:\n    fn ping(p: *mut NoThrow)\n\nstruct Throwing:\n    n: u32\n\nfn ping(t: *mut Throwing) throws:\n    if t.n == 0:\n        throw 1\n\nfn f():\n    x = Throwing(1)\n    _ = NoThrow(&x)": "13:9: ping throws, and NoThrow.ping does not say so",
-    "fn f(x: *File) -> Reader:\n    return Reader(x)": "2:19: Reader needs a *mut File, not a *File",
-    "fn f(x: File) -> Reader:\n    return Reader(x)": "2:19: Reader takes a *mut T, not a File",
-    "fn f():\n    r: Reader\n    _ = r": "2:5: r is given no value: there is no Reader of zeros, Reader is one",
+    # Interfaces: pure AST desugaring (structs + const vtables), embedding, errors.
+    "struct NoMethod:\n    n: u32\n\nfn f():\n    x = NoMethod(1)\n    _ = Reader(&x)": "6:9: none of these takes (*mut NoMethod, []mut u8)\n    read(f: *mut File, buf: []mut u8) throws -> u32\n    read(r: Reader, buf: []mut u8) throws -> u32\n    read(r: ReadCloser, buf: []mut u8) throws -> u32\n    read(r: ReadWriteCloser, buf: []mut u8) throws -> u32\n    read(r: *mut BytesReader, buf: []mut u8) -> u32\n    in construct of I = NoMethod, io.sk:5:8",
+    "struct BadRet:\n    n: u32\n\nfn read(b: *mut BadRet, buf: []mut u8) -> bool:\n    _ = buf\n    return b.n != 0\n\nfn f():\n    x = BadRet(1)\n    _ = Reader(&x)": "10:9: this is a bool, and a u32 is needed\n    in construct of I = BadRet, io.sk:5:8",
+    "interface NoThrow:\n    fn ping(p: *mut NoThrow)\n\nstruct Throwing:\n    n: u32\n\nfn ping(t: *mut Throwing) throws:\n    if t.n == 0:\n        throw 1\n\nfn f():\n    x = Throwing(1)\n    _ = NoThrow(&x)": "2:8: ping throws, and this function does not say so: an else takes the error\n    in construct of I = Throwing, text:13:9",
+    "fn f(x: *File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (*File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    Reader(tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    Reader(Reader)",
+    "fn f(x: File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    Reader(tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    Reader(Reader)",
+    "fn f():\n    r: Reader\n    _ = r": "2:5: r is given no value: there is no Reader of zeros, Reader.tbl_ is *Reader_VTable",
     "fn f(a: Reader, b: Reader) -> bool:\n    return a == b": "2:14: no == of a Reader and a Reader",
     "interface CycA:\n    CycB\n\ninterface CycB:\n    CycA": "1:11: interface CycA embeds itself",
     "interface DupA:\n    fn m(a: *DupA)\n\ninterface DupB:\n    DupA\n    fn m(b: *DupB)": "6:8: method m is declared twice in interface DupB",
-    "fn f(r: Reader) -> Closer:\n    return Closer(r)": "2:19: a Reader does not embed Closer: pass &x to adapt",
+    "fn f(r: Reader) -> Closer:\n    return Closer(r)": "2:12: none of these takes (Reader)\n    construct(self_: *mut Closer, val_: *mut I)\n    construct(self_: *mut Closer, src_: ReadCloser)\n    construct(self_: *mut Closer, src_: WriteCloser)\n    construct(self_: *mut Closer, src_: ReadWriteCloser)\n    Closer(tbl_: *Closer_VTable, obj_: *mut Closer_Obj)\n    Closer(Closer)",
     "interface BadFirst:\n    fn m(x: u32)": "2:13: first parameter of m in interface BadFirst is BadFirst, *BadFirst or *mut BadFirst",
-    "fn f() -> fn(r: Reader, buf: []mut u8) throws -> usize:\n    return read": "2:12: interface method read cannot be taken as a function value",
+    "fn f() -> fn(r: Reader, buf: []mut u8) throws -> usize:\n    return read": None,
     "@opaque\ninterface BadAttr:\n    fn m(x: *BadAttr)": "2:1: @opaque is of a struct",
     "@unsafe\ninterface BadUnsafe:\n    fn m(x: *BadUnsafe)": "2:1: @unsafe is of a function",
-    "interface ReadOnly:\n    fn ro(x: *ReadOnly) -> usize\n\nstruct MutOnly:\n    n: u32\n\nfn ro(m: *mut MutOnly) -> usize return m.n\n\nfn f():\n    x = MutOnly(1)\n    _ = ReadOnly(&x)": "11:9: none of these takes (*MutOnly)\n    ro(m: *mut MutOnly) -> u32\n    ro(x: ReadOnly) -> u32",
-    "interface GenI<T>:\n    fn put(g: *mut GenI<T>, v: T)\n\nfn f():\n    x = u32(1)\n    _ = GenI(&x)": "6:9: GenI is of 1 types, not of 0",
+    "interface ReadOnly:\n    fn ro(x: *ReadOnly) -> usize\n\nstruct MutOnly:\n    n: u32\n\nfn ro(m: *mut MutOnly) -> usize return m.n\n\nfn f():\n    x = MutOnly(1)\n    _ = ReadOnly(&x)": "2:8: none of these takes (*MutOnly)\n    ro(x: ReadOnly) -> u32\n    ro(m: *mut MutOnly) -> u32\n    in construct of I = MutOnly, text:11:9",
+    "interface GenI<T>:\n    fn put(g: *mut GenI<T>, v: T)\n\nfn f():\n    x = u32(1)\n    _ = GenI(&x)": "6:9: none of these takes (*mut u32)\n    construct(self_: *mut GenI<T>, val_: *mut I)\n    GenI(tbl_: *GenI_VTable<T>, obj_: *mut GenI_Obj)\n    GenI(GenI<T>)",
+    # Function-local const and diamond interface embedding.
+    "fn f(x: u32) -> u32:\n    const bad = x\n    return bad": "2:17: a const's value is one the compiler knows",
+    "fn f() -> u32:\n    const tbl = [u32(1), 2, 3]\n    tbl[0] = 9\n    return tbl[0]": "3:8: what is behind a *T, with no mut, is not to be changed",
+    "interface DiaBase:\n    fn tag(x: *DiaBase) -> u32\n\ninterface DiaL:\n    DiaBase\n    fn left(x: *DiaL) -> u32\n\ninterface DiaR:\n    DiaBase\n    fn right(x: *DiaR) -> u32\n\ninterface DiaAll:\n    DiaL\n    DiaR\n\nstruct DiaImpl:\n    v: u32\n\nfn tag(d: *DiaImpl) -> u32 return d.v\nfn left(d: *DiaImpl) -> u32 return d.v + 1\nfn right(d: *DiaImpl) -> u32 return d.v + 2\n\nfn f() -> u32:\n    x = DiaImpl(10)\n    a = DiaAll(&x)\n    return a.tag() + DiaL(a).left() + DiaR(a).right() + DiaBase(a).tag()": None,
     # Generalized @error / @intrinsic("err") / Result<T, E> and union visit.
     "fn f() throws:\n    throw \"boom\"\n\nfn g() -> Str:\n    f() else e:\n        return e.what()\n    return \"\"": None,
     "@error(\"my\")\nstruct MyFail:\n    n: u32\n\nfn what(m: *MyFail) -> Str return \"my\"\n\nfn f() throws:\n    throw MyFail(1)\n\nfn g() -> u32:\n    f() else e:\n        if m = e.my:\n            return m.n\n        return 0\n    return 0": None,
@@ -1279,6 +1283,7 @@ fn f():
     x = block when sizeof(T) == 4 break 1 else break 2
 """ % " and not ab and ".join(["a"] * 9)),
     ("interface A:\n    B\n    fn f(a: *mut A, n: u32) throws -> usize\n", "interface A:\n    B\n    fn f(a: *mut A, n: u32) throws -> usize\n"),
+    ("fn f() -> u32:\n    const a = u32(1)\n    const tbl = [u32(1), 2, 3]\n    return a + tbl[0]\n", "fn f() -> u32:\n    const a   = u32(1)\n    const tbl = [u32(1), 2, 3]\n\n    return a + tbl[0]\n"),
 ]
 # Such texts of some lines: what is made of each, and those there is nothing to be
 # made of.
@@ -1611,7 +1616,7 @@ FLAGS = [
     ("", "fn f():\n    when sizeof(Node) == 8:\n        return", "2:23: a when asks what the compiler knows: a flag, sk.wasm, a const, the size of a number's type, or which type one is"),
     # Compile-time const: blocks and assert(...).
     ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckOk:\n    n: u32\n\nfn ping(x: *mut CheckOk) -> u32 return x.n\n\nconst:\n    _ = CheckR(&CheckOk())\n    x: CheckOk\n    _ = CheckR(&x)\n    assert(sizeof(u64) == 8)\n    assert(sizeof(u32) == 4, \"u32 is 4 bytes\")\n    assert(CheckOk == CheckOk)\n    when false:\n        assert(false, \"not taken\")\n    f = fn(a: u32) -> u32 return a + 1\n    _ = f(1)", None),
-    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckBad:\n    n: u32\n\nconst:\n    _ = CheckR(&CheckBad())", "8:9: this is a CheckBad, and a CheckR is needed, by ping(r: CheckR) -> u32"),
+    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckBad:\n    n: u32\n\nconst:\n    _ = CheckR(&CheckBad())", "2:8: this is a CheckBad, and a CheckR is needed, by ping(r: CheckR) -> u32\n    in construct of I = CheckBad, text:8:9"),
     ("", "const:\n    return", "2:5: a const block does not return"),
     ("", "fn g() return\n\nconst:\n    tail g()", "4:5: a const block has no tail call"),
     ("", "const:\n    yield 1", "2:5: a const block does not yield"),

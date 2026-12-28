@@ -1670,7 +1670,7 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
 fn hasPointer(w: *mut Low, t: *Type) throws -> bool:
     kind = t.kind
 
-    if kind == IS_POINTER or kind == IS_INTERFACE:
+    if kind == IS_POINTER:
         return true
 
     if kind == IS_FUNCTION:
@@ -1889,7 +1889,7 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     if t.kind == IS_MAYBE:
         l.has(w, boolean())
         l.has(w, t.to())
-    else if t.kind == IS_FUNCTION or t.kind == IS_INTERFACE:
+    else if t.kind == IS_FUNCTION:
         l.has(w, size)
         l.has(w, any)
     else if t.kind == IS_TUPLE:
@@ -3378,8 +3378,8 @@ fn thereAt(w: *mut Low, p: u32, t: *Type) throws -> u32:
     if of.one:
         return w.pure(OP_NE, W32, [w.load(p, 0, of.of), w.null_(of.kind())])
 
-    // A bool, a closure, or an interface.
-    if w.p.closes(t.there()) or t.there().kind == IS_INTERFACE:
+    // A bool or a closure.
+    if w.p.closes(t.there()):
         return w.pure(OP_NE, W32, [w.load(p, 0, IN_U32), w.number(0)])
 
     return w.load(p, 0, IN_U8)
@@ -4315,106 +4315,9 @@ fn called(
 
 // What a call gives, when that is more than one value, is put where to says,
 // unless nobody asks.
-fn vtableAt(w: *mut Low, impl: *IfaceImpl) throws -> u32:
-    key = filled(
-        "vt:%:%",
-        [said(num(impl.ifaceT.id)), said(num(impl.concreteT.id))]
-    )
-
-    if known_ = w.texts[key]:
-        return w.asNumber(w.dataAt(known_))
-
-    n      = impl.thunks.size()
-    size   = block if n > 0 break u32(n) * 4 else break u32(4)
-    d      = w.m.datum(filled("vt_%", [impl.ifaceT.name]), size, 4)
-    which_ = w.m.data.size() - 1
-
-    w.texts[key] = which_
-
-    if n == 0:
-        d.put(0, 4, 1)
-    else for i in range(n):
-        f = w.function(impl.thunks[i])
-
-        d.link(u32(i) * 4, true, f.id)
-
-    return w.asNumber(w.dataAt(which_))
-
-
-fn onIfaceMake(
-    w: *mut Low,
-    impl: *mut IfaceImpl,
-    v: *mut Value,
-    to_: u32
-) throws -> u32:
-    data = w.asPointer(w.value(v.of[0]))
-    vt   = w.vtableAt(impl)
-
-    if to_:
-        w.store(to_, 0, IN_U32, vt)
-        w.store(to_, 4, IN_PTR, data)
-
-    return 0
-
-
-fn onIfaceNarrow(
-    w: *mut Low,
-    offset: u32,
-    v: *mut Value,
-    to_: u32
-) throws -> u32:
-    src  = w.where(v.of[0])
-    vt   = w.load(src, 0, IN_U32)
-    data = w.load(src, 4, IN_PTR)
-
-    if offset > 0:
-        vt = w.pure(OP_ADD, W32, [vt, w.number(offset * 4)])
-
-    if to_:
-        w.store(to_, 0, IN_U32, vt)
-        w.store(to_, 4, IN_PTR, data)
-
-    return 0
-
-
-fn ifaceForm(w: *mut Low, x: *Instance, resT: *Type) throws -> *mut Shape_:
-    takes_: Vec<*Type>
-
-    takes_.pushBack(pointer(int(U8), true))
-
-    for i in range(1, x.params.size()):
-        takes_.pushBack(x.params[i])
-
-    return w.formOf(false, takes_.all(), resT, false)
-
-
 fn onCall(w: *mut Low, x: *mut Instance, v: *mut Value, to_: u32) throws -> u32:
     if x.fn_.foreign:
         return w.foreign(x, v, to_)
-
-    if x.fn_.isIface:
-        p = block if x.params[0].kind == IS_POINTER:
-            break w.value(v.of[0])
-        else:
-            break w.where(v.of[0])
-
-        vt    = w.load(p, 0, IN_U32)
-        data  = w.load(p, 4, IN_PTR)
-        vtPtr = w.pure(OP_POINTER, PTR, [vt])
-        fnIdx = w.load(vtPtr, x.fn_.ifaceSlot * 4, IN_U32)
-
-        args: Vec<u32>
-
-        args.pushBack(fnIdx)
-
-        away_ = w.away(&args, v.t, to_)
-
-        args.pushBack(data)
-
-        for of in v.of.all().rest(1):
-            w.give(&args, of)
-
-        return w.through(w.ifaceForm(x, v.t), args.all(), v.t, away_)
 
     f = w.function(x)
 
@@ -5353,7 +5256,7 @@ fn canTail(w: *mut Low, v: *Value) throws -> bool:
         return false
 
     if x = v.is.vCall:
-        if x.fn_.foreign or x.fn_.isIface:
+        if x.fn_.foreign:
             return false
 
         for arg in v.of if not w.lay(arg.t).few:
@@ -5443,39 +5346,6 @@ fn do_(w: *mut Low, s: *DoTail) throws:
                 w.endTo(t.ret.left)
 
                 got = w.foreignWith(x, v, args.all(), to_)
-
-                if w.lay(v.t).one:
-                    w.store(to_, 0, w.lay(v.t).of, got)
-
-                w.jump(t.ret.to)
-
-                return
-
-            if x.fn_.isIface:
-                p = block if x.params[0].kind == IS_POINTER:
-                    break w.value(v.of[0])
-                else:
-                    break w.where(v.of[0])
-
-                vt    = w.load(p, 0, IN_U32)
-                data  = w.load(p, 4, IN_PTR)
-                vtPtr = w.pure(OP_POINTER, PTR, [vt])
-                fnIdx = w.load(vtPtr, x.fn_.ifaceSlot * 4, IN_U32)
-
-                args: Vec<u32>
-
-                args.pushBack(fnIdx)
-
-                away_ = w.away(&args, v.t, to_)
-
-                args.pushBack(data)
-
-                for of in v.of.all().rest(1):
-                    w.give(&args, of)
-
-                w.endTo(t.ret.left)
-
-                got = w.through(w.ifaceForm(x, v.t), args.all(), v.t, away_)
 
                 if w.lay(v.t).one:
                     w.store(to_, 0, w.lay(v.t).of, got)

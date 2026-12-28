@@ -560,6 +560,11 @@ struct Local:
     of:   Shape
 
 
+struct Const:
+    name:  *Token
+    value: Expr
+
+
 struct Names:
     names: Vec<*Token>
     value: Expr
@@ -595,6 +600,7 @@ union StepIs:
     tail_:      Tail
     throw_:     Throw
     local_:     *Local
+    const_:     *Const
     names_:     *Names
     assign_:    *Assign
     say_:       Say
@@ -686,6 +692,12 @@ fn asStep(of: *Local, at: *Token, first: *Token) -> Step:
             local_ = of
 
 
+fn asStep(of: *Const, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            const_ = of
+
+
 fn asStep(of: *Names, at: *Token, first: *Token) -> Step:
     return Step(at, first):
         StepIs:
@@ -737,6 +749,8 @@ fn simple(o: *mut O, s: *Step):
         o.simple(&x)
     else if x = s.is.local_:
         o.simple(x)
+    else if x = s.is.const_:
+        o.simple(x)
     else if x = s.is.names_:
         o.simple(x)
     else if x = s.is.assign_:
@@ -787,6 +801,9 @@ fn inner(s: *Step, look: Look) -> bool:
         return x.inner(look)
 
     if x = s.is.local_:
+        return x.inner(look)
+
+    if x = s.is.const_:
         return x.inner(look)
 
     if x = s.is.names_:
@@ -842,6 +859,9 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
         return k.step_(&x, at)
 
     if x = s.is.local_:
+        return k.step_(x, at)
+
+    if x = s.is.const_:
         return k.step_(x, at)
 
     if x = s.is.names_:

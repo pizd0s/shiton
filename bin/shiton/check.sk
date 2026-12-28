@@ -642,7 +642,6 @@ fn nameFitted(
             and not f.yields
             and not f.foreign
             and not f.unsafe_
-            and not f.isIface
         ):
             if (
                 f.throws_ == asFn.throws_
@@ -716,24 +715,11 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
         return filled("this is %, and a % is needed", [k.saidOf(of), said(t)])
 
     if of = v.is.vNamed if t.there().kind == IS_FUNCTION:
-        if fns = k.p.functions[of]:
-            for f in fns.of if f.unsafe_:
-                return filled(
-                    "% is @unsafe: wrap it in a fn(...) with unsafe",
-                    of.all()
-                )
-
-            asFn = t.there()
-
-            for f in fns.of if f.isIface:
-                if (
-                    f.throws_ == asFn.throws_
-                    and f.params.size() == asFn.takes().size()
-                ):
-                    return filled(
-                        "interface method % cannot be taken as a function value",
-                        of.all()
-                    )
+        if fns = k.p.functions[of] for f in fns.of if f.unsafe_:
+            return filled(
+                "% is @unsafe: wrap it in a fn(...) with unsafe",
+                of.all()
+            )
 
     return filled("this is %, and a % is needed", [article(s), said(t)])
 
@@ -966,6 +952,19 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 
     if x = k.find(name):
         x.read = true
+
+        if g = x.global_:
+            t = k.p.knownGlobal(g)
+
+            if value = g.value if g.fixed if n = value.known:
+                return constant(n, t, at)
+
+            v = asValue(kGlobal(g), t, at)
+
+            v.place   = true
+            v.changes = false
+
+            return v
 
         for i in range(1, k.frames.size()) if x.depth <= k.frames[i].depth:
             k.frames[i].closes = true

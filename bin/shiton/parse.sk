@@ -1105,6 +1105,22 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
     if p.takes("throw"):
         return p.otherwise(asStep(Throw(p.apart(at)), at, at), true)
 
+    if p.takes("const"):
+        name = p.name()
+
+        if p.takes(":"):
+            throw p.tokens[p.i - 1].error(
+                "a const has no : T: say const x = T(...)"
+            )
+
+        p.need("=")
+
+        of = p.value()
+
+        p.end()
+
+        return asStep(&Const(name, of), name, at)
+
     if at.kind == IDENT and p.ahead(1).says(":") and p.ahead(2).kind != NEWLINE:
         name = p.name()
 

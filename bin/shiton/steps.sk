@@ -152,7 +152,7 @@ fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
 
     at = step_.at
 
-    for x in unread if not x.param:
+    for x in unread if not x.param and x.global_ == null:
         to_.pushBack(asAct(DoSay(asValue(kLocal(x), x.t, at)), at))
 
 
@@ -206,7 +206,6 @@ fn isType(k: *Checker, e: *Expr) -> bool:
         k.letters.has(of.name)
         or PLAIN.has(of.name)
         or k.p.records.has(of.name)
-        or k.p.ifaces.has(of.name)
         or k.p.aliases.has(of.name)
     )
 
@@ -1209,6 +1208,66 @@ fn step_(k: *mut Checker, s: *Local, at: *Token) throws -> Done:
     return done(k.new_(at, t, null))
 
 
+fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:
+    name = s.name.text
+
+    s.name.isNamed()
+
+    if not isCamelCase(name.all()) and not isUpperSnake(name.all()):
+        throw s.name.error("% is not camelCase or UPPER_SNAKE_CASE", name)
+
+    if k.find(name):
+        throw s.name.error("% is there already", name)
+
+    if k.labelOf(name):
+        throw s.name.error("% is the name of a block around this", name)
+
+    v = k.value(&s.value).some()
+
+    if v.t.kind == IS_LIST or v.is.vUntyped != null:
+        v = k.concrete(v)
+
+    if not v.isConstant():
+        throw s.value.at.error("a const's value is one the compiler knows")
+
+    t = v.t
+
+    if t.kind == IS_NULL or t.kind == IS_LIST or t.kind == IS_NAME:
+        throw s.name.error(
+            "which type is % of? Say it, const % = T(...)",
+            [name, name]
+        )
+
+    k.p.sound(t, s.name)
+
+    k.p.count += 1
+
+    gname = filled("c%__%", [said(num(k.p.count)), name])
+
+    g = &Global_:
+        name  = gname
+        at    = s.name
+        fixed = true
+        t     = t
+        value = v
+
+    k.p.globals[gname] = g
+
+    if pr = k.p.probe:
+        pr.globalKeys.pushBack(gname)
+
+    made = variable(name, t, s.name, k.depth())
+
+    made.fixed   = true
+    made.global_ = g
+
+    k.scopes[k.scopes.size() - 1].of.pushBack(made)
+
+    body: Vec<Act>
+
+    return Done(asAct(&DoBlock("_", null, body), at), false)
+
+
 // A new local with what it is given: zeros when that is nothing.
 fn new_(
     k: *mut Checker,
@@ -1566,9 +1625,6 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         throw v.at.error("which % is this? Give it a type", name)
 
     f = fns.of[0]
-
-    if f.isIface:
-        throw v.at.error("% is an interface method: wrap it in a fn(...)", name)
 
     if f.foreign:
         throw v.at.error(
