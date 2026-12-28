@@ -115,7 +115,7 @@ fn count(items: Iter<T>) -> usize:
 fn count(s: []T, x: T) -> usize:
     n = usize(0)
 
-    for item in s if same(item, x):
+    for item in s if item == x:
         n += 1
 
     return n

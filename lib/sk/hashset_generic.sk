@@ -72,7 +72,7 @@ fn which(d: *HashSetData<T>, key: Q) -> ?usize:
     keys = d.keysSlice()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
-        if ctrl[at] == tag and same(keys[at], key):
+        if ctrl[at] == tag and keys[at] == key:
             return at
 
     return null
@@ -158,7 +158,7 @@ fn add(s: *mut HashSet<T>, key: T):
     tomb = ?usize()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
-        if ctrl[at] == tag and same(keys[at], key):
+        if ctrl[at] == tag and keys[at] == key:
             return
 
         if ctrl[at] == 1 and tomb == null:

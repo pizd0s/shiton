@@ -974,7 +974,13 @@ fn chosenFrom(
             return constant(num(x.same(y)), boolean(), at)
 
         if f.params[0].kind == IS_NUMBER:
-            throw at.error("Int parameter needs a compile-time constant")
+            return k.chosen(
+                "same",
+                at,
+                [k.concrete(one_.values[0]), k.concrete(one_.values[1])],
+                null,
+                []
+            )
 
     if f.intrinsic == INT_CMP:
         if x = one_.values[0].known if y = one_.values[1].known:
@@ -988,7 +994,13 @@ fn chosenFrom(
             return constant(res, int(I32), at)
 
         if f.params[0].kind == IS_NUMBER:
-            throw at.error("Int parameter needs a compile-time constant")
+            return k.chosen(
+                "compare",
+                at,
+                [k.concrete(one_.values[0]), k.concrete(one_.values[1])],
+                null,
+                []
+            )
 
     instance = k.p.instance(f, one_.letters, at)
     result   = instance.result
@@ -1280,7 +1292,7 @@ fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
             if tok.text.same(nm.name):
                 counts[i] += 1
 
-                if f.params[i].kind != IS_NUMBER and args[i].known == null:
+                if args[i].known == null:
                     if i32(i) < last:
                         return FOUND
 
@@ -1291,27 +1303,31 @@ fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
     if bad:
         return false
 
-    for i in range(f.params.size()):
-        if f.params[i].kind != IS_NUMBER and args[i].known == null:
-            if counts[i] != 1:
-                return false
+    for i in range(f.params.size()) if args[i].known == null if counts[i] != 1:
+        return false
 
     return true
 
 
 fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
-    return Err(
-        filled(
-            "%\n    in %, %:%:%",
-            [
-                e.what(),
-                f.name,
-                at.path,
-                said(num(at.line)),
-                said(num(at.column))
-            ]
-        )
-    )
+    error = e.wrong else:
+        return e
+
+    far = error.at.path.same(f.at.path) and not error.at.path.same(at.path)
+    by  = block if far break error.at else break at
+
+    msg = fmtStr fn(o):
+        _ = o.out(error.text)
+            .out("\n    in ")
+            .out(f.name)
+            .out(", ")
+            .out(by.path)
+            .outChar(':')
+            .out(by.line)
+            .outChar(':')
+            .out(by.column)
+
+    return Err((block if far break at else break error.at).error(msg))
 
 
 // Specializes a function with one or more compile-time Int parameters directly
@@ -1334,12 +1350,6 @@ fn inlineIntCall(
     k.p.inlineDepth += 1
 
     defer k.p.inlineDepth -= 1
-
-    for i in range(f.params.size()) if f.params[i].kind == IS_NUMBER:
-        if one_.values[i].known == null:
-            throw one_.values[i].at.error(
-                "Int parameter needs a compile-time constant"
-            )
 
     of = f.of else fatal("shiton: Int fn has no body")
 
@@ -1413,7 +1423,21 @@ fn inlineIntCall(
     acts = Vec<Act>()
 
     for i in range(f.params.size()):
-        if f.params[i].kind == IS_NUMBER or one_.values[i].known != null:
+        if f.params[i].kind == IS_NUMBER:
+            if one_.values[i].known == null:
+                throw one_.values[i].at.error(
+                    "Int parameter needs a compile-time constant"
+                )
+
+            if tok = f.names[i]:
+                v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+
+                v_.param = true
+                v_.fixed = true
+                v_.subst = one_.values[i]
+
+                sub.scopes[0].of.pushBack(v_)
+        else if one_.values[i].known != null:
             if tok = f.names[i]:
                 v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
 
@@ -1463,6 +1487,19 @@ fn inlineIntCall(
                     throw blamedInline(f, at, e)
 
         break t
+
+    kept = Vec<Act>()
+
+    for act in acts:
+        noop = false
+
+        if blk = act.is.doBlock if blk.label == null and not blk.body.size():
+            noop = true
+
+        if not noop:
+            kept.pushBack(act)
+
+    acts = kept
 
     if acts.size() == 1 if br = acts[0].is.doBreak if br.label == label:
         if v = br.value:
@@ -1533,6 +1570,9 @@ fn unchosen(
             first = false
 
             _ = o.out(v.t)
+
+    if not fit.size() and fns.size() > 16:
+        throw at.error("no % takes (%)", [name, said_])
 
     list_ = fmtStr fn(o):
         for f in fns:

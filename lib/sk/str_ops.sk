@@ -174,6 +174,20 @@ fn replace(s: Str, old: Str, by: Str) -> Str:
 
 
 fn same(a: []u8, b: Str) -> bool return b.same(a)
+
+
+fn compare(a: []u8, b: []u8) -> i32:
+    n = min(a.size(), b.size())
+
+    for i in range(n) if a[i] != b[i]:
+        return compare(a[i], b[i])
+
+    return compare(a.size(), b.size())
+
+
+fn compare(a: Str, b: Str) -> i32 return compare(a.all(), b.all())
+fn compare(a: Str, b: []u8) -> i32 return compare(a.all(), b)
+fn compare(a: []u8, b: Str) -> i32 return compare(a, b.all())
 fn is(a: []u8, b: []u8) -> bool return a.same(b)
 fn is(a: Str, b: []u8) -> bool return a.same(b)
 fn begins(s: Str, with: Str) -> bool return s.all().begins(with)

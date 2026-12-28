@@ -5235,6 +5235,141 @@ fn initModelTests():
     need(ta == 0 and tb == null, 4711)
 
 
+struct SemVer:
+    major: u32
+    minor: u32
+
+
+fn hash(v: SemVer) -> u32 return hash(v.major) ^ hash(v.minor)
+
+
+fn same(a: SemVer, b: SemVer) -> bool:
+    return a.major == b.major and a.minor == b.minor
+
+
+fn compare(a: SemVer, b: SemVer) -> i32:
+    d = compare(a.major, b.major)
+
+    if d:
+        return d
+
+    return compare(a.minor, b.minor)
+
+
+fn addK(x: u32, k: Int) -> u32 return x + u32(k)
+
+
+fn alignUp(x: usize, align: Int) -> usize:
+    assert(align > 0 and align & align - 1 == 0, "align must be power of 2")
+
+    return x + usize(align - 1) & ~usize(align - 1)
+
+
+const ALIGNED_CONST = alignUp(usize(10), 16)
+const CMP_CONST     = 1 < 2 and 1 << 40 > 0 and u32(5) == 5 and u8(4) != 5
+
+
+fn compareAndIntTests():
+    // Compile-time Int specialization and const folding.
+    need(CMP_CONST, 4720)
+    need(ALIGNED_CONST == 16, 4721)
+    need(addK(u32(10), 5) == 15, 4722)
+    need(alignUp(usize(17), 8) == 24, 4723)
+    need(alignUp(usize(16), 8) == 16, 4724)
+
+    // Cross-width numeric comparisons via lib/sk/compare.sk.
+    u8v  = u8(5)
+    u16v = u16(5)
+    u32v = u32(10)
+    u64v = u64(10)
+    i8v  = i8(-3)
+    i64v = i64(5)
+
+    need(u8v == u16v and u8v < u32v and u32v == u64v, 4725)
+    need(u8v == i64v and i8v < i64v and u8v <= i64v and i64v >= u8v, 4726)
+    need(u8v == 5 and 5 == u8v and u8v != 6 and 6 > u8v, 4727)
+
+    // Str and []u8 equality & ordering via same/compare.
+    sa = Str("apple")
+    sb = Str("banana")
+    sc = Str("app")
+
+    need(sa == "apple" and "apple" == sa and sa != sb, 4728)
+    need(sa.all() == "apple" and "apple" == sa.all(), 4729)
+    need(sa.all() == sa.all() and sa.all() != sb.all(), 4730)
+    need(sc < sa and sa < sb and sc <= sa and sb > sa and sb >= sa, 4731)
+    need(sa < sb.all() and sc.all() < sa and sc.all() < sb.all(), 4732)
+    need(min(sb, sa) == "apple" and max(sa, sb) == "banana", 4733)
+
+    words = Vec<Str>()
+
+    words.pushBack("cherry")
+    words.pushBack("apple")
+    words.pushBack("banana")
+    words.pushBack("app")
+
+    ord = sorted(words.all())
+
+    need(
+        ord.size() == 4
+        and ord[0] == "app"
+        and ord[1] == "apple"
+        and ord[2] == "banana"
+        and ord[3] == "cherry",
+        4734
+    )
+
+    // User struct with same + compare: all 6 ops, sort, min/max, Map, Set,
+    // has/indexOf.
+    v1 = SemVer(1, 2)
+    v2 = SemVer(1, 10)
+    v3 = SemVer(2, 0)
+
+    need(v1 == SemVer(1, 2) and v1 != v2, 4735)
+    need(v1 < v2 and v2 < v3 and v1 <= v1 and v3 > v2 and v3 >= v3, 4736)
+    need(min(v2, v1) == v1 and max(v1, v3) == v3, 4737)
+
+    vers = [v3, v1, v2]
+
+    vers.all().sort()
+    need(vers[0] == v1 and vers[1] == v2 and vers[2] == v3, 4738)
+    need(vers.all().has(v2) and vers.all().indexOf(v2).orElse(99) == 1, 4739)
+
+    vm = Map<SemVer, u32>()
+
+    vm[v1] = 10
+    vm[v2] = 20
+
+    need(
+        vm[v1].orElse(0) == 10 and vm[v2].orElse(0) == 20 and vm[v3] == null,
+        4740
+    )
+
+    vs = Set<SemVer>()
+
+    vs.add(v1)
+    vs.add(v2)
+    need(vs.has(v1) and vs.has(v2) and not vs.has(v3), 4741)
+
+    // Null comparisons across ?u32, ?*T, and ?Interface.
+    ou = ?u32(null)
+
+    need(ou == null and null == ou and not (ou != null), 4742)
+
+    ou = 7
+
+    need(ou != null and null != ou, 4743)
+
+    pt  = SemVer(3, 4)
+    opt = ?*SemVer(&pt)
+
+    need(opt != null and opt == &pt and &pt == opt, 4744)
+
+    opt = null
+
+    need(opt == null and opt != &pt, 4745)
+
+
 fn bufferedAndFmt():
     runFmtTests() else:
         need(false, 4699)
@@ -5243,6 +5378,7 @@ fn bufferedAndFmt():
         need(false, 4700)
 
     initModelTests()
+    compareAndIntTests()
 
 
 // The case of that number, or all that comes out right.

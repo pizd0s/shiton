@@ -77,7 +77,7 @@ fn which(d: *HashMapData<K, V>, key: Q) -> ?usize:
     slots = d.slotsSlice()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
-        if ctrl[at] == tag and same(slots[at].key, key):
+        if ctrl[at] == tag and slots[at].key == key:
             return at
 
     return null
@@ -186,7 +186,7 @@ fn indexPut(m: *mut HashMap<K, V>, key: K, value: V):
     tomb  = ?usize()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
-        if ctrl[at] == tag and same(slots[at].key, key):
+        if ctrl[at] == tag and slots[at].key == key:
             slots[at].value = value
 
             return

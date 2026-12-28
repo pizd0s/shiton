@@ -879,7 +879,7 @@ and `*` that do not fit, a division by 0 and an index past the end. An `i32` and
 a `u32` do not mix:
 
 ```sk wrong
-// a u32 and an i32: neither has every value of the other
+// no compare takes (u32, i32)
 fn mixed(a: u32, b: i32) -> bool return a < b
 ```
 
@@ -1327,6 +1327,18 @@ fn main(args: []Str) -> i32:
   duck-typed overload resolution on `indexAt(x, i) -> *T / *mut T` (lvalue
   place) or `indexGet(x, k)` / `indexPut(x, k, v)`. Addressable `[N]T` arrays
   coerce directly to `[]T` (and mutable `[N]T` to `[]mut T`).
+- `==`, `!=`, `<`, `<=`, `>`, `>=` all desugar directly through normal overload
+  resolution to `same(a, b) -> bool` (`!=` is `not same(a, b)`) and
+  `compare(a, b) -> i32` (`<op> 0`). Built-in scalars, pointers (`*T`, `?*T`),
+  `Null`, compile-time arbitrary-precision `Int` parameters, lossless integer
+  widenings, `Str`, and `[]u8` are defined in `lib/sk/compare.sk` and
+  `lib/sk/str_ops.sk` on top of `@intrinsic("eq")` and `@intrinsic("cmp")`; any
+  user type gets `==`/`!=` by defining `same` and `<`/`<=`/`>`/`>=` (plus
+  `sort`/`sorted`/`min`/`max`) by defining `compare`.
+- `Int` is the type of untyped compile-time integer constants (`1`, `const N = 3`):
+  functions with an `Int` parameter are specialized directly at the call site
+  (enabling compile-time range checks, `assert`, and `const`/`when` folding
+  without runtime bloat). `Null` is the 0-byte type of `null`.
 - A program's entry point is any function marked `@entry` with signature
   `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its
@@ -1497,7 +1509,8 @@ may be in its place. It looks for `construct`, `indexAt` / `indexGet` /
 `fn(put: fn(x: T) -> bool)` where the form that needs one is used. `lib/sk`
 is layered by target using `// sk:build`:
 
-- **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
+- **Layer 0 (core):** `core.sk`, `compare.sk`, `core_generic.sk` /
+  `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_wasi.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_wasm.sk` / `gc_other.sk`.
 - **Layer 2 (memory model & `Fam`):** `fam_generic.sk` (wasm, flat single-allocation

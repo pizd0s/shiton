@@ -51,17 +51,6 @@ fn bindIsSpace(ch: u8) -> bool:
     )
 
 
-fn bindStrLess(a: Str, b: Str) -> bool:
-    sa = a.all()
-    sb = b.all()
-    n  = min(sa.size(), sb.size())
-
-    for i in range(n) if sa[i] != sb[i]:
-        return sa[i] < sb[i]
-
-    return sa.size() < sb.size()
-
-
 fn bindParentDir(path: Str) -> Str:
     s   = path.all()
     cut = s.size()
@@ -2243,7 +2232,7 @@ fn bindWriteType(o: *mut Fmt, t: BindType) throws:
         _ = o.outChar(']')
 
 
-fn bindSortedKeys(keys: *mut Vec<Str>) keys.all().sort(bindStrLess)
+fn bindSortedKeys(keys: *mut Vec<Str>) keys.all().sort()
 
 
 fn bindWritten(h: *BindHeaders) -> Str:

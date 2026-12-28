@@ -100,14 +100,14 @@ fn reverse(s: []mut T):
 
 
 fn has(s: []T, x: T) -> bool:
-    for item in s if same(item, x):
+    for item in s if item == x:
         return true
 
     return false
 
 
 fn indexOf(s: []T, x: T) -> ?usize:
-    for i in range(s.size()) if same(s[i], x):
+    for i in range(s.size()) if s[i] == x:
         return i
 
     return null

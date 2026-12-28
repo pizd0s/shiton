@@ -107,21 +107,12 @@ fn archiveNames(rawPaths: []Str) -> Vec<Str>:
     return out
 
 
-fn lessBytes(a: []u8, b: []u8) -> bool:
-    lim = min(a.size(), b.size())
-
-    for i in range(lim) if a[i] != b[i]:
-        return a[i] < b[i]
-
-    return a.size() < b.size()
-
-
 fn sortEntries(entries: *mut Vec<ArEntry>):
     entries.all().sort fn(a, b):
-        if a.name.same(b.name):
+        if a.name == b.name:
             return a.kind < b.kind
 
-        return lessBytes(a.name.all(), b.name.all())
+        return a.name < b.name
 
 
 fn packArchive(entries: []ArEntry) -> Buffer:

@@ -60,7 +60,7 @@ fn main(args: []Str) -> i32:
 WRONG = {
     # Numbers.
     "fn f(a: u64) -> u32:\n    return a": "2:12: this is a u64, and a u32 is needed: say u32(...)",
-    "fn f(a: i32, b: u32) -> bool:\n    return a < b": "2:14: an i32 and a u32: neither has every value of the other. Say which it is, i32(...)",
+    "fn f(a: i32, b: u32) -> bool:\n    return a < b": "2:14: no compare takes (i32, u32)",
     "fn f(a: i32, b: u32) -> i64:\n    return a + b": "2:14: an i32 and a u32: neither has every value of the other. Say which it is, i32(...)",
     "fn f() -> u8:\n    return 256": "2:12: 256 is no u8",
     "fn f() -> u32:\n    return u32(-1)": "2:12: -1 is no u32",
@@ -626,9 +626,17 @@ WRONG = {
     "struct ThrowStore:\n    v: u32\n\nfn indexGet(s: *ThrowStore, k: u32) throws -> u32:\n    if k:\n        throw 1\n    return s.v\n\nfn indexPut(s: *mut ThrowStore, k: u32, v: u32) throws:\n    if k:\n        throw 2\n    s.v = v\n\nfn f(s: *mut ThrowStore):\n    s[1] = 2": "15:10: indexPut throws, and f does not say so: an else takes the error",
     "fn f() -> u8:\n    return u8(200) + u8(100)": "2:20: 300 is no u8",
     "fn f() -> u8:\n    return u8(u32(300))": "2:12: 300 is no u8",
-    "fn f(n: *Node) -> bool:\n    return n < n": "2:14: no < of a *Node and a *Node",
-    "fn f(n: *Node) -> bool:\n    return n == 1": "2:14: no == of a *Node and a number",
-    "fn f() -> bool:\n    return null == null": "2:17: no == of null and null",
+    "fn f(n: *Node) -> bool:\n    return n < n": "2:14: no compare takes (*Node, *Node)",
+    "fn f(n: *Node) -> bool:\n    return n == 1": "2:14: no same takes (*Node, a number)",
+    "fn f() -> bool:\n    return null == null": "2:17: no same takes (null, null)",
+    "fn f(n: u32) -> bool:\n    return n == null": "2:14: assert failed: cannot compare non-optional with null\n    in same of T = u32, compare.sk:115:5",
+    "fn f(n: *Node) -> bool:\n    return n == null": "2:14: assert failed: cannot compare non-optional with null\n    in same of T = *Node, compare.sk:115:5",
+    "fn f():\n    _ = Int()": "2:9: Int is only a compile-time parameter type",
+    "struct BadInt:\n    x: Int": "2:5: Int is only a compile-time parameter type",
+    "fn alignBad(x: u32, a: Int) -> u32:\n    assert(a > 0 and a & a - 1 == 0, \"pow2\")\n    return x\n\nfn f(x: u32) -> u32 return alignBad(x, 3)": "2:5: assert failed: pow2\n    in alignBad, text:5:28",
+    "struct NoOrd:\n    n: u32\n\nfn f(a: NoOrd, b: NoOrd) -> bool return a < b": "4:43: no compare takes (NoOrd, NoOrd)",
+    "struct BadSame:\n    n: u32\n\nfn same(a: BadSame, b: BadSame) -> u32 return a.n + b.n\n\nfn f(a: BadSame, b: BadSame) -> bool return a == b": "6:47: same() for == gives a u32, and a bool is needed",
+    "struct BadCmp:\n    n: u32\n\nfn compare(a: BadCmp, b: BadCmp) -> bool return a.n < b.n\n\nfn f(a: BadCmp, b: BadCmp) -> bool return a < b": "6:45: compare() for < gives a bool, and an i32 is needed",
     "fn f() -> *u32:\n    return &u32()": None,
     "fn f() -> *u32:\n    return &u32(5)": None,
     "fn f() -> *[4]u8:\n    return &[4]u8()": None,
@@ -722,7 +730,7 @@ WRONG = {
     "fn f(n: u64) -> u32:\n    return n": "2:12: this is a u64, and a u32 is needed: say u32(...)",
     "fn f(n: u32, m: i32) -> i32:\n    return n + m": "2:14: a u32 and an i32: neither has every value of the other. Say which it is, u32(...)",
     "fn least(a: T, b: T) -> T:\n    if a < b return a else return b\n\nfn f(n: u8) -> u8:\n    return least(n, 300)": "5:21: 300 is no u8, by least(a: T, b: T) -> T",
-    "fn f(n: u8) -> bool:\n    return n == 300": "2:17: 300 is no u8, which it is with here",
+    "fn f(n: u8) -> bool:\n    return n == 300": "2:14: 300 is no u8\n    in same, compare.sk:129:47",
     "fn f(n: u32) -> i32:\n    return -n": "2:12: a u32 has no sign",
     "fn f(n: i32) -> i32:\n    return ~n + -1": None,
     "fn f(n: u32) -> u8:\n    return (block if n break 1 else break 300)": "2:43: 300 is no u8",
@@ -854,7 +862,7 @@ WRONG = {
     "fn f(x: *File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (*File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Reader, tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    construct(*mut Reader, Reader)",
     "fn f(x: File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Reader, tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    construct(*mut Reader, Reader)",
     "fn f():\n    r = Reader()\n    _ = r": "2:9: Reader: there is no Reader of zeros, Reader.tbl_ is *Reader_VTable",
-    "fn f(a: Reader, b: Reader) -> bool:\n    return a == b": "2:14: no == of a Reader and a Reader",
+    "fn f(a: Reader, b: Reader) -> bool:\n    return a == b": "2:14: no same takes (Reader, Reader)",
     "interface CycA:\n    CycB\n\ninterface CycB:\n    CycA": "1:11: interface CycA embeds itself",
     "interface DupA:\n    fn m(a: *DupA)\n\ninterface DupB:\n    DupA\n    fn m(b: *DupB)": "6:8: method m is declared twice in interface DupB",
     "fn f(r: Reader) -> Closer:\n    return Closer(r)": "2:12: none of these takes (Reader)\n    construct(self_: *mut Closer, val_: *mut I)\n    construct(self_: *mut Closer, src_: ReadCloser)\n    construct(self_: *mut Closer, src_: WriteCloser)\n    construct(self_: *mut Closer, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Closer, tbl_: *Closer_VTable, obj_: *mut Closer_Obj)\n    construct(*mut Closer, Closer)",
@@ -1529,6 +1537,11 @@ type Each<A> = fn(give: fn(x: A) -> bool)
 fn notFits() -> Never unsafe c.abort()
 fn outside(at: usize, count: usize) -> Never unsafe c.abort()
 
+@intrinsic("cmp")
+fn compare(a: u32, b: u32) -> i32
+
+fn compare(a: u32, b: Int) -> i32 return compare(a, u32(b))
+
 struct Vec<A>:
     items: [8]A
     n:     usize
@@ -1588,6 +1601,11 @@ fn value(e: *MyErr<T>) -> ?T:
     return null
 
 fn error(e: *MyErr<T>) -> Errno return e.code
+
+@intrinsic("eq")
+fn same(a: u32, b: u32) -> bool
+
+fn same(a: u32, b: Int) -> bool return same(a, u32(b))
 
 fn div(a: u32, b: u32) throws -> u32:
     if b == 0:
@@ -1871,6 +1889,19 @@ fn spinForever():
         _ = 0
 
 
+struct Ver:
+    n: u32
+
+
+fn compare(a: Ver, b: Ver) -> i32 return compare(a.n, b.n)
+fn cmpLit(x: u32) -> bool return x == 1
+fn cmpWiden(a: u8, b: u32) -> bool return a < b
+fn cmpWidenEq(a: u8, b: u32) -> bool return a == b
+fn cmpSigned(a: i16, b: i64) -> bool return a <= b
+fn cmpNull(p: ?*Pt) -> bool return p == null
+fn cmpVer(a: Ver, b: Ver) -> bool return a < b
+
+
 @entry
 fn main(args: []Str) -> i32:
     v1 = Vec<u32>()
@@ -1886,10 +1917,33 @@ fn main(args: []Str) -> i32:
     emptyRange(args.size())
     emptyDown(u32(args.size()))
 
+    n = u32(args.size())
+    k = u32(0)
+
+    if cmpLit(n):
+        k += 1
+
+    if cmpWiden(u8(n & 0xff), n):
+        k += 2
+
+    if cmpWidenEq(u8(n & 0xff), n):
+        k += 4
+
+    if cmpSigned(i16(n & 0xff), i64(n)):
+        k += 8
+
+    pt = Pt(n, 0)
+
+    if cmpNull(&pt):
+        k += 16
+
+    if cmpVer(Ver(n), Ver(n + 1)):
+        k += 32
+
     if args.size() > 999999:
         spinForever()
 
-    return i32(v1.size() + v2.size() + v3.size())
+    return i32(v1.size() + v2.size() + v3.size() + k)
 """
     with tempfile.TemporaryDirectory() as where:
         src_path = Path(where, "ir_opt.sk")
@@ -1964,6 +2018,25 @@ fn main(args: []Str) -> i32:
         with_ctr = [k for k in resize_fns if has_loop(fns[k]) and "store.u32" in "\n".join(fns[k]) and "call construct" not in "\n".join(fns[k])]
         if len(no_loop) < 2 or len(with_ctr) != 1:
             wrong.append(f"ir_checks: unexpected Vec.resize loops: no_loop={no_loop} with_ctr={with_ctr} all={resize_fns}")
+
+        # Verify desugared same/compare optimize to single-instruction Wasm comparisons
+        # with zero calls and zero 3-way sub instructions.
+        cmp_wants = [
+            ("cmpLit", "eq "),
+            ("cmpWiden", "lt "),
+            ("cmpWidenEq", "eq "),
+            ("cmpSigned", "les "),
+            ("cmpNull", "eq "),
+            ("cmpVer", "lt "),
+        ]
+        for name, op in cmp_wants:
+            body = fns.get(name)
+            if body is None:
+                wrong.append(f"ir_checks: missing function {name}")
+                continue
+            text = "\n".join(body)
+            if op not in text or "call " in text or "sub " in text:
+                wrong.append(f"ir_checks: {name} did not optimize to single {op.strip()}:\n{text}")
 
         return wrong
 

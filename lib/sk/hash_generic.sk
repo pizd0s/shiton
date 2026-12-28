@@ -29,6 +29,3 @@ fn hash(x: u64) -> u32:
     h ^= h >> 33
 
     return wrap<u32>(h)
-
-
-fn same(a: T, b: T) -> bool return a == b

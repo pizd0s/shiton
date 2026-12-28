@@ -2840,7 +2840,7 @@ fn foreignOf(
         return filled("(%) & %", [expr, said(num(most))])
 
     if id == INT_EQ:
-        t = v.of[0].t
+        t = v.of[0].t.there()
 
         op = block if t.kind == IS_POINTER and y.isThing(t.to()):
             break "is"

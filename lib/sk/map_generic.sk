@@ -40,7 +40,7 @@ fn which(d: *MapData<K, V>, key: Q) -> ?usize:
         i = d.slots[at] - 1
         e = d.entries.at(i)
 
-        if e.hash == h and same(e.key, key):
+        if e.hash == h and e.key == key:
             return i
 
     return null

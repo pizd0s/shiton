@@ -2139,41 +2139,45 @@ fn comparison(
     b: *mut Value,
     at: *Token
 ) throws -> *mut Value:
-    if a.t.isNumeric() and b.t.isNumeric():
-        two = k.peers(a, b, at)
-
-        if x = two.a.known if y = two.b.known:
-            return constant(num(isRight(op, x, y)), boolean(), at)
-
-        made = asValue(kCompare(op), boolean(), at)
-
-        return made.with(k.concrete(two.a)).with(k.concrete(two.b))
-
     if op.is("==") or op.is("!="):
-        s = a.t.there()
-        t = b.t.there()
+        res = k.chosen("same", at, [a, b], null, [])
 
-        nulls = (
-            (s.kind == IS_NULL or t.kind == IS_NULL)
-            and s != t
-            and (a.t.kind == IS_MAYBE or a.t.kind == IS_NULL)
-            and (b.t.kind == IS_MAYBE or b.t.kind == IS_NULL)
+        if res.throws_:
+            throw at.error("a same() of % cannot throw", op)
+
+        if res.t != boolean():
+            throw at.error(
+                "same() for % gives a %, and a bool is needed",
+                [op, said(res.t)]
+            )
+
+        if op.is("=="):
+            return res
+
+        made = asValue(kNot(), boolean(), at).with(res)
+
+        if n = res.known:
+            made.known = num(n.isZero())
+
+        return made
+
+    res = k.chosen("compare", at, [a, b], null, [])
+
+    if res.throws_:
+        throw at.error("a compare() of % cannot throw", op)
+
+    if res.t != int(I32):
+        throw at.error(
+            "compare() for % gives a %, and an i32 is needed",
+            [op, said(res.t)]
         )
 
-        pointers = (
-            s.kind == IS_POINTER and t.kind == IS_POINTER and s.to() == t.to()
-        )
+    if x = res.known:
+        return constant(num(isRight(op, x, num(0))), boolean(), at)
 
-        if a.t == boolean() and b.t == boolean():
-            if x = a.known if y = b.known:
-                return constant(num(isRight(op, x, y)), boolean(), at)
-
-            return asValue(kCompare(op), boolean(), at).with(a).with(b)
-
-        if pointers or nulls or s == t and s.isFnOfC():
-            return asValue(kCompare(op), boolean(), at).with(a).with(b)
-
-    throw at.error("no % of % and %", [op, article(a.t), article(b.t)])
+    return asValue(kCompare(op), boolean(), at)
+        .with(res)
+        .with(constant(num(0), int(I32), at))
 
 
 fn isRight(op: Str, a: Num, b: Num) -> bool:
