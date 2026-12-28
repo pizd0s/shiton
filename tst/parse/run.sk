@@ -392,7 +392,7 @@ fn testJsonInvalid():
     mustFailJsonBytes([u8('"'), 0xff, '"'].all(), "json 0xff")
 
     // Exceed max nesting depth (513).
-    tooDeep: Buffer
+    tooDeep = Buffer()
 
     for _ in range(u32(513)):
         tooDeep.pushBack('[')

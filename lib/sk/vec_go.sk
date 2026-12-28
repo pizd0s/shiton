@@ -3,6 +3,7 @@
 
 // Native Go slice-backed Vec<T>.
 @intrinsic("vec")
+@zero
 struct Vec<T>
 
 

@@ -1136,18 +1136,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return asStep(&Const(name, of), name, at)
 
     if at.kind == IDENT and p.ahead(1).says(":") and p.ahead(2).kind != NEWLINE:
-        name = p.name()
-
-        p.need(":")
-
-        of = p.shape()
-
-        if p.sees("="):
-            throw p.now().error("no type is said with =: say x = T(...)")
-
-        p.ends()
-
-        return asStep(&Local(name, of), name, at)
+        throw p.ahead(1).error("say % = T(), not %: T", [at.text, at.text])
 
     left = p.given(p.expression())
 
@@ -1582,30 +1571,23 @@ fn item(p: *mut Parser) throws -> Item:
         if constant and p.sees(":"):
             return asItem(&ConstBlock(p.under(false, false)), at, first)
 
-        name   = p.name()
-        global = &Global(constant, null, null, noted)
+        name = p.name()
 
         if p.takes(":"):
-            if constant:
-                throw p.tokens[p.i - 1].error(
-                    "a const has no : T: say const X = T(...)"
-                )
+            word = block if constant break "const" else break "var"
 
-            global.of = p.shape()
+            throw p.tokens[p.i - 1].error(
+                "say % % = T(), not % %: T",
+                [word, name.text, word, name.text]
+            )
 
-        if p.takes("="):
-            if global.of:
-                throw p.tokens[p.i - 1].error(
-                    "no type is said with =: say var X = T(...)"
-                )
+        p.need("=")
 
-            global.value = p.value()
+        value = p.value()
 
-            p.end()
-        else:
-            p.ends()
+        p.end()
 
-        return asItem(global, name, first)
+        return asItem(&Global(constant, value, noted), name, first)
 
     if at.says("when"):
         throw at.error(

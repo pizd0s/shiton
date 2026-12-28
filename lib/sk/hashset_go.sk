@@ -3,6 +3,7 @@
 
 // Native Go map[T]struct{}-backed unordered HashSet<T>.
 @intrinsic("hashset")
+@zero
 struct HashSet<T>
 
 

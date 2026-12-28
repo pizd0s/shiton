@@ -45,7 +45,6 @@ enum:
     INT_SPAN_ENDS
     INT_SPAN_HAS
     INT_SPAN_HASH
-    INT_VEC_NEW
     INT_VEC_FROM_SLICE
     INT_VEC_FROM_ITER
     INT_VEC_SIZE
@@ -64,7 +63,6 @@ enum:
     INT_VEC_COMMIT
     INT_VEC_EACH
     INT_VEC_ONLY
-    INT_MAP_NEW
     INT_MAP_SIZE
     INT_MAP_HAS
     INT_MAP_GET
@@ -73,7 +71,6 @@ enum:
     INT_MAP_REMOVE
     INT_MAP_CLEAR
     INT_MAP_EACH
-    INT_SET_NEW
     INT_SET_FROM_SLICE
     INT_SET_FROM_ITER
     INT_SET_SIZE
@@ -298,9 +295,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
     if id.is("span.hash"):
         return intHit(INT_SPAN_HASH, T_PYTHON)
 
-    if id.is("vec.new"):
-        return intHit(INT_VEC_NEW, T_GO | T_PYTHON)
-
     if id.is("vec.fromSlice"):
         return intHit(INT_VEC_FROM_SLICE, T_PYTHON)
 
@@ -355,9 +349,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
     if id.is("vec.only"):
         return intHit(INT_VEC_ONLY, T_PYTHON)
 
-    if id.is("map.new"):
-        return intHit(INT_MAP_NEW, T_GO | T_PYTHON)
-
     if id.is("map.size"):
         return intHit(INT_MAP_SIZE, T_GO | T_PYTHON)
 
@@ -381,9 +372,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("map.each"):
         return intHit(INT_MAP_EACH, T_PYTHON)
-
-    if id.is("set.new"):
-        return intHit(INT_SET_NEW, T_GO | T_PYTHON)
 
     if id.is("set.fromSlice"):
         return intHit(INT_SET_FROM_SLICE, T_PYTHON)
@@ -728,11 +716,6 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
     if got == INT_SPAN_HASH:
         return n == 1 and isImmutBytes(f.params[0]) and res == u
 
-    if got == INT_VEC_NEW:
-        return (
-            n == 1 and p.isPtrToInt(f.params[0], INT_T_VEC, true) and res == v
-        )
-
     if got == INT_VEC_FROM_SLICE:
         return (
             n == 2
@@ -875,7 +858,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
         return f.params[1] == function(b, [pointer(elem, false)], false)
 
-    if got == INT_MAP_NEW or got == INT_MAP_CLEAR:
+    if got == INT_MAP_CLEAR:
         return n == 1 and p.isMapPtr(f.params[0], true) and res == v
 
     if got == INT_MAP_SIZE:
@@ -919,7 +902,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
         return res == iterOf(compound(IS_TUPLE, "", [mt.of[0], mt.of[1]]))
 
-    if got == INT_SET_NEW or got == INT_SET_CLEAR:
+    if got == INT_SET_CLEAR:
         return n == 1 and p.isSetPtr(f.params[0], true) and res == v
 
     if got == INT_SET_FROM_SLICE:

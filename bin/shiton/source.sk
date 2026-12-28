@@ -396,9 +396,8 @@ fn read(l: *mut Lexer, line: []u8) throws:
             l.indented(at)
 
     // How many bytes of what was before are no characters of their own.
-    more = usize(0)
-
-    lineComment: ?*Token
+    more        = usize(0)
+    lineComment = ?*Token()
 
     while at < line.size():
         s           = line.rest(at)

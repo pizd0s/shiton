@@ -4302,7 +4302,7 @@ fn stdlibExtras():
     need(pathClean("../a/..").is("..") and pathClean("/../a").is("/a"), 3086)
 
     // Set<T> (insertion-ordered)
-    s: Set<Str>
+    s = Set<Str>()
 
     need(s.size() == 0 and not s.has("a"), 3087)
     s.add("b")
@@ -4311,7 +4311,7 @@ fn stdlibExtras():
     s.add("c")
     need(s.size() == 3 and s.has("a") and s.has("b".all()), 3088)
 
-    order: Vec<Str>
+    order = Vec<Str>()
 
     for k in s:
         order.pushBack(k)
@@ -4375,7 +4375,7 @@ fn stdlibExtras():
     need(hs4.size() == 3 and hs4.has(10) and hs4.has(12), 3097)
 
     // endian.sk
-    raw: [16]u8
+    raw = [16]u8()
 
     putU16Le(raw.all(), 0, 0x1234)
     putU32Le(raw.all(), 2, 0x89ab_cdef)
@@ -4403,7 +4403,7 @@ fn stdlibExtras():
         3099
     )
 
-    eb: Buffer
+    eb = Buffer()
 
     eb.pushU16Le(0xabcd)
     eb.pushU32Le(0x1122_3344)

@@ -1032,12 +1032,6 @@ fn simple(o: *mut Pieces, s: *Tail):
 fn simple(o: *mut Pieces, _: *Throw) o.add("throw ")
 
 
-fn simple(o: *mut Pieces, s: *Local):
-    o.add(s.name.text)
-    o.add(": ")
-    o.add(typed(&s.of))
-
-
 fn simple(o: *mut Pieces, s: *Const):
     o.add("const ")
     o.add(s.name.text)
@@ -1684,7 +1678,6 @@ fn rest(y: *mut Styler, line: u32, depth: usize, column: u32):
 enum:
     STEP_NONE
     STEP_TALL
-    STEP_LOCAL
     STEP_BIND
     STEP_ASSIGN
     STEP_CALL
@@ -1724,9 +1717,7 @@ fn bindName(y: *mut Styler, name: Str):
 
 
 fn bindStep(y: *mut Styler, s: *Step):
-    if l = s.is.local_:
-        y.bindName(l.name.text)
-    else if cs = s.is.const_:
+    if cs = s.is.const_:
         y.bindName(cs.name.text)
     else if n = s.is.names_:
         for tok in n.names:
@@ -1780,9 +1771,6 @@ fn stepKind(
 
     if leaves(s, false):
         return STEP_LEAVE
-
-    if s.is.local_ != null:
-        return STEP_LOCAL
 
     if s.is.names_ != null or s.is.const_ != null:
         return STEP_BIND
@@ -2256,28 +2244,20 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
         if global.said.intrinsic != null:
             return true
 
-        if value = global.value:
-            o = Pieces()
+        o = Pieces()
 
-            o.add(block if global.constant break "const " else break "var ")
-            o.add(item.at.text)
+        o.add(block if global.constant break "const " else break "var ")
+        o.add(item.at.text)
+        o.add(" = ")
 
-            if of = global.of:
-                o.add(": ")
-                o.add(typed(&of))
+        all = Links()
 
-            o.add(" = ")
+        all.links(y, &global.value, false)
+        all.begin(0, &o)
 
-            all = Links()
+        count = all.fit(0)
 
-            all.links(y, &value, false)
-            all.begin(0, &o)
-
-            count = all.fit(0)
-
-            return all[count - 1].isUnder() or isWrapped(&all, count, 0)
-
-        return false
+        return all[count - 1].isUnder() or isWrapped(&all, count, 0)
 
     if item.is.iface != null or item.is.constBlock != null:
         return true
@@ -2503,37 +2483,30 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         o.add(block if global.constant break "const " else break "var ")
         o.add(item.at.text)
 
-        if of = global.of:
-            o.add(": ")
-            o.add(typed(&of))
+        if small:
+            key = o.flat()
+            all = Links()
 
-        if value = global.value:
-            if small:
-                key = o.flat()
-                all = Links()
+            all.links(y, &global.value, false)
 
-                all.links(y, &value, false)
+            r = row(0)
 
-                r = row(0)
+            r.rest.joined(&all, all.fit(0))
 
-                r.rest.joined(&all, all.fit(0))
+            r.key        = key
+            r.op         = "="
+            r.sepComment = true
+            r.comment    = y.beside(line)
 
-                r.key        = key
-                r.op         = "="
-                r.sepComment = true
-                r.comment    = y.beside(line)
-
-                y.rows.pushBack(r)
-            else:
-                o.add(" = ")
-
-                all = Links()
-
-                all.links(y, &value, false)
-                all.begin(0, &o)
-                y.linked(&all, 0, line, "", 0, false, false)
+            y.rows.pushBack(r)
         else:
-            y.line(line, &o, small)
+            o.add(" = ")
+
+            all = Links()
+
+            all.links(y, &global.value, false)
+            all.begin(0, &o)
+            y.linked(&all, 0, line, "", 0, false, false)
 
 
 // A line in columns, and the comments after the last.

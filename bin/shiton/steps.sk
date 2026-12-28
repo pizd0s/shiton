@@ -1133,14 +1133,6 @@ fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
     return Done(asAct(DoThrow(v), at), true)
 
 
-fn step_(k: *mut Checker, s: *Local, at: *Token) throws -> Done:
-    t = k.p.typeOf(&s.of, k.letters)
-
-    k.p.zeroed(t, at, filled("% is given no value", at.text.all()))
-
-    return done(k.new_(at, t, null))
-
-
 fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:
     name = s.name.text
 

@@ -3,6 +3,7 @@
 
 // Native Python dict-backed Map<K, V> (insertion-ordered).
 @intrinsic("map")
+@zero
 struct Map<K, V>
 
 

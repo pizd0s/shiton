@@ -4,6 +4,7 @@
 // Flat GC-managed allocation: a fixed header S followed by a variable-length
 // tail of T items in one contiguous heap object. Zero value is empty (null).
 @intrinsic("fam")
+@zero
 struct Fam<S, T>
 
 

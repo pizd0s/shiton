@@ -1187,11 +1187,6 @@ fn foreign(
 ) throws -> Str:
     id = of.fn_.intrinsic
 
-    if id == INT_MAP_NEW or id == INT_SET_NEW:
-        hm = of.params[0].behind()
-
-        return filled("make(%)", [g.goType(hm)])
-
     if id == INT_MAP_SIZE or id == INT_SET_SIZE:
         return filled("uint32(len(*%))", [args[0]])
 
@@ -1259,9 +1254,6 @@ fn foreign(
             break "getMapMaybe__(%, %)"
 
         return filled(fn_, [args[0], args[1]])
-
-    if id == INT_VEC_NEW:
-        return filled("([]%)(nil)", [g.goType(of.params[0].behind().to())])
 
     if id == INT_STR_FROM_BYTES:
         return filled("string(%)", [args[0]])
@@ -2297,7 +2289,7 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
         else if of = line.after("type c__"):
             g.cStructs[Str(of.upTo(' '))] = true
 
-    initName: ?Str
+    initName = ?Str()
 
     if init = p.initFn:
         initName = g.function(init)

@@ -35,6 +35,7 @@
 "printf": {"params": [["form", ["*", "char"]]], "result": "i32", "variadic": true, "module": "env"},
 "qsort": {"params": [["base", ["*mut", "u8"]], ["count", "u32"], ["size", "u32"], ["cmp", ["*mut", ["fn", [["*", "u8"], ["*", "u8"]], "i32"]]]], "result": "void", "module": "env"},
 "read": {"params": [["fd", "i32"], ["to", ["*mut", "u8"]], ["count", "u32"]], "result": "i32", "module": "env"},
+"stat": {"params": [["path", ["*", "char"]], ["buf", ["*mut", ["struct", "stat"]]]], "result": "i32", "module": "env"},
 "strerror": {"params": [["error", "i32"]], "result": ["*mut", "char"], "module": "env"},
 "strlen": {"params": [["text", ["*", "char"]]], "result": "u32", "module": "env"},
 "write": {"params": [["fd", "i32"], ["of", ["*", "u8"]], ["count", "u32"]], "result": "i32", "module": "env"}

@@ -78,17 +78,18 @@ WRONG = {
     "fn f(n: *mut Node):\n    v = &Node()\n    v.number = 1": None,
     "fn f():\n    x = u32(1)": "2:5: x is never read",
     "fn f() -> u32:\n    return nothing": "2:12: nothing is named nothing",
-    "fn f(a: u32):\n    a: u32": "2:5: a is there already",
-    "fn f():\n    a: u32 = 1": "2:12: no type is said with =: say x = T(...)",
-    "const BIG: u32 = 1": "1:10: a const has no : T: say const X = T(...)",
-    "var X: u32 = 1": "1:12: no type is said with =: say var X = T(...)",
-    "var x: u32": "1:5: x is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
+    "fn f(a: u32):\n    a: u32": "2:6: say a = T(), not a: T",
+    "fn f():\n    a: u32 = 1": "2:6: say a = T(), not a: T",
+    "const BIG: u32 = 1": "1:10: say const BIG = T(), not const BIG: T",
+    "var X: u32 = 1": "1:6: say var X = T(), not var X: T",
+    "var X: u32": "1:6: say var X = T(), not var X: T",
+    "var x = u32()": "1:5: x is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
     "const FooBar = 1": "1:7: FooBar is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
     "const FOO_ = 1": "1:7: FOO_ is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
     "const FOO__BAR = 1": "1:7: FOO__BAR is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
     "enum:\n    foo": "2:5: foo is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
     "enum:\n    FooBar": "2:5: FooBar is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
-    "const XYZ_ABC = 1\nvar A1_B2: u32": None,
+    "const XYZ_ABC = 1\nvar A1_B2 = u32()": None,
     "const X = 1\n\nfn f():\n    X = 2": "4:5: this is no place to put a value in",
     "fn f(X: u32):\n    return": "1:6: X is not camelCase: a local is camelCase",
     "fn f(foo_bar: u32):\n    return": "1:6: foo_bar is not camelCase: a local is camelCase",
@@ -99,7 +100,7 @@ WRONG = {
     "fn f():\n    for X in irange(3):\n        c.abort()": "2:9: X is not camelCase: a local is camelCase",
     "fn f(n: ?u32):\n    if X = n:\n        node(u64(X))": "2:8: X is not camelCase: a local is camelCase",
     "fn f() -> u32:\n    x_ = u32(1)\n    _ = x_\n    return x_": None,
-    "var B: ?*Node\n\nfn f() -> u32:\n    return min(u32(1), 2)": None,
+    "var B = ?*Node()\n\nfn f() -> u32:\n    return min(u32(1), 2)": None,
     "const A = 1\n\nfn f(b: u32) -> u32:\n    a = b + A\n    return a": None,
     "struct Node:\n    a: u32": "1:8: Node is there already",
     "fn number(n: *Node) -> u32:\n    return 1": "1:4: number is a field of Node: x.number would be two things",
@@ -119,30 +120,30 @@ WRONG = {
     "fn f(n: *Node):\n    m = n.find() else e:\n        return\n    node(m.number + u64(e))": "2:23: null says nothing of why it is",
     "fn f():\n    node(1) else:\n        return": "2:5: none of these takes (*mut Node)\n    value(r: *Result<T, E>) -> ?T\n    value(e: *Error<T>) -> ?T",
     # Zeros are no *T.
-    "fn f() -> u32:\n    p: *u32\n    return *p": "2:5: p is given no value: there is no *u32 of zeros, *u32 is one",
-    "fn f() -> usize:\n    v: View\n    return v.name.size()": "2:5: v is given no value: there is no View of zeros, View.of is *Node",
+    "type Ptr = *u32\n\nfn f() -> u32:\n    p = Ptr()\n    return *p": "4:9: *u32() is given no value: there is no *u32 of zeros, *u32 is one",
+    "fn f() -> usize:\n    v = View()\n    return v.name.size()": "2:9: View: there is no View of zeros, View.of is *Node",
     "fn f() -> usize:\n    v = View:\n        name = \"a\".all()\n    return v.name.size()": "2:9: of is not said: there is no *Node of zeros, *Node is one",
     "fn f(n: *Node) -> usize:\n    v = View:\n        of = n\n    return v.name.size()": None,
     "fn f(n: *Node) -> u64:\n    all = [2]*Node:\n        [1] = n\n    return all[0].number": "2:11: [0] is not said: there is no *Node of zeros, *Node is one",
-    "fn f():\n    call: fn()\n    call()": "2:5: call is given no value: there is no fn() of zeros, fn() is one",
+    "type Call = fn()\n\nfn f():\n    call = Call()\n    call()": "4:12: fn()() is given no value: there is no fn() of zeros, fn() is one",
     "struct Two:\n    a: *u32\n    b: *u32\n\nfn construct(t: *mut Two, x: *u32):\n    t.a = x\n    t.b = x\n\nfn f(x: *u32) -> u32:\n    return *Two(x).a": None,
     "struct Two:\n    a: *u32\n    b: *u32\n\nfn construct(t: *mut Two, x: *u32):\n    t.a = x\n\nfn f(x: *u32) -> u32:\n    return *Two(x).a": "5:4: this construct never says t.b, which there are no zeros of: Two.a is *u32",
     "struct Two:\n    a: *u32\n    b: *u32\n\nfn construct(t: *mut Two, x: *u32):\n    t.a = x\n    t.b = t.a\n\nfn f(x: *u32) -> u32:\n    return *Two(x).a": "7:5: t.b is said before this: it is of zeros, and Two.a is *u32 has none",
     "struct One:\n    a: *u32\n\nfn construct(o: *mut One, x: *u32):\n    if *x:\n        o.a = x\n    else:\n        return\n\nfn f(x: *u32) -> u32:\n    return *One(x).a": "5:5: o.a is said before this: it is of zeros, and One.a is *u32 has none",
     "struct One:\n    a: *u32\n\nfn construct(o: *mut One, x: *u32):\n    if *x:\n        return\n    o.a = x\n\nfn f(x: *u32) -> u32:\n    return *One(x).a": "5:5: o.a is said before this: it is of zeros, and One.a is *u32 has none",
     # Unified pointers (*T, []T, closures) and escape analysis.
-    "var KEPT: ?*Node\n\nfn f(n: *Node):\n    KEPT = n": None,
-    "var KEPT: *Node": "1:5: KEPT is given no value: there is no *Node of zeros, *Node is one",
-    "type Other = List<u32>\n\nstruct List<T>:\n    of: T\n    next: ?*List<T>\n\nvar KEPT: ?*Other\n\nfn f():\n    KEPT = &Other(1, KEPT)": None,
+    "var KEPT = ?*Node()\n\nfn f(n: *Node):\n    KEPT = n": None,
+    "type NodePtr = *Node\n\nvar KEPT = NodePtr()": "3:12: *Node() is given no value: there is no *Node of zeros, *Node is one",
+    "type Other = List<u32>\n\nstruct List<T>:\n    of: T\n    next: ?*List<T>\n\nvar KEPT = ?*Other()\n\nfn f():\n    KEPT = &Other(1, KEPT)": None,
     "fn f(v: *mut Vec<*Node>, n: *mut Node):\n    v.pushBack(n)": None,
     "fn f(v: *mut Vec<*mut Node>, n: *Node):\n    v.pushBack(n)": "2:16: this is a *Node, and a *mut Node is needed, by pushBack(v: *mut Vec<T>, item: T)",
     "fn f() -> *u64:\n    n = node(1)\n    return &n.number": None,
-    "struct Saved:\n    at: *u64\n\nvar SAVED: Vec<Saved>": None,
+    "struct Saved:\n    at: *u64\n\nvar SAVED = Vec<Saved>()": None,
     "struct Saved:\n    at: *u64\n\nfn f(n: *Node) -> *Saved:\n    return &Saved(&n.number)": None,
-    "struct Saved:\n    name: []u8\n\nvar SAVED: Saved": None,
-    "struct Other:\n    a: u32\n\nvar KEPT: ?*Other": None,
-    "var NAMES: [2]Str": None,
-    "var PTRS: [2]*Node": "1:5: PTRS is given no value: there is no [2]*Node of zeros, *Node is one",
+    "struct Saved:\n    name: []u8\n\nvar SAVED = Saved()": None,
+    "struct Other:\n    a: u32\n\nvar KEPT = ?*Other()": None,
+    "var NAMES = [2]Str()": None,
+    "var PTRS = [2]*Node()": "1:12: [2]*Node() is given no value: there is no [2]*Node of zeros, *Node is one",
     "const NAMES = [\"a\", \"b\"]\n\nfn f(i: u32) -> Str:\n    return NAMES[i]": None,
     "struct Many:\n    all: Vec<View>": None,
     "fn f(v: *mut Vec<*u32>):\n    return": None,
@@ -152,9 +153,9 @@ WRONG = {
     "fn f() -> *u32:\n    x = u32(1)\n    return &x": None,
     "fn f() -> *u32:\n    x = u32(1)\n    p = &x\n    return p": None,
     "fn g(p: *u32) -> *u32:\n    return p\n\nfn f() -> *u32:\n    x = u32(1)\n    return g(&x)": None,
-    "fn f() -> []u8:\n    b: Buffer\n    return b.all()": None,
-    "fn f() -> View:\n    a: [4]u8\n    n = node(1)\n    return View:\n        of = n\n        name = a.part(0, 2)": None,
-    "fn f(n: *Node) -> *Node:\n    p = n\n    loop:\n        if p.next == null:\n            return p\n        q: [1]u32\n        r = &q\n        if (*r)[0]:\n            return p": None,
+    "fn f() -> []u8:\n    b = Buffer()\n    return b.all()": None,
+    "fn f() -> View:\n    a = [4]u8()\n    n = node(1)\n    return View:\n        of = n\n        name = a.part(0, 2)": None,
+    "fn f(n: *Node) -> *Node:\n    p = n\n    loop:\n        if p.next == null:\n            return p\n        q = [1]u32()\n        r = &q\n        if (*r)[0]:\n            return p": None,
     "fn f(a: *u32) -> u32:\n    p = a\n    if a[0]:\n        return 1\n    return *p": "3:9: none of these takes (*u32, a number)\n    indexAt(s: Str, i: u32) -> *u8\n    indexAt(v: *Vec<T>, i: u32) -> *T\n    indexAt(v: *mut Vec<T>, i: u32) -> *mut T\n    indexGet(m: *HashMap<K, V>, key: K) -> ?V\n    indexGet(m: *HashMap<K, V>, key: Q) -> ?V\n    indexGet(v: JsonValue, key: Str) -> ?JsonValue\n    indexGet(v: JsonValue, index: u32) -> ?JsonValue\n    indexGet(m: *Map<K, V>, key: K) -> ?V\n    indexGet(m: *Map<K, V>, key: Q) -> ?V\n    indexGet(v: TomlValue, key: Str) -> ?TomlValue\n    indexGet(v: TomlValue, index: u32) -> ?TomlValue",
     "fn f(a: *u32) -> u32:\n    p = a\n    if *a:\n        x = u32(1)\n        p = &x\n    return *p": None,
     "fn f() -> u32:\n    x = u32(1)\n    tail g(&x)\n\nfn g(p: *u32) -> u32:\n    return *p": None,
@@ -170,14 +171,14 @@ WRONG = {
     "fn f(n: *mut Node):\n    b = n.text\n    b.clear()": None,
     "fn f(b: Buffer):\n    b.clear()": None,
     "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": None,
-    "fn f():\n    v: Vec<Vec<u8>>\n    v.added().pushBack(1)": None,
-    "fn f():\n    n: Node\n    n.text.clear()": None,
+    "fn f():\n    v = Vec<Vec<u8>>()\n    v.added().pushBack(1)": None,
+    "fn f():\n    n = Node()\n    n.text.clear()": None,
     "fn make(x: T) -> *T:\n    return &T(x)\n\nstruct Other:\n    a: u32\n\nfn f() -> *Other:\n    return make(Other(1))": None,
     "struct TreeNode:\n    kids: Vec<TreeNode>\n\nfn f(t: TreeNode) -> usize:\n    return t.kids.size()": None,
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
-    "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": None,
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: *Node() is given no value: there is no *Node of zeros, *Node is one\n    in initFreshSlice of T = *Node, mem_generic.sk:25:18\n    in resize of T = *Node, vec_generic.sk:90:20",
+    "fn g() -> Buffer:\n    b = Buffer()\n    return b\n\nfn f() -> usize:\n    return g().all().size()": None,
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: construct: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec_generic.sk:94:21",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
     "@unsafe\nfn f(n: *Node) -> usize:\n    return cast<usize>(n)": None,
@@ -205,18 +206,18 @@ WRONG = {
     "fn g(n: u32) -> u32:\n    if n:\n        return\n    yield n": None,
     "fn g(n: u32) -> u8:\n    yield n": "2:11: this is a u32, and a u8 is needed: say u8(...)",
     "fn g(n: u32) -> *u32:\n    x = n\n    yield &x\n\nfn f() -> u32:\n    for x in g(1):\n        y = x\n        return *y\n    return 0": None,
-    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f() -> usize:\n    v: Buffer\n    for o in own(1):\n        v = o.v\n    w = Vec(o.n for o in own(1))\n    return v.size() + w.size()": None,
-    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in own(1):\n        return o\n    return q": None,
-    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f(q: *u32) -> u32:\n    x = q\n    for o in own(1):\n        x = &o.n\n    return *x": None,
-    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn on(n: u32) -> *mut Own:\n    for o in own(n):\n        yield o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in on(1):\n        return o\n    return q": None,
-    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in (o for o in own(1)):\n        return o\n    return q": None,
-    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn first(i: Iter<*mut Own>, q: *mut Own) -> *mut Own:\n    for o in i:\n        return o\n    return q\n\nfn f(q: *mut Own) -> *mut Own:\n    return first(own(1), q)": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o = Own()\n    o.n = n\n    yield &o\n\nfn f() -> usize:\n    v = Buffer()\n    for o in own(1):\n        v = o.v\n    w = Vec(o.n for o in own(1))\n    return v.size() + w.size()": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o = Own()\n    o.n = n\n    yield &o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in own(1):\n        return o\n    return q": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o = Own()\n    o.n = n\n    yield &o\n\nfn f(q: *u32) -> u32:\n    x = q\n    for o in own(1):\n        x = &o.n\n    return *x": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o = Own()\n    o.n = n\n    yield &o\n\nfn on(n: u32) -> *mut Own:\n    for o in own(n):\n        yield o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in on(1):\n        return o\n    return q": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o = Own()\n    o.n = n\n    yield &o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in (o for o in own(1)):\n        return o\n    return q": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o = Own()\n    o.n = n\n    yield &o\n\nfn first(i: Iter<*mut Own>, q: *mut Own) -> *mut Own:\n    for o in i:\n        return o\n    return q\n\nfn f(q: *mut Own) -> *mut Own:\n    return first(own(1), q)": None,
 
     # Escaping pointers from functions and loops.
     "struct Made:\n    n: u32\n\nfn made(p: *u32) -> *mut Made:\n    m = &Made:\n        n = *p\n    return m\n\nfn f() -> *mut Made:\n    n = u32(1)\n    return made(&n)": None,
     "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, u32):\n    m = &Made:\n        n = *p\n    return (m, u32(1))\n\nfn f() -> (*mut Made, u32):\n    n = u32(1)\n    return made(&n)": None,
     "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, *u32):\n    m = &Made:\n        n = *p\n    return (m, p)\n\nfn f() -> (*mut Made, *u32):\n    n = u32(1)\n    return made(&n)": None,
-    "struct Made:\n    n: u32\n\nfn made(p: *mut Made) -> *mut Made:\n    return p\n\nfn f() -> *mut Made:\n    m: Made\n    return made(&m)": None,
+    "struct Made:\n    n: u32\n\nfn made(p: *mut Made) -> *mut Made:\n    return p\n\nfn f() -> *mut Made:\n    m = Made()\n    return made(&m)": None,
     "fn g(n: *Node) -> *Node:\n    yield n\n\nfn f(n: *Node) -> *Node:\n    for x in g(n):\n        return x\n    return n": None,
     "fn g(p: *u32) -> *u32:\n    yield p\n\nfn f(n: *u32) -> *u32:\n    y = u32(1)\n    for x in g(&y):\n        return x\n    return n": None,
     "fn g(n: u32) -> u32:\n    yield n\n    tail fails(n)": "3:5: g yields: no call is the last",
@@ -245,7 +246,7 @@ WRONG = {
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn g(n: u32) -> u32:\n    yield n\n\nfn f() -> u32:\n    return total(g(1))": None,
     "fn f() -> Iter<u32>:\n    return (i for i in irange(3))": None,
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f() -> Iter<u32>:\n    return g(1)": None,
-    "fn f(n: u32) -> u32:\n    it: ?Iter<u32>\n    if n:\n        it = (i for i in range(n))\n    if of = it:\n        for x in of:\n            return x\n    return 0": None,
+    "fn f(n: u32) -> u32:\n    it = ?Iter<u32>()\n    if n:\n        it = (i for i in range(n))\n    if of = it:\n        for x in of:\n            return x\n    return 0": None,
     "struct Saved:\n    it: Iter<u32>\n\nfn f(k: *mut Saved):\n    k.it = (i for i in irange(3))": None,
     "struct Saved:\n    it: Iter<u32>\n\nfn f() -> *mut Saved:\n    return &Saved(i for i in irange(3))": None,
     "fn f(it: Iter<u32>) -> Iter<u32>:\n    return it": None,
@@ -254,7 +255,7 @@ WRONG = {
     "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1)": "6:12: none of these takes (a number)\n    construct(*mut T)\n    construct(*mut Box, n: u32, m: u32)\n    construct(*mut Box, Box)",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1)\n    d = Box(1, 2)\n    return b.n + d.m": None,
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1, 2, 3)\n    return b.n": "10:9: none of these takes (a number, a number, a number)\n    construct(b: *mut Box, n: u32)\n    construct(*mut T)\n    construct(*mut Box, n: u32, m: u32)\n    construct(*mut Box, Box)",
-    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n\nfn f() -> u32:\n    b: Box\n    b = 1\n    return b.n": "10:9: this is a number, and a Box is needed",
+    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n\nfn f() -> u32:\n    b = Box()\n    b = 1\n    return b.n": "10:9: this is a number, and a Box is needed",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) -> u32:\n    return n": "5:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *Box, n: u32):\n    node(n)": "5:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "fn construct(b: *mut u32, n: u32):\n    *b = n": "1:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
@@ -283,7 +284,7 @@ WRONG = {
     "fn f(v: *mut Vec<Iter<u32>>):\n    v.pushBack((i for i in irange(3)))": None,
     "fn f(v: *mut Vec<Iter<u32>>, it: Iter<u32>):\n    v.pushBack(it)": None,
     "fn f(a: *mut Iter<u32>):\n    b = (i for i in irange(3))\n    swap(a, &b)": None,
-    "var G: ?Iter<u32>\n\nfn f(it: Iter<u32>):\n    G = it": None,
+    "var G = ?Iter<u32>()\n\nfn f(it: Iter<u32>):\n    G = it": None,
     "fn f(n: u32) -> Iter<u32>:\n    yield (i for i in range(n))": None,
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f(n: u32) -> u32:\n    if n == 0:\n        return 0\n    tail total(i for i in range(n))": None,
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn f() -> u32:\n    d = Late((i for i in irange(9)), 1)\n    return d.n": None,
@@ -305,7 +306,7 @@ WRONG = {
     "struct Held:\n    by: u32\n\nfn f() -> u32:\n    _ = Held(1)\n    return _.by": "6:12: nothing is named _",
     "struct Held:\n    by: u32\n\nfn f():\n    Held(1)": "5:5: this says nothing by itself",
     "fn f(b: *mut Node):\n    _ = b.text": None,
-    "var _: u32": "1:5: _ is a local or a parameter nobody reads: it names nothing here",
+    "var _ = u32()": "1:5: _ is a local or a parameter nobody reads: it names nothing here",
     "struct Pad:\n    _: u32": "2:5: _ is a local or a parameter nobody reads: it names nothing here",
     "fn _():\n    node(1)": "1:4: _ is a local or a parameter nobody reads: it names nothing here",
     "fn f(a: u32) -> u32:\n    if a return 1\n    else return 2": None,
@@ -336,10 +337,10 @@ WRONG = {
     "fn get(f: fn() -> *u32) -> *u32 return f()\n\nfn f(q: *u32) -> *u32 return get(fn() return q)": None,
     "fn f(n: u32) -> fn() -> u32 return fn() return n": None,
     "fn f() -> fn(a: u32) -> u32 return fn(a) return a + 1": None,
-    "var KEPT: ?fn() -> u32\n\nfn f(n: u32):\n    KEPT = fn() return n": None,
-    "var KEPT: ?fn() -> u32\n\nfn f():\n    KEPT = fn() return 1": None,
-    "fn f(n: u32):\n    v: Vec<fn() -> u32>\n    v.pushBack(fn() return n)": None,
-    "fn f():\n    v: Vec<fn() -> u32>\n    v.pushBack(fn() return 1)": None,
+    "var KEPT = ?fn() -> u32()\n\nfn f(n: u32):\n    KEPT = fn() return n": None,
+    "var KEPT = ?fn() -> u32()\n\nfn f():\n    KEPT = fn() return 1": None,
+    "fn f(n: u32):\n    v = Vec<fn() -> u32>()\n    v.pushBack(fn() return n)": None,
+    "fn f():\n    v = Vec<fn() -> u32>()\n    v.pushBack(fn() return 1)": None,
     "fn f(q: *u32) -> *u32:\n    it = Iter<*u32> fn(put):\n        y = u32(1)\n        put(&y)\n\n    for x in it return x\n    return q": None,
     "fn g(put: fn(x: *u32) -> bool):\n    y = u32(1)\n    put(&y)\n\nfn f(q: *u32) -> *u32:\n    it = Iter<*u32>(g)\n    for x in it return x\n    return q": None,
     "fn f() -> u32:\n    g = fn(a) return a\n    return g(1)": "2:12: what is a? Nothing says it here: fn(a: T)",
@@ -482,9 +483,9 @@ WRONG = {
     "fn f():\n    x = c.epoll_data(1, 2)": "2:9: none of these takes (a number, a number)\n    construct(*mut T)\n    construct(*mut c.epoll_data, c.epoll_data)",
     "fn f() -> c.timespec:\n    return c.timespec(1, 2)": None,
     "fn construct(x: *mut c.timespec, ms: u32):\n    x.tv_sec = ms / 1000\n    x.tv_nsec = i32(ms % 1000) * 1000000\n\nfn f() -> c.timespec:\n    return c.timespec(u32(1500))": None,
-    "var A: c.iovec": None,
+    "var A = c.iovec()": None,
     "@unsafe\nfn f(e: *mut c.inotify_event) -> *mut u8:\n    return e.name": None,
-    "@unsafe\nfn f() -> ?*mut u8:\n    a: [4]u8\n    return c.memchr(&a[0], 0, a.size())": None,
+    "@unsafe\nfn f() -> ?*mut u8:\n    a = [4]u8()\n    return c.memchr(&a[0], 0, a.size())": None,
 
     # Where the safety of memory ends.
     "@unsafe\nfn f(p: ?*u8) -> *u8:\n    return cast<*u8>(p)": "3:22: this is a ?*u8, which may be none: if x = ..., or an else",
@@ -495,10 +496,10 @@ WRONG = {
     "@unsafe\nfn f() -> *u8:\n    a = u32(0)\n    return cast<*u8>(&a)": None,
     "@unsafe\nfn f(p: *u8) -> []mut u8:\n    return Span(p, 4)": "3:12: this is a []u8, and a []mut u8 is needed",
     "@unsafe\nfn f() -> []u32:\n    a = u32(0)\n    return Span(&a, 1)": None,
-    "fn f() -> *u8:\n    a: [4]u8\n    return &a[0]": None,
-    "fn f() -> usize:\n    a: [4]u8\n    return a.size()": None,
-    "fn f() -> usize:\n    a: [4]u8\n    return a.count": "3:14: a [4]u8 has no count",
-    "fn f() -> *u8:\n    a: [4]u8\n    return a.items": "3:14: a [4]u8 has no items",
+    "fn f() -> *u8:\n    a = [4]u8()\n    return &a[0]": None,
+    "fn f() -> usize:\n    a = [4]u8()\n    return a.size()": None,
+    "fn f() -> usize:\n    a = [4]u8()\n    return a.count": "3:14: a [4]u8 has no count",
+    "fn f() -> *u8:\n    a = [4]u8()\n    return a.items": "3:14: a [4]u8 has no items",
     "fn f(s: []u8) -> *u8:\n    return s.items()": "2:14: this is a ?*u8, which may be none, and a *u8 is needed: if x = ..., or an else",
     "fn f(s: []u8) -> usize:\n    return s.len": "2:14: len is what a []u8 knows of its memory: only its file uses it",
     "fn f(s: []u8) -> ?*u8:\n    return s.ptr": "2:14: ptr is what a []u8 knows of its memory: only its file uses it",
@@ -555,13 +556,16 @@ WRONG = {
     "@warm\nfn f():\n    return": "1:2: no attribute warm",
 
     "fn f(a: *Vec<c.iovec>):\n    a.size()": None,
+    "fn f() -> u32:\n    st = c.stat()\n    return st.st_mode": None,
+    "fn f() -> i32:\n    unsafe:\n        st = c.stat()\n        return c.stat(null, &st)": None,
+    "fn f() -> i32:\n    unsafe return c.stat(null)": "2:19: c.stat takes 2, not 1",
     # What the texts above do not come to.
     "enum:\n    A = sizeof(Node)": "2:9: a member of an enum is a number the compiler knows",
-    "enum:\n    A = sizeof(u32)\n\nvar N: u32\n\nenum:\n    B = N": "7:9: a member of an enum is a number the compiler knows",
+    "enum:\n    A = sizeof(u32)\n\nvar N = u32()\n\nenum:\n    B = N": "7:9: a member of an enum is a number the compiler knows",
     "fn all(n: u32) -> u32:\n    yield n\n\nfn f(n: u32) -> u32:\n    all(n)\n    return n": "5:5: this says nothing by itself",
-    "var MOST: u32\n\nfn f() -> u32:\n    a: [MOST]u32\n    return a[0]": "4:8: an array is of a number the compiler knows",
+    "var MOST = u32()\n\nfn f() -> u32:\n    a = [MOST]u32()\n    return a[0]": "4:9: an array is of a number the compiler knows",
     "struct Twice:\n    a: u32\n    a: u32\n\nfn f(t: *Twice) -> u32:\n    return t.a": "3:5: Twice has a a already",
-    "const NONE": "1:7: a const is given its value",
+    "const NONE": "1:11: '=' is needed here, not the end of a line",
     "const NONE = 1\n\nfn f() -> u8:\n    return NONE": None,
     "const NONE = null": "1:7: which type is NONE of? Say it, NONE = T(...)",
     "const NONE = u32(1 / 0)": "1:20: a division by 0",
@@ -595,25 +599,25 @@ WRONG = {
     "fn f(n: u32) -> *u32:\n    return &(n + 1)": "2:12: this is nowhere: name it, and then say where it is",
     "fn readP(p: *u32) -> u32 return *p\n\nfn f() -> u32:\n    return 5.readP()": "4:14: this is nowhere: name it, and then readP it",
     "fn touchSlice(s: []mut u32) s[0] = 1\n\nconst RO_ARR = [u32(1), u32(2)]\n\nfn f():\n    RO_ARR.touchSlice()": "6:12: touchSlice changes what it is of, and this is not to be changed: touchSlice(s: []mut u32)",
-    "fn made() -> Node:\n    n: Node\n    return n\n\nfn f() -> bool:\n    return made().number != 0": None,
+    "fn made() -> Node:\n    n = Node()\n    return n\n\nfn f() -> bool:\n    return made().number != 0": None,
     "struct Row:\n    n: u32\n\nfn indexAt(r: *Row, i: usize) throws -> *u32:\n    if i:\n        throw 1\n    return &r.n\n\nfn f(r: *Row) -> u32:\n    return r[1]": "10:13: an indexAt() of an index gives a pointer: it yields nothing and throws nothing",
     "struct OrdinaryAt:\n    n: u32\n\nfn at(r: *OrdinaryAt, i: usize) -> *u32:\n    _ = i\n    return &r.n\n\nfn f(r: *OrdinaryAt) -> u32:\n    return r[0]": "9:13: none of these takes (*OrdinaryAt, a number)\n    indexAt(s: Str, i: u32) -> *u8\n    indexAt(v: *Vec<T>, i: u32) -> *T\n    indexAt(v: *mut Vec<T>, i: u32) -> *mut T\n    indexGet(m: *HashMap<K, V>, key: K) -> ?V\n    indexGet(m: *HashMap<K, V>, key: Q) -> ?V\n    indexGet(v: JsonValue, key: Str) -> ?JsonValue\n    indexGet(v: JsonValue, index: u32) -> ?JsonValue\n    indexGet(m: *Map<K, V>, key: K) -> ?V\n    indexGet(m: *Map<K, V>, key: Q) -> ?V\n    indexGet(v: TomlValue, key: Str) -> ?TomlValue\n    indexGet(v: TomlValue, index: u32) -> ?TomlValue",
     "struct OrdinaryMap:\n    v: u32\n\nfn get(m: *OrdinaryMap, k: Str) -> ?u32:\n    _ = k\n    return m.v\n\nfn put(m: *mut OrdinaryMap, k: Str, v: u32):\n    _ = k\n    m.v = v\n\nfn f(m: *OrdinaryMap) -> ?u32:\n    return m[\"a\"]": "13:13: none of these takes (*OrdinaryMap, Str)\n    indexAt(s: Str, i: u32) -> *u8\n    indexAt(v: *Vec<T>, i: u32) -> *T\n    indexAt(v: *mut Vec<T>, i: u32) -> *mut T\n    indexGet(m: *HashMap<K, V>, key: K) -> ?V\n    indexGet(m: *HashMap<K, V>, key: Q) -> ?V\n    indexGet(v: JsonValue, key: Str) -> ?JsonValue\n    indexGet(v: JsonValue, index: u32) -> ?JsonValue\n    indexGet(m: *Map<K, V>, key: K) -> ?V\n    indexGet(m: *Map<K, V>, key: Q) -> ?V\n    indexGet(v: TomlValue, key: Str) -> ?TomlValue\n    indexGet(v: TomlValue, index: u32) -> ?TomlValue",
-    "struct OrdinaryMap:\n    v: u32\n\nfn put(m: *mut OrdinaryMap, k: Str, v: u32):\n    _ = k\n    m.v = v\n\nfn f():\n    m: OrdinaryMap\n    m[\"a\"] = 1": "10:12: none of these takes (OrdinaryMap, Str, a number)\n    indexPut(m: *mut HashMap<K, V>, key: K, value: V)\n    indexPut(m: *mut Map<K, V>, key: K, value: V)\n    indexAt(s: Str, i: u32) -> *u8\n    indexAt(v: *Vec<T>, i: u32) -> *T\n    indexAt(v: *mut Vec<T>, i: u32) -> *mut T",
+    "struct OrdinaryMap:\n    v: u32\n\nfn put(m: *mut OrdinaryMap, k: Str, v: u32):\n    _ = k\n    m.v = v\n\nfn f():\n    m = OrdinaryMap()\n    m[\"a\"] = 1": "10:12: none of these takes (OrdinaryMap, Str, a number)\n    indexPut(m: *mut HashMap<K, V>, key: K, value: V)\n    indexPut(m: *mut Map<K, V>, key: K, value: V)\n    indexAt(s: Str, i: u32) -> *u8\n    indexAt(v: *Vec<T>, i: u32) -> *T\n    indexAt(v: *mut Vec<T>, i: u32) -> *mut T",
     "fn f(s: Str) -> u8:\n    return s[0]": None,
     "fn f(s: Str):\n    s[0] = 'x'": "2:6: what is behind a *T, with no mut, is not to be changed",
     "fn f(a: *mut Vec<u32>) -> u32:\n    a[0] = 1\n    return a[0]": None,
     "fn f(a: *Vec<u32>):\n    a[0] = 1": "2:6: what is behind a *T, with no mut, is not to be changed",
-    "struct WriteOnly:\n    v: u32\n\nfn indexPut(w: *mut WriteOnly, k: Str, v: u32):\n    _ = k\n    w.v = v\n\nfn f():\n    w: WriteOnly\n    w[\"a\"] = 1": None,
+    "struct WriteOnly:\n    v: u32\n\nfn indexPut(w: *mut WriteOnly, k: Str, v: u32):\n    _ = k\n    w.v = v\n\nfn f():\n    w = WriteOnly()\n    w[\"a\"] = 1": None,
     "@vec\nstruct OldVec:\n    v: u32": "1:2: no attribute vec",
     "@map\nstruct OldMap:\n    v: u32": "1:2: no attribute map",
     "struct Both:\n    v: u32\n\nfn indexAt(b: *Both, i: u32) -> *u32:\n    _ = i\n    return &b.v\n\nfn indexGet(b: *Both, i: u32) -> u32:\n    _ = i\n    return b.v\n\nfn f(b: *Both) -> u32:\n    return b[0]": "13:13: each of these takes (*Both, a number), and none is of less than the others\n    indexAt(b: *Both, i: u32) -> *u32\n    indexGet(b: *Both, i: u32) -> u32",
     "struct BothWrite:\n    v: u32\n\nfn indexAt(b: *mut BothWrite, i: u32) -> *mut u32:\n    _ = i\n    return &b.v\n\nfn indexPut(b: *mut BothWrite, i: u32, v: u32):\n    _ = i\n    b.v = v\n\nfn f(b: *mut BothWrite):\n    b[0] = 1": "13:10: each of these takes (*mut BothWrite, a number, a number), and none is of less than the others\n    indexAt(b: *mut BothWrite, i: u32) -> *mut u32\n    indexPut(b: *mut BothWrite, i: u32, v: u32)",
-    "fn f(n: *Node) -> ?u32:\n    m: Map<Str, *Node>\n    m[\"a\"] = n\n    hm: HashMap<u64, u32>\n    hm[1] = 2\n    if x = m[\"a\"]:\n        _ = x\n    return hm[1]": None,
+    "fn f(n: *Node) -> ?u32:\n    m = Map<Str, *Node>()\n    m[\"a\"] = n\n    hm = HashMap<u64, u32>()\n    hm[1] = 2\n    if x = m[\"a\"]:\n        _ = x\n    return hm[1]": None,
     "fn f(m: *Map<Str, u32>):\n    m[\"a\"] = 1": "2:12: none of these takes (*Map<Str, u32>, Str, a number)\n    indexPut(m: *mut HashMap<K, V>, key: K, value: V)\n    indexPut(m: *mut Map<K, V>, key: K, value: V)\n    indexAt(s: Str, i: u32) -> *u8\n    indexAt(v: *Vec<T>, i: u32) -> *T\n    indexAt(v: *mut Vec<T>, i: u32) -> *mut T",
-    "fn f():\n    m: Map<Str, u32>\n    m[\"a\"] += 1": "3:12: this is of numbers, not of a ?u32",
-    "fn f() -> *u32:\n    m: Map<Str, u32>\n    return &m[\"a\"]": "3:12: this is nowhere: name it, and then say where it is",
-    "fn f():\n    m: Map<Str, u32>\n    m[\"a\"]": "3:5: this says nothing by itself",
+    "fn f():\n    m = Map<Str, u32>()\n    m[\"a\"] += 1": "3:12: this is of numbers, not of a ?u32",
+    "fn f() -> *u32:\n    m = Map<Str, u32>()\n    return &m[\"a\"]": "3:12: this is nowhere: name it, and then say where it is",
+    "fn f():\n    m = Map<Str, u32>()\n    m[\"a\"]": "3:5: this says nothing by itself",
     "fn f(m: ?*Map<Str, u32>) -> ?u32:\n    return m[\"a\"]": "2:13: this is a ?*Map<Str, u32>, which may be none: if x = ..., or an else",
     "fn f(m: ?*mut Map<Str, u32>):\n    m[\"a\"] = 1": "2:6: this is a ?*mut Map<Str, u32>, which may be none: if x = ..., or an else",
     "struct ReadOnly:\n    v: u32\n\nfn indexGet(r: *ReadOnly, k: Str) -> ?u32:\n    _ = k\n    return r.v\n\nfn f(r: *mut ReadOnly):\n    r[\"a\"] = 1": "9:12: none of these takes (*mut ReadOnly, Str, a number)\n    indexPut(m: *mut HashMap<K, V>, key: K, value: V)\n    indexPut(m: *mut Map<K, V>, key: K, value: V)\n    indexAt(s: Str, i: u32) -> *u8\n    indexAt(v: *Vec<T>, i: u32) -> *T\n    indexAt(v: *mut Vec<T>, i: u32) -> *mut T",
@@ -681,7 +685,7 @@ WRONG = {
     "fn f(n: u32):\n    return n": None,
     "fn f(n: u32) -> Unit:\n    return n": "2:12: this is a u32, and a Unit is needed",
     "fn g(n: u32) -> u64:\n    return n\n\nfn f(n: u32) -> u32:\n    tail g(n)": "5:5: a tail call gives what f does, a u32: this is a u64",
-    "fn g(n: u32) -> u32:\n    return n\n\nfn f(n: u32) -> u32:\n    b: Buffer\n    b.pushBack(1)\n    tail g(n)": None,
+    "fn g(n: u32) -> u32:\n    return n\n\nfn f(n: u32) -> u32:\n    b = Buffer()\n    b.pushBack(1)\n    tail g(n)": None,
     "fn f(n: u32) -> u32:\n    a, b = n\n    return a + b": "2:5: this is a u32, and is given to 2 names",
     "fn two() -> (u32, u32):\n    return (u32(1), u32(2))\n\nfn f(n: u32) -> u32:\n    a, n = two()\n    return a": "5:8: n is there already: a value of several is given to new names",
     "fn g(n: u32) -> u32:\n    return n\n\nfn g(n: u64) -> u64:\n    return n\n\nfn f():\n    h = g\n    h(1)": "8:9: which g is this? Give it a type",
@@ -746,7 +750,7 @@ WRONG = {
     "fn widenA(n: u32):\n    if n == 0:\n        return u32(1)\n    return widenB(n - 1)\n\nfn widenB(n: u32):\n    if n == 0:\n        return u64(2)\n    return widenA(n - 1)\n\nfn f() -> u64 return widenA(3)": None,
     "fn nullA(n: u32):\n    if n == 0:\n        return null\n    return nullB(n - 1)\n\nfn nullB(n: u32):\n    if n == 0:\n        return u32(1)\n    return nullA(n - 1)\n\nfn f() -> ?u32 return nullA(3)": None,
     "fn sayA(n: u32):\n    if n == 0:\n        return u32(1)\n    return sayB(n) + 1\n\nfn sayB(n: u32):\n    if n > 0:\n        sayA(n - 1)\n    return u32(2)\n\nfn f() -> u32 return sayA(3)": None,
-    "struct Box:\n    n: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    if n > 0:\n        other: Box\n        construct(&other, n - 1)\n\nfn f() -> u32:\n    b = Box(2)\n    return b.n": None,
+    "struct Box:\n    n: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    if n > 0:\n        other = Box()\n        construct(&other, n - 1)\n\nfn f() -> u32:\n    b = Box(2)\n    return b.n": None,
     "struct Box:\n    n: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    return n": "4:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "fn fib(n: u32):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)": "4:12: fib calls itself: say its return type, -> T",
     "fn a(n: u32):\n    if n == 0:\n        return u32(1)\n    return b(n - 1) + 1\n\nfn b(n: u32):\n    if n == 0:\n        return u32(2)\n    return a(n - 1)": "4:12: b calls itself: say its return type, -> T",
@@ -767,8 +771,8 @@ WRONG = {
     "fn f() -> *u32:\n    g = fn():\n        x = u32(1)\n        return &x\n    return g()": None,
     "fn f(n: u32) -> u8:\n    x = block -> u8:\n        if n:\n            break 300\n        break 1\n    return x": "4:19: 300 is no u8",
     # Tagged unions, Unit, and Never.
-    "union U:\n    a: u32\n    b: u64\n\nfn f() -> u32:\n    u: U\n    return u.a else return 1": None,
-    "union U:\n    a: *Node\n    b: u32\n\nfn f():\n    u: U\n    _ = u.b": "6:5: u is given no value: there is no U of zeros, U.a is *Node",
+    "union U:\n    a: u32\n    b: u64\n\nfn f() -> u32:\n    u = U()\n    return u.a else return 1": None,
+    "union U:\n    a: *Node\n    b: u32\n\nfn f():\n    u = U()\n    _ = u.b": "6:9: U: there is no U of zeros, U.a is *Node",
     "union U:\n    a: u32\n    b: u64\n\nfn f() -> U:\n    return U:\n        a = 1\n        b = 2": "8:9: a union U has one variant at a time",
     "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *U) -> ?Buffer:\n    return u.b": None,
     "union U:\n    a: u32\n    b: u64\n\nfn f(u: *mut U):\n    u.a = 1": "6:7: a union is changed as a whole: u = U: variant = ...",
@@ -796,7 +800,7 @@ WRONG = {
     "@intrinsic(\"trap.byZero\")\nfn f() -> u32 return 1": "2:4: @intrinsic(\"trap.byZero\") does not match f() -> u32",
     "@intrinsic(\"trap.byZero\")\nfn a() -> Never unsafe c.abort()\n@intrinsic(\"trap.byZero\")\nfn b() -> Never unsafe c.abort()": "4:4: @intrinsic(\"trap.byZero\") is already defined",
     "@intrinsic(\"nope\")\nstruct Bad:\n    x: u32": "2:8: no struct intrinsic \"nope\"",
-    "@intrinsic(\"nope\")\nvar BAD: u32": "2:5: no var intrinsic \"nope\"",
+    "@intrinsic(\"nope\")\nvar BAD = u32()": "2:5: no var intrinsic \"nope\"",
     "@intrinsic(123)\nfn f() return": "1:12: @intrinsic takes a string",
     "@intrinsic(\"error\")\nconst BAD = 1": "2:1: @intrinsic is not of a const",
     "@intrinsic(\"error\")\nenum:\n    BAD": "2:1: @intrinsic is not of an enum",
@@ -841,7 +845,7 @@ WRONG = {
     "@entry\n@unsafe\nfn main(args: []Str) -> i32 return 0": "3:1: @entry is not @unsafe",
     "@unsafe\n@unsafe\nfn f() return": "2:2: @unsafe is said twice",
     "@unsafe\nstruct A:\n    n: u32": "2:1: @unsafe is of a function",
-    "@unsafe\nvar X: u32": "2:1: @unsafe is of a function",
+    "@unsafe\nvar X = u32()": "2:1: @unsafe is of a function",
     "@intrinsic(\"swap\")\nfn badSwapBody(a: *mut T, b: *mut T) return": "2:4: no function intrinsic \"swap\"",
     # Interfaces: pure AST desugaring (structs + const vtables), embedding, errors.
     "struct NoMethod:\n    n: u32\n\nfn f():\n    x = NoMethod(1)\n    _ = Reader(&x)": "6:9: none of these takes (*mut NoMethod, []mut u8)\n    read(f: *mut File, buf: []mut u8) throws -> u32\n    read(r: Reader, buf: []mut u8) throws -> u32\n    read(r: ReadCloser, buf: []mut u8) throws -> u32\n    read(r: ReadWriteCloser, buf: []mut u8) throws -> u32\n    read(r: *mut BytesReader, buf: []mut u8) -> u32\n    in construct of I = NoMethod, io.sk:5:8",
@@ -849,7 +853,7 @@ WRONG = {
     "interface NoThrow:\n    fn ping(p: *mut NoThrow)\n\nstruct Throwing:\n    n: u32\n\nfn ping(t: *mut Throwing) throws:\n    if t.n == 0:\n        throw 1\n\nfn f():\n    x = Throwing(1)\n    _ = NoThrow(&x)": "2:8: ping throws, and this function does not say so: an else takes the error\n    in construct of I = Throwing, text:13:9",
     "fn f(x: *File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (*File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Reader, tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    construct(*mut Reader, Reader)",
     "fn f(x: File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Reader, tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    construct(*mut Reader, Reader)",
-    "fn f():\n    r: Reader\n    _ = r": "2:5: r is given no value: there is no Reader of zeros, Reader.tbl_ is *Reader_VTable",
+    "fn f():\n    r = Reader()\n    _ = r": "2:9: Reader: there is no Reader of zeros, Reader.tbl_ is *Reader_VTable",
     "fn f(a: Reader, b: Reader) -> bool:\n    return a == b": "2:14: no == of a Reader and a Reader",
     "interface CycA:\n    CycB\n\ninterface CycB:\n    CycA": "1:11: interface CycA embeds itself",
     "interface DupA:\n    fn m(a: *DupA)\n\ninterface DupB:\n    DupA\n    fn m(b: *DupB)": "6:8: method m is declared twice in interface DupB",
@@ -882,7 +886,7 @@ WRONG = {
     # @nozero, @zero, unified construct(&x), runtime var init, tuple Make.
     "@nozero\nstruct Handle:\n    fd: i32\n\nfn f() -> Handle:\n    return Handle()": "6:12: Handle: there is no Handle of zeros, Handle is @nozero",
     "@nozero\nstruct Handle:\n    fd: i32\n\nstruct Holder:\n    h: Handle\n    n: u32\n\nfn f() -> Holder:\n    return Holder:\n        n = 1": "10:12: h is not said: there is no Handle of zeros, Handle is @nozero",
-    "@nozero\nstruct Handle:\n    fd: i32\n\nfn f(v: *mut Vec<Handle>):\n    v.resize(4)": "6:7: Handle: there is no Handle of zeros, Handle is @nozero\n    in initFreshSlice of T = Handle, mem_generic.sk:25:18\n    in resize of T = Handle, vec_generic.sk:90:20",
+    "@nozero\nstruct Handle:\n    fd: i32\n\nfn f(v: *mut Vec<Handle>):\n    v.resize(4)": "6:7: construct: there is no Handle of zeros, Handle is @nozero\n    in resize of T = Handle, vec_generic.sk:94:21",
     "@nozero\nstruct Counter:\n    val: u32\n\nfn construct(me: *mut Counter) me.val = 1\n\nstruct Outer:\n    cnt: Counter\n\nfn f() -> Outer:\n    return Outer()": "11:12: Outer: there is no Outer of zeros, Counter is @nozero",
     "@nozero\nstruct Counter:\n    val: u32\n\nfn construct(me: *mut Counter) me.val = 1\n\nstruct Outer:\n    cnt: Counter\n\nfn construct(o: *mut Outer) construct(&o.cnt)\n\nfn f() -> u32:\n    o = Outer()\n    return o.cnt.val": None,
     "struct ZeroOnly:\n    n: u32\n\nfn construct(z: *mut ZeroOnly) z.n = 1": "4:4: construct(x: *mut ZeroOnly) needs @nozero or a non-zeroable field",
@@ -898,7 +902,7 @@ WRONG = {
     "fn bumpSlice(s: []mut u32) s[0] += 1\n\nconst RO_A = [u32(1), 2]\n\nfn f():\n    bumpSlice(RO_A)": "6:15: this is a [2]u32, and a []mut u32 is needed, by bumpSlice(s: []mut u32)",
     "struct GridBox:\n    cells: [4]u32\n\nfn indexGet(g: *GridBox, i: usize) -> u32 return g.cells[i]\nfn indexPut(g: *mut GridBox, i: usize, v: u32) g.cells[i] = v\n\nfn f(g: *GridBox):\n    g[0] += 1": "8:10: none of these takes (*GridBox, a number, u32)\n    indexPut(m: *mut HashMap<K, V>, key: K, value: V)\n    indexPut(m: *mut Map<K, V>, key: K, value: V)\n    indexPut(g: *mut GridBox, i: u32, v: u32)",
     # Dot-continuation in lexer (with else, return, multi-line args, and chain).
-    "fn f() throws -> Str:\n    b: Buffer\n    Fmt(&b)\n        .out(\"alpha\")\n        .out(\n            block if true break \"-\" else break \"+\"\n        )\n        .out(\"beta\")\n        .flush() else e:\n        throw e\n    return Str(b.all())": None,
+    "fn f() throws -> Str:\n    b = Buffer()\n    Fmt(&b)\n        .out(\"alpha\")\n        .out(\n            block if true break \"-\" else break \"+\"\n        )\n        .out(\"beta\")\n        .flush() else e:\n        throw e\n    return Str(b.all())": None,
 }
 
 # What a file has, and what the style makes of it.
@@ -1342,7 +1346,7 @@ STYLE_SHORT = {
     "fn f():\n    x = A:\n        [B] = 1\n        [B + 1] = fn() return 1\n": "fn f():\n    x = A:\n        [B]     = 1\n        [B + 1] = fn() return 1\n",
     "fn f():\n    x = ?(u32, *mut fn(a: u32) throws -> [4]u8)(null)\n": "fn f() x = ?(u32, *mut fn(a: u32) throws -> [4]u8)(null)\n",
     # Implicit blocks, = alignment, scope-aware reassignment, and canonical blank lines.
-    "fn f():\n    a: u32\n    b: u32\n    x = 1\n\n    long = 2\n    g(x)\n    x.v = long\n    x = 3\n    x.count += 1\n    yield x\n    yield long\n    z = 3\n    return z\n": "fn f():\n    a: u32\n    b: u32\n\n    x    = 1\n    long = 2\n\n    g(x)\n\n    x.v      = long\n    x        = 3\n    x.count += 1\n\n    yield x\n    yield long\n\n    z = 3\n\n    return z\n",
+    "fn f():\n    x = 1\n\n    long = 2\n    g(x)\n    x.v = long\n    x = 3\n    x.count += 1\n    yield x\n    yield long\n    z = 3\n    return z\n": "fn f():\n    x    = 1\n    long = 2\n\n    g(x)\n\n    x.v      = long\n    x        = 3\n    x.count += 1\n\n    yield x\n    yield long\n\n    z = 3\n\n    return z\n",
     # Auto-folding header chains and one-line functions.
     "fn f(a: u32) -> u32:\n    return a + 1\n": "fn f(a: u32) -> u32 return a + 1\n",
     "fn f():\n    if a:\n        g()\n    else:\n        for i in range(n):\n            if i:\n                h(i)\n": "fn f():\n    if a:\n        g()\n    else for i in range(n) if i:\n        h(i)\n",
@@ -1456,9 +1460,9 @@ UNSTYLED = {
     "@inline\n@intrinsic(\"id\")\nfn f()\n": "3:1: @inline is of a function that is written here",
     "@opaque\n@intrinsic(\"id\")\nstruct S\n": "3:1: @opaque is of a struct that is written here",
     "const a=1\nfn f(  a:u32,b :u32 )->u32 :\n    x=a+b    //  x\n    long = a*b // y\n    if (a): return x\n": "5:13: a block begins on the next line",
-    "fn f():\n    a: u32 = 1\n": "2:12: no type is said with =: say x = T(...)",
-    "const a: u32 = 1\n": "1:8: a const has no : T: say const X = T(...)",
-    "var a: u32 = 1\n": "1:12: no type is said with =: say var X = T(...)",
+    "fn f():\n    a: u32 = 1\n": "2:6: say a = T(), not a: T",
+    "const a: u32 = 1\n": "1:8: say const a = T(), not const a: T",
+    "var a: u32 = 1\n": "1:6: say var a = T(), not var a: T",
 }
 # Texts that have a name of 44 to 79 letters: what is made of one from so many on,
 # as it goes past the end of a line somewhere among them.
@@ -1575,7 +1579,7 @@ fn makeOk(v: T) -> MyErr<T>:
 
 @intrinsic("error.why")
 fn makeWhy<T>(why: Errno) -> MyErr<T>:
-    zero: T
+    zero = T()
     return MyErr(false, why, zero)
 
 fn value(e: *MyErr<T>) -> ?T:
@@ -1601,6 +1605,8 @@ fn safe(a: u32, b: u32) -> u32:
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badThrows(args: []Str) throws -> i32 return 0": "7:4: @entry is fn(args: []Str) -> i32",
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badGeneric<T>(args: []Str) -> i32 return 0": "7:4: @entry is fn(args: []Str) -> i32",
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn first(args: []Str) -> i32 return 0\n\n@entry\nfn second(args: []Str) -> i32 return 0": "10:4: @entry is already defined",
+    "@intrinsic(\"fam\")\nstruct NoZeroFam<S, T>\n\nfn f() -> NoZeroFam<u32, u8>:\n    return NoZeroFam<u32, u8>()": "5:12: NoZeroFam: there is no NoZeroFam<u32, u8> of zeros, NoZeroFam is not @zero",
+    "@intrinsic(\"fam\")\n@zero\nstruct ZeroFam<S, T>\n\nfn f() -> ZeroFam<u32, u8>:\n    return ZeroFam<u32, u8>()": None,
 }
 
 # What a when leaves of a program, and which files a program is of. None is right,
@@ -1616,8 +1622,8 @@ FLAGS = [
     ("yes", "fn f():\n    when sk.yes and (sk.no or sk.maybe):\n        n = 1", None),
     ("yes", "fn f():\n    if sk.yes:\n        n = 1", "3:9: n is never read"),
     # What is read there only, and what is left there only, is so.
-    ("", "fn f(m: u64):\n    n = m\n    b: Buffer\n    s = b.all()\n    when sk.no:\n        what(n, s)", None),
-    ("", "fn f(m: u64):\n    when sk.no:\n        what(m)\n    n = m\n    b: Buffer\n    s = b.all()\n    when not sk.no:\n        return\n    what(n, s)", None),
+    ("", "fn f(m: u64):\n    n = m\n    b = Buffer()\n    s = b.all()\n    when sk.no:\n        what(n, s)", None),
+    ("", "fn f(m: u64):\n    when sk.no:\n        what(m)\n    n = m\n    b = Buffer()\n    s = b.all()\n    when not sk.no:\n        return\n    what(n, s)", None),
     ("", "fn f(m: u64):\n    n = m\n    when sk.no:\n        what(m)", "2:5: n is never read"),
     ("", "fn f():\n    block out:\n        when sk.no:\n            break out", None),
     ("", "fn f() -> u32:\n    n = block:\n        when sk.no:\n            break 1\n    return n", "2:9: no break gives this block's value"),
@@ -1642,7 +1648,7 @@ FLAGS = [
     ("", "fn f():\n    when u8 == Nobody:\n        return", "2:16: no type is named Nobody"),
     ("", "fn f():\n    when sizeof(Node) == 8:\n        return", "2:23: a when asks what the compiler knows: a flag, sk.wasm, a const, the size of a number's type, or which type one is"),
     # Compile-time const: blocks and assert(...).
-    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckOk:\n    n: u32\n\nfn ping(x: *mut CheckOk) -> u32 return x.n\n\nconst:\n    _ = CheckR(&CheckOk())\n    x: CheckOk\n    _ = CheckR(&x)\n    assert(sizeof(u64) == 8)\n    assert(sizeof(u32) == 4, \"u32 is 4 bytes\")\n    assert(CheckOk == CheckOk)\n    when false:\n        assert(false, \"not taken\")\n    f = fn(a: u32) -> u32 return a + 1\n    _ = f(1)", None),
+    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckOk:\n    n: u32\n\nfn ping(x: *mut CheckOk) -> u32 return x.n\n\nconst:\n    _ = CheckR(&CheckOk())\n    x = CheckOk()\n    _ = CheckR(&x)\n    assert(sizeof(u64) == 8)\n    assert(sizeof(u32) == 4, \"u32 is 4 bytes\")\n    assert(CheckOk == CheckOk)\n    when false:\n        assert(false, \"not taken\")\n    f = fn(a: u32) -> u32 return a + 1\n    _ = f(1)", None),
     ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckBad:\n    n: u32\n\nconst:\n    _ = CheckR(&CheckBad())", "2:8: this is a CheckBad, and a CheckR is needed, by ping(r: CheckR) -> u32\n    in construct of I = CheckBad, text:8:9"),
     ("", "const:\n    return", "2:5: a const block does not return"),
     ("", "fn g() return\n\nconst:\n    tail g()", "4:5: a const block has no tail call"),
@@ -1690,6 +1696,7 @@ FLAGS = [
 
 MAIN = """
 @intrinsic("fam")
+@zero
 struct Fam<S, T>
 
 struct StrHead:
@@ -1925,6 +1932,38 @@ fn main(args: []Str) -> i32:
         spin_body = "\n".join(fns.get("spinForever", []))
         if "jump " not in spin_body:
             wrong.append(f"ir_checks: spinForever lost its infinite loop:\n{spin_body}")
+
+        # Verify Vec<u32>.resize and Vec<Pt>.resize have zero loops (CFG is a DAG),
+        # while Vec<Ctr>.resize keeps its tight in-place store.u32 loops.
+        def has_loop(lines):
+            adj = {}
+            cur_b = None
+            for ln in lines:
+                if ln.startswith("b") and (":" in ln or "(" in ln):
+                    cur_b = ln.split("(")[0].split(":")[0].split()[0]
+                    adj.setdefault(cur_b, [])
+                elif cur_b is not None:
+                    s = ln.strip()
+                    if s.startswith("jump ") or s.startswith("if "):
+                        for tok in s.replace("(", " ").replace(")", " ").split():
+                            if len(tok) >= 2 and tok[0] == "b" and tok[1:].isdigit():
+                                adj[cur_b].append(tok)
+            state = {}
+            def dfs(u):
+                state[u] = 1
+                for v in adj.get(u, ()):
+                    st = state.get(v, 0)
+                    if st == 1 or (st == 0 and dfs(v)):
+                        return True
+                state[u] = 2
+                return False
+            return any(state.get(b, 0) == 0 and dfs(b) for b in adj)
+
+        resize_fns = sorted(k for k in fns if k == "resize" or k.startswith("resize."))
+        no_loop = [k for k in resize_fns if not has_loop(fns[k])]
+        with_ctr = [k for k in resize_fns if has_loop(fns[k]) and "store.u32" in "\n".join(fns[k]) and "call construct" not in "\n".join(fns[k])]
+        if len(no_loop) < 2 or len(with_ctr) != 1:
+            wrong.append(f"ir_checks: unexpected Vec.resize loops: no_loop={no_loop} with_ctr={with_ctr} all={resize_fns}")
 
         return wrong
 

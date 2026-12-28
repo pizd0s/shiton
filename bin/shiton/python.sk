@@ -2423,12 +2423,6 @@ fn foreignOf(
     p0 = of.params[0]
     b0 = p0.behind()
 
-    if id == INT_VEC_NEW:
-        if y.isBuffer(b0):
-            return "bytearray()"
-
-        return "[]"
-
     if id == INT_VEC_FROM_SLICE or id == INT_VEC_FROM_ITER:
         elem = b0.to()
 
@@ -2563,9 +2557,6 @@ fn foreignOf(
 
         return filled("only_box_(%, %)", [args[0], args[1]])
 
-    if id == INT_MAP_NEW:
-        return "{}"
-
     if id == INT_MAP_SIZE:
         return filled("len_vec_(%)", [args[0]])
 
@@ -2611,12 +2602,6 @@ fn foreignOf(
             return items
 
         return filled("Iter_(map_iter_, %)", [args[0]])
-
-    if id == INT_SET_NEW:
-        if y.p.typeIntrinsic(b0) == INT_T_HASHSET:
-            return "set()"
-
-        return "{}"
 
     if id == INT_SET_FROM_SLICE or id == INT_SET_FROM_ITER:
         elem   = b0.to()
@@ -4012,8 +3997,7 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
 
     mainPf = y.byInst[mainInst.id] else fatal("shiton: missing entry")
 
-    b: Buffer
-
+    b = Buffer()
     o = Fmt(&b)
     _ = o.out(PY_RUNTIME)
 

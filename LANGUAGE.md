@@ -45,8 +45,9 @@ fn first():
     need(other.path.is("/a"))
 ```
 
-- The first `=` makes a name; `x: u64` makes one of zeros. Everything begins as
-  zeros. A name nobody reads is an error, but for `_`.
+- The first `=` makes a name; `x = u64()` makes one of zeros. Everything begins
+  as zeros unless a type cannot be zeroed. A name nobody reads is an error, but
+  for `_`.
 - `x.f(a)` is `f(x, a)`, with `&x` when `f` wants a pointer (a temporary `x` is
   materialized into a local for `*T` / `*mut T` / `[]T` receivers). There are no
   methods and no inheritance. A deeper line beginning with `.` continues the
@@ -1388,11 +1389,21 @@ fn main(args: []Str) -> i32:
 
 ### What is made
 
-- `T(a, b)` is zeros, and then the `construct` that takes these. One of all the
-  fields is there without being written. The letters of a `T` are said by the
-  arguments.
-- One of a type with a `*T` in it gives that first, `x.at = p`, before anything
-  else.
+- `T(a, b)` starts from zeros and calls the best `construct` overload for those
+  arguments; `construct(&x, a, b)` resolves through the exact same overload set.
+  All-fields, copy, and 0-argument auto `construct` overloads are synthesized
+  automatically (with lowest priority), and the type letters of `T` are inferred
+  from the arguments.
+- A `construct` on a type with a non-zeroable field (such as `*T` or a `@nozero`
+  struct) must initialize it (`x.at = p` or `construct(&x.at, ...)`) before
+  anything else.
+- `@nozero` on a `struct` or `union` disables zero-initialization (allowing a
+  custom 0-argument `fn construct(x: *mut T)`); regular zero-initializable types
+  cannot define a 0-argument `construct`. Bodyless `@intrinsic` structs are
+  non-zeroable by default unless marked `@zero`.
+- Locals and globals are declared with `=`: `x = T()`, `var G = expr`.
+  Non-constant `var` globals are initialized automatically in source order
+  before `@entry`.
 
 ### `when`, `const:`, and `assert`
 
@@ -1434,11 +1445,10 @@ fn main(args: []Str) -> i32:
   `clear`) rebind the `Vec<T>` in place through `*mut Vec<T>` when reallocating,
   so copies made via `b = a` must not be relied on across mutations (pass
   `*mut Vec<T>` to share, or `Vec(v.all())` to clone).
-- `Map<K, V>`, `HashMap<K, V>`, `Set<T>`, `HashSet<T>`, and `Ring<T>` are
-  reference-header containers: `Map<K, V>()`, `HashMap<K, V>()`, `Set<T>()`,
-  `HashSet<T>()`, and `Ring<T>(cap)` allocate an immediately shareable header,
-  while zero-initialized containers allocate lazily on first write. `clear()`
-  mutates the header in place.
+- `Map<K, V>`, `HashMap<K, V>`, `Set<T>`, and `HashSet<T>` are zero-initialized
+  reference-header containers that allocate their backing header lazily on first
+  write (`Ring<T>(cap)` allocates immediately); copying a non-empty container
+  shares its backing header, and `clear()` mutates it in place.
 - Synchronous C calls accept any pointer (syscalls do not trigger GC);
   `cast<usize>(p)` remains an unsafe cast.
 - `Str` is an immutable byte string (string literals `"..."` and `Str(bytes)`):
@@ -1519,6 +1529,7 @@ as `@intrinsic("error")`, `@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`,
 `Fam` / `offset`):
 
 ```sk library
+@zero
 @intrinsic("fam")
 struct Fam<S, T>
 

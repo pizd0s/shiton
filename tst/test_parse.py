@@ -162,16 +162,16 @@ fn main(args: []Str) -> i32:
     pe   = data.size()
     eof  = pe
 
-    cs: u32
-    stack: [16]u32
-    top: usize
+    cs    = u32()
+    stack = [16]u32()
+    top   = usize()
 
     starts   = u32(0)
     finishes = u32(0)
     leaves   = u32(0)
     errs     = u32(0)
 
-    out: Buffer
+    out = Buffer()
 
     %% write init;
     %% write exec;
@@ -257,8 +257,7 @@ fn runOps(s: Str) -> (bool, u32):
     pe       = data.size()
     eof      = pe
     comments = u32(0)
-
-    cs: u32
+    cs       = u32()
 
     %% write init;
     %% write exec;

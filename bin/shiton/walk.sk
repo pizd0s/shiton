@@ -125,7 +125,6 @@ fn inner(s: *Yield, look: Look) -> bool return walk(&s.value, look)
 fn inner(s: *Return, look: Look) -> bool return walk(s.value, look)
 fn inner(s: *Tail, look: Look) -> bool return walk(&s.value, look)
 fn inner(s: *Throw, look: Look) -> bool return walk(&s.value, look)
-fn inner(_: *Local, _: Look) -> bool return false
 fn inner(s: *Const, look: Look) -> bool return walk(&s.value, look)
 fn inner(s: *Names, look: Look) -> bool return walk(&s.value, look)
 

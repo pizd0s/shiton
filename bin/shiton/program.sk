@@ -154,7 +154,6 @@ struct Global_:
     name:      Str
     at:        *Token
     fixed:     bool
-    said:      ?Shape
     given:     ?Expr
     t:         ?*Type
     value:     ?*mut Value
@@ -955,7 +954,6 @@ fn named(p: *mut Program, item: *Item) throws:
             name  = at.text
             at    = at
             fixed = of.constant
-            said  = of.of
             given = of.value
 
         if hook = of.said.intrinsic:
@@ -1762,8 +1760,17 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
 
     p.zeros[t] = null
 
-    if p.record(t.name).nozero:
+    rec = p.record(t.name)
+
+    if rec.nozero:
         why = filled("% is @nozero", [t.name])
+
+        p.zeros[t] = why
+
+        return why
+
+    if rec.foreign and not rec.zero:
+        why = filled("% is not @zero", [t.name])
 
         p.zeros[t] = why
 
@@ -1821,7 +1828,9 @@ fn mayLack(p: *mut Program, t: *Type, seen: *mut HashSet<*Type>) throws -> bool:
 
     seen.add(t)
 
-    if p.record(t.name).nozero:
+    rec = p.record(t.name)
+
+    if rec.nozero or rec.foreign and not rec.zero:
         return true
 
     fields = p.fieldsOf(t)
@@ -2210,9 +2219,6 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
 
     checker = p.nobody()
 
-    if shape = g.said:
-        g.t = p.typeOf(&shape, &Letters())
-
     if value = g.given:
         checker.enter()
 
@@ -2258,8 +2264,6 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
 
             p.initActs.pushBack(asAct(DoAssign(loc, v), g.at))
             p.initVars.append(checker.frames[0].vars.all())
-    else if g.fixed:
-        throw g.at.error("a const is given its value")
 
     t = g.t.orElse(nothing())
 
@@ -2268,9 +2272,6 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
             "which type is % of? Say it, % = T(...)",
             [g.name, g.name]
         )
-
-    if not g.given:
-        p.zeroed(t, g.at, filled("% is given no value", g.name.all()))
 
     p.sound(t, g.at)
 

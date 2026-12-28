@@ -469,6 +469,34 @@ fn saidIn(k: *mut Checker, e: *Call, at: *Token) throws -> *Type:
     return k.p.typeOf(&shape, k.letters)
 
 
+// When a C name is both a function/var and a struct/type (like POSIX `stat`,
+// `ctl`, `sigaction`, `timezone`), `c.NAME()` constructs the zero value of the
+// C type unless the C name itself is a 0-argument callable.
+fn isTypeCtorOfC(
+    k: *Checker,
+    name: Str,
+    got: *Found,
+    argc: usize,
+    at: *Token
+) throws -> bool:
+    if argc:
+        return false
+
+    if not k.p.names.find(name, C_TYPES, C_ABSENT, at):
+        return false
+
+    if got.group == C_FUNCTIONS:
+        if ps = got.of["params"]:
+            return ps.mustArr().size() > 0
+
+        return false
+
+    if got.group == C_VARS:
+        return typeOfC(got.of).kind != IS_FUNCTION
+
+    return true
+
+
 // c.NAME(...): of a function, of a value that is one, or a struct.
 fn callIn(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     name = e.name
@@ -476,18 +504,19 @@ fn callIn(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.types.size():
         throw at.error("what is C's is of no types")
 
-    if k.p.names.find(name, C_FUNCTIONS, C_TYPES, at):
-        v = k.ofC(name, at)
+    if got = k.p.names.find(name, C_FUNCTIONS, C_TYPES, at):
+        if not k.isTypeCtorOfC(name, &got, e.args.of.size(), at):
+            v = k.ofC(name, at)
 
-        if v.is.vOfC == null:
-            return k.through(v, e, at)
+            if v.is.vOfC == null:
+                return k.through(v, e, at)
 
-        args = Vec<*mut Value>()
+            args = Vec<*mut Value>()
 
-        for i in range(e.args.of.size()):
-            args.pushBack(k.value(&e.args.of[i]).some())
+            for i in range(e.args.of.size()):
+                args.pushBack(k.value(&e.args.of[i]).some())
 
-        return k.callOfC(name, args.all(), at)
+            return k.callOfC(name, args.all(), at)
 
     return k.makeOfType(k.saidIn(e, at), e.args, at)
 

@@ -3,6 +3,7 @@
 
 // Native Python set-backed unordered HashSet<T>.
 @intrinsic("hashset")
+@zero
 struct HashSet<T>
 
 

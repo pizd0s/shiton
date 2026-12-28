@@ -68,7 +68,7 @@ WRONG_GO = {
     "fn f() unsafe:\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
     "fn f():\n    x = u8(1)\n\n    unsafe need(cast<usize>(&x) > 0)": "text:4:17: the Go has no cast of a *mut u8 so",
-    "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
+    "fn f():\n    s = c.stat()\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
     "fn f() need(embed(\"told.bin\").size() == 8)": None,
     "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton fmt writes it",
     "fn f() need(true)\nfn g() return": None,
@@ -79,8 +79,8 @@ WRONG_GO = {
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and not sk.wasm unsafe c.fork()": "text:2:39: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    when not sk.go or sk.python or sk.wasm unsafe c.fork()": None,
-    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m: HashMap<CustomKey, u32>\n\n    m.put(CustomKey(1), 2)": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
-    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    s: HashSet<CustomKey>\n\n    s.add(CustomKey(1))": "text:10:5: the Go has no HashSet of CustomKey, which Go cannot compare as a key: use Set",
+    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m = HashMap<CustomKey, u32>()\n\n    m.put(CustomKey(1), 2)": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
+    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    s = HashSet<CustomKey>()\n\n    s.add(CustomKey(1))": "text:10:5: the Go has no HashSet of CustomKey, which Go cannot compare as a key: use Set",
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
@@ -89,11 +89,11 @@ WRONG_PYTHON = {
     "fn f():\n    when not sk.python or sk.go or sk.wasm unsafe c.fork()": None,
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
     "fn f():\n    x = u8(1)\n\n    unsafe need(cast<usize>(&x) > 0)": "text:4:17: the Python has no cast of a *mut u8 to a u32",
-    "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
-    "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.all().items() != null)": "text:8:20: the Python has no pointer to several Two",
+    "fn f():\n    s = c.stat()\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
+    "struct Two:\n    a: u32\n\n\nfn f():\n    row = [2]Two()\n\n    need(row.all().items() != null)": "text:8:20: the Python has no pointer to several Two",
     (
         "fn f():\n"
-        "    m: Map<u32, u32>\n\n"
+        "    m = Map<u32, u32>()\n\n"
         "    m.put(1, 42)\n"
         "    m.put(2, 99)\n\n"
         "    if p = m.find(u32(1)):\n"
@@ -101,7 +101,7 @@ WRONG_PYTHON = {
         "    v1 = m.get(u32(1)) else abort()\n\n"
         "    v2 = m.get(u32(2)) else abort()\n\n"
         "    need(v1 == 50 and v2 == 99 and m.find(u32(3)) == null)\n\n"
-        "    v: Vec<u32>\n\n"
+        "    v = Vec<u32>()\n\n"
         "    v.fill(4, 7)\n"
         "    need(v.size() == 4 and v.room() >= 4 and v[3] == 7)\n\n"
         "    sv1 = Vec<u32>()\n"
@@ -133,31 +133,31 @@ WRONG_PYTHON = {
         "        direct += x\n\n"
         "        return x == 3\n\n"
         "    need(direct == 5)\n\n"
-        "    empty: Str\n\n"
+        "    empty = Str()\n\n"
         "    need(empty.size() == 0 and empty.is(\"\") and empty.same(\"\"))\n\n"
-        "    buf: Buffer\n\n"
+        "    buf = Buffer()\n\n"
         "    buf.append(\"hello\")\n\n"
         "    s1 = Str(buf.all())\n\n"
         "    buf[0] = 'X'\n\n"
         "    need(s1.is(\"hello\") and not s1.is(\"Xello\") and s1.size() == 5)\n"
         "    need(s1.same(\"hello\") and s1.same(\"hello\".all()))\n"
         "    need(not s1.same(buf.all()) and s1.hash() == \"hello\".hash())\n\n"
-        "    opt: ?Str\n\n"
+        "    opt = ?Str()\n\n"
         "    need(opt == null and not opt)\n\n"
         "    opt = \"\"\n\n"
         "    need(opt != null and opt)\n\n"
         "    if g = opt:\n"
         "        need(g.size() == 0 and g.is(\"\"))\n"
         "    else abort()\n\n"
-        "    sm: Map<Str, u32>\n\n"
+        "    sm = Map<Str, u32>()\n\n"
         "    sm.put(s1, 7)\n\n"
         "    sv = sm.get(\"hello\".all()) else abort()\n\n"
         "    need(sm.has(\"hello\".all()) and sv == 7)\n\n"
-        "    out: Buffer\n\n"
+        "    out = Buffer()\n\n"
         "    out.append(s1)\n"
         "    out.append(\"!\")\n"
         "    need(out.all().is(\"hello!\"))\n\n"
-        "    hm: HashMap<Str, u32>\n\n"
+        "    hm = HashMap<Str, u32>()\n\n"
         "    hm.put(\"a\", 1)\n"
         "    hm.put(\"b\", 2)\n"
         "    need(hm.size() == 2 and hm.has(\"a\".all()) and not hm.has(\"c\".all()))\n\n"
@@ -166,7 +166,7 @@ WRONG_PYTHON = {
         "    need(hm.size() == 1 and hm.get(\"a\".all()) == null)\n"
         "    hm.clear()\n"
         "    need(hm.size() == 0)\n\n"
-        "    optHm: HashMap<u32, ?u32>\n\n"
+        "    optHm = HashMap<u32, ?u32>()\n\n"
         "    optHm.put(1, null)\n"
         "    optHm.put(2, 9)\n"
         "    need(optHm.remove(u32(1)) and not optHm.has(u32(1)) and optHm.size() == 1)\n\n"
@@ -190,7 +190,7 @@ WRONG_WASM_IN = {
     "fn f():\n    when sk.wasi and sk.wasm and not sk.go unsafe c.getpid()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
     "fn f() unsafe c.fork()": None,
-    "fn f():\n    a: c.in_addr\n\n    unsafe c.inet_ntoa(a)": "text:4:12: the wasm gives C no c.in_addr itself, only where it is",
+    "fn f():\n    a = c.in_addr()\n\n    unsafe c.inet_ntoa(a)": "text:4:12: the wasm gives C no c.in_addr itself, only where it is",
 }
 MAIN = """
 fn need(right: bool):
@@ -442,8 +442,8 @@ def fewer(compiled, seed, parse_scans):
             ends = slow.result(), fast.result()
 
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
-        Path(where, "str_host").write_text("// sk:build go or python\n@intrinsic(\"str\")\nstruct Str\n@intrinsic(\"span\")\nstruct Span<T>\n")
-        Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n")
+        Path(where, "str_host").write_text("// sk:build go or python\n@intrinsic(\"str\")\n@zero\nstruct Str\n@intrinsic(\"span\")\n@zero\nstruct Span<T>\n")
+        Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\n@zero\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n")
         Path(where, "loose").write_text("@entry\nfn startApp(args:[]Str)->i32 return 0\n")
         want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
         failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "cc", "--name", "it", "-o", output, "str_host", "str_wasm", "loose")) != end]

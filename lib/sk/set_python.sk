@@ -3,6 +3,7 @@
 
 // Native Python insertion-ordered dict-backed Set<T>.
 @intrinsic("set")
+@zero
 struct Set<T>
 
 

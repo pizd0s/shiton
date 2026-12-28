@@ -4,6 +4,7 @@
 // Native Python bytes-backed immutable Str.
 @intrinsic("str")
 @error("msg")
+@zero
 struct Str
 
 

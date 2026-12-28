@@ -87,7 +87,11 @@ fn resize(v: *mut Vec<T>, count: usize):
         if count:
             h = v.growTo(0, max(count, minRoom<T>()))
 
-            unsafe initFreshSlice(v.data.items(h, count))
+            unsafe:
+                items = v.data.items(h, count)
+
+                for i in range(count):
+                    construct(&items[i])
 
             h.count = count
 
@@ -98,7 +102,11 @@ fn resize(v: *mut Vec<T>, count: usize):
 
         h = v.grow(count)
 
-        unsafe initFreshSlice(v.data.items(h, h.cap).part(old, count - old))
+        unsafe:
+            items = v.data.items(h, count)
+
+            for i in range(old, count):
+                construct(&items[i])
     else if count > h.count:
         unsafe zeroSlice(v.data.items(h, h.cap).part(h.count, count - h.count))
     else if count < h.count unsafe:
