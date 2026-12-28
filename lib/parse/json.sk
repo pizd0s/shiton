@@ -1,0 +1,682 @@
+// RFC 8259 JSON SAX and DOM parser, plus JSON formatter.
+
+
+const JSON_MAX_DEPTH = usize(512)
+
+
+// SAX event sink for parseJson. Returning false from any callback aborts the
+// parse cleanly. Slice arguments are borrowed from scratch buffers and are only
+// valid during the callback.
+interface JsonSink:
+    fn onNull(s: *mut JsonSink) -> bool
+    fn onBool(s: *mut JsonSink, v: bool) -> bool
+    fn onNumber(s: *mut JsonSink, raw: []u8) -> bool
+    fn onString(s: *mut JsonSink, text: []u8) -> bool
+    fn onKey(s: *mut JsonSink, key: []u8) -> bool
+    fn onArrayBegin(s: *mut JsonSink) -> bool
+    fn onArrayEnd(s: *mut JsonSink) -> bool
+    fn onObjectBegin(s: *mut JsonSink) -> bool
+    fn onObjectEnd(s: *mut JsonSink) -> bool
+
+
+// ---- Pushdown parser driven by the Ragel scanner in json.rl -----------------
+
+
+enum:
+    JSON_M_VALUE
+    JSON_M_ARRAY_FIRST
+    JSON_M_ARRAY_NEXT
+    JSON_M_OBJECT_FIRST
+    JSON_M_OBJECT_KEY
+    JSON_M_OBJECT_COLON
+    JSON_M_OBJECT_NEXT
+    JSON_M_DONE
+
+
+enum:
+    JSON_CTX_ARRAY
+    JSON_CTX_OBJECT
+
+
+struct JsonParser:
+    sink:      JsonSink
+    cs:        u32
+    act:       u32
+    ts:        usize
+    te:        usize
+    line:      u32
+    lineStart: usize
+    mode:      u8
+    failed:    bool
+    aborted:   bool
+    message:   Str
+    stack:     [512]u8
+    depth:     usize
+    scratch:   Buffer
+
+
+fn fail(p: *mut JsonParser, msg: Str) -> bool:
+    p.failed  = true
+    p.message = msg
+
+    return false
+
+
+fn onNewline(p: *mut JsonParser, pos: usize):
+    p.line      += 1
+    p.lineStart  = pos
+
+
+fn afterValue(p: *mut JsonParser):
+    if p.depth == 0:
+        p.mode = JSON_M_DONE
+    else if p.stack[p.depth - 1] == JSON_CTX_ARRAY:
+        p.mode = JSON_M_ARRAY_NEXT
+    else:
+        p.mode = JSON_M_OBJECT_NEXT
+
+
+fn expectingValue(p: *JsonParser) -> bool:
+    return p.mode == JSON_M_VALUE or p.mode == JSON_M_ARRAY_FIRST
+
+
+fn onObjectOpen(p: *mut JsonParser) -> bool:
+    if not p.expectingValue():
+        return p.fail("unexpected '{'")
+
+    if p.depth == JSON_MAX_DEPTH:
+        return p.fail("nesting too deep")
+
+    if not p.sink.onObjectBegin():
+        p.aborted = true
+
+        return false
+
+    p.stack[p.depth]  = JSON_CTX_OBJECT
+    p.depth          += 1
+    p.mode            = JSON_M_OBJECT_FIRST
+
+    return true
+
+
+fn onObjectClose(p: *mut JsonParser) -> bool:
+    if (
+        (p.mode == JSON_M_OBJECT_FIRST or p.mode == JSON_M_OBJECT_NEXT)
+        and p.depth > 0
+        and p.stack[p.depth - 1] == JSON_CTX_OBJECT
+    ):
+        p.depth -= 1
+
+        if not p.sink.onObjectEnd():
+            p.aborted = true
+
+            return false
+
+        p.afterValue()
+
+        return true
+
+    return p.fail("unexpected '}'")
+
+
+fn onArrayOpen(p: *mut JsonParser) -> bool:
+    if not p.expectingValue():
+        return p.fail("unexpected '['")
+
+    if p.depth == JSON_MAX_DEPTH:
+        return p.fail("nesting too deep")
+
+    if not p.sink.onArrayBegin():
+        p.aborted = true
+
+        return false
+
+    p.stack[p.depth]  = JSON_CTX_ARRAY
+    p.depth          += 1
+    p.mode            = JSON_M_ARRAY_FIRST
+
+    return true
+
+
+fn onArrayClose(p: *mut JsonParser) -> bool:
+    if (
+        (p.mode == JSON_M_ARRAY_FIRST or p.mode == JSON_M_ARRAY_NEXT)
+        and p.depth > 0
+        and p.stack[p.depth - 1] == JSON_CTX_ARRAY
+    ):
+        p.depth -= 1
+
+        if not p.sink.onArrayEnd():
+            p.aborted = true
+
+            return false
+
+        p.afterValue()
+
+        return true
+
+    return p.fail("unexpected ']'")
+
+
+fn onColon(p: *mut JsonParser) -> bool:
+    if p.mode == JSON_M_OBJECT_COLON:
+        p.mode = JSON_M_VALUE
+
+        return true
+
+    return p.fail("unexpected ':'")
+
+
+fn onComma(p: *mut JsonParser) -> bool:
+    if p.mode == JSON_M_ARRAY_NEXT:
+        p.mode = JSON_M_VALUE
+
+        return true
+
+    if p.mode == JSON_M_OBJECT_NEXT:
+        p.mode = JSON_M_OBJECT_KEY
+
+        return true
+
+    return p.fail("unexpected ','")
+
+
+fn onBool(p: *mut JsonParser, v: bool) -> bool:
+    if not p.expectingValue():
+        return p.fail("unexpected boolean")
+
+    if not p.sink.onBool(v):
+        p.aborted = true
+
+        return false
+
+    p.afterValue()
+
+    return true
+
+
+fn onNull(p: *mut JsonParser) -> bool:
+    if not p.expectingValue():
+        return p.fail("unexpected null")
+
+    if not p.sink.onNull():
+        p.aborted = true
+
+        return false
+
+    p.afterValue()
+
+    return true
+
+
+fn onNumber(p: *mut JsonParser, raw: []u8) -> bool:
+    if not p.expectingValue():
+        return p.fail("unexpected number")
+
+    if not p.sink.onNumber(raw):
+        p.aborted = true
+
+        return false
+
+    p.afterValue()
+
+    return true
+
+
+fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
+    inner = raw.part(1, raw.size() - 2)
+
+    p.scratch.clear()
+
+    at = usize(0)
+
+    while at < inner.size():
+        ch = inner[at]
+
+        if ch != '\\':
+            p.scratch.pushBack(ch)
+
+            at += 1
+        else:
+            at += 1
+
+            esc = inner[at]
+
+            if esc == 'u':
+                cp = (
+                    (parseHexDigit(inner[at + 1]) << 12)
+                    | (parseHexDigit(inner[at + 2]) << 8)
+                    | (parseHexDigit(inner[at + 3]) << 4)
+                    | parseHexDigit(inner[at + 4])
+                )
+
+                at += 5
+
+                if cp >= 0xd800 and cp <= 0xdbff:
+                    // High surrogate: must be followed by \uDC00..\uDFFF.
+                    if (
+                        at + 6 > inner.size()
+                        or inner[at] != '\\'
+                        or inner[at + 1] != 'u'
+                    ):
+                        return p.fail("unpaired high surrogate escape")
+
+                    lo = (
+                        (parseHexDigit(inner[at + 2]) << 12)
+                        | (parseHexDigit(inner[at + 3]) << 8)
+                        | (parseHexDigit(inner[at + 4]) << 4)
+                        | parseHexDigit(inner[at + 5])
+                    )
+
+                    if lo < 0xdc00 or lo > 0xdfff:
+                        return p.fail("invalid low surrogate escape")
+
+                    at += 6
+                    cp  = 0x1_0000 + ((cp - 0xd800) << 10) + (lo - 0xdc00)
+                else if cp >= 0xdc00 and cp <= 0xdfff:
+                    return p.fail("unpaired low surrogate escape")
+
+                if not parsePushUtf8(&p.scratch, cp):
+                    return p.fail("invalid Unicode escape")
+            else:
+                out = esc
+
+                if esc == 'b':
+                    out = 0x08
+                else if esc == 'f':
+                    out = 0x0c
+                else if esc == 'n':
+                    out = '\n'
+                else if esc == 'r':
+                    out = '\r'
+                else if esc == 't':
+                    out = '\t'
+
+                p.scratch.pushBack(out)
+
+                at += 1
+
+    return true
+
+
+fn onString(p: *mut JsonParser, raw: []u8) -> bool:
+    isKey = p.mode == JSON_M_OBJECT_FIRST or p.mode == JSON_M_OBJECT_KEY
+
+    if not isKey and not p.expectingValue():
+        return p.fail("unexpected string")
+
+    // Fast path: unescaped string needs no copy into scratch buffer.
+    inner = raw.part(1, raw.size() - 2)
+    text  = inner
+
+    if inner.has('\\'):
+        if not p.decodeJsonString(raw):
+            return false
+
+        text = p.scratch.all()
+
+    if isKey:
+        if not p.sink.onKey(text):
+            p.aborted = true
+
+            return false
+
+        p.mode = JSON_M_OBJECT_COLON
+
+        return true
+
+    if not p.sink.onString(text):
+        p.aborted = true
+
+        return false
+
+    p.afterValue()
+
+    return true
+
+
+fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
+    parser = JsonParser:
+        sink    = sink
+        line    = 1
+        mode    = JSON_M_VALUE
+        message = "syntax error"
+
+    jsonScanInit(&parser)
+    jsonScanExec(&parser, text)
+
+    if parser.aborted:
+        return ParseError(parser.line, parser.columnOf(), "aborted by sink")
+
+    truncated = parser.ts < text.size()
+
+    if (
+        parser.failed
+        or parser.cs == JSON_ERROR
+        or truncated
+        or parser.mode != JSON_M_DONE
+        or parser.depth != 0
+    ):
+        msg = parser.message
+
+        if not parser.failed and parser.cs != JSON_ERROR and not truncated:
+            if parser.depth != 0:
+                msg = "unclosed container"
+            else if parser.mode == JSON_M_VALUE:
+                msg = "empty JSON document"
+
+        return ParseError(parser.line, parser.columnOf(), msg)
+
+    return null
+
+
+fn columnOf(p: *JsonParser) -> u32:
+    if p.ts >= p.lineStart:
+        return u32(p.ts - p.lineStart) + 1
+
+    return 1
+
+
+fn parseJson(text: Str, sink: JsonSink) -> ?ParseError:
+    return parseJson(text.all(), sink)
+
+
+// ---- JSON DOM ---------------------------------------------------------------
+
+
+enum:
+    JSON_NULL
+    JSON_BOOL
+    JSON_NUMBER
+    JSON_STRING
+    JSON_ARRAY
+    JSON_OBJECT
+
+
+struct JsonValue:
+    kind:   u8
+    flag:   bool
+    text:   Str
+    items:  Vec<*JsonValue>
+    fields: Map<Str, *JsonValue>
+
+
+fn jsonNull() -> *mut JsonValue:
+    return new JsonValue:
+        kind = JSON_NULL
+
+
+fn jsonBool(v: bool) -> *mut JsonValue:
+    return new JsonValue:
+        kind = JSON_BOOL
+        flag = v
+
+
+fn jsonNumber(raw: Str) -> *mut JsonValue:
+    return new JsonValue:
+        kind = JSON_NUMBER
+        text = raw
+
+
+fn jsonInt(n: i64) -> *mut JsonValue return jsonNumber(toStr(n))
+
+
+fn jsonString(s: Str) -> *mut JsonValue:
+    return new JsonValue:
+        kind = JSON_STRING
+        text = s
+
+
+fn jsonArray() -> *mut JsonValue:
+    return new JsonValue:
+        kind = JSON_ARRAY
+
+
+fn jsonObject() -> *mut JsonValue:
+    return new JsonValue:
+        kind = JSON_OBJECT
+
+
+fn isNull(v: *JsonValue) -> bool return v.kind == JSON_NULL
+
+
+fn asBool(v: *JsonValue) -> ?bool:
+    if v.kind == JSON_BOOL:
+        return v.flag
+
+    return null
+
+
+fn asNum(v: *JsonValue) -> ?Str:
+    if v.kind == JSON_NUMBER:
+        return v.text
+
+    return null
+
+
+fn asInt(v: *JsonValue) -> ?i64:
+    if v.kind != JSON_NUMBER:
+        return null
+
+    return parseI64Dec(v.text.all())
+
+
+fn asUint(v: *JsonValue) -> ?u64:
+    if v.kind != JSON_NUMBER:
+        return null
+
+    s = v.text.all()
+
+    if not s.size() or s[0] == '-':
+        return null
+
+    return parseU64Base(s, 10)
+
+
+fn asStr(v: *JsonValue) -> ?Str:
+    if v.kind == JSON_STRING:
+        return v.text
+
+    return null
+
+
+fn size(v: *JsonValue) -> usize:
+    if v.kind == JSON_ARRAY:
+        return v.items.size()
+
+    if v.kind == JSON_OBJECT:
+        return v.fields.size()
+
+    return 0
+
+
+fn get(v: *JsonValue, key: Str) -> ?*JsonValue:
+    if v.kind != JSON_OBJECT:
+        return null
+
+    return v.fields[key]
+
+
+fn get(v: *JsonValue, index: usize) -> ?*JsonValue:
+    if v.kind != JSON_ARRAY or index >= v.items.size():
+        return null
+
+    return v.items[index]
+
+
+struct JsonDomSink:
+    root:  ?*mut JsonValue
+    stack: Vec<*mut JsonValue>
+    keys:  Vec<Str>
+
+
+fn place(s: *mut JsonDomSink, val: *mut JsonValue):
+    if not s.stack.size():
+        s.root = val
+
+        return
+
+    parent = s.stack[s.stack.size() - 1]
+
+    if parent.kind == JSON_ARRAY:
+        parent.items.pushBack(val)
+    else:
+        key = s.keys.pop() else fatal("parse: missing JSON object key")
+
+        parent.fields[key] = val
+
+
+fn onNull(s: *mut JsonDomSink) -> bool:
+    s.place(jsonNull())
+
+    return true
+
+
+fn onBool(s: *mut JsonDomSink, v: bool) -> bool:
+    s.place(jsonBool(v))
+
+    return true
+
+
+fn onNumber(s: *mut JsonDomSink, raw: []u8) -> bool:
+    s.place(jsonNumber(Str(raw)))
+
+    return true
+
+
+fn onString(s: *mut JsonDomSink, text: []u8) -> bool:
+    s.place(jsonString(Str(text)))
+
+    return true
+
+
+fn onKey(s: *mut JsonDomSink, key: []u8) -> bool:
+    s.keys.pushBack(Str(key))
+
+    return true
+
+
+fn onArrayBegin(s: *mut JsonDomSink) -> bool:
+    arr = jsonArray()
+
+    s.place(arr)
+    s.stack.pushBack(arr)
+
+    return true
+
+
+fn onArrayEnd(s: *mut JsonDomSink) -> bool:
+    _ = s.stack.pop()
+
+    return true
+
+
+fn onObjectBegin(s: *mut JsonDomSink) -> bool:
+    obj = jsonObject()
+
+    s.place(obj)
+    s.stack.pushBack(obj)
+
+    return true
+
+
+fn onObjectEnd(s: *mut JsonDomSink) -> bool:
+    _ = s.stack.pop()
+
+    return true
+
+
+fn parseJson(text: []u8) -> Parsed<*JsonValue>:
+    dom: JsonDomSink
+
+    if err = parseJson(text, JsonSink(&dom)):
+        return Parsed<*JsonValue>:
+            err = err
+
+    root = dom.root else:
+        return parseErr<*JsonValue>(1, 1, "empty JSON document")
+
+    return parseOk<*JsonValue>(root)
+
+
+fn parseJson(text: Str) -> Parsed<*JsonValue> return parseJson(text.all())
+
+
+// ---- JSON serializer --------------------------------------------------------
+
+
+const JSON_HEX = "0123456789abcdef"
+
+
+fn writeJsonString(out: *mut Buffer, text: []u8):
+    out.pushBack('"')
+
+    hex = JSON_HEX.all()
+
+    for ch in text:
+        if ch == '"' or ch == '\\':
+            out.pushBack('\\')
+            out.pushBack(ch)
+        else if ch == '\n':
+            out.append("\\n")
+        else if ch == '\r':
+            out.append("\\r")
+        else if ch == '\t':
+            out.append("\\t")
+        else if ch == 0x08:
+            out.append("\\b")
+        else if ch == 0x0c:
+            out.append("\\f")
+        else if ch < 0x20:
+            out.append("\\u00")
+            out.pushBack(hex[usize(ch >> 4)])
+            out.pushBack(hex[usize(ch & 15)])
+        else:
+            out.pushBack(ch)
+
+    out.pushBack('"')
+
+
+fn writeJson(out: *mut Buffer, v: *JsonValue):
+    if v.kind == JSON_NULL:
+        out.append("null")
+    else if v.kind == JSON_BOOL:
+        out.append(toStr(v.flag))
+    else if v.kind == JSON_NUMBER:
+        out.append(v.text)
+    else if v.kind == JSON_STRING:
+        writeJsonString(out, v.text.all())
+    else if v.kind == JSON_ARRAY:
+        out.pushBack('[')
+
+        for i in range(v.items.size()):
+            if i:
+                out.pushBack(',')
+
+            writeJson(out, v.items[i])
+
+        out.pushBack(']')
+    else if v.kind == JSON_OBJECT:
+        out.pushBack('{')
+
+        first = true
+
+        for k, child in v.fields:
+            if not first:
+                out.pushBack(',')
+
+            first = false
+
+            writeJsonString(out, k.all())
+            out.pushBack(':')
+            writeJson(out, child)
+
+        out.pushBack('}')
+
+
+fn formatJson(v: *JsonValue) -> Str:
+    b: Buffer
+
+    writeJson(&b, v)
+
+    return Str(b.all())

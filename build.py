@@ -92,6 +92,61 @@ libsk = command(
     color="cyan",
 )
 
+# Ragel-to-Shiton state machine compiler (depends only on lib/sk).
+RAGEL_SRCS = build.glob("$(S)/bin/ragel/*.sk")
+ragel_go = command(
+    name="ragel_go",
+    inputs=[*RAGEL_SRCS],
+    outputs=["$(B)/bin/ragel/ragel.go"],
+    deps=[shiton, libsk],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/ragel/ragel.go", libsk.outputs[0], *RAGEL_SRCS],
+    descr="SK",
+    color="cyan",
+)
+ragel = go_program("ragel", ragel_go, "$(B)/bin/ragel/ragel")
+ragel_wasm = command(
+    name="ragel_wasm",
+    inputs=[*RAGEL_SRCS],
+    outputs=["$(B)/bin/ragel/ragel.wasm"],
+    deps=[shiton, libsk],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/ragel/ragel.wasm", libsk.outputs[0], *RAGEL_SRCS],
+    descr="SK",
+    color="cyan",
+)
+
+# JSON and TOML parser library (lib/parse -> libparse.a).
+PARSE_SRCS = build.glob("$(S)/lib/parse/*.sk")
+parse_json_scan = command(
+    name="parse_json_scan",
+    inputs=["$(S)/lib/parse/json.rl"],
+    outputs=["$(B)/lib/parse/json_scan.sk"],
+    deps=[ragel],
+    cmd=[ragel.outputs[0], "-o", "$(B)/lib/parse/json_scan.sk", "$(S)/lib/parse/json.rl"],
+    descr="RL",
+    color="magenta",
+)
+parse_toml_scan = command(
+    name="parse_toml_scan",
+    inputs=["$(S)/lib/parse/toml.rl"],
+    outputs=["$(B)/lib/parse/toml_scan.sk"],
+    deps=[ragel],
+    cmd=[ragel.outputs[0], "-o", "$(B)/lib/parse/toml_scan.sk", "$(S)/lib/parse/toml.rl"],
+    descr="RL",
+    color="magenta",
+)
+libparse = command(
+    name="libparse",
+    inputs=[*PARSE_SRCS],
+    outputs=["$(B)/lib/parse/libparse.a"],
+    deps=[shiton, parse_json_scan, parse_toml_scan],
+    cmd=[
+        shiton.outputs[0], "ar", "-o", "$(B)/lib/parse/libparse.a",
+        *PARSE_SRCS, parse_json_scan.outputs[0], parse_toml_scan.outputs[0],
+    ],
+    descr="AR",
+    color="cyan",
+)
+
 shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", shiton, libs=[libsk])
 shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton, libs=[libsk])
 shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", shiton, flags=SHITON_SEEDS, libs=[libsk])
@@ -244,5 +299,54 @@ test_language = command(
     color="green",
 )
 
-group("test", test_sk, test_shiton, test_language)
-group("all", shiton, libsk, skrun, language_page)
+# Parser test program (WASI wasm + host Go).
+PARSE_RUN_SRCS = ["$(S)/tst/parse/run.sk"]
+parse_run = command(
+    name="parse_run",
+    inputs=[*PARSE_RUN_SRCS],
+    outputs=["$(B)/tst/parse/run.wasm"],
+    deps=[shiton, libsk, libparse],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/parse/run.wasm", libsk.outputs[0], libparse.outputs[0], *PARSE_RUN_SRCS],
+    descr="SK",
+    color="cyan",
+)
+parse_run_go = go_program("parse_run_go", command(
+    name="parse_run_go_src",
+    inputs=[*PARSE_RUN_SRCS],
+    outputs=["$(B)/tst/parse/run.go"],
+    deps=[shiton, libsk, libparse],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/parse/run.go", libsk.outputs[0], libparse.outputs[0], *PARSE_RUN_SRCS],
+    descr="SK",
+    color="cyan",
+), "$(B)/tst/parse/run_go")
+
+test_parse = command(
+    name="test_parse",
+    inputs=[
+        "$(S)/tst/test_parse.py",
+        "$(S)/lib/parse/json.rl",
+        "$(S)/lib/parse/toml.rl",
+        "$(S)/bin/shiton/wasi.json",
+        "$(S)/tst/sk/c/mock_c.json",
+        "$(S)/tst/sk/c/names.json",
+        *PARSE_SRCS,
+        *PARSE_RUN_SRCS,
+    ],
+    outputs=["$(B)/tst/parse.stamp"],
+    deps=[skrun, parse_run, parse_run_go, shiton, libsk, libparse, ragel, ragel_wasm],
+    cmd=[
+        [
+            "python3", "$(S)/tst/test_parse.py",
+            skrun.outputs[0], parse_run.outputs[0], parse_run_go.outputs[0],
+            shiton.outputs[0], libsk.outputs[0], libparse.outputs[0],
+            ragel.outputs[0], ragel_wasm.outputs[0],
+        ],
+        touch("$(B)/tst/parse.stamp"),
+    ],
+    env={"PYTHONDONTWRITEBYTECODE": "1"},
+    descr="TS",
+    color="green",
+)
+
+group("test", test_sk, test_shiton, test_language, test_parse)
+group("all", shiton, libsk, ragel, libparse, skrun, language_page)

@@ -1,0 +1,1977 @@
+// NFA construction, interval subset construction, Hopcroft DFA minimization,
+// leaf-state folding, byte equivalence classes, and comb table compression.
+
+
+struct NfaEdge:
+    to:    u32
+    isEps: bool
+    bytes: ByteSet
+    acts:  Vec<u32>
+    prio:  i32
+
+
+struct NfaState:
+    edges:   Vec<NfaEdge>
+    isFinal: bool
+    ruleId:  u32 // scanner: 1-based rule index (0 = non-accepting)
+    eofActs: Vec<u32>
+    errActs: Vec<u32>
+
+
+struct Nfa:
+    states: Vec<NfaState>
+
+
+struct Frag:
+    start:  u32
+    finals: Vec<u32>
+    states: Vec<u32>
+
+
+fn newState(n: *mut Nfa) -> u32:
+    id = u32(n.states.size())
+
+    n.states.added()
+
+    return id
+
+
+fn addEps(n: *mut Nfa, from: u32, to_: u32, acts: []u32, prio: i32):
+    e = NfaEdge:
+        to    = to_
+        isEps = true
+        acts  = Vec(acts)
+        prio  = prio
+
+    n.states[from].edges.pushBack(e)
+
+
+fn addByte(
+    n: *mut Nfa,
+    from: u32,
+    to_: u32,
+    bs: ByteSet,
+    acts: []u32,
+    prio: i32
+):
+    if bs.isEmpty():
+        return
+
+    e = NfaEdge:
+        to    = to_
+        isEps = false
+        bytes = bs
+        acts  = Vec(acts)
+        prio  = prio
+
+    n.states[from].edges.pushBack(e)
+
+
+fn appendUnique(dst: *mut Vec<u32>, src: []u32):
+    for x in src if not dst.all().has(x):
+        dst.pushBack(x)
+
+
+fn appendAll(dst: *mut Vec<u32>, src: []u32):
+    for x in src:
+        dst.pushBack(x)
+
+
+// ---- AST constant folding for pure ByteSet boolean ops ----------------------
+
+
+fn tryPureByteSet(spec: *MachineSpec, e: *Expr, depth: u32) -> ?ByteSet:
+    if depth > 64:
+        return null
+
+    if e.kind == EXPR_BYTES:
+        return e.bytes
+
+    if e.kind == EXPR_EMPTY:
+        return byteSetEmpty()
+
+    if e.kind == EXPR_REF:
+        if def = spec.defs[e.refName]:
+            return tryPureByteSet(spec, def, depth + 1)
+
+        return null
+
+    if e.kind == EXPR_UNION:
+        if l = e.left if r = e.right if a = tryPureByteSet(spec, l, depth + 1):
+            if b = tryPureByteSet(spec, r, depth + 1):
+                return united(a, b)
+
+        return null
+
+    if e.kind == EXPR_INTERSECT:
+        if l = e.left if r = e.right if a = tryPureByteSet(spec, l, depth + 1):
+            if b = tryPureByteSet(spec, r, depth + 1):
+                return intersected(a, b)
+
+        return null
+
+    if e.kind == EXPR_SUBTRACT:
+        if l = e.left if r = e.right if a = tryPureByteSet(spec, l, depth + 1):
+            if b = tryPureByteSet(spec, r, depth + 1):
+                return subtracted(a, b)
+
+        return null
+
+    return null
+
+
+// ---- NFA builder from AST ---------------------------------------------------
+
+
+fn buildFrag(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
+    if depth > 128:
+        fatal("ragel: recursive machine definition")
+
+    if bs = tryPureByteSet(spec, e, 0):
+        s0 = n.newState()
+        s1 = n.newState()
+
+        n.addByte(s0, s1, bs, [], 0)
+
+        return Frag(s0, Vec([s1]), Vec([s0, s1]))
+
+    if e.kind == EXPR_EMPTY:
+        s0 = n.newState()
+
+        return Frag(s0, Vec<u32>(), Vec([s0]))
+
+    if e.kind == EXPR_EPSILON:
+        s0 = n.newState()
+
+        return Frag(s0, Vec([s0]), Vec([s0]))
+
+    if e.kind == EXPR_BYTES:
+        s0 = n.newState()
+        s1 = n.newState()
+
+        n.addByte(s0, s1, e.bytes, [], 0)
+
+        return Frag(s0, Vec([s1]), Vec([s0, s1]))
+
+    if e.kind == EXPR_REF:
+        def = spec.defs[e.refName] else:
+            fatal(Str(filled("ragel: undefined machine: ", e.refName)))
+
+        return buildFrag(spec, n, def, depth + 1)
+
+    if e.kind == EXPR_CONCAT:
+        l = e.left else fatal("ragel: internal concat left")
+
+        r = e.right else fatal("ragel: internal concat right")
+
+        a = buildFrag(spec, n, l, depth + 1)
+        b = buildFrag(spec, n, r, depth + 1)
+
+        for f in a.finals:
+            n.addEps(f, b.start, [], 0)
+
+        sts = Vec(a.states.all())
+
+        appendAll(&sts, b.states.all())
+
+        return Frag(a.start, b.finals, sts)
+
+    if e.kind == EXPR_UNION:
+        l = e.left else fatal("ragel: internal union left")
+
+        r = e.right else fatal("ragel: internal union right")
+
+        a  = buildFrag(spec, n, l, depth + 1)
+        b  = buildFrag(spec, n, r, depth + 1)
+        s0 = n.newState()
+
+        n.addEps(s0, a.start, [], 0)
+        n.addEps(s0, b.start, [], 0)
+
+        fins = Vec(a.finals.all())
+
+        appendAll(&fins, b.finals.all())
+
+        sts = Vec([s0])
+
+        appendAll(&sts, a.states.all())
+        appendAll(&sts, b.states.all())
+
+        return Frag(s0, fins, sts)
+
+    if e.kind == EXPR_OPT:
+        inner = e.left else fatal("ragel: internal opt")
+
+        a  = buildFrag(spec, n, inner, depth + 1)
+        s0 = n.newState()
+        s1 = n.newState()
+
+        n.addEps(s0, a.start, [], 0)
+        n.addEps(s0, s1, [], 0)
+
+        for f in a.finals:
+            n.addEps(f, s1, [], 0)
+
+        sts = Vec([s0, s1])
+
+        appendAll(&sts, a.states.all())
+
+        return Frag(s0, Vec([s1]), sts)
+
+    if e.kind == EXPR_STAR:
+        inner = e.left else fatal("ragel: internal star")
+
+        a  = buildFrag(spec, n, inner, depth + 1)
+        s0 = n.newState()
+        s1 = n.newState()
+
+        n.addEps(s0, a.start, [], 0)
+        n.addEps(s0, s1, [], 0)
+
+        for f in a.finals:
+            n.addEps(f, a.start, [], 0)
+            n.addEps(f, s1, [], 0)
+
+        sts = Vec([s0, s1])
+
+        appendAll(&sts, a.states.all())
+
+        return Frag(s0, Vec([s1]), sts)
+
+    if e.kind == EXPR_PLUS:
+        inner = e.left else fatal("ragel: internal plus")
+
+        a  = buildFrag(spec, n, inner, depth + 1)
+        s1 = n.newState()
+
+        for f in a.finals:
+            n.addEps(f, a.start, [], 0)
+            n.addEps(f, s1, [], 0)
+
+        sts = Vec(a.states.all())
+
+        sts.pushBack(s1)
+
+        return Frag(a.start, Vec([s1]), sts)
+
+    if e.kind == EXPR_REPEAT:
+        inner = e.left else fatal("ragel: internal repeat")
+
+        return buildRepeat(spec, n, inner, e.minRep, e.maxRep, depth + 1)
+
+    if e.kind == EXPR_PRIO:
+        return buildPrio(spec, n, e, depth + 1)
+
+    if e.kind == EXPR_ACTION:
+        return buildActionFrag(spec, n, e, depth + 1)
+
+    if (
+        e.kind == EXPR_INTERSECT
+        or e.kind == EXPR_SUBTRACT
+        or e.kind == EXPR_STRONG_SUB
+        or e.kind == EXPR_COMPLEMENT
+    ):
+        return buildBoolFrag(spec, n, e, depth + 1)
+
+    fatal("ragel: unexpected scanner inside sub-expression")
+
+
+fn buildRepeat(
+    spec: *MachineSpec,
+    n: *mut Nfa,
+    inner: *Expr,
+    lo: u32,
+    hi: u32,
+    depth: u32
+) -> Frag:
+    if hi != 0xffff_ffff and hi < lo:
+        s0 = n.newState()
+
+        return Frag(s0, Vec<u32>(), Vec([s0]))
+
+    sStart = n.newState()
+    cur    = Frag(sStart, Vec([sStart]), Vec([sStart]))
+
+    // Required lo copies.
+    for _ in range(lo):
+        part = buildFrag(spec, n, inner, depth + 1)
+
+        for f in cur.finals:
+            n.addEps(f, part.start, [], 0)
+
+        appendAll(&cur.states, part.states.all())
+
+        cur.finals = part.finals
+
+    if hi == 0xffff_ffff:
+        // Unbounded tail: inner*
+        tail_ = buildFrag(spec, n, mkUnary(EXPR_STAR, inner), depth + 1)
+
+        for f in cur.finals:
+            n.addEps(f, tail_.start, [], 0)
+
+        appendAll(&cur.states, tail_.states.all())
+
+        cur.finals = tail_.finals
+
+        return cur
+
+    // Optional (hi - lo) copies.
+    extra = hi - lo
+
+    if extra == 0:
+        return cur
+
+    sEnd = n.newState()
+
+    cur.states.pushBack(sEnd)
+
+    for f in cur.finals:
+        n.addEps(f, sEnd, [], 0)
+
+    for _ in range(extra):
+        part = buildFrag(spec, n, inner, depth + 1)
+
+        for f in cur.finals:
+            n.addEps(f, part.start, [], 0)
+
+        for f in part.finals:
+            n.addEps(f, sEnd, [], 0)
+
+        appendAll(&cur.states, part.states.all())
+
+        cur.finals = part.finals
+
+    cur.finals = Vec([sEnd])
+
+    return cur
+
+
+fn bumpFragPrio(n: *mut Nfa, frag: *Frag, delta: i32):
+    for s in frag.states for i in range(n.states[s].edges.size()):
+        n.states[s].edges[i].prio += delta
+
+
+fn buildPrio(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
+    l = e.left else fatal("ragel: internal prio left")
+
+    r = e.right else fatal("ragel: internal prio right")
+
+    a = buildFrag(spec, n, l, depth + 1)
+    b = buildFrag(spec, n, r, depth + 1)
+
+    if e.prioKind == PRIO_ENTRY:
+        // :> bumps transitions entering B (reachable via eps from b.start).
+        startClos = epsClosure(n, [b.start])
+
+        for item in startClos for i in range(n.states[item.state].edges.size()):
+            if not n.states[item.state].edges[i].isEps:
+                n.states[item.state].edges[i].prio += 1
+    else if e.prioKind == PRIO_FINISH:
+        // :>> bumps transitions finishing B (entering eps-closure of b.finals).
+        canFin = epsReachableTo(n, b.states.all(), b.finals.all())
+
+        for s in b.states for i in range(n.states[s].edges.size()):
+            edge = &n.states[s].edges[i]
+
+            if not edge.isEps and canFin.has(edge.to):
+                edge.prio += 1
+    else if e.prioKind == PRIO_LEFT:
+        bumpFragPrio(n, &a, 1)
+
+    for f in a.finals:
+        n.addEps(f, b.start, [], 0)
+
+    sts = Vec(a.states.all())
+
+    appendAll(&sts, b.states.all())
+
+    return Frag(a.start, b.finals, sts)
+
+
+fn epsReachableTo(n: *Nfa, states: []u32, targets: []u32) -> HashMap<u32, bool>:
+    // Reverse epsilon reachability inside a fragment's state set.
+    inSet: HashMap<u32, bool>
+
+    for s in states:
+        inSet[s] = true
+
+    rev: Map<u32, Vec<u32>>
+
+    for s in states for edge in n.states[s].edges:
+        if edge.isEps and inSet.has(edge.to):
+            if list = rev.find(edge.to):
+                list.pushBack(s)
+            else:
+                rev[edge.to] = Vec([s])
+
+    reach: HashMap<u32, bool>
+    work: Vec<u32>
+
+    for t in targets if not reach.has(t):
+        reach[t] = true
+
+        work.pushBack(t)
+
+    at = usize(0)
+
+    while at < work.size():
+        cur = work[at]
+
+        at += 1
+
+        if preds = rev.find(cur) for p in *preds if not reach.has(p):
+            reach[p] = true
+
+            work.pushBack(p)
+
+    return reach
+
+
+fn buildActionFrag(
+    spec: *MachineSpec,
+    n: *mut Nfa,
+    e: *Expr,
+    depth: u32
+) -> Frag:
+    inner = e.left else fatal("ragel: internal action inner")
+
+    a   = buildFrag(spec, n, inner, depth + 1)
+    aid = e.actId
+
+    if e.actKind == ACT_ENTER:
+        s0 = n.newState()
+
+        n.addEps(s0, a.start, [aid], 0)
+
+        sts = Vec([s0])
+
+        appendAll(&sts, a.states.all())
+
+        return Frag(s0, a.finals, sts)
+
+    if e.actKind == ACT_FINISH:
+        canFin = epsReachableTo(n, a.states.all(), a.finals.all())
+
+        for s in a.states for i in range(n.states[s].edges.size()):
+            edge = &n.states[s].edges[i]
+
+            if not edge.isEps and canFin.has(edge.to):
+                edge.acts.pushBack(aid)
+
+        return a
+
+    if e.actKind == ACT_ALL:
+        for s in a.states for i in range(n.states[s].edges.size()):
+            if not n.states[s].edges[i].isEps:
+                n.states[s].edges[i].acts.pushBack(aid)
+
+        return a
+
+    if e.actKind == ACT_LEAVE:
+        sEnd = n.newState()
+
+        n.states[sEnd].eofActs.pushBack(aid)
+
+        for f in a.finals:
+            n.addEps(f, sEnd, [aid], 0)
+
+        sts = Vec(a.states.all())
+
+        sts.pushBack(sEnd)
+
+        return Frag(a.start, Vec([sEnd]), sts)
+
+    if e.actKind == ACT_EOF_ENTER:
+        n.states[a.start].eofActs.pushBack(aid)
+
+        return a
+
+    if e.actKind == ACT_EOF_FINISH or e.actKind == ACT_EOF_LEAVE:
+        for f in a.finals:
+            n.states[f].eofActs.pushBack(aid)
+
+        return a
+
+    if e.actKind == ACT_EOF_ALL:
+        for s in a.states:
+            n.states[s].eofActs.pushBack(aid)
+
+        return a
+
+    if e.actKind == ACT_ERR_ENTER:
+        n.states[a.start].errActs.pushBack(aid)
+
+        return a
+
+    if e.actKind == ACT_ERR_FINISH or e.actKind == ACT_ERR_LEAVE:
+        for f in a.finals:
+            n.states[f].errActs.pushBack(aid)
+
+        return a
+
+    if e.actKind == ACT_ERR_ALL:
+        for s in a.states:
+            n.states[s].errActs.pushBack(aid)
+
+        return a
+
+    return a
+
+
+// ---- Exact DFA representation & Boolean product ops -------------------------
+
+
+struct EntryInfo:
+    name:  Str
+    state: u32
+
+
+struct Dfa:
+    isScanner:  bool
+    numStates:  u32
+    startState: u32
+    entries:    Vec<EntryInfo>
+    numClasses: u32
+    byteClass:  [256]u8
+    trans:      Vec<u32>      // [numStates * numClasses]
+    transAct:   Vec<u32>      // [numStates * numClasses] (0 = none)
+    isFinal:    Vec<bool>     // [numStates]
+    acceptRule: Vec<u32>      // scanner: 0 = none, 1.. = action-code
+    eofAct:     Vec<u32>      // [numStates]
+    errAct:     Vec<u32>      // [numStates]
+    actSeqs:    Vec<Vec<u32>> // index 0 = empty sequence
+    // scanner: action-code -> spec action id (-1 = no-op)
+    ruleActionId: Vec<i32>
+    innerStates:  u32 // scanner: after leaf folding (0 if not folded)
+    // Optimization stats for --stats reporting:
+    statNfaStates:    u32
+    statRawDfaStates: u32
+    statMinDfaStates: u32
+    statLeafFolded:   u32
+    statInitClasses:  u32
+    statUniqueRows:   u32
+
+
+fn buildSimpleDfa(spec: *MachineSpec, e: *Expr, depth: u32) -> Dfa:
+    n: Nfa
+
+    frag = buildFrag(spec, &n, e, depth)
+
+    for f in frag.finals:
+        n.states[f].isFinal = true
+
+    entries = [EntryInfo("main", frag.start)]
+    dfa     = subsetConstruct(&n, entries.all(), false)
+
+    return minimizeDfa(&dfa)
+
+
+fn buildBoolFrag(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
+    if e.kind == EXPR_COMPLEMENT:
+        inner = e.left else fatal("ragel: internal complement")
+
+        d = buildSimpleDfa(spec, inner, depth + 1)
+
+        return dfaComplementToFrag(n, &d)
+
+    l = e.left else fatal("ragel: internal bool left")
+
+    r = e.right else fatal("ragel: internal bool right")
+
+    if e.kind == EXPR_STRONG_SUB:
+        anyStar = mkUnary(EXPR_STAR, mkBytes(byteSetAll()))
+        sub     = mkBin(EXPR_CONCAT, anyStar, mkBin(EXPR_CONCAT, r, anyStar))
+
+        return buildBoolFrag(spec, n, mkBin(EXPR_SUBTRACT, l, sub), depth + 1)
+
+    da = buildSimpleDfa(spec, l, depth + 1)
+    db = buildSimpleDfa(spec, r, depth + 1)
+
+    return dfaProductToFrag(n, &da, &db, e.kind == EXPR_INTERSECT)
+
+
+fn dfaComplementToFrag(n: *mut Nfa, d: *Dfa) -> Frag:
+    // Complete DFA (state 0 is dead sink, which becomes accepting in
+    // complement).
+    ids: Vec<u32>
+    fins: Vec<u32>
+
+    for s in range(d.numStates):
+        id = n.newState()
+
+        ids.pushBack(id)
+
+        if not d.isFinal[s]:
+            fins.pushBack(id)
+
+    for s in range(d.numStates):
+        // Group bytes by target state.
+        byTarget: Map<u32, ByteSet>
+
+        for b in range(u32(256)):
+            cls = usize(d.byteClass[b])
+            nxt = d.trans[usize(s) * usize(d.numClasses) + cls]
+
+            if bs = byTarget.find(nxt):
+                bs.add(u8(b))
+            else:
+                byTarget[nxt] = byteSetSingle(u8(b))
+
+        for nxt, bs in byTarget:
+            n.addByte(ids[s], ids[nxt], bs, [], 0)
+
+    return Frag(ids[d.startState], fins, ids)
+
+
+fn dfaProductToFrag(n: *mut Nfa, da: *Dfa, db: *Dfa, isAnd: bool) -> Frag:
+    // Product BFS over (sa, sb), keeping actions from da.
+    keyMap: HashMap<u64, u32>
+    pairA: Vec<u32>
+    pairB: Vec<u32>
+    nfaIds: Vec<u32>
+    fins: Vec<u32>
+
+    // Partition bytes into combined classes of da and db.
+    clsMap: HashMap<u32, u32>
+    reps: Vec<u8>
+    clsOf: [256]u8
+
+    for b in range(u32(256)):
+        ck = (u32(da.byteClass[b]) << 8) | u32(db.byteClass[b])
+
+        if cid = clsMap[ck]:
+            clsOf[b] = u8(cid)
+        else:
+            cid = u32(reps.size())
+
+            clsMap[ck] = cid
+            clsOf[b]   = u8(cid)
+
+            reps.pushBack(u8(b))
+
+    numC = u32(reps.size())
+
+    // Build byte sets per combined class.
+    clsBytes: Vec<ByteSet>
+
+    for _ in range(numC):
+        clsBytes.pushBack(byteSetEmpty())
+
+    for b in range(u32(256)):
+        clsBytes[clsOf[b]].add(u8(b))
+
+    startKey = (u64(da.startState) << 32) | u64(db.startState)
+    startId  = n.newState()
+
+    keyMap[startKey] = 0
+
+    pairA.pushBack(da.startState)
+    pairB.pushBack(db.startState)
+    nfaIds.pushBack(startId)
+
+    at = usize(0)
+
+    while at < pairA.size():
+        sa  = pairA[at]
+        sb  = pairB[at]
+        nid = nfaIds[at]
+
+        at += 1
+
+        acc = block if isAnd:
+            break da.isFinal[sa] and db.isFinal[sb]
+        else:
+            break da.isFinal[sa] and not db.isFinal[sb]
+
+        if acc:
+            fins.pushBack(nid)
+
+        for ci in range(numC):
+            rep  = reps[ci]
+            ca   = usize(da.byteClass[rep])
+            cb   = usize(db.byteClass[rep])
+            na   = da.trans[usize(sa) * usize(da.numClasses) + ca]
+            nb   = db.trans[usize(sb) * usize(db.numClasses) + cb]
+            actA = da.transAct[usize(sa) * usize(da.numClasses) + ca]
+
+            if na == 0:
+                // Left operand dead -> cannot accept in either AND or SUB.
+                block _ _ = 0
+            else if isAnd and nb == 0:
+                block _ _ = 0
+            else:
+                k = (u64(na) << 32) | u64(nb)
+
+                toIdx = block if existing = keyMap[k]:
+                    break existing
+                else:
+                    idx = u32(pairA.size())
+
+                    keyMap[k] = idx
+
+                    pairA.pushBack(na)
+                    pairB.pushBack(nb)
+                    nfaIds.pushBack(n.newState())
+
+                    break idx
+
+                n.addByte(
+                    nid,
+                    nfaIds[toIdx],
+                    clsBytes[ci],
+                    da.actSeqs[actA].all(),
+                    0
+                )
+
+    return Frag(startId, fins, nfaIds)
+
+
+// ---- Alphabet pre-partitioning (minterms of NFA ByteSets) -------------------
+
+
+fn partitionNfaAlphabet(n: *Nfa) -> (u32, [256]u8, Vec<u8>):
+    clsOf: [256]u8
+
+    numCls = u32(1)
+
+    seen: Map<ByteSet, bool>
+
+    for s in n.states for edge in s.edges if not edge.isEps:
+        if not seen.has(edge.bytes):
+            seen[edge.bytes] = true
+
+            // Split each existing class that straddles edge.bytes.
+            remap: [256]i32
+
+            for i in range(u32(256)):
+                remap[i] = -1
+
+            hasIn: [256]bool
+            hasOut: [256]bool
+
+            for b in range(u32(256)):
+                cid = clsOf[b]
+
+                if edge.bytes.has(u8(b)):
+                    hasIn[cid] = true
+                else:
+                    hasOut[cid] = true
+
+            for b in range(u32(256)):
+                cid = clsOf[b]
+
+                if hasIn[cid] and hasOut[cid] and edge.bytes.has(u8(b)):
+                    if remap[cid] < 0:
+                        remap[cid]  = i32(numCls)
+                        numCls     += 1
+
+                    clsOf[b] = u8(remap[cid])
+
+    reps: Vec<u8>
+
+    reps.resize(usize(numCls))
+
+    filled_: [256]bool
+
+    for b in range(u32(256)):
+        cid = clsOf[b]
+
+        if not filled_[cid]:
+            filled_[cid] = true
+            reps[cid]    = u8(b)
+
+    return (numCls, clsOf, reps)
+
+
+// ---- Action sequence interning ----------------------------------------------
+
+
+struct ActTable:
+    seqs:  Vec<Vec<u32>>
+    byKey: HashMap<Str, u32>
+
+
+fn newActTable() -> ActTable:
+    t: ActTable
+
+    t.seqs.added()
+
+    t.byKey[""] = 0
+
+    return t
+
+
+fn internActSeq(t: *mut ActTable, seq: []u32) -> u32:
+    if not seq.size():
+        return 0
+
+    // Deduplicate adjacent/repeated identical action IDs preserving first-seen
+    // order.
+    clean: Vec<u32>
+
+    for x in seq if not clean.all().has(x):
+        clean.pushBack(x)
+
+    if not clean.size():
+        return 0
+
+    keyBuf: Buffer
+
+    for i in range(clean.size()):
+        if i:
+            keyBuf.pushBack(',')
+
+        keyBuf.append(toStr(clean[i]))
+
+    key = Str(keyBuf.all())
+
+    if id = t.byKey[key]:
+        return id
+
+    id = u32(t.seqs.size())
+
+    t.seqs.pushBack(clean)
+
+    t.byKey[key] = id
+
+    return id
+
+
+// ---- Subset construction (NFA -> DFA) ---------------------------------------
+
+
+struct ClosItem:
+    state: u32
+    acts:  Vec<u32>
+    prio:  i32
+
+
+fn epsClosure(n: *Nfa, seeds: []u32) -> Vec<ClosItem>:
+    // BFS epsilon closure carrying accumulated epsilon actions & max prio.
+    idxOf: HashMap<u32, usize>
+    items: Vec<ClosItem>
+
+    for s in seeds if not idxOf.has(s):
+        idxOf[s] = items.size()
+
+        items.pushBack(ClosItem(s, Vec<u32>(), 0))
+
+    at = usize(0)
+
+    while at < items.size():
+        curSt   = items[at].state
+        curPrio = items[at].prio
+
+        at += 1
+
+        for edge in n.states[curSt].edges if edge.isEps:
+            nxtPrio = curPrio + edge.prio
+
+            if existing = idxOf[edge.to]:
+                // Prefer higher priority; otherwise merge actions.
+                if nxtPrio > items[existing].prio:
+                    items[existing].prio = nxtPrio
+
+                    acts = Vec(items[at - 1].acts.all())
+
+                    appendUnique(&acts, edge.acts.all())
+
+                    items[existing].acts = acts
+                else if nxtPrio == items[existing].prio:
+                    appendUnique(
+                        &items[existing].acts,
+                        items[at - 1].acts.all()
+                    )
+
+                    appendUnique(&items[existing].acts, edge.acts.all())
+            else:
+                acts = Vec(items[at - 1].acts.all())
+
+                appendUnique(&acts, edge.acts.all())
+
+                idxOf[edge.to] = items.size()
+
+                items.pushBack(ClosItem(edge.to, acts, nxtPrio))
+
+    // Sort by state id for canonical DFA state key.
+    items.all().sort fn(a, b) return a.state < b.state
+
+    return items
+
+
+fn stateSetKey(items: []ClosItem) -> Str:
+    b: Buffer
+
+    for i in range(items.size()):
+        if i:
+            b.pushBack(',')
+
+        b.append(toStr(items[i].state))
+
+        if items[i].acts.size():
+            b.pushBack(':')
+
+            for j in range(items[i].acts.size()):
+                if j:
+                    b.pushBack('.')
+
+                b.append(toStr(items[i].acts[j]))
+
+    return Str(b.all())
+
+
+fn subsetConstruct(n: *Nfa, entries: []EntryInfo, isScanner: bool) -> Dfa:
+    numCls, byteClass, reps = partitionNfaAlphabet(n)
+    acts                    = newActTable()
+
+    dfa = Dfa:
+        isScanner       = isScanner
+        numStates       = 1 // state 0 is always error/sink
+        startState      = 1
+        numClasses      = numCls
+        byteClass       = byteClass
+        statNfaStates   = u32(n.states.size())
+        statInitClasses = numCls
+
+    // Reserve error state 0.
+    dfa.isFinal.pushBack(false)
+    dfa.acceptRule.pushBack(0)
+    dfa.eofAct.pushBack(0)
+    dfa.errAct.pushBack(0)
+
+    for _ in range(numCls):
+        dfa.trans.pushBack(0)
+        dfa.transAct.pushBack(0)
+
+    setToState: HashMap<Str, u32>
+    work: Vec<Vec<ClosItem>>
+
+    // Dummy slot 0 for error state.
+    work.added()
+
+    // Seed all entry points.
+    for ent in entries:
+        clos = epsClosure(n, [ent.state])
+        key  = stateSetKey(clos.all())
+
+        sid = block if existing = setToState[key]:
+            break existing
+        else:
+            id = addDfaState(&dfa, n, &acts, clos.all(), isScanner)
+
+            setToState[key] = id
+
+            work.pushBack(clos)
+
+            break id
+
+        dfa.entries.pushBack(EntryInfo(ent.name, sid))
+
+        if ent.name.is("main"):
+            dfa.startState = sid
+
+    if (
+        dfa.entries.size()
+        and dfa.startState == 1
+        and not dfa.entries[0].name.is("main")
+    ):
+        dfa.startState = dfa.entries[0].state
+
+    cur = usize(1)
+
+    while cur < work.size():
+        clos = work[cur].all()
+
+        for ci in range(numCls):
+            rep      = reps[ci]
+            hasEdge  = false
+            bestPrio = i32(-1_000_000)
+
+            // Pass 1: find maximum priority among matching NFA transitions.
+            for item in clos for edge in n.states[item.state].edges:
+                if not edge.isEps and edge.bytes.has(rep):
+                    pr = item.prio + edge.prio
+
+                    if not hasEdge or pr > bestPrio:
+                        hasEdge  = true
+                        bestPrio = pr
+
+            if hasEdge:
+                nextSeeds: Vec<u32>
+                tActs: Vec<u32>
+
+                // Pass 2: collect target states & transition actions at
+                // bestPrio.
+                for item in clos for edge in n.states[item.state].edges:
+                    if not edge.isEps and edge.bytes.has(rep):
+                        if item.prio + edge.prio == bestPrio:
+                            nextSeeds.pushBack(edge.to)
+                            appendUnique(&tActs, item.acts.all())
+                            appendUnique(&tActs, edge.acts.all())
+
+                nextClos = epsClosure(n, nextSeeds.all())
+                key      = stateSetKey(nextClos.all())
+
+                nextSid = block if existing = setToState[key]:
+                    break existing
+                else:
+                    id = addDfaState(&dfa, n, &acts, nextClos.all(), isScanner)
+
+                    setToState[key] = id
+
+                    work.pushBack(nextClos)
+
+                    break id
+
+                slot = cur * usize(numCls) + usize(ci)
+
+                dfa.trans[slot]    = nextSid
+                dfa.transAct[slot] = acts.internActSeq(tActs.all())
+
+        cur += 1
+
+    dfa.actSeqs          = acts.seqs
+    dfa.statRawDfaStates = dfa.numStates
+
+    return dfa
+
+
+fn addDfaState(
+    dfa: *mut Dfa,
+    n: *Nfa,
+    acts: *mut ActTable,
+    clos: []ClosItem,
+    isScanner: bool
+) -> u32:
+    id = dfa.numStates
+
+    dfa.numStates += 1
+
+    fin   = false
+    bestR = u32(0)
+
+    eofList: Vec<u32>
+    errList: Vec<u32>
+
+    for item in clos:
+        st = &n.states[item.state]
+
+        if st.isFinal:
+            fin = true
+
+        if isScanner and st.ruleId != 0 if bestR == 0 or st.ruleId < bestR:
+            bestR = st.ruleId
+
+        if st.eofActs.size():
+            appendUnique(&eofList, item.acts.all())
+            appendUnique(&eofList, st.eofActs.all())
+
+        if st.errActs.size():
+            appendUnique(&errList, st.errActs.all())
+
+    dfa.isFinal.pushBack(fin)
+    dfa.acceptRule.pushBack(bestR)
+    dfa.eofAct.pushBack(acts.internActSeq(eofList.all()))
+    dfa.errAct.pushBack(acts.internActSeq(errList.all()))
+
+    for _ in range(dfa.numClasses):
+        dfa.trans.pushBack(0)
+        dfa.transAct.pushBack(0)
+
+    return id
+
+
+// ---- Pass 1: Dead-state pruning ---------------------------------------------
+
+
+fn pruneDeadStates(d: *Dfa) -> Dfa:
+    nSt = d.numStates
+    nC  = d.numClasses
+
+    // Build reverse transition graph.
+    rev: Vec<Vec<u32>>
+
+    rev.resize(usize(nSt))
+
+    live: Vec<bool>
+
+    live.resize(usize(nSt))
+
+    work: Vec<u32>
+
+    for s in range(u32(1), nSt):
+        useful = (
+            d.isFinal[s]
+            or d.acceptRule[s] != 0
+            or d.eofAct[s] != 0
+            or d.errAct[s] != 0
+        )
+
+        for ci in range(nC):
+            slot = usize(s) * usize(nC) + usize(ci)
+            nxt  = d.trans[slot]
+
+            if d.transAct[slot] != 0:
+                useful = true
+
+            if nxt != 0:
+                rev[nxt].pushBack(s)
+
+        if useful:
+            live[s] = true
+
+            work.pushBack(s)
+
+    // Keep all entry points alive so fgoto targets never disappear.
+    for ent in d.entries if ent.state != 0 and not live[ent.state]:
+        live[ent.state] = true
+
+        work.pushBack(ent.state)
+
+    at = usize(0)
+
+    while at < work.size():
+        cur = work[at]
+
+        at += 1
+
+        for pred in rev[cur] if not live[pred]:
+            live[pred] = true
+
+            work.pushBack(pred)
+
+    // Remap live states, keeping startState at 1.
+    remap: Vec<u32>
+
+    remap.resize(usize(nSt))
+
+    nextId = u32(1)
+
+    if d.startState != 0 and live[d.startState]:
+        remap[d.startState] = 1
+        nextId              = 2
+
+    for s in range(u32(1), nSt) if live[s] and remap[s] == 0:
+        remap[s]  = nextId
+        nextId   += 1
+
+    return remapDfa(d, remap.all(), nextId)
+
+
+fn remapDfa(d: *Dfa, remap: []u32, newCount: u32) -> Dfa:
+    nC = d.numClasses
+
+    out = Dfa:
+        isScanner        = d.isScanner
+        numStates        = newCount
+        startState       = remap[d.startState]
+        numClasses       = nC
+        byteClass        = d.byteClass
+        actSeqs          = d.actSeqs
+        ruleActionId     = d.ruleActionId
+        statNfaStates    = d.statNfaStates
+        statRawDfaStates = d.statRawDfaStates
+        statMinDfaStates = d.statMinDfaStates
+        statLeafFolded   = d.statLeafFolded
+        statInitClasses  = d.statInitClasses
+
+    out.isFinal.resize(usize(newCount))
+    out.acceptRule.resize(usize(newCount))
+    out.eofAct.resize(usize(newCount))
+    out.errAct.resize(usize(newCount))
+    out.trans.resize(usize(newCount) * usize(nC))
+    out.transAct.resize(usize(newCount) * usize(nC))
+
+    for ent in d.entries:
+        out.entries.pushBack(EntryInfo(ent.name, remap[ent.state]))
+
+    done: Vec<bool>
+
+    done.resize(usize(newCount))
+
+    for s in range(u32(1), d.numStates):
+        ns = remap[s]
+
+        if ns != 0 and not done[ns]:
+            done[ns]           = true
+            out.isFinal[ns]    = d.isFinal[s]
+            out.acceptRule[ns] = d.acceptRule[s]
+            out.eofAct[ns]     = d.eofAct[s]
+            out.errAct[ns]     = d.errAct[s]
+
+            for ci in range(nC):
+                srcSlot = usize(s) * usize(nC) + usize(ci)
+                dstSlot = usize(ns) * usize(nC) + usize(ci)
+
+                out.trans[dstSlot] = remap[d.trans[srcSlot]]
+
+                if out.trans[dstSlot] != 0 or not d.isScanner:
+                    out.transAct[dstSlot] = d.transAct[srcSlot]
+
+    return out
+
+
+// ---- Pass 2: Hopcroft DFA Minimization O(K * N log N) -----------------------
+
+
+fn minimizeDfa(d: *Dfa) -> Dfa:
+    pruned = pruneDeadStates(d)
+    nSt    = pruned.numStates
+    nC     = pruned.numClasses
+
+    if nSt <= 2:
+        pruned.statMinDfaStates = nSt
+
+        return pruned
+
+    // Initial partition: group states by observable state + 1-step action
+    // output.
+    sigToBlock: HashMap<Str, u32>
+    blockOf: Vec<u32>
+    blocks: Vec<Vec<u32>>
+
+    blockOf.resize(usize(nSt))
+
+    // Block 0 = error state 0 alone.
+    blocks.pushBack(Vec([u32(0)]))
+
+    blockOf[0] = 0
+
+    for s in range(u32(1), nSt):
+        keyBuf: Buffer
+
+        if pruned.isScanner:
+            keyBuf.append(toStr(pruned.acceptRule[s]))
+        else:
+            keyBuf.pushBack(block if pruned.isFinal[s] break '1' else break '0')
+            keyBuf.pushBack(':')
+            keyBuf.append(toStr(pruned.eofAct[s]))
+            keyBuf.pushBack(':')
+            keyBuf.append(toStr(pruned.errAct[s]))
+
+            for ci in range(nC):
+                ta = pruned.transAct[usize(s) * usize(nC) + usize(ci)]
+
+                if ta != 0:
+                    keyBuf.pushBack(',')
+                    keyBuf.append(toStr(ci))
+                    keyBuf.pushBack('=')
+                    keyBuf.append(toStr(ta))
+
+        key = Str(keyBuf.all())
+
+        bid = block if existing = sigToBlock[key]:
+            break existing
+        else:
+            id = u32(blocks.size())
+
+            sigToBlock[key] = id
+
+            blocks.added()
+
+            break id
+
+        blockOf[s] = bid
+
+        blocks[bid].pushBack(s)
+
+    // Build inverse transition lists: inv[targetState * nC + ci] -> list of src
+    // states.
+    inv: Vec<Vec<u32>>
+
+    inv.resize(usize(nSt) * usize(nC))
+
+    for s in range(u32(1), nSt) for ci in range(nC):
+        nxt = pruned.trans[usize(s) * usize(nC) + usize(ci)]
+
+        inv[usize(nxt) * usize(nC) + usize(ci)].pushBack(s)
+
+    // Hopcroft worklist: seed with all blocks 0..blocks.size()-1.
+    worklist: Vec<u32>
+    inWork: Vec<bool>
+
+    inWork.resize(usize(nSt) + 1)
+
+    for b in range(u32(blocks.size())):
+        worklist.pushBack(b)
+
+        inWork[b] = true
+
+    // Scratch arrays reused across iterations (zero allocations in hot loop).
+    mark: Vec<u32>
+    hitBlocks: Vec<u32>
+
+    stamp = u32(0)
+
+    mark.resize(usize(nSt))
+
+    wAt = usize(0)
+
+    while wAt < worklist.size():
+        splitter = worklist[wAt]
+
+        wAt              += 1
+        inWork[splitter]  = false
+
+        // Copy splitter member list because splitting may not mutate splitter,
+        // or could if splitter splits itself.
+        sMembers = Vec(blocks[splitter].all())
+
+        for ci in range(nC):
+            stamp += 1
+
+            hitBlocks.clear()
+
+            for tgt in sMembers:
+                for src in inv[usize(tgt) * usize(nC) + usize(ci)]:
+                    if mark[src] != stamp:
+                        mark[src] = stamp
+
+                        bid = blockOf[src]
+
+                        if bid != 0 and blocks[bid].size() > 1:
+                            hitBlocks.pushBack(bid)
+
+            if hitBlocks.size():
+                // Deduplicate hitBlocks.
+                hitBlocks.all().sort()
+
+                prevB = u32(0xffff_ffff)
+
+                for bid in hitBlocks if bid != prevB:
+                    prevB = bid
+
+                    inPart: Vec<u32>
+                    outPart: Vec<u32>
+
+                    for st in blocks[bid]:
+                        if mark[st] == stamp:
+                            inPart.pushBack(st)
+                        else:
+                            outPart.pushBack(st)
+
+                    if inPart.size() and outPart.size():
+                        newBid = u32(blocks.size())
+
+                        // Keep the larger half in bid, move smaller half to
+                        // newBid.
+                        if inPart.size() <= outPart.size():
+                            blocks[bid] = outPart
+
+                            blocks.pushBack(inPart)
+                        else:
+                            blocks[bid] = inPart
+
+                            blocks.pushBack(outPart)
+
+                        for st in blocks[newBid]:
+                            blockOf[st] = newBid
+
+                        if newBid >= u32(inWork.size()):
+                            inWork.resize(usize(newBid) + 1)
+
+                        // Hopcroft invariant: newBid is always the smaller
+                        // half.
+                        worklist.pushBack(newBid)
+
+                        inWork[newBid] = true
+
+    // Assign final state IDs ensuring startState maps to 1.
+    blockToNew: Vec<u32>
+
+    blockToNew.resize(blocks.size())
+
+    startBlock = blockOf[pruned.startState]
+    nextId     = u32(1)
+
+    if startBlock != 0:
+        blockToNew[startBlock] = 1
+        nextId                 = 2
+
+    for b in range(u32(1), u32(blocks.size())) if blockToNew[b] == 0:
+        blockToNew[b]  = nextId
+        nextId        += 1
+
+    remap: Vec<u32>
+
+    remap.resize(usize(nSt))
+
+    for s in range(u32(1), nSt):
+        remap[s] = blockToNew[blockOf[s]]
+
+    res = remapDfa(&pruned, remap.all(), nextId)
+
+    res.statMinDfaStates = res.numStates
+
+    return res
+
+
+// ---- Pass 3: Scanner leaf-state folding -------------------------------------
+
+
+fn foldScannerLeaves(d: *Dfa) -> Dfa:
+    nSt = d.numStates
+    nC  = d.numClasses
+
+    // A leaf state is a non-start accepting state with ALL outgoing trans == 0.
+    isLeaf: Vec<bool>
+
+    isLeaf.resize(usize(nSt))
+
+    leafCount = u32(0)
+
+    for s in range(u32(1), nSt) if s != d.startState and d.acceptRule[s] != 0:
+        hasOut = false
+
+        for ci in range(nC) if d.trans[usize(s) * usize(nC) + usize(ci)] != 0:
+            hasOut = true
+
+        if not hasOut:
+            isLeaf[s]  = true
+            leafCount += 1
+
+    // Renumber remaining inner states 1..nInner (startState = 1).
+    remap: Vec<u32>
+
+    remap.resize(usize(nSt))
+
+    nextId = u32(1)
+
+    if d.startState != 0:
+        remap[d.startState] = 1
+        nextId              = 2
+
+    for s in range(u32(1), nSt) if not isLeaf[s] and remap[s] == 0:
+        remap[s]  = nextId
+        nextId   += 1
+
+    nInner = nextId - 1
+
+    out = Dfa:
+        isScanner        = true
+        numStates        = nextId
+        startState       = remap[d.startState]
+        numClasses       = nC
+        byteClass        = d.byteClass
+        actSeqs          = d.actSeqs
+        ruleActionId     = d.ruleActionId
+        innerStates      = nInner
+        statNfaStates    = d.statNfaStates
+        statRawDfaStates = d.statRawDfaStates
+        statMinDfaStates = d.statMinDfaStates
+        statLeafFolded   = leafCount
+        statInitClasses  = d.statInitClasses
+
+    out.isFinal.resize(usize(nextId))
+    out.acceptRule.resize(usize(nextId))
+    out.eofAct.resize(usize(nextId))
+    out.errAct.resize(usize(nextId))
+    out.trans.resize(usize(nextId) * usize(nC))
+    out.transAct.resize(usize(nextId) * usize(nC))
+
+    for ent in d.entries:
+        out.entries.pushBack(EntryInfo(ent.name, remap[ent.state]))
+
+    for s in range(u32(1), nSt) if not isLeaf[s]:
+        ns = remap[s]
+
+        out.isFinal[ns]    = d.isFinal[s]
+        out.acceptRule[ns] = d.acceptRule[s]
+
+        for ci in range(nC):
+            nxt     = d.trans[usize(s) * usize(nC) + usize(ci)]
+            dstSlot = usize(ns) * usize(nC) + usize(ci)
+
+            if nxt != 0 and isLeaf[nxt]:
+                out.trans[dstSlot] = nInner + d.acceptRule[nxt]
+            else:
+                out.trans[dstSlot] = remap[nxt]
+
+    return out
+
+
+// ---- Pass 4: Post-minimization byte equivalence class compression -----------
+
+
+fn compressAlphabet(d: *Dfa) -> Dfa:
+    nSt = d.numStates
+    nC  = d.numClasses
+
+    sigToCls: HashMap<Str, u32>
+    newClass: [256]u8
+    clsRepOld: Vec<u32>
+
+    for b in range(u32(256)):
+        oldC = u32(d.byteClass[b])
+
+        keyBuf: Buffer
+
+        for s in range(u32(1), nSt):
+            slot = usize(s) * usize(nC) + usize(oldC)
+            nxt  = d.trans[slot]
+            act  = d.transAct[slot]
+
+            if nxt != 0 or act != 0:
+                keyBuf.append(toStr(s))
+                keyBuf.pushBack(':')
+                keyBuf.append(toStr(nxt))
+
+                if act != 0:
+                    keyBuf.pushBack('/')
+                    keyBuf.append(toStr(act))
+
+                keyBuf.pushBack(';')
+
+        key = Str(keyBuf.all())
+
+        cid = block if existing = sigToCls[key]:
+            break existing
+        else:
+            id = u32(clsRepOld.size())
+
+            sigToCls[key] = id
+
+            clsRepOld.pushBack(oldC)
+
+            break id
+
+        newClass[b] = u8(cid)
+
+    newNC = u32(clsRepOld.size())
+
+    out = Dfa:
+        isScanner        = d.isScanner
+        numStates        = nSt
+        startState       = d.startState
+        entries          = d.entries
+        numClasses       = newNC
+        byteClass        = newClass
+        isFinal          = d.isFinal
+        acceptRule       = d.acceptRule
+        eofAct           = d.eofAct
+        errAct           = d.errAct
+        actSeqs          = d.actSeqs
+        ruleActionId     = d.ruleActionId
+        innerStates      = d.innerStates
+        statNfaStates    = d.statNfaStates
+        statRawDfaStates = d.statRawDfaStates
+        statMinDfaStates = d.statMinDfaStates
+        statLeafFolded   = d.statLeafFolded
+        statInitClasses  = d.statInitClasses
+
+    out.trans.resize(usize(nSt) * usize(newNC))
+    out.transAct.resize(usize(nSt) * usize(newNC))
+
+    for s in range(u32(1), nSt) for ci in range(newNC):
+        oldC    = clsRepOld[ci]
+        srcSlot = usize(s) * usize(nC) + usize(oldC)
+        dstSlot = usize(s) * usize(newNC) + usize(ci)
+
+        out.trans[dstSlot]    = d.trans[srcSlot]
+        out.transAct[dstSlot] = d.transAct[srcSlot]
+
+    return out
+
+
+// ---- Pass 5: Row deduplication & Tarjan-Yao Comb Compression ----------------
+
+
+struct CompressedTables:
+    useComb:     bool
+    useRowDedup: bool
+    numRows:     u32
+    rowOf:       Vec<u32> // [numStates] -> row index (0..numRows-1)
+    // Flat mode:
+    flatTrans: Vec<u32> // [numRows * numClasses]
+    flatAct:   Vec<u32> // [numRows * numClasses]
+    // Comb mode (row displacement with per-row default target):
+    combBase:    Vec<u32> // [numRows]
+    combDefNext: Vec<u32> // [numRows]
+    combDefAct:  Vec<u32> // [numRows]
+    combCheck:   Vec<u32> // [combLen] (0 = empty, row + 1 = match)
+    combNext:    Vec<u32> // [combLen]
+    combAct:     Vec<u32> // [combLen]
+    hasTransAct: bool
+    flatBytes:   u32
+    combBytes:   u32
+
+
+struct RowPackOrder:
+    row:   u32
+    count: u32
+
+
+fn elemWidth(maxVal: u32) -> u32:
+    if maxVal <= 255:
+        return 1
+
+    if maxVal <= 65535:
+        return 2
+
+    return 4
+
+
+fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
+    // mode: 0 = auto, 1 = force flat, 2 = force comb
+    nSt    = d.numStates
+    nC     = d.numClasses
+    hasAct = false
+
+    for x in d.transAct if x != 0:
+        hasAct = true
+
+    // Step A: deduplicate identical transition rows across states 1..nSt-1.
+    rowSigMap: HashMap<Str, u32>
+    rowOf: Vec<u32>
+    rowRep: Vec<u32>
+
+    rowOf.resize(usize(nSt))
+
+    for s in range(u32(1), nSt):
+        keyBuf: Buffer
+
+        for ci in range(nC):
+            slot = usize(s) * usize(nC) + usize(ci)
+            nxt  = d.trans[slot]
+            act  = d.transAct[slot]
+
+            if nxt != 0 or act != 0:
+                keyBuf.append(toStr(ci))
+                keyBuf.pushBack(':')
+                keyBuf.append(toStr(nxt))
+
+                if act != 0:
+                    keyBuf.pushBack('/')
+                    keyBuf.append(toStr(act))
+
+                keyBuf.pushBack(';')
+
+        key = Str(keyBuf.all())
+
+        rid = block if existing = rowSigMap[key]:
+            break existing
+        else:
+            id = u32(rowRep.size())
+
+            rowSigMap[key] = id
+
+            rowRep.pushBack(s)
+
+            break id
+
+        rowOf[s] = rid
+
+    nRows    = u32(rowRep.size())
+    useDedup = nRows + 2 < nSt
+
+    // Build flat table (either per unique row if deduped, or direct per state
+    // 0..nSt-1).
+    flatRows = block if useDedup break nRows else break nSt
+
+    flatTrans: Vec<u32>
+    flatAct: Vec<u32>
+
+    flatTrans.resize(usize(flatRows) * usize(nC))
+
+    if hasAct:
+        flatAct.resize(usize(flatRows) * usize(nC))
+
+    maxNext = u32(0)
+    maxAct  = u32(0)
+
+    if useDedup:
+        for r in range(nRows):
+            s = rowRep[r]
+
+            for ci in range(nC):
+                src = usize(s) * usize(nC) + usize(ci)
+                dst = usize(r) * usize(nC) + usize(ci)
+
+                flatTrans[dst] = d.trans[src]
+                maxNext        = max(maxNext, d.trans[src])
+
+                if hasAct:
+                    flatAct[dst] = d.transAct[src]
+                    maxAct       = max(maxAct, d.transAct[src])
+    else for s in range(u32(1), nSt) for ci in range(nC):
+        src = usize(s) * usize(nC) + usize(ci)
+
+        flatTrans[src] = d.trans[src]
+        maxNext        = max(maxNext, d.trans[src])
+
+        if hasAct:
+            flatAct[src] = d.transAct[src]
+            maxAct       = max(maxAct, d.transAct[src])
+
+    // Step B: build Tarjan-Yao comb table over unique rows 0..nRows-1.
+    defNext: Vec<u32>
+    defAct: Vec<u32>
+    exCls: Vec<Vec<u32>>
+    order: Vec<RowPackOrder>
+
+    defNext.resize(usize(nRows))
+    defAct.resize(usize(nRows))
+    exCls.resize(usize(nRows))
+
+    for r in range(nRows):
+        s = rowRep[r]
+
+        // Find most common (nxt, act) pair in this row.
+        counts: HashMap<u64, u32>
+
+        bestKey = u64(0)
+        bestCnt = u32(0)
+
+        for ci in range(nC):
+            src = usize(s) * usize(nC) + usize(ci)
+            k   = (u64(d.trans[src]) << 32) | u64(d.transAct[src])
+            cnt = u32(1)
+
+            if old = counts[k]:
+                cnt = old + 1
+
+            counts[k] = cnt
+
+            if cnt > bestCnt:
+                bestCnt = cnt
+                bestKey = k
+
+        dn = u32(bestKey >> 32)
+        da = wrap<u32>(bestKey)
+
+        defNext[r] = dn
+        defAct[r]  = da
+
+        for ci in range(nC):
+            src = usize(s) * usize(nC) + usize(ci)
+
+            if d.trans[src] != dn or d.transAct[src] != da:
+                exCls[r].pushBack(ci)
+
+        order.pushBack(RowPackOrder(r, u32(exCls[r].size())))
+
+    // Sort descending by number of exceptions for tight first-fit packing.
+    order.all().sort fn(a, b) return a.count > b.count
+
+    combBase: Vec<u32>
+    combCheck: Vec<u32>
+    combNext: Vec<u32>
+    combAct: Vec<u32>
+
+    combBase.resize(usize(nRows))
+
+    maxBase = u32(0)
+
+    for item in order:
+        r    = item.row
+        s    = rowRep[r]
+        ex   = exCls[r].all()
+        base = u32(0)
+
+        if ex.size():
+            block found loop:
+                fits = true
+
+                block checkLoop for ci in ex:
+                    pos = usize(base + ci)
+
+                    if pos < combCheck.size() and combCheck[pos] != 0:
+                        fits = false
+
+                        break checkLoop
+
+                if fits:
+                    break found
+
+                base += 1
+
+            need_ = usize(base + nC)
+
+            if combCheck.size() < need_:
+                combCheck.resize(need_)
+                combNext.resize(need_)
+
+                if hasAct:
+                    combAct.resize(need_)
+
+            for ci in ex:
+                pos = usize(base + ci)
+                src = usize(s) * usize(nC) + usize(ci)
+
+                combCheck[pos] = r + 1
+                combNext[pos]  = d.trans[src]
+
+                if hasAct:
+                    combAct[pos] = d.transAct[src]
+
+            maxBase = max(maxBase, base)
+
+        combBase[r] = base
+
+    // Ensure at least nC padded elements so base + cls is always in bounds.
+    minLen = usize(maxBase + nC)
+
+    if combCheck.size() < minLen:
+        combCheck.resize(minLen)
+        combNext.resize(minLen)
+
+        if hasAct:
+            combAct.resize(minLen)
+
+    // Compute exact byte sizes to auto-select best encoding.
+    nextW  = elemWidth(maxNext)
+    actW   = elemWidth(maxAct)
+    rowW   = elemWidth(nRows)
+    baseW  = elemWidth(maxBase)
+    combSz = u32(combCheck.size())
+
+    flatBytes = (
+        flatRows * nC * (nextW + block if hasAct break actW else break 0)
+    )
+
+    if useDedup:
+        flatBytes += nSt * rowW
+
+    combBytes = (
+        combSz * (rowW + nextW + block if hasAct break actW else break 0)
+        + nRows * (baseW + nextW + block if hasAct break actW else break 0)
+        + nSt * rowW
+    )
+
+    useComb = block if mode == 1:
+        break false
+    else if mode == 2:
+        break true
+    else:
+        break combBytes + 128 < flatBytes
+
+    return CompressedTables:
+        useComb     = useComb
+        useRowDedup = useDedup
+        numRows     = nRows
+        rowOf       = rowOf
+        flatTrans   = flatTrans
+        flatAct     = flatAct
+        combBase    = combBase
+        combDefNext = defNext
+        combDefAct  = defAct
+        combCheck   = combCheck
+        combNext    = combNext
+        combAct     = combAct
+        hasTransAct = hasAct
+        flatBytes   = flatBytes
+        combBytes   = combBytes
+
+
+// ---- Top-level machine compiler ---------------------------------------------
+
+
+fn compileSpec(spec: *MachineSpec) -> Dfa:
+    if not spec.entries.size():
+        fatal("ragel: no entry machine (e.g. main := ...) defined")
+
+    // Detect if main is a scanner |* ... *|.
+    mainExpr: ?*Expr
+
+    for ent in spec.entries if ent.name.is("main"):
+        mainExpr = ent.expr
+
+    if m = mainExpr if m.kind == EXPR_SCANNER:
+        if spec.entries.size() > 1:
+            fatal(
+                "ragel: scanner machine cannot be mixed with other entry points"
+            )
+
+        return compileScanner(spec, m)
+
+    return compileGeneral(spec)
+
+
+fn compileScanner(spec: *MachineSpec, scanner: *Expr) -> Dfa:
+    n: Nfa
+
+    sStart = n.newState()
+
+    // Deduplicate identical rule actions:
+    // code 1 = no-op (rules with no action body),
+    // codes 2.. = distinct non-empty action bodies.
+    bodyToCode: HashMap<Str, u32>
+    ruleActionId: Vec<i32>
+
+    // Index 0 unused, index 1 reserved for no-op rules.
+    ruleActionId.pushBack(-1)
+    ruleActionId.pushBack(-1)
+
+    ruleCodes: Vec<u32>
+
+    for rule in scanner.rules:
+        code = u32(1)
+
+        if aid = rule.action:
+            body = spec.actions[aid].body
+
+            if body.size():
+                if existing = bodyToCode[body]:
+                    code = existing
+                else:
+                    code             = u32(ruleActionId.size())
+                    bodyToCode[body] = code
+
+                    ruleActionId.pushBack(i32(aid))
+
+        ruleCodes.pushBack(code)
+
+    // Build NFA union of all scanner rules with priority = 1-based rule index.
+    for i in range(scanner.rules.size()):
+        frag = buildFrag(spec, &n, scanner.rules[i].expr, 0)
+
+        // Check nullability: a scanner pattern must not match empty string.
+        clos = epsClosure(&n, [frag.start])
+
+        for item in clos for f in frag.finals if item.state == f:
+            fatal("ragel: scanner pattern matches empty string")
+
+        n.addEps(sStart, frag.start, [], 0)
+
+        for f in frag.finals:
+            n.states[f].isFinal = true
+            n.states[f].ruleId  = u32(i) + 1
+
+    entries = [EntryInfo("main", sStart)]
+    rawDfa  = subsetConstruct(&n, entries.all(), true)
+
+    // Map winning 1-based rule index -> deduplicated action code (1 = no-op, 2+
+    // = action).
+    for s in range(rawDfa.numStates):
+        r = rawDfa.acceptRule[s]
+
+        if r != 0:
+            rawDfa.acceptRule[s] = ruleCodes[r - 1]
+
+    rawDfa.ruleActionId = ruleActionId
+
+    minDfa  = minimizeDfa(&rawDfa)
+    folded  = foldScannerLeaves(&minDfa)
+    compact = compressAlphabet(&folded)
+
+    return compact
+
+
+fn compileGeneral(spec: *MachineSpec) -> Dfa:
+    n: Nfa
+    nfaEntries: Vec<EntryInfo>
+
+    for ent in spec.entries:
+        frag = buildFrag(spec, &n, ent.expr, 0)
+
+        for f in frag.finals:
+            n.states[f].isFinal = true
+
+        nfaEntries.pushBack(EntryInfo(ent.name, frag.start))
+
+    rawDfa  = subsetConstruct(&n, nfaEntries.all(), false)
+    minDfa  = minimizeDfa(&rawDfa)
+    compact = compressAlphabet(&minDfa)
+
+    return compact

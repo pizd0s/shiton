@@ -1,0 +1,383 @@
+// AST and byte-set primitives for the Ragel-to-Shiton compiler.
+
+
+// 256-bit set of byte values [0..255].
+struct ByteSet:
+    w: [4]u64
+
+
+fn byteSetEmpty() -> ByteSet:
+    s: ByteSet
+
+    return s
+
+
+fn byteSetAll() -> ByteSet:
+    return ByteSet(
+        [
+            0xffff_ffff_ffff_ffff,
+            0xffff_ffff_ffff_ffff,
+            0xffff_ffff_ffff_ffff,
+            0xffff_ffff_ffff_ffff
+        ]
+    )
+
+
+fn byteSetSingle(b: u8) -> ByteSet:
+    s: ByteSet
+
+    s.add(b)
+
+    return s
+
+
+fn byteSetRange(lo: u8, hi: u8) -> ByteSet:
+    s: ByteSet
+
+    if lo > hi:
+        return s
+
+    i = u32(lo)
+
+    while i <= u32(hi):
+        s.add(u8(i))
+
+        i += 1
+
+    return s
+
+
+fn add(s: *mut ByteSet, b: u8):
+    idx = usize(b >> 6)
+    bit = u64(1) << u64(b & 63)
+
+    s.w[idx] = s.w[idx] | bit
+
+
+fn has(s: *ByteSet, b: u8) -> bool:
+    idx = usize(b >> 6)
+    bit = u64(1) << u64(b & 63)
+
+    return (s.w[idx] & bit) != 0
+
+
+fn isEmpty(s: *ByteSet) -> bool return (s.w[0] | s.w[1] | s.w[2] | s.w[3]) == 0
+
+
+fn same(a: ByteSet, b: ByteSet) -> bool:
+    return (
+        a.w[0] == b.w[0]
+        and a.w[1] == b.w[1]
+        and a.w[2] == b.w[2]
+        and a.w[3] == b.w[3]
+    )
+
+
+fn united(a: ByteSet, b: ByteSet) -> ByteSet:
+    return ByteSet(
+        [a.w[0] | b.w[0], a.w[1] | b.w[1], a.w[2] | b.w[2], a.w[3] | b.w[3]]
+    )
+
+
+fn intersected(a: ByteSet, b: ByteSet) -> ByteSet:
+    return ByteSet(
+        [a.w[0] & b.w[0], a.w[1] & b.w[1], a.w[2] & b.w[2], a.w[3] & b.w[3]]
+    )
+
+
+fn inverted(a: ByteSet) -> ByteSet:
+    m = u64(0xffff_ffff_ffff_ffff)
+
+    return ByteSet([a.w[0] ^ m, a.w[1] ^ m, a.w[2] ^ m, a.w[3] ^ m])
+
+
+fn subtracted(a: ByteSet, b: ByteSet) -> ByteSet:
+    return intersected(a, inverted(b))
+
+
+fn hash(s: ByteSet) -> u32:
+    h = u64(0xcbf2_9ce4_8422_2325)
+
+    for i in irange(4):
+        h = wrapMul(h ^ s.w[i], u64(0x0100_0000_01b3))
+
+    return wrap<u32>(h ^ (h >> 32))
+
+
+// ---- Ragel expression AST ---------------------------------------------------
+
+
+enum:
+    EXPR_EMPTY
+    EXPR_EPSILON
+    EXPR_BYTES
+    EXPR_CONCAT
+    EXPR_UNION
+    EXPR_INTERSECT
+    EXPR_SUBTRACT
+    EXPR_STRONG_SUB
+    EXPR_STAR
+    EXPR_PLUS
+    EXPR_OPT
+    EXPR_REPEAT
+    EXPR_COMPLEMENT
+    EXPR_ACTION
+    EXPR_PRIO
+    EXPR_REF
+    EXPR_SCANNER
+
+
+// Action attachment kinds.
+enum:
+    ACT_ENTER
+    ACT_FINISH
+    ACT_ALL
+    ACT_LEAVE
+    ACT_EOF_ENTER
+    ACT_EOF_FINISH
+    ACT_EOF_ALL
+    ACT_EOF_LEAVE
+    ACT_ERR_ENTER
+    ACT_ERR_FINISH
+    ACT_ERR_ALL
+    ACT_ERR_LEAVE
+
+
+// Guarded concatenation priority kinds.
+enum:
+    PRIO_ENTRY  // :>
+    PRIO_FINISH // :>>
+    PRIO_LEFT   // <:
+
+
+struct ScannerRule:
+    expr:   *Expr
+    action: ?u32 // index into MachineSpec.actions, or null for no-op
+
+
+struct Expr:
+    kind:     u32
+    bytes:    ByteSet
+    left:     ?*Expr
+    right:    ?*Expr
+    minRep:   u32
+    maxRep:   u32 // 0xffff_ffff = unbounded
+    actKind:  u32
+    actId:    u32 // index into MachineSpec.actions
+    prioKind: u32
+    refName:  Str
+    rules:    Vec<ScannerRule>
+
+
+fn mkEmpty() -> *Expr:
+    return new Expr:
+        kind = EXPR_EMPTY
+
+
+fn mkEpsilon() -> *Expr:
+    return new Expr:
+        kind = EXPR_EPSILON
+
+
+fn mkBytes(bs: ByteSet) -> *Expr:
+    return new Expr:
+        kind  = EXPR_BYTES
+        bytes = bs
+
+
+fn mkBin(kind: u32, left: *Expr, right: *Expr) -> *Expr:
+    return new Expr:
+        kind  = kind
+        left  = left
+        right = right
+
+
+fn mkUnary(kind: u32, inner: *Expr) -> *Expr:
+    return new Expr:
+        kind = kind
+        left = inner
+
+
+fn mkRepeat(inner: *Expr, lo: u32, hi: u32) -> *Expr:
+    return new Expr:
+        kind   = EXPR_REPEAT
+        left   = inner
+        minRep = lo
+        maxRep = hi
+
+
+fn mkAction(inner: *Expr, actKind: u32, actId: u32) -> *Expr:
+    return new Expr:
+        kind    = EXPR_ACTION
+        left    = inner
+        actKind = actKind
+        actId   = actId
+
+
+fn mkPrio(prioKind: u32, left: *Expr, right: *Expr) -> *Expr:
+    return new Expr:
+        kind     = EXPR_PRIO
+        left     = left
+        right    = right
+        prioKind = prioKind
+
+
+fn mkRef(name: Str) -> *Expr:
+    return new Expr:
+        kind    = EXPR_REF
+        refName = name
+
+
+fn mkScanner(rules: Vec<ScannerRule>) -> *Expr:
+    return new Expr:
+        kind  = EXPR_SCANNER
+        rules = rules
+
+
+// ---- Machine specification and host-file chunks -----------------------------
+
+
+enum:
+    WRITE_DATA
+    WRITE_INIT
+    WRITE_EXEC
+
+
+struct Chunk:
+    isWrite:   bool
+    writeKind: u32
+    indent:    Str
+    text:      Str
+
+
+struct ActionDef:
+    name: Str
+    body: Str
+
+
+struct DefEntry:
+    name: Str
+    expr: *Expr
+
+
+struct MachineSpec:
+    name:        Str
+    prefix:      Str // UPPER_SNAKE_CASE prefix for generated consts
+    access:      Str // e.g. "parser."
+    varData:     Str // default "data"
+    varP:        Str // default "p"
+    varPe:       Str // default "pe"
+    varEof:      Str // default "eof"
+    varCs:       Str // default "<access>cs"
+    varTs:       Str // default "<access>ts"
+    varTe:       Str // default "<access>te"
+    varAct:      Str // default "<access>act"
+    varStack:    Str // default "<access>stack"
+    varTop:      Str // default "<access>top"
+    hasVarCs:    bool
+    hasVarTs:    bool
+    hasVarTe:    bool
+    hasVarAct:   bool
+    hasVarStack: bool
+    hasVarTop:   bool
+    actions:     Vec<ActionDef>
+    actionById:  HashMap<Str, u32>
+    defs:        HashMap<Str, *Expr>
+    entries:     Vec<DefEntry>
+    chunks:      Vec<Chunk>
+
+
+fn newMachineSpec() -> *mut MachineSpec:
+    return new MachineSpec:
+        name     = "fsm"
+        prefix   = "FSM"
+        access   = ""
+        varData  = "data"
+        varP     = "p"
+        varPe    = "pe"
+        varEof   = "eof"
+        varCs    = "cs"
+        varTs    = "ts"
+        varTe    = "te"
+        varAct   = "act"
+        varStack = "stack"
+        varTop   = "top"
+
+
+fn upperSnake(s: Str) -> Str:
+    b: Buffer
+
+    for ch in s.all():
+        if ch >= 'a' and ch <= 'z':
+            b.pushBack(ch - 32)
+        else if (ch >= 'A' and ch <= 'Z') or (ch >= '0' and ch <= '9'):
+            b.pushBack(ch)
+        else:
+            b.pushBack('_')
+
+    if not b.size():
+        return "FSM"
+
+    return Str(b.all())
+
+
+fn addAction(spec: *mut MachineSpec, name: Str, body: Str) -> u32:
+    id = u32(spec.actions.size())
+
+    spec.actions.pushBack(ActionDef(name, body))
+
+    if name.size():
+        spec.actionById[name] = id
+
+    return id
+
+
+fn exprCs(spec: *MachineSpec) -> Str:
+    if spec.hasVarCs:
+        return spec.varCs
+
+    return Str(filled(spec.access, spec.varCs))
+
+
+fn exprTs(spec: *MachineSpec) -> Str:
+    if spec.hasVarTs:
+        return spec.varTs
+
+    return Str(filled(spec.access, spec.varTs))
+
+
+fn exprTe(spec: *MachineSpec) -> Str:
+    if spec.hasVarTe:
+        return spec.varTe
+
+    return Str(filled(spec.access, spec.varTe))
+
+
+fn exprAct(spec: *MachineSpec) -> Str:
+    if spec.hasVarAct:
+        return spec.varAct
+
+    return Str(filled(spec.access, spec.varAct))
+
+
+fn exprStack(spec: *MachineSpec) -> Str:
+    if spec.hasVarStack:
+        return spec.varStack
+
+    return Str(filled(spec.access, spec.varStack))
+
+
+fn exprTop(spec: *MachineSpec) -> Str:
+    if spec.hasVarTop:
+        return spec.varTop
+
+    return Str(filled(spec.access, spec.varTop))
+
+
+fn filled(a: Str, b: Str) -> []u8:
+    buf: Buffer
+
+    buf.append(a)
+    buf.append(b)
+
+    return buf.all()

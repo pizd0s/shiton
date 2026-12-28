@@ -1,0 +1,1093 @@
+// TOML 1.0 SAX and DOM parser (ported from shitty/lib/shitty/toml.cpp and
+// shitty/bin/toml_dump/main.cpp).
+
+
+const TOML_MAX_DEPTH        = usize(64)
+const TOML_MAX_KEY_SEGMENTS = usize(64)
+
+
+// Scalar kinds reported by TomlSink and stored in TomlValue.
+enum:
+    TOML_STRING
+    TOML_INT
+    TOML_FLOAT
+    TOML_BOOL
+    TOML_DATETIME
+    TOML_DATETIME_LOCAL
+    TOML_DATE_LOCAL
+    TOML_TIME_LOCAL
+
+
+// SAX sink for parseToml. Events arrive in document order; returning false
+// aborts the parse cleanly.
+interface TomlSink:
+    fn onTable(s: *mut TomlSink, path: []Str, isArray: bool) -> bool
+    fn onKey(s: *mut TomlSink, path: []Str) -> bool
+    fn onScalar(s: *mut TomlSink, kind: u8, text: []u8) -> bool
+    fn onArrayBegin(s: *mut TomlSink) -> bool
+    fn onArrayEnd(s: *mut TomlSink) -> bool
+    fn onInlineBegin(s: *mut TomlSink) -> bool
+    fn onInlineEnd(s: *mut TomlSink) -> bool
+
+
+// ---- Pushdown parser driven by the Ragel scanner in toml.rl -----------------
+
+
+enum:
+    TOML_P_BRACKET_OPEN
+    TOML_P_BRACKET_CLOSE
+    TOML_P_BRACE_OPEN
+    TOML_P_BRACE_CLOSE
+    TOML_P_EQUALS
+    TOML_P_COMMA
+    TOML_P_DOT
+
+
+enum:
+    TOML_Q_BASIC
+    TOML_Q_LITERAL
+    TOML_Q_ML_BASIC
+    TOML_Q_ML_LITERAL
+
+
+enum:
+    TOML_M_LINE_START
+    TOML_M_HEADER_INTRO
+    TOML_M_HEADER_KEY
+    TOML_M_HEADER_DOT
+    TOML_M_HEADER_SECOND_CLOSE
+    TOML_M_HEADER_DONE
+    TOML_M_KEY
+    TOML_M_KEY_DOT
+    TOML_M_VALUE
+    TOML_M_LINE_END
+    TOML_M_ARRAY_NEXT
+    TOML_M_INLINE_START
+    TOML_M_INLINE_NEXT
+
+
+enum:
+    TOML_CTX_ARRAY
+    TOML_CTX_INLINE
+
+
+struct TomlParser:
+    sink:        TomlSink
+    cs:          u32
+    act:         u32
+    ts:          usize
+    te:          usize
+    line:        u32
+    failed:      bool
+    aborted:     bool
+    headerArray: bool
+    message:     Str
+    mode:        u8
+    bracketEnd:  usize
+    hasBracket:  bool
+    stack:       [64]u8
+    depth:       usize
+    keySegs:     Vec<Str>
+    keyBuf:      Buffer
+    valBuf:      Buffer
+
+
+fn fail(p: *mut TomlParser, msg: Str) -> bool:
+    p.failed  = true
+    p.message = msg
+
+    return false
+
+
+fn expectingKey(p: *TomlParser) -> bool:
+    m = p.mode
+
+    return (
+        m == TOML_M_LINE_START
+        or m == TOML_M_HEADER_INTRO
+        or m == TOML_M_HEADER_KEY
+        or m == TOML_M_KEY
+        or m == TOML_M_INLINE_START
+    )
+
+
+fn keyDoneMode(p: *TomlParser) -> u8:
+    if p.mode == TOML_M_HEADER_INTRO or p.mode == TOML_M_HEADER_KEY:
+        return TOML_M_HEADER_DOT
+
+    return TOML_M_KEY_DOT
+
+
+fn afterValue(p: *mut TomlParser):
+    if p.depth == 0:
+        p.mode = TOML_M_LINE_END
+    else if p.stack[p.depth - 1] == TOML_CTX_ARRAY:
+        p.mode = TOML_M_ARRAY_NEXT
+    else:
+        p.mode = TOML_M_INLINE_NEXT
+
+
+fn onNewline(p: *mut TomlParser) -> bool:
+    p.line += 1
+
+    m = p.mode
+
+    if m == TOML_M_LINE_START:
+        return true
+
+    if m == TOML_M_LINE_END or m == TOML_M_HEADER_DONE:
+        p.mode = TOML_M_LINE_START
+
+        return true
+
+    if m == TOML_M_VALUE or m == TOML_M_ARRAY_NEXT:
+        if p.depth > 0 and p.stack[p.depth - 1] == TOML_CTX_ARRAY:
+            return true
+
+        return p.fail("line breaks off in the middle of a value")
+
+    return p.fail("unexpected end of line")
+
+
+fn onPunct(p: *mut TomlParser, punct: u8, begin: usize, end: usize) -> bool:
+    if punct == TOML_P_BRACKET_OPEN:
+        if p.mode == TOML_M_LINE_START:
+            p.mode        = TOML_M_HEADER_INTRO
+            p.headerArray = false
+            p.bracketEnd  = end
+            p.hasBracket  = true
+
+            return true
+
+        if (
+            p.mode == TOML_M_HEADER_INTRO
+            and p.keySegs.size() == 0
+            and p.hasBracket
+            and begin == p.bracketEnd
+        ):
+            p.headerArray = true
+            p.mode        = TOML_M_HEADER_KEY
+
+            return true
+
+        if p.mode == TOML_M_VALUE:
+            if p.depth == TOML_MAX_DEPTH:
+                return p.fail("nesting too deep")
+
+            if not p.sink.onArrayBegin():
+                p.aborted = true
+
+                return false
+
+            p.stack[p.depth]  = TOML_CTX_ARRAY
+            p.depth          += 1
+
+            return true
+
+        return p.fail("unexpected '['")
+
+    if punct == TOML_P_BRACKET_CLOSE:
+        if p.mode == TOML_M_HEADER_DOT and p.keySegs.size() > 0:
+            p.bracketEnd = end
+            p.hasBracket = true
+
+            return p.emitTable()
+
+        if (
+            p.mode == TOML_M_HEADER_SECOND_CLOSE
+            and p.hasBracket
+            and begin == p.bracketEnd
+        ):
+            p.mode = TOML_M_HEADER_DONE
+
+            return true
+
+        if (
+            (p.mode == TOML_M_VALUE or p.mode == TOML_M_ARRAY_NEXT)
+            and p.depth > 0
+            and p.stack[p.depth - 1] == TOML_CTX_ARRAY
+        ):
+            p.depth -= 1
+
+            if not p.sink.onArrayEnd():
+                p.aborted = true
+
+                return false
+
+            p.afterValue()
+
+            return true
+
+        return p.fail("unexpected ']'")
+
+    if punct == TOML_P_BRACE_OPEN:
+        if p.mode == TOML_M_VALUE:
+            if p.depth == TOML_MAX_DEPTH:
+                return p.fail("nesting too deep")
+
+            if not p.sink.onInlineBegin():
+                p.aborted = true
+
+                return false
+
+            p.stack[p.depth]  = TOML_CTX_INLINE
+            p.depth          += 1
+            p.mode            = TOML_M_INLINE_START
+
+            return true
+
+        return p.fail("unexpected '{'")
+
+    if punct == TOML_P_BRACE_CLOSE:
+        if (
+            (p.mode == TOML_M_INLINE_START or p.mode == TOML_M_INLINE_NEXT)
+            and p.depth > 0
+            and p.stack[p.depth - 1] == TOML_CTX_INLINE
+        ):
+            p.depth -= 1
+
+            if not p.sink.onInlineEnd():
+                p.aborted = true
+
+                return false
+
+            p.afterValue()
+
+            return true
+
+        return p.fail("unexpected '}'")
+
+    if punct == TOML_P_EQUALS:
+        if p.mode == TOML_M_KEY_DOT and p.keySegs.size() > 0:
+            if not p.emitKey():
+                return false
+
+            p.mode = TOML_M_VALUE
+
+            return true
+
+        return p.fail("unexpected '='")
+
+    if punct == TOML_P_COMMA:
+        if p.mode == TOML_M_ARRAY_NEXT:
+            p.mode = TOML_M_VALUE
+
+            return true
+
+        if p.mode == TOML_M_INLINE_NEXT:
+            p.mode = TOML_M_KEY
+
+            return true
+
+        return p.fail("unexpected ','")
+
+    if punct == TOML_P_DOT:
+        if p.mode == TOML_M_KEY_DOT:
+            p.mode = TOML_M_KEY
+
+            return true
+
+        if p.mode == TOML_M_HEADER_DOT:
+            p.mode = TOML_M_HEADER_KEY
+
+            return true
+
+        return p.fail("unexpected '.'")
+
+    return p.fail("unexpected token")
+
+
+fn pushKeySeg(p: *mut TomlParser, seg: []u8) -> bool:
+    if p.keySegs.size() == TOML_MAX_KEY_SEGMENTS:
+        return p.fail("too many key segments")
+
+    p.keySegs.pushBack(Str(seg))
+
+    return true
+
+
+fn wordSegments(p: *mut TomlParser, text: []u8) -> bool:
+    segStart = usize(0)
+
+    for i in range(text.size()):
+        ch = text[i]
+
+        if ch == '.':
+            if not p.pushKeySeg(text.part(segStart, i - segStart)):
+                return false
+
+            segStart = i + 1
+        else:
+            bare = (
+                (ch >= 'a' and ch <= 'z')
+                or (ch >= 'A' and ch <= 'Z')
+                or (ch >= '0' and ch <= '9')
+                or ch == '_'
+                or ch == '-'
+            )
+
+            if not bare:
+                return p.fail("character not allowed in a key")
+
+    return p.pushKeySeg(text.rest(segStart))
+
+
+fn onScalar(p: *mut TomlParser, text: []u8) -> bool:
+    if p.expectingKey():
+        done = p.keyDoneMode()
+
+        if not p.wordSegments(text):
+            return false
+
+        p.mode = done
+
+        return true
+
+    if p.mode != TOML_M_VALUE:
+        return p.fail("value in a wrong place")
+
+    p.valBuf.clear()
+
+    for ch in text if ch != '_':
+        p.valBuf.pushBack(ch)
+
+    return p.emitScalarValue()
+
+
+fn onBareWord(p: *mut TomlParser, text: []u8) -> bool:
+    if p.expectingKey():
+        done = p.keyDoneMode()
+
+        if not p.wordSegments(text):
+            return false
+
+        p.mode = done
+
+        return true
+
+    return p.fail("bare word is not a value")
+
+
+fn onString(p: *mut TomlParser, text: []u8, quotes: u8) -> bool:
+    multiline = quotes == TOML_Q_ML_BASIC or quotes == TOML_Q_ML_LITERAL
+
+    for ch in text if ch == '\n':
+        p.line += 1
+
+    if p.expectingKey():
+        if multiline:
+            return p.fail("multiline strings cannot be keys")
+
+        done  = p.keyDoneMode()
+        inner = text.part(1, text.size() - 2)
+
+        p.keyBuf.clear()
+
+        if quotes == TOML_Q_BASIC:
+            if not p.decodeBasic(inner, &p.keyBuf):
+                return false
+        else:
+            p.keyBuf.append(inner)
+
+        if not p.pushKeySeg(p.keyBuf.all()):
+            return false
+
+        p.mode = done
+
+        return true
+
+    if p.mode != TOML_M_VALUE:
+        return p.fail("value in a wrong place")
+
+    delim = block if multiline break usize(3) else break usize(1)
+    inner = text.part(delim, text.size() - delim * 2)
+
+    if multiline:
+        // Trim a single newline immediately after the opening delimiter.
+        if inner.size() and inner[0] == '\r':
+            inner = inner.rest(1)
+
+        if inner.size() and inner[0] == '\n':
+            inner = inner.rest(1)
+
+    p.valBuf.clear()
+
+    if quotes == TOML_Q_BASIC or quotes == TOML_Q_ML_BASIC:
+        if not p.decodeBasic(inner, &p.valBuf):
+            return false
+    else:
+        p.valBuf.append(inner)
+
+    return p.emitStringValue()
+
+
+fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
+    at = usize(0)
+
+    while at < src.size():
+        ch = src[at]
+
+        if ch != '\\':
+            dst.pushBack(ch)
+
+            at += 1
+        else:
+            at += 1
+
+            kind = src[at]
+
+            if kind == 'u' or kind == 'U':
+                digits = block if kind == 'u' break usize(4) else break usize(8)
+                val    = u32(0)
+
+                for i in range(usize(1), digits + 1):
+                    val = val * 16 + parseHexDigit(src[at + i])
+
+                if not parsePushUtf8(dst, val):
+                    return p.fail("escape is not a Unicode scalar value")
+
+                at += 1 + digits
+            else if kind == ' ' or kind == '\t' or kind == '\r' or kind == '\n':
+                while (
+                    at < src.size()
+                    and (
+                        src[at] == ' '
+                        or src[at] == '\t'
+                        or src[at] == '\r'
+                        or src[at] == '\n'
+                    )
+                ):
+                    at += 1
+            else:
+                dec = kind
+
+                if kind == 'b':
+                    dec = 0x08
+                else if kind == 'f':
+                    dec = 0x0c
+                else if kind == 'n':
+                    dec = '\n'
+                else if kind == 'r':
+                    dec = '\r'
+                else if kind == 't':
+                    dec = '\t'
+
+                dst.pushBack(dec)
+
+                at += 1
+
+    return true
+
+
+fn emitKey(p: *mut TomlParser) -> bool:
+    if not p.keySegs.size():
+        return p.fail("empty key")
+
+    keep = p.sink.onKey(p.keySegs.all())
+
+    p.keySegs.clear()
+
+    if not keep:
+        p.aborted = true
+
+    return keep
+
+
+fn emitTable(p: *mut TomlParser) -> bool:
+    if not p.keySegs.size():
+        return p.fail("empty table name")
+
+    keep = p.sink.onTable(p.keySegs.all(), p.headerArray)
+
+    p.keySegs.clear()
+
+    if not keep:
+        p.aborted = true
+
+        return false
+
+    p.mode = block if p.headerArray:
+        break TOML_M_HEADER_SECOND_CLOSE
+    else:
+        break TOML_M_HEADER_DONE
+
+    return true
+
+
+fn classifyScalar(text: []u8) -> u8:
+    n = text.size()
+
+    if text.is("true") or text.is("false"):
+        return TOML_BOOL
+
+    if n >= 8 and text[2] == ':':
+        return TOML_TIME_LOCAL
+
+    if n >= 10 and text[4] == '-':
+        if n == 10:
+            return TOML_DATE_LOCAL
+
+        last = text[n - 1]
+
+        if last == 'Z' or last == 'z':
+            return TOML_DATETIME
+
+        if (text[n - 6] == '+' or text[n - 6] == '-') and text[n - 3] == ':':
+            return TOML_DATETIME
+
+        return TOML_DATETIME_LOCAL
+
+    if (
+        n >= 2
+        and text[0] == '0'
+        and (text[1] == 'x' or text[1] == 'o' or text[1] == 'b')
+    ):
+        return TOML_INT
+
+    for ch in text:
+        if ch == '.' or ch == 'e' or ch == 'E' or ch == 'n' or ch == 'i':
+            return TOML_FLOAT
+
+    return TOML_INT
+
+
+const TOML_MONTH_DAYS = [u8(31), 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+fn validCalendarDate(text: []u8) -> bool:
+    year = (
+        u32(text[0] - '0') * 1000
+        + u32(text[1] - '0') * 100
+        + u32(text[2] - '0') * 10
+        + u32(text[3] - '0')
+    )
+
+    month = u32(text[5] - '0') * 10 + u32(text[6] - '0')
+    day   = u32(text[8] - '0') * 10 + u32(text[9] - '0')
+    limit = u32(TOML_MONTH_DAYS[month - 1])
+    leap  = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+    if month == 2 and leap:
+        limit = 29
+
+    return day <= limit
+
+
+fn emitScalarValue(p: *mut TomlParser) -> bool:
+    s    = p.valBuf.all()
+    kind = classifyScalar(s)
+
+    dated = (
+        kind == TOML_DATETIME
+        or kind == TOML_DATETIME_LOCAL
+        or kind == TOML_DATE_LOCAL
+    )
+
+    if dated and not validCalendarDate(s):
+        return p.fail("no such calendar day")
+
+    keep = p.sink.onScalar(kind, s)
+
+    p.valBuf.clear()
+
+    if not keep:
+        p.aborted = true
+
+        return false
+
+    p.afterValue()
+
+    return true
+
+
+fn emitStringValue(p: *mut TomlParser) -> bool:
+    keep = p.sink.onScalar(TOML_STRING, p.valBuf.all())
+
+    p.valBuf.clear()
+
+    if not keep:
+        p.aborted = true
+
+        return false
+
+    p.afterValue()
+
+    return true
+
+
+fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
+    s = text
+
+    // Strip optional UTF-8 BOM.
+    if s.size() >= 3 and s[0] == 0xef and s[1] == 0xbb and s[2] == 0xbf:
+        s = s.rest(3)
+
+    // Append synthetic trailing newline unless input already ends in LF or CR.
+    input: Buffer
+
+    input.append(s)
+
+    last = block if s.size() break s[s.size() - 1] else break u8('\n')
+
+    if last != '\n' and last != '\r':
+        input.pushBack('\n')
+
+    parser = TomlParser:
+        sink    = sink
+        line    = 1
+        message = "syntax error"
+        mode    = TOML_M_LINE_START
+
+    tomlScanInit(&parser)
+    tomlScanExec(&parser, input.all())
+
+    if parser.aborted:
+        return ParseError(parser.line, 1, "document breaks table or key rules")
+
+    unfinished = parser.mode != TOML_M_LINE_START or parser.depth != 0
+    truncated  = parser.ts < input.size()
+
+    if parser.failed or parser.cs == TOML_ERROR or truncated or unfinished:
+        return ParseError(parser.line, 1, parser.message)
+
+    return null
+
+
+fn parseToml(text: Str, sink: TomlSink) -> ?ParseError:
+    return parseToml(text.all(), sink)
+
+
+// ---- TOML DOM with full TOML 1.0 semantic validation ------------------------
+
+
+enum:
+    TOML_N_TABLE
+    TOML_N_ARRAY
+    TOML_N_SCALAR
+
+
+struct TomlValue:
+    nodeKind:       u8
+    scalarKind:     u8
+    text:           Str
+    intVal:         i64
+    items:          Vec<*mut TomlValue>
+    fields:         Map<Str, *mut TomlValue>
+    inlineClosed:   bool
+    explicitHeader: bool
+    dotted:         bool
+    tableArray:     bool
+
+
+fn makeTomlNode(kind: u8) -> *mut TomlValue:
+    return new TomlValue:
+        nodeKind = kind
+
+
+fn isTable(v: *TomlValue) -> bool return v.nodeKind == TOML_N_TABLE
+fn isArray(v: *TomlValue) -> bool return v.nodeKind == TOML_N_ARRAY
+fn isScalar(v: *TomlValue) -> bool return v.nodeKind == TOML_N_SCALAR
+
+
+fn asStr(v: *TomlValue) -> ?Str:
+    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_STRING:
+        return v.text
+
+    return null
+
+
+fn asInt(v: *TomlValue) -> ?i64:
+    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_INT:
+        return v.intVal
+
+    return null
+
+
+fn asBool(v: *TomlValue) -> ?bool:
+    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_BOOL:
+        return v.text.is("true")
+
+    return null
+
+
+fn asFloatText(v: *TomlValue) -> ?Str:
+    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_FLOAT:
+        return v.text
+
+    return null
+
+
+fn asDatetime(v: *TomlValue) -> ?Str:
+    if (
+        v.nodeKind == TOML_N_SCALAR
+        and (
+            v.scalarKind == TOML_DATETIME
+            or v.scalarKind == TOML_DATETIME_LOCAL
+            or v.scalarKind == TOML_DATE_LOCAL
+            or v.scalarKind == TOML_TIME_LOCAL
+        )
+    ):
+        return v.text
+
+    return null
+
+
+fn size(v: *TomlValue) -> usize:
+    if v.nodeKind == TOML_N_ARRAY:
+        return v.items.size()
+
+    if v.nodeKind == TOML_N_TABLE:
+        return v.fields.size()
+
+    return 0
+
+
+fn get(v: *TomlValue, key: Str) -> ?*TomlValue:
+    if v.nodeKind != TOML_N_TABLE:
+        return null
+
+    if child = v.fields[key]:
+        return child
+
+    return null
+
+
+fn get(v: *TomlValue, index: usize) -> ?*TomlValue:
+    if v.nodeKind != TOML_N_ARRAY or index >= v.items.size():
+        return null
+
+    return v.items[index]
+
+
+fn parseTomlInt(text: []u8) -> ?i64:
+    if text.size() > 2 and (text[1] == 'x' or text[1] == 'o' or text[1] == 'b'):
+        base = block if text[1] == 'x':
+            break u32(16)
+        else if text[1] == 'o':
+            break u32(8)
+        else:
+            break u32(2)
+
+        wide = parseU64Base(text.rest(2), base) else:
+            return null
+
+        if wide > u64(0x7fff_ffff_ffff_ffff):
+            return null
+
+        return i64(wide)
+
+    return parseI64Dec(text)
+
+
+struct TomlFrame:
+    node: *mut TomlValue
+    path: Vec<Str>
+
+
+struct TomlDomSink:
+    root:     *mut TomlValue
+    current:  *mut TomlValue
+    rootPath: Vec<Str>
+    stack:    Vec<TomlFrame>
+    errMsg:   Str
+
+
+fn onTable(s: *mut TomlDomSink, path: []Str, isArray: bool) -> bool:
+    at = s.root
+
+    for i in range(path.size() - 1):
+        seg = path[i]
+
+        next_ = block if existing = at.fields[seg]:
+            break existing
+        else:
+            created = makeTomlNode(TOML_N_TABLE)
+
+            at.fields[seg] = created
+
+            break created
+
+        if next_.nodeKind == TOML_N_ARRAY and next_.tableArray:
+            next_ = next_.items[next_.items.size() - 1]
+        else if next_.nodeKind != TOML_N_TABLE or next_.inlineClosed:
+            s.errMsg = "cannot traverse non-table in table header"
+
+            return false
+
+        at = next_
+
+    last = path[path.size() - 1]
+
+    if isArray:
+        target = block if existing = at.fields[last]:
+            break existing
+        else:
+            arr = makeTomlNode(TOML_N_ARRAY)
+
+            arr.tableArray  = true
+            at.fields[last] = arr
+
+            break arr
+
+        if target.nodeKind != TOML_N_ARRAY or not target.tableArray:
+            s.errMsg = "table array conflicts with existing entry"
+
+            return false
+
+        elem = makeTomlNode(TOML_N_TABLE)
+
+        elem.explicitHeader = true
+
+        target.items.pushBack(elem)
+
+        s.current = elem
+
+        return true
+
+    if existing = at.fields[last]:
+        if (
+            existing.nodeKind != TOML_N_TABLE
+            or existing.inlineClosed
+            or existing.dotted
+            or existing.explicitHeader
+        ):
+            s.errMsg = "cannot redefine table"
+
+            return false
+
+        existing.explicitHeader = true
+        s.current               = existing
+
+        return true
+
+    created = makeTomlNode(TOML_N_TABLE)
+
+    created.explicitHeader = true
+    at.fields[last]        = created
+    s.current              = created
+
+    return true
+
+
+fn onKey(s: *mut TomlDomSink, path: []Str) -> bool:
+    copied = Vec(path)
+
+    if not s.stack.size():
+        s.rootPath = copied
+    else:
+        s.stack[s.stack.size() - 1].path = copied
+
+    return true
+
+
+fn attach(
+    s: *mut TomlDomSink,
+    table: *mut TomlValue,
+    path: []Str,
+    node: *mut TomlValue
+) -> bool:
+    at = table
+
+    for i in range(path.size() - 1):
+        seg = path[i]
+
+        if existing = at.fields[seg]:
+            if (
+                existing.nodeKind != TOML_N_TABLE
+                or existing.inlineClosed
+                or existing.explicitHeader
+                or not existing.dotted
+            ):
+                s.errMsg = "cannot extend table via dotted key"
+
+                return false
+
+            at = existing
+        else:
+            created = makeTomlNode(TOML_N_TABLE)
+
+            created.dotted = true
+            at.fields[seg] = created
+            at             = created
+
+    last = path[path.size() - 1]
+
+    if at.fields.has(last):
+        s.errMsg = "duplicate key"
+
+        return false
+
+    at.fields[last] = node
+
+    return true
+
+
+fn place(s: *mut TomlDomSink, node: *mut TomlValue) -> bool:
+    if not s.stack.size():
+        return s.attach(s.current, s.rootPath.all(), node)
+
+    top = &s.stack[s.stack.size() - 1]
+
+    if top.node.nodeKind == TOML_N_ARRAY:
+        top.node.items.pushBack(node)
+
+        return true
+
+    return s.attach(top.node, top.path.all(), node)
+
+
+fn onScalar(s: *mut TomlDomSink, kind: u8, text: []u8) -> bool:
+    node = makeTomlNode(TOML_N_SCALAR)
+
+    node.scalarKind = kind
+    node.text       = Str(text)
+
+    if kind == TOML_INT:
+        n = parseTomlInt(text) else:
+            s.errMsg = "integer out of range"
+
+            return false
+
+        node.intVal = n
+
+    return s.place(node)
+
+
+fn onArrayBegin(s: *mut TomlDomSink) -> bool:
+    s.stack.pushBack(TomlFrame(makeTomlNode(TOML_N_ARRAY), Vec<Str>()))
+
+    return true
+
+
+fn onArrayEnd(s: *mut TomlDomSink) -> bool:
+    frame = s.stack.pop() else:
+        return false
+
+    return s.place(frame.node)
+
+
+fn onInlineBegin(s: *mut TomlDomSink) -> bool:
+    s.stack.pushBack(TomlFrame(makeTomlNode(TOML_N_TABLE), Vec<Str>()))
+
+    return true
+
+
+fn onInlineEnd(s: *mut TomlDomSink) -> bool:
+    frame = s.stack.pop() else:
+        return false
+
+    frame.node.inlineClosed = true
+
+    return s.place(frame.node)
+
+
+fn parseToml(text: []u8) -> Parsed<*TomlValue>:
+    root = makeTomlNode(TOML_N_TABLE)
+
+    dom = TomlDomSink:
+        root    = root
+        current = root
+
+    if err = parseToml(text, TomlSink(&dom)):
+        msg = block if dom.errMsg.size() break dom.errMsg else break err.message
+
+        return parseErr<*TomlValue>(err.line, err.column, msg)
+
+    return parseOk<*TomlValue>(root)
+
+
+fn parseToml(text: Str) -> Parsed<*TomlValue> return parseToml(text.all())
+
+
+// ---- toml-test JSON encoding formatter --------------------------------------
+
+
+fn tomlTypeName(kind: u8) -> Str:
+    if kind == TOML_STRING:
+        return "string"
+
+    if kind == TOML_INT:
+        return "integer"
+
+    if kind == TOML_FLOAT:
+        return "float"
+
+    if kind == TOML_BOOL:
+        return "bool"
+
+    if kind == TOML_DATETIME:
+        return "datetime"
+
+    if kind == TOML_DATETIME_LOCAL:
+        return "datetime-local"
+
+    if kind == TOML_DATE_LOCAL:
+        return "date-local"
+
+    if kind == TOML_TIME_LOCAL:
+        return "time-local"
+
+    return "string"
+
+
+fn normalizeTomlFloat(text: Str) -> Str:
+    if text.is("nan") or text.is("+nan") or text.is("-nan"):
+        return "nan"
+
+    if text.is("inf") or text.is("+inf"):
+        return "inf"
+
+    if text.is("-inf"):
+        return "-inf"
+
+    return text
+
+
+fn writeTomlTestJson(out: *mut Buffer, v: *TomlValue):
+    if v.nodeKind == TOML_N_SCALAR:
+        out.append("{\"type\":")
+        writeJsonString(out, tomlTypeName(v.scalarKind).all())
+        out.append(",\"value\":")
+
+        if v.scalarKind == TOML_INT:
+            writeJsonString(out, toStr(v.intVal).all())
+        else if v.scalarKind == TOML_FLOAT:
+            writeJsonString(out, normalizeTomlFloat(v.text).all())
+        else:
+            writeJsonString(out, v.text.all())
+
+        out.pushBack('}')
+    else if v.nodeKind == TOML_N_ARRAY:
+        out.pushBack('[')
+
+        for i in range(v.items.size()):
+            if i:
+                out.pushBack(',')
+
+            writeTomlTestJson(out, v.items[i])
+
+        out.pushBack(']')
+    else:
+        out.pushBack('{')
+
+        first = true
+
+        for k, child in v.fields:
+            if not first:
+                out.pushBack(',')
+
+            first = false
+
+            writeJsonString(out, k.all())
+            out.pushBack(':')
+            writeTomlTestJson(out, child)
+
+        out.pushBack('}')
+
+
+fn formatTomlTestJson(v: *TomlValue) -> Str:
+    b: Buffer
+
+    writeTomlTestJson(&b, v)
+
+    return Str(b.all())

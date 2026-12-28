@@ -1,0 +1,149 @@
+// Ragel-to-Shiton state machine compiler.
+//
+//     ragel [-o OUT.sk] [-I DIR]... [--flat | --comb] [--stats] INPUT.rl
+//
+// Compiles Ragel (.rl) state machines and longest-match scanners into canonical
+// Shiton code with NFA->DFA subset construction, dead-state pruning, Hopcroft
+// DFA minimization, scanner leaf-state folding, byte equivalence classes, row
+// deduplication, and Tarjan-Yao comb table compression.
+
+
+const RAGEL_USAGE = "usage: ragel [-o OUT.sk] [-I DIR]... [--flat | --comb] [--stats] INPUT.rl"
+
+
+fn readAllFile(path: Str) throws -> Buffer:
+    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0))
+
+    defer f.close()
+
+    return readAll(Reader(&f))
+
+
+fn writeAllFile(path: Str, data: []u8) throws:
+    flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
+    f     = File(openFile(path, flags, 0x1b6))
+
+    defer f.close()
+
+    writeAll(Writer(&f), data)
+
+
+fn fileExists(path: Str) -> bool:
+    fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0) else:
+        return false
+
+    f = File(fd)
+
+    f.close()
+
+    return true
+
+
+fn printStats(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables):
+    b: Buffer
+
+    b.append("ragel: ")
+    b.append(spec.name)
+    b.append(" (")
+    b.append(block if d.isScanner break "scanner" else break "fsm")
+    b.append("): nfa=")
+    b.append(toStr(d.statNfaStates))
+    b.append(" dfa=")
+    b.append(toStr(d.statRawDfaStates))
+    b.append(" min=")
+    b.append(toStr(d.statMinDfaStates))
+
+    if d.isScanner:
+        b.append(" leafFolded=")
+        b.append(toStr(d.statLeafFolded))
+        b.append(" inner=")
+        b.append(toStr(d.innerStates))
+
+    b.append(" classes=")
+    b.append(toStr(d.statInitClasses))
+    b.append("->")
+    b.append(toStr(d.numClasses))
+    b.append(" rows=")
+    b.append(toStr(tbl.numRows))
+    b.append(" flat=")
+    b.append(toStr(tbl.flatBytes))
+    b.append("B comb=")
+    b.append(toStr(tbl.combBytes))
+    b.append("B chosen=")
+    b.append(block if tbl.useComb break "comb" else break "flat")
+    said("", Str(b.all()))
+
+
+@entry
+fn main(args: []Str) -> i32:
+    outPath: ?Str
+    inPath: ?Str
+    incDirs: Vec<Str>
+
+    mode  = u32(0) // 0 = auto, 1 = flat, 2 = comb
+    stats = false
+    i     = usize(1)
+
+    while i < args.size():
+        arg = args[i]
+
+        if arg.is("-o"):
+            if i + 1 >= args.size():
+                fatal(RAGEL_USAGE)
+
+            outPath  = args[i + 1]
+            i       += 2
+        else if arg.is("-I"):
+            if i + 1 >= args.size():
+                fatal(RAGEL_USAGE)
+
+            incDirs.pushBack(args[i + 1])
+
+            i += 2
+        else if arg.is("--flat"):
+            mode  = 1
+            i    += 1
+        else if arg.is("--comb"):
+            mode  = 2
+            i    += 1
+        else if arg.is("--stats"):
+            stats  = true
+            i     += 1
+        else if arg.is("-h") or arg.is("--help"):
+            said("", RAGEL_USAGE)
+
+            return 0
+        else if arg.begins("-"):
+            fatal(Str(filled("ragel: unknown option: ", arg)))
+        else:
+            if inPath != null:
+                fatal(RAGEL_USAGE)
+
+            inPath  = arg
+            i      += 1
+
+    input = inPath else:
+        fatal(RAGEL_USAGE)
+
+    raw = readAllFile(input) else e:
+        fatal(Str(filled("ragel: cannot read input: ", words(e))))
+
+    spec = parseRagelFile(input, raw.all(), incDirs)
+    dfa  = compileSpec(spec)
+    tbl  = compressTables(&dfa, mode)
+
+    if stats:
+        printStats(spec, &dfa, &tbl)
+
+    code = emitShiton(spec, &dfa, &tbl)
+
+    if dst = outPath:
+        writeAllFile(dst, code.all()) else e:
+            fatal(Str(filled("ragel: cannot write output: ", words(e))))
+    else:
+        stdout = File(c.STDOUT_FILENO)
+
+        writeAll(Writer(&stdout), code.all()) else e:
+            fatal(Str(filled("ragel: write failed: ", words(e))))
+
+    return 0

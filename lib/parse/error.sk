@@ -1,0 +1,121 @@
+// Shared error types, UTF-8 encoding, and overflow-safe integer parsing for
+// lib/parse.
+
+
+struct ParseError:
+    line:    u32
+    column:  u32
+    message: Str
+
+
+union Parsed<T>:
+    err: ParseError
+    ok:  T
+
+
+fn value(p: *Parsed<T>) -> ?T return p.ok
+
+
+fn parseOk(v: T) -> Parsed<T>:
+    return Parsed<T>:
+        ok = v
+
+
+fn parseErr<T>(line: u32, column: u32, message: Str) -> Parsed<T>:
+    return Parsed<T>:
+        err = ParseError(line, column, message)
+
+
+fn parseHexDigit(ch: u8) -> u32:
+    if ch >= '0' and ch <= '9':
+        return u32(ch - '0')
+
+    if ch >= 'a' and ch <= 'f':
+        return u32(ch - 'a') + 10
+
+    return u32(ch - 'A') + 10
+
+
+// Encodes a Unicode scalar value into UTF-8. Returns false for surrogates or
+// codepoints above U+10FFFF.
+fn parsePushUtf8(dst: *mut Buffer, cp: u32) -> bool:
+    if cp > 0x10_ffff or (cp >= 0xd800 and cp <= 0xdfff):
+        return false
+
+    if cp < 0x80:
+        dst.pushBack(u8(cp))
+    else if cp < 0x800:
+        dst.pushBack(u8(0xc0 | (cp >> 6)))
+        dst.pushBack(u8(0x80 | (cp & 0x3f)))
+    else if cp < 0x1_0000:
+        dst.pushBack(u8(0xe0 | (cp >> 12)))
+        dst.pushBack(u8(0x80 | ((cp >> 6) & 0x3f)))
+        dst.pushBack(u8(0x80 | (cp & 0x3f)))
+    else:
+        dst.pushBack(u8(0xf0 | (cp >> 18)))
+        dst.pushBack(u8(0x80 | ((cp >> 12) & 0x3f)))
+        dst.pushBack(u8(0x80 | ((cp >> 6) & 0x3f)))
+        dst.pushBack(u8(0x80 | (cp & 0x3f)))
+
+    return true
+
+
+fn parseAccumU64(digits: []u8, base: u32, limit: u64) -> ?u64:
+    if not digits.size():
+        return null
+
+    b   = u64(base)
+    val = u64(0)
+
+    for ch in digits:
+        d = u64(0)
+
+        if ch >= '0' and ch <= '9':
+            d = u64(ch - '0')
+        else if ch >= 'a' and ch <= 'z':
+            d = u64(ch - 'a') + 10
+        else if ch >= 'A' and ch <= 'Z':
+            d = u64(ch - 'A') + 10
+        else:
+            return null
+
+        if d >= b:
+            return null
+
+        if val > (limit - d) / b:
+            return null
+
+        val = val * b + d
+
+    return val
+
+
+fn parseU64Base(text: []u8, base: u32) -> ?u64:
+    s = text
+
+    if s.size() and s[0] == '+':
+        s = s.rest(1)
+
+    return parseAccumU64(s, base, u64(0xffff_ffff_ffff_ffff))
+
+
+fn parseI64Dec(text: []u8) -> ?i64:
+    if not text.size():
+        return null
+
+    neg = false
+    s   = text
+
+    if s[0] == '-' or s[0] == '+':
+        neg = s[0] == '-'
+        s   = s.rest(1)
+
+    limit = block if neg break u64(1) << 63 else break (u64(1) << 63) - 1
+
+    val = parseAccumU64(s, 10, limit) else:
+        return null
+
+    if neg:
+        return wrap<i64>(wrapSub(u64(0), val))
+
+    return i64(val)
