@@ -1,0 +1,38 @@
+// sk:build go
+
+
+// Native Go map[T]struct{}-backed unordered HashSet<T>.
+@intrinsic("hashset")
+struct HashSet<T>
+
+
+@intrinsic("set.new")
+fn construct(s: *mut HashSet<T>)
+
+
+@intrinsic("set.size")
+fn size(s: *HashSet<T>) -> usize
+
+
+@intrinsic("set.has")
+fn has(s: *HashSet<T>, key: T) -> bool
+
+
+@intrinsic("set.has")
+fn has(s: *HashSet<T>, key: Q) -> bool
+
+
+@intrinsic("set.add")
+fn add(s: *mut HashSet<T>, key: T)
+
+
+@intrinsic("set.remove")
+fn remove(s: *mut HashSet<T>, key: T) -> bool
+
+
+@intrinsic("set.remove")
+fn remove(s: *mut HashSet<T>, key: Q) -> bool
+
+
+@intrinsic("set.clear")
+fn clear(s: *mut HashSet<T>)

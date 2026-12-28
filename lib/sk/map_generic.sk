@@ -60,11 +60,15 @@ fn which(d: *MapData<K, V>, key: Q) -> ?usize:
     return null
 
 
-fn has(m: *Map<K, V>, key: Q) -> bool:
+fn hasBy(m: *Map<K, V>, key: Q) -> bool:
     if d = m.data:
         return d.which(key) != null
 
     return false
+
+
+fn has(m: *Map<K, V>, key: K) -> bool return m.hasBy(key)
+fn has(m: *Map<K, V>, key: Q) -> bool return m.hasBy(key)
 
 
 @inline
@@ -155,7 +159,7 @@ fn indexPut(m: *mut Map<K, V>, key: K, value: V):
 fn put(m: *mut Map<K, V>, key: K, value: V) m.indexPut(key, value)
 
 
-fn remove(m: *mut Map<K, V>, key: Q) -> bool:
+fn removeBy(m: *mut Map<K, V>, key: Q) -> bool:
     d = m.data else:
         return false
 
@@ -178,6 +182,10 @@ fn remove(m: *mut Map<K, V>, key: Q) -> bool:
         d.slot(d.entries[k].hash, k)
 
     return true
+
+
+fn remove(m: *mut Map<K, V>, key: K) -> bool return m.removeBy(key)
+fn remove(m: *mut Map<K, V>, key: Q) -> bool return m.removeBy(key)
 
 
 fn clear(m: *mut Map<K, V>):

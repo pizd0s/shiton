@@ -1497,7 +1497,9 @@ is layered by target using `// sk:build`:
 - **Layer 4 (containers, strings & utilities):** `vec_generic.sk` / `vec_go.sk` /
   `vec_python.sk` / `vec_ops.sk` / `vec_common.sk`, `map_generic.sk` /
   `map_python.sk`, `hashmap_generic.sk` / `hashmap_go.sk` / `hashmap_python.sk`,
-  `set.sk` (`Set<T>`, `HashSet<T>`), `hash_generic.sk` / `hash_python.sk`,
+  `set_generic.sk` / `set_python.sk` / `set_ops.sk` (`Set<T>`),
+  `hashset_generic.sk` / `hashset_go.sk` / `hashset_python.sk` (`HashSet<T>`),
+  `hash_generic.sk` / `hash_python.sk`,
   `str_generic.sk` / `str_common.sk` / `str_ops.sk` / `str_go.sk` /
   `str_python.sk`, `path.sk`, `endian.sk`, `ring.sk`, `iter.sk`, `algo.sk`.
 - **Layer 5 (OS & I/O services):** `io.sk`, `file_wasi.sk` (`File`, `readFile`,

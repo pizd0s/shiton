@@ -15,6 +15,10 @@ fn size(m: *Map<K, V>) -> usize
 
 
 @intrinsic("map.has")
+fn has(m: *Map<K, V>, key: K) -> bool
+
+
+@intrinsic("map.has")
 fn has(m: *Map<K, V>, key: Q) -> bool
 
 
@@ -48,6 +52,10 @@ fn indexPut(m: *mut Map<K, V>, key: K, value: V)
 
 @inline
 fn put(m: *mut Map<K, V>, key: K, value: V) m.indexPut(key, value)
+
+
+@intrinsic("map.remove")
+fn remove(m: *mut Map<K, V>, key: K) -> bool
 
 
 @intrinsic("map.remove")

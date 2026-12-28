@@ -1,0 +1,213 @@
+// sk:build not go and not python
+
+
+// Flat open-addressed unordered hash set with 1-byte H2 metadata per slot,
+// behind a reference header.
+// ctrl byte: 0 = empty, 1 = tombstone, 0x80 | (h >> 25) = occupied.
+struct HashSetData<T>:
+    ctrl:  Fam<Unit, u8>
+    keys:  Fam<Unit, T>
+    cap:   usize
+    count: usize
+    used:  usize
+
+
+@opaque
+struct HashSet<T>:
+    data: ?*mut HashSetData<T>
+
+
+fn construct(s: *mut HashSet<T>) s.data = &HashSetData<T>()
+
+
+fn ensure(s: *mut HashSet<T>) -> *mut HashSetData<T>:
+    if d = s.data:
+        return d
+
+    d = &HashSetData<T>()
+
+    s.data = d
+
+    return d
+
+
+fn ctrlSlice(d: *HashSetData<T>) -> []u8:
+    h = d.ctrl.head() else:
+        return []
+
+    unsafe:
+        return d.ctrl.items(h, d.cap)
+
+
+fn ctrlMut(d: *mut HashSetData<T>) -> []mut u8:
+    h = d.ctrl.head() else:
+        empty: []mut u8
+
+        return empty
+
+    unsafe:
+        return d.ctrl.items(h, d.cap)
+
+
+fn keysSlice(d: *HashSetData<T>) -> []T:
+    h = d.keys.head() else:
+        return []
+
+    unsafe:
+        return d.keys.items(h, d.cap)
+
+
+fn keysMut(d: *mut HashSetData<T>) -> []mut T:
+    h = d.keys.head() else:
+        empty: []mut T
+
+        return empty
+
+    unsafe:
+        return d.keys.items(h, d.cap)
+
+
+fn size(s: *HashSet<T>) -> usize:
+    if d = s.data:
+        return d.count
+
+    return 0
+
+
+fn which(d: *HashSetData<T>, key: Q) -> ?usize:
+    if not d.cap:
+        return null
+
+    ctrl = d.ctrlSlice()
+    h    = hash(key)
+    tag  = u8(0x80 | h >> 25)
+    mask = d.cap - 1
+    at   = h & mask
+    keys = d.keysSlice()
+
+    while ctrl[at] != 0 step at = at + 1 & mask:
+        if ctrl[at] == tag and same(keys[at], key):
+            return at
+
+    return null
+
+
+fn hasBy(s: *HashSet<T>, key: Q) -> bool:
+    if d = s.data:
+        return d.which(key) != null
+
+    return false
+
+
+fn has(s: *HashSet<T>, key: T) -> bool return s.hasBy(key)
+fn has(s: *HashSet<T>, key: Q) -> bool return s.hasBy(key)
+
+
+fn rehash(d: *mut HashSetData<T>, cap: usize):
+    newCtrl: Fam<Unit, u8>
+    newKeys: Fam<Unit, T>
+
+    unsafe:
+        newCtrl.resizeRaw(0, cap)
+        newKeys.resizeRaw(0, cap)
+
+    hc = newCtrl.head() else:
+        return
+
+    hk = newKeys.head() else:
+        return
+
+    oldC = d.ctrlSlice()
+    oldK = d.keysSlice()
+    mask = cap - 1
+    ctrl = block unsafe break newCtrl.items(hc, cap)
+    dst  = block unsafe break newKeys.items(hk, cap)
+
+    for i in range(oldC.size()) if oldC[i] >= 0x80:
+        key = oldK[i]
+        h   = hash(key)
+        tag = u8(0x80 | h >> 25)
+        at  = h & mask
+
+        while ctrl[at] >= 0x80:
+            at = at + 1 & mask
+
+        ctrl[at] = tag
+        dst[at]  = key
+
+    d.ctrl = newCtrl
+    d.keys = newKeys
+    d.cap  = cap
+    d.used = d.count
+
+
+fn grow(d: *mut HashSetData<T>):
+    if not d.cap:
+        d.rehash(8)
+    else if d.count * 2 < d.cap:
+        d.rehash(d.cap)
+    else:
+        d.rehash(d.cap * 2)
+
+
+fn add(s: *mut HashSet<T>, key: T):
+    d = s.ensure()
+
+    if (d.used + 1) * 4 > d.cap * 3:
+        d.grow()
+
+    h    = hash(key)
+    tag  = u8(0x80 | h >> 25)
+    ctrl = d.ctrlMut()
+    keys = d.keysMut()
+    mask = d.cap - 1
+    at   = h & mask
+
+    tomb: ?usize
+
+    while ctrl[at] != 0 step at = at + 1 & mask:
+        if ctrl[at] == tag and same(keys[at], key):
+            return
+
+        if ctrl[at] == 1 and tomb == null:
+            tomb = at
+
+    if t = tomb:
+        at = t
+    else:
+        d.used += 1
+
+    ctrl[at]  = tag
+    keys[at]  = key
+    d.count  += 1
+
+
+fn removeBy(s: *mut HashSet<T>, key: Q) -> bool:
+    d = s.data else:
+        return false
+
+    at = d.which(key) else:
+        return false
+
+    d.ctrlMut()[at] = 1
+
+    clearSlice(d.keysMut().part(at, 1))
+
+    d.count -= 1
+
+    return true
+
+
+fn remove(s: *mut HashSet<T>, key: T) -> bool return s.removeBy(key)
+fn remove(s: *mut HashSet<T>, key: Q) -> bool return s.removeBy(key)
+
+
+fn clear(s: *mut HashSet<T>):
+    if d = s.data:
+        unsafe:
+            d.ctrl.resizeRaw(d.cap, 0)
+            d.keys.resizeRaw(d.cap, 0)
+
+        d.cap   = 0
+        d.count = 0
+        d.used  = 0

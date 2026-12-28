@@ -4337,16 +4337,21 @@ fn stdlibExtras():
     s.clear()
     need(s.size() == 0 and not s.has("b"), 3091)
 
-    // Shared header + slice/Iter constructors.
+    // Shared header + slice/Iter constructors + untyped int lookup.
     s1 = Set<u32>()
     s2 = s1
 
     s2.add(7)
-    need(s1.size() == 1 and s1.has(u32(7)), 3092)
+    need(s1.size() == 1 and s1.has(7), 3092)
+    need(s1.remove(7) and s1.size() == 0, 3092)
 
     s3 = Set<u32>([u32(3), 1, 3, 2].all())
 
-    need(s3.size() == 3 and s3.has(u32(1)) and s3.has(u32(2)), 3093)
+    need(s3.size() == 3 and s3.has(1) and s3.has(2) and s3.has(3), 3093)
+
+    s4 = Set<u32>(x * 2 for x in range(u32(1), 4))
+
+    need(s4.size() == 3 and s4.has(2) and s4.has(4) and s4.has(6), 3093)
 
     // HashSet<T> (unordered)
     hs: HashSet<Str>
@@ -4363,7 +4368,14 @@ fn stdlibExtras():
     hs2 = hs1
 
     hs2.add(42)
-    need(hs1.size() == 1 and hs1.has(u32(42)), 3097)
+    need(hs1.size() == 1 and hs1.has(42), 3097)
+    need(hs1.remove(42) and hs1.size() == 0, 3097)
+
+    hs3 = HashSet<u32>([u32(9), 5, 9].all())
+    hs4 = HashSet<u32>(x + 10 for x in range(u32(3)))
+
+    need(hs3.size() == 2 and hs3.has(5) and hs3.has(9), 3097)
+    need(hs4.size() == 3 and hs4.has(10) and hs4.has(12), 3097)
 
     // endian.sk
     raw: [16]u8

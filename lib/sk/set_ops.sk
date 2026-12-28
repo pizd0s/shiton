@@ -1,0 +1,44 @@
+// sk:build not python
+
+
+// Set<T> and HashSet<T> constructors shared across wasm and Go targets.
+fn construct(s: *mut Set<T>, items: []T):
+    *s = Set<T>()
+
+    for x in items:
+        s.add(x)
+
+
+fn construct(s: *mut Set<T>, items: Iter<T>):
+    *s = Set<T>()
+
+    for x in items:
+        s.add(x)
+
+
+fn construct(s: *mut Set<T>, items: TryIter<T>) throws:
+    *s = Set<T>()
+
+    for x in items:
+        s.add(x)
+
+
+fn construct(s: *mut HashSet<T>, items: []T):
+    *s = HashSet<T>()
+
+    for x in items:
+        s.add(x)
+
+
+fn construct(s: *mut HashSet<T>, items: Iter<T>):
+    *s = HashSet<T>()
+
+    for x in items:
+        s.add(x)
+
+
+fn construct(s: *mut HashSet<T>, items: TryIter<T>) throws:
+    *s = HashSet<T>()
+
+    for x in items:
+        s.add(x)

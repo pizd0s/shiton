@@ -1311,7 +1311,7 @@ class Reader(Struct_):
     @classmethod
     def make(cls, val_):
         self = cls()
-        self.tbl_ = G.c1932__tbl_
+        self.tbl_ = G.c1930__tbl_
         while True:
             _gives_12 = val_
             break
@@ -1365,7 +1365,7 @@ class Writer(Struct_):
     @classmethod
     def make_2(cls, val_):
         self = cls()
-        self.tbl_ = G.c1949__tbl_
+        self.tbl_ = G.c1947__tbl_
         while True:
             _gives_16 = val_
             break
@@ -1376,7 +1376,7 @@ class Writer(Struct_):
     @classmethod
     def make_3(cls, val_):
         self = cls()
-        self.tbl_ = G.c1936__tbl_
+        self.tbl_ = G.c1934__tbl_
         while True:
             _gives_17 = val_
             break
@@ -1487,7 +1487,7 @@ class BufferedWriter(Struct_):
     @classmethod
     def make(cls, val_):
         self = cls()
-        self.tbl_ = G.c1976__tbl_
+        self.tbl_ = G.c1972__tbl_
         while True:
             _gives_26 = val_
             break
@@ -1498,7 +1498,7 @@ class BufferedWriter(Struct_):
     @classmethod
     def make_2(cls, val_):
         self = cls()
-        self.tbl_ = G.c1944__tbl_
+        self.tbl_ = G.c1942__tbl_
         while True:
             _gives_27 = val_
             break
@@ -1841,20 +1841,6 @@ class What(Struct_):
 
     def visitValue_3(self, _u_69, x):
         return x.what()
-
-
-@dataclass(eq=False)
-class HashSet(Struct_):
-    data: object = None
-
-    def has(self, key):
-        return has_map_(Field_(self, 'data'), key)
-
-    def has_2(self, key):
-        return has_map_(Field_(self, 'data'), bytes(key))
-
-    def add(self, key):
-        put_1(Field_(self, 'data'), key, ())
 
 
 @dataclass(eq=False)
@@ -2755,7 +2741,7 @@ class Expr(Struct_):
                     return left or right
         if (of := self.is_.get('name')) is not None:
             if 46 not in of.name:
-                G.FLAGS_ASKED.add(of.name)
+                add_hashset_(Field_(G, 'FLAGS_ASKED'), of.name)
                 return isRaised(of.name)
         raise Thrown_(Err.make_2(self.at.error(b'what a file is of are flags, with and, or, not and brackets')))
 
@@ -4365,7 +4351,7 @@ class Parser(Struct_):
             raise Thrown_(Err.make_2(self.now().error(b'sk is what the flags of the compiler are said by, sk.wasm')))
         self.i += 2
         name = self.name().text
-        G.FLAGS_ASKED.add(name)
+        add_hashset_(Field_(G, 'FLAGS_ASKED'), name)
         return filled_2(b'sk.%', name)
 
     def postfix(self, first):
@@ -10077,7 +10063,7 @@ class JsonSink(Struct_):
     @classmethod
     def make(cls, val_):
         self = cls()
-        self.tbl_ = G.c1959__tbl_
+        self.tbl_ = G.c1957__tbl_
         while True:
             _gives_232 = val_
             break
@@ -14762,15 +14748,15 @@ def isVowel(first, second):
 def archiveNames(rawPaths):
     norms = Box_(None)
     baseCounts = Box_(None)
-    seenNorm = HashSet()
+    seenNorm = Box_(None)
     allAbs = len(rawPaths) > 0
     for p in rawPaths:
         n = pathClean(p)
         push_vec_(norms, n)
         if len(n) == 0 or indexAt(n, 0).v != 47:
             allAbs = False
-        if not seenNorm.has(n):
-            seenNorm.add(n)
+        if not has_map_(seenNorm, n):
+            add_hashset_(seenNorm, n)
             base = fileOf(n)
             put_map_(baseCounts, base, orElse(get_map_(baseCounts, base), 0) + 1)
     out = Box_(None)
@@ -14947,12 +14933,12 @@ def program(args, emit):
         e = _err_356.why.copy()
         saidOf(b'shiton', e.copy())
         raise Thrown_(e.copy())
-    seenAr = HashSet()
+    seenAr = Box_(None)
     for i in (Field_(o, 'files').v or ()):
         path = args[i]
         if isArchivePath(path):
-            if not seenAr.has(path):
-                seenAr.add(path)
+            if not has_map_(seenAr, path):
+                add_hashset_(seenAr, path)
                 if (ar := get_map_(Field_(o, 'archives'), path)) is None:
                     fatal(b'shiton: missing archive')
                 try:
@@ -15121,7 +15107,7 @@ def know(all_, binds):
 
 
 def raise_(flag):
-    G.FLAGS_UP.add(flag)
+    add_hashset_(Field_(G, 'FLAGS_UP'), flag)
 
 
 def filled(what, of):
@@ -15278,7 +15264,7 @@ def filled_4(what, a, b):
 
 
 def isRaised(flag):
-    return G.FLAGS_UP.has_2(flag)
+    return has_map_(Field_(G, 'FLAGS_UP'), bytes(flag))
 
 
 def lex(path, of):
@@ -17002,10 +16988,6 @@ def bufferedTarget_2(target):
     return BufferedWriter.make(target)
 
 
-def put_1(m, key, value):
-    put_map_(m, key, value)
-
-
 def orElse(x, fallback):
     _got_407 = x
     if _got_407 is None:
@@ -17256,12 +17238,12 @@ G.WASI_INIT = False
 G.WASI_CWD_FD = -1
 G.WASI_ROOT_FD = -1
 G.WASI_CWD = b''
-G.c1932__tbl_ = Reader_VTable(read=Reader_Obj.unnamed)
-G.c1976__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_3, asBuffered=Writer_Obj.unnamed_4), next_=BufferedWriter_Obj.unnamed, commit=BufferedWriter_Obj.unnamed_2, flush=BufferedWriter_Obj.unnamed_3)
-G.c1949__tbl_ = Writer_VTable(write=Writer_Obj.unnamed, asBuffered=Writer_Obj.unnamed_2)
+G.c1930__tbl_ = Reader_VTable(read=Reader_Obj.unnamed)
+G.c1972__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_3, asBuffered=Writer_Obj.unnamed_4), next_=BufferedWriter_Obj.unnamed, commit=BufferedWriter_Obj.unnamed_2, flush=BufferedWriter_Obj.unnamed_3)
+G.c1947__tbl_ = Writer_VTable(write=Writer_Obj.unnamed, asBuffered=Writer_Obj.unnamed_2)
 G.AR_MAGIC = b'SKAR'
-G.c1936__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_5, asBuffered=Writer_Obj.unnamed_6)
-G.c1944__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_7, asBuffered=Writer_Obj.unnamed_8), next_=BufferedWriter_Obj.unnamed_4, commit=BufferedWriter_Obj.unnamed_5, flush=BufferedWriter_Obj.unnamed_6)
+G.c1934__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_5, asBuffered=Writer_Obj.unnamed_6)
+G.c1942__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_7, asBuffered=Writer_Obj.unnamed_8), next_=BufferedWriter_Obj.unnamed_4, commit=BufferedWriter_Obj.unnamed_5, flush=BufferedWriter_Obj.unnamed_6)
 G.KINDS = b'||bool|Unit|||||||||a number|null|a list|||Never|pending'
 G.BASICS = None
 G.FORMED = None
@@ -17269,18 +17251,18 @@ G.INTS = None
 G.PLAIN = None
 G.C_GROUP_NAMES = b'functions consts values vars types structs opaque absent'
 G.KNOWN = None
-G.FLAGS_UP = HashSet()
+G.FLAGS_UP = None
 G.BUILDING = b'// sk:build'
 G.TOKEN_MARKS = b'<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^='
 G.HEADERS = b'if when for while loop step block defer unsafe throw break'
 G.BODY_HEADERS = b'if when for while loop step block defer unsafe'
 G.ASSIGNS = b'= += -= *= /= %= <<= >>= &= |= ^='
-G.FLAGS_ASKED = HashSet()
+G.FLAGS_ASKED = None
 G.ESCAPES = b'a\x07b\x08f\x0cn\nr\rt\tv\x0b\\\\\'\'""'
 G.WASI_NAMES = b'{\n"consts": {\n"EACCES": ["i32", 2],\n"EAGAIN": ["i32", 6],\n"EBADF": ["i32", 8],\n"EEXIST": ["i32", 20],\n"EFAULT": ["i32", 21],\n"EINTR": ["i32", 27],\n"EINVAL": ["i32", 28],\n"EIO": ["i32", 29],\n"EISDIR": ["i32", 31],\n"ENAMETOOLONG": ["i32", 37],\n"ENOENT": ["i32", 44],\n"ENOMEM": ["i32", 48],\n"ENOTDIR": ["i32", 54],\n"EPERM": ["i32", 63],\n"ERANGE": ["i32", 68],\n"O_APPEND": ["i32", 1024],\n"O_CLOEXEC": ["i32", 524288],\n"O_CREAT": ["i32", 64],\n"O_RDONLY": ["i32", 0],\n"O_RDWR": ["i32", 2],\n"O_TRUNC": ["i32", 512],\n"O_WRONLY": ["i32", 1],\n"STDERR_FILENO": ["i32", 2],\n"STDIN_FILENO": ["i32", 0],\n"STDOUT_FILENO": ["i32", 1],\n"WASI_CLOCK_MONOTONIC": ["u32", 1],\n"WASI_CLOCK_REALTIME": ["u32", 0],\n"WASI_FD_APPEND": ["u32", 1],\n"WASI_LOOKUP_SYMLINK_FOLLOW": ["u32", 1],\n"WASI_O_CREAT": ["u32", 1],\n"WASI_O_DIRECTORY": ["u32", 2],\n"WASI_O_EXCL": ["u32", 4],\n"WASI_O_TRUNC": ["u32", 8]\n},\n"values": {\n\n},\n"functions": {\n"args_get": {"params": [["argv", ["*mut", "u32"]], ["argv_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"args_sizes_get": {"params": [["argc", ["*mut", "u32"]], ["argv_buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"clock_time_get": {"params": [["id", "u32"], ["precision", "u64"], ["time", ["*mut", "u64"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_get": {"params": [["environ", ["*mut", "u32"]], ["environ_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_sizes_get": {"params": [["count", ["*mut", "u32"]], ["buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_close": {"params": [["fd", "i32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_dir_name": {"params": [["fd", "i32"], ["path", ["*mut", "u8"]], ["path_len", "u32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_get": {"params": [["fd", "i32"], ["buf", ["*mut", ["struct", "wasi_prestat"]]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_read": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_iovec"]]], ["iovs_len", "u32"], ["nread", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_write": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_ciovec"]]], ["iovs_len", "u32"], ["nwritten", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"gc_collect": {"params": [["full", "u32"]], "result": "void", "module": "shiton_gc", "collects": true},\n"gc_manual": {"params": [["on", "u32"]], "result": "void", "module": "shiton_gc"},\n"gc_new": {"params": [["size", "u32"], ["map", ["*", "u8"]]], "result": ["*mut", "u8"], "module": "shiton_gc", "collects": true},\n"gc_room": {"params": [["heap", ["*mut", "u8"]], ["size", "u32"]], "result": "void", "module": "shiton_gc"},\n"path_open": {"params": [["dirfd", "i32"], ["dirflags", "u32"], ["path", ["*", "u8"]], ["path_len", "u32"], ["oflags", "u32"], ["fs_rights_base", "u64"], ["fs_rights_inheriting", "u64"], ["fdflags", "u32"], ["opened_fd", ["*mut", "i32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"proc_exit": {"params": [["rval", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1"}\n},\n"vars": {\n\n},\n"structs": {\n"wasi_ciovec": {"size": 8, "align": 4, "fields": [["buf", ["*", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_iovec": {"size": 8, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_prestat": {"size": 8, "align": 4, "fields": [["tag", "u8", 0], ["name_len", "u32", 4]]}\n},\n"opaque": [\n\n],\n"types": {\n\n},\n"absent": {\n\n}\n}\n'
 G.SPAN_NAME = b''
 G.MUT_SPAN_NAME = b''
-G.c1959__tbl_ = JsonSink_VTable(onNull=JsonSink_Obj.unnamed, onBool=JsonSink_Obj.unnamed_2, onNumber=JsonSink_Obj.unnamed_3, onString=JsonSink_Obj.unnamed_4, onKey=JsonSink_Obj.unnamed_5, onArrayBegin=JsonSink_Obj.unnamed_6, onArrayEnd=JsonSink_Obj.unnamed_7, onObjectBegin=JsonSink_Obj.unnamed_8, onObjectEnd=JsonSink_Obj.unnamed_9)
+G.c1957__tbl_ = JsonSink_VTable(onNull=JsonSink_Obj.unnamed, onBool=JsonSink_Obj.unnamed_2, onNumber=JsonSink_Obj.unnamed_3, onString=JsonSink_Obj.unnamed_4, onKey=JsonSink_Obj.unnamed_5, onArrayBegin=JsonSink_Obj.unnamed_6, onArrayEnd=JsonSink_Obj.unnamed_7, onObjectBegin=JsonSink_Obj.unnamed_8, onObjectEnd=JsonSink_Obj.unnamed_9)
 G.NEXT_VAR_ID = 0
 G.NEXT_LABEL_ID = 0
 G.NEXT_GOT_ID = 0

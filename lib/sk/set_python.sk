@@ -1,0 +1,54 @@
+// sk:build python
+
+
+// Native Python insertion-ordered dict-backed Set<T>.
+@intrinsic("set")
+struct Set<T>
+
+
+@intrinsic("set.new")
+fn construct(s: *mut Set<T>)
+
+
+@intrinsic("set.fromSlice")
+fn construct(s: *mut Set<T>, items: []T)
+
+
+@intrinsic("set.fromIter")
+fn construct(s: *mut Set<T>, items: Iter<T>)
+
+
+@intrinsic("set.fromIter")
+fn construct(s: *mut Set<T>, items: TryIter<T>) throws
+
+
+@intrinsic("set.size")
+fn size(s: *Set<T>) -> usize
+
+
+@intrinsic("set.has")
+fn has(s: *Set<T>, key: T) -> bool
+
+
+@intrinsic("set.has")
+fn has(s: *Set<T>, key: Q) -> bool
+
+
+@intrinsic("set.add")
+fn add(s: *mut Set<T>, key: T)
+
+
+@intrinsic("set.remove")
+fn remove(s: *mut Set<T>, key: T) -> bool
+
+
+@intrinsic("set.remove")
+fn remove(s: *mut Set<T>, key: Q) -> bool
+
+
+@intrinsic("set.clear")
+fn clear(s: *mut Set<T>)
+
+
+@intrinsic("set.each")
+fn each(s: *Set<T>) -> Iter<T>
