@@ -468,7 +468,7 @@ fn bracket(l: *mut Lexer, t: *Token) throws:
         else:
             break "{"
 
-        if open = l.brackets.pop() if open.text.is(opens):
+        if open = l.brackets.pop() if open.text == opens:
             return
 
         throw t.error("% closes nothing", quoted(t.text.all()).all())

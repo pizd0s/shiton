@@ -109,25 +109,25 @@ fn folded(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> Num:
 
 
 fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
-    if op.is("+"):
+    if op == "+":
         return a.plus(b)
 
-    if op.is("-"):
+    if op == "-":
         return a.plus(b.minus())
 
-    if op.is("*"):
+    if op == "*":
         return a.times(b)
 
-    if op.is("/") or op.is("%"):
+    if op == "/" or op == "%":
         if b.isZero():
             throw at.error("a division by 0")
 
-        if op.is("/"):
+        if op == "/":
             return signed(a.below != b.below, a.size / b.size)
 
         return signed(a.below, a.size % b.size)
 
-    if op.is("<<") or op.is(">>"):
+    if op == "<<" or op == ">>":
         width_ = block if of = t break of.count else break 64
 
         if b.below or b.size >= width_:
@@ -137,7 +137,7 @@ fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
 
         by = wrap<u32>(b.size)
 
-        if op.is("<<"):
+        if op == "<<":
             return a.times(num(u64(1) << by))
 
         if a.below:
@@ -149,10 +149,10 @@ fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
     x = a.bitsOf()
     y = b.bitsOf()
 
-    if op.is("&"):
+    if op == "&":
         return ofBits(a.below and b.below, x & y)
 
-    if op.is("|"):
+    if op == "|":
         return ofBits(a.below or b.below, x | y)
 
     return ofBits(a.below != b.below, x ^ y)

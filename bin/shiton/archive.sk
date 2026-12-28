@@ -146,7 +146,7 @@ fn badArchive(path: Str, why: Str) -> Wrong return placeOf(path, 0).error(why)
 
 
 fn readArchive(path: Str, raw: []u8) throws -> Vec<ArEntry>:
-    if raw.size() < 12 or not raw.part(0, 4).is(AR_MAGIC):
+    if raw.size() < 12 or raw.part(0, 4) != AR_MAGIC:
         throw badArchive(path, "not a shiton archive")
 
     ver = getU32Le(raw, 4)
@@ -217,13 +217,13 @@ fn buildArchive(args: []Str) throws:
     while i < args.size():
         arg = args[i].all()
 
-        if arg.is("-o") and i + 1 < args.size():
+        if arg == "-o" and i + 1 < args.size():
             i       += 1
             outPath  = args[i]
-        else if arg.is("-t") and i + 1 < args.size():
+        else if arg == "-t" and i + 1 < args.size():
             i        += 1
             listPath  = args[i]
-        else if arg.is("--c") and i + 1 < args.size():
+        else if arg == "--c" and i + 1 < args.size():
             i += 1
 
             rawPaths.pushBack(args[i])
@@ -282,13 +282,12 @@ fn buildArchive(args: []Str) throws:
 
     sortEntries(&entries)
 
-    for j in range(1, entries.size()):
-        if entries[j - 1].name.same(entries[j].name):
-            e = placeOf(entries[j].name, 0).error("duplicate archive entry")
+    for j in range(1, entries.size()) if entries[j - 1].name == entries[j].name:
+        e = placeOf(entries[j].name, 0).error("duplicate archive entry")
 
-            saidOf("shiton", Err(e))
+        saidOf("shiton", Err(e))
 
-            throw e
+        throw e
 
     packed = packArchive(entries.all())
 

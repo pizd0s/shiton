@@ -134,20 +134,20 @@ WRONG_PYTHON = {
         "        return x == 3\n\n"
         "    need(direct == 5)\n\n"
         "    empty = Str()\n\n"
-        "    need(empty.size() == 0 and empty.is(\"\") and empty.same(\"\"))\n\n"
+        "    need(empty.size() == 0 and empty == \"\")\n\n"
         "    buf = Buffer()\n\n"
         "    buf.append(\"hello\")\n\n"
         "    s1 = Str(buf.all())\n\n"
         "    buf[0] = 'X'\n\n"
-        "    need(s1.is(\"hello\") and not s1.is(\"Xello\") and s1.size() == 5)\n"
-        "    need(s1.same(\"hello\") and s1.same(\"hello\".all()))\n"
-        "    need(not s1.same(buf.all()) and s1.hash() == \"hello\".hash())\n\n"
+        "    need(s1 == \"hello\" and s1 != \"Xello\" and s1.size() == 5)\n"
+        "    need(s1 == \"hello\".all() and \"hello\".all() == s1)\n"
+        "    need(s1 != buf.all() and s1.hash() == \"hello\".hash())\n\n"
         "    opt = ?Str()\n\n"
         "    need(opt == null and not opt)\n\n"
         "    opt = \"\"\n\n"
         "    need(opt != null and opt)\n\n"
         "    if g = opt:\n"
-        "        need(g.size() == 0 and g.is(\"\"))\n"
+        "        need(g.size() == 0 and g == \"\")\n"
         "    else abort()\n\n"
         "    sm = Map<Str, u32>()\n\n"
         "    sm.put(s1, 7)\n\n"
@@ -156,7 +156,7 @@ WRONG_PYTHON = {
         "    out = Buffer()\n\n"
         "    out.append(s1)\n"
         "    out.append(\"!\")\n"
-        "    need(out.all().is(\"hello!\"))\n\n"
+        "    need(out.all() == \"hello!\")\n\n"
         "    hm = HashMap<Str, u32>()\n\n"
         "    hm.put(\"a\", 1)\n"
         "    hm.put(\"b\", 2)\n"
@@ -175,8 +175,8 @@ WRONG_PYTHON = {
         "    need(all(x > 0 for x in nums) and any(x == 3 for x in nums))\n"
         "    need(sum(nums.all()) == 10 and min(nums.all()).orElse(0) == 1)\n"
         "    need(max(nums.all()).orElse(0) == 4)\n"
-        "    need(\", \".join(toStr(x) for x in ord_).is(\"1, 2, 3, 4\"))\n"
-        "    need(\"  hi \".strip().replace(\"i\", \"ey\").is(\"hey\"))"
+        "    need(\", \".join(toStr(x) for x in ord_) == \"1, 2, 3, 4\")\n"
+        "    need(\"  hi \".strip().replace(\"i\", \"ey\") == \"hey\")"
     ): None,
 }
 WRONG_WASM = {
@@ -644,13 +644,13 @@ fn main(args: []Str) -> i32:
     v1 = getEnv("SHITON_TEST_ENV") else:
         return 1
 
-    if not v1.is("hello"):
+    if v1 != "hello":
         return 2
 
     v2 = getEnv("SHITON_TEST_EMPTY") else:
         return 3
 
-    if not v2.is(""):
+    if v2 != "":
         return 4
 
     if getEnv("SHITON_TEST_ABSENT") != null:
@@ -686,7 +686,7 @@ fn main(args: []Str) -> i32:
     got = readFile(f2) else:
         return 12
 
-    if not got.all().is("alpha"):
+    if got.all() != "alpha":
         return 13
 
     names = readDir(dir) else:
@@ -694,9 +694,9 @@ fn main(args: []Str) -> i32:
 
     if (
         names.size() != 3
-        or not names[0].is("a.txt")
-        or not names[1].is("b.txt")
-        or not names[2].is("sub")
+        or names[0] != "a.txt"
+        or names[1] != "b.txt"
+        or names[2] != "sub"
     ):
         return 15
 

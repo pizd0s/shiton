@@ -48,7 +48,6 @@ fn all(s: Str) -> []u8:
     return empty
 
 
-fn is(s: Str, of: Str) -> bool return s.same(of)
 fn hash(s: Str) -> u32 return hash(s.all())
 
 
@@ -56,10 +55,10 @@ fn same(a: Str, b: Str) -> bool:
     if a.data.head() == b.data.head():
         return true
 
-    return a.all().same(b.all())
+    return a.all() == b.all()
 
 
-fn same(a: Str, b: []u8) -> bool return a.all().same(b)
+fn same(a: Str, b: []u8) -> bool return a.all() == b
 
 
 // The bytes of a null-terminated C string, without the trailing 0.

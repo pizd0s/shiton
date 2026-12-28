@@ -15,7 +15,7 @@
 fn pickVisitorLetter(used: []Str) -> Str:
     taken = false
 
-    for u in used if u.is("V"):
+    for u in used if u == "V":
         taken = true
 
     if not taken:

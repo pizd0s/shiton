@@ -118,7 +118,7 @@ fn defers():
     held = text.all()
 
     text.append("defghijklmnopqrstuvwxyz")
-    need(text.size() == 26 and held.is("abc"), 29)
+    need(text.size() == 26 and held == "abc", 29)
     text.resize(2)
     text.resize(4)
     need(text[1] == 'b' and text[2] == 0 and text[3] == 0, 30)
@@ -170,10 +170,10 @@ fn containers():
     b = Buffer()
 
     b.append("hi")
-    need(b.all().is("hi"), 2510)
+    need(b.all() == "hi", 2510)
     b.clear()
     b.append("ok")
-    need(b.all().is("ok"), 2511)
+    need(b.all() == "ok", 2511)
 
     // Map<K, V> reference-header semantics.
     mz1 = Map<u32, u32>()
@@ -334,11 +334,11 @@ fn loops():
     line = Line:
         words = "one three".all()
 
-    need(line.word().is("one") and line.at == 3, 60)
+    need(line.word() == "one" and line.at == 3, 60)
 
     line.at += 1
 
-    need(line.word().size() == 5 and line.word().is(""), 61)
+    need(line.word().size() == 5 and line.word() == "", 61)
     need(gcd(48, 36) == 12, 62)
 
     grid = [3][4]u32()
@@ -1319,11 +1319,11 @@ fn blocks():
 
     one = named(1) else fatal("named", 1)
 
-    need(one.all().is("of one"), 227)
+    need(one.all() == "of one", 227)
 
     many = named(2) else fatal("named", 2)
 
-    need(many.all().is("of many"), 228)
+    need(many.all() == "of many", 228)
 
     why = 0
 
@@ -1807,12 +1807,12 @@ fn embeds():
 
     again = embed("./told.bin")
 
-    need(again.same(TOLD) and again.rest(7).is("%"), 312)
+    need(again == TOLD and again.rest(7) == "%", 312)
 
     text = Buffer()
 
     text.append(TOLD)
-    need(text.all().same(TOLD) and embed("told.bin").part(1, 2).is("\"\\"), 313)
+    need(text.all() == TOLD and embed("told.bin").part(1, 2) == "\"\\", 313)
 
 
 // ---- what is far in a variable ----------------------------------------------
@@ -3253,7 +3253,7 @@ fn auditFixes():
 
     sl = "abcdef".all().part(bump(), 3)
 
-    need(calls == 1 and sl.is("bcd"), 230)
+    need(calls == 1 and sl == "bcd", 230)
 
     // Iter<u32> over struct-value generator re-iterates cleanly.
     it = Iter<u32>(iterCopyStruct(Dual(10, 0)))
@@ -3302,19 +3302,19 @@ struct PairStore:
 
 
 fn indexGet(s: *PairStore, key: Str) -> ?u32:
-    if key.is("a"):
+    if key == "a":
         return s.a
 
-    if key.is("b"):
+    if key == "b":
         return s.b
 
     return null
 
 
 fn indexPut(s: *mut PairStore, key: Str, value: u32):
-    if key.is("a"):
+    if key == "a":
         s.a = value
-    else if key.is("b"):
+    else if key == "b":
         s.b = value
 
 
@@ -3349,19 +3349,19 @@ fn indexAt(h: *mut HybridBox, i: u64) -> *mut u32:
 
 
 fn indexGet(h: *HybridBox, key: Str) -> ?u32:
-    if key.is("lo"):
+    if key == "lo":
         return h.lo
 
-    if key.is("hi"):
+    if key == "hi":
         return h.hi
 
     return null
 
 
 fn indexPut(h: *mut HybridBox, key: Str, val: u32):
-    if key.is("lo"):
+    if key == "lo":
         h.lo = val
-    else if key.is("hi"):
+    else if key == "hi":
         h.hi = val
 
 
@@ -3470,7 +3470,7 @@ fn mapIndexing():
     b = s.all()
 
     need(s[0] == 'h' and s[4] == 'o', 242)
-    need(s.is(b) and b.is(b) and b.same(s) and s.same(b), 243)
+    need(s == b and b == b and b == s and s == b, 243)
     need(s.begins("he") and s.begins("he".all()) and b.begins("he".all()), 243)
     need(s.ends("lo") and s.ends("lo".all()) and b.ends("lo"), 243)
 
@@ -3678,18 +3678,18 @@ fn interfaces():
 
     got = readAll(Reader(&br)) else fatal("iface readAll")
 
-    need(got.all().is("abcdef"), 244)
+    need(got.all() == "abcdef", 244)
 
     br2 = BytesReader("0123456789".all())
     dst = Buffer()
 
     copied = copy(Writer(&dst), Reader(&br2)) else fatal("iface copy")
 
-    need(copied == 10 and dst.all().is("0123456789"), 245)
+    need(copied == 10 and dst.all() == "0123456789", 245)
 
     writeAll(Writer(&dst), "!".all()) else fatal("iface writeAll")
 
-    need(dst.all().is("0123456789!"), 246)
+    need(dst.all() == "0123456789!", 246)
 
     // Embedded interfaces & multi-level narrowing.
     mem = IfaceMem(BytesReader("hello".all()), Buffer(), false, 0)
@@ -3700,11 +3700,7 @@ fn interfaces():
     out = readAll(Reader(rwc)) else fatal("iface rwc read")
 
     Closer(rwc).close()
-
-    need(
-        out.all().is("hello") and mem.dst.all().is("world") and mem.closed,
-        247
-    )
+    need(out.all() == "hello" and mem.dst.all() == "world" and mem.closed, 247)
 
     // Throwing implementation caught across interface boundary.
     bad = IfaceMem(BytesReader("x".all()), Buffer(), false, 42)
@@ -3735,7 +3731,7 @@ fn interfaces():
         and dual.nums[0] == 11
         and dual.nums[1] == 22
         and dual.strs.size() == 2
-        and dual.strs[1].is("bc"),
+        and dual.strs[1] == "bc",
         250
     )
 
@@ -3753,7 +3749,7 @@ fn interfaces():
     if r = mr:
         b = readAll(r) else fatal("iface mr")
 
-        need(b.all().is("ok"), 253)
+        need(b.all() == "ok", 253)
 
     mmr = ??Reader()
 
@@ -3785,7 +3781,7 @@ fn interfaces():
     n2 = readAllTailDefer(Reader(&br4), tb.part(2, 2), &done) else:
         fatal("iface tail defer")
 
-    need(n1 == 2 and n2 == 2 and done and tb.all().is("tail"), 258)
+    need(n1 == 2 and n2 == 2 and done and tb.all() == "tail", 258)
 
     // Non-struct types adapted to interfaces (u32, ?*u32, Buffer).
     num_ = u32(123)
@@ -3886,13 +3882,13 @@ fn interfaces():
 
     hn = pr.read(hb.all()) else fatal("iface heap ptr")
 
-    need(hn == 4 and hb.all().is("heap"), 263)
+    need(hn == 4 and hb.all() == "heap", 263)
 
     er = makeEscapingReader()
 
     eb = readAll(er) else fatal("iface escape")
 
-    need(eb.all().is("escaped!"), 264)
+    need(eb.all() == "escaped!", 264)
 
     // Embedded empty/void-return interface.
     be = IfaceBare(&mem)
@@ -3926,7 +3922,7 @@ fn interfaces():
 
     fnN = callReadFn(read, Reader(&br6), fb.all()) else fatal("iface fn ptr")
 
-    need(fnN == 2 and fb.all().is("fn"), 266)
+    need(fnN == 2 and fb.all() == "fn", 266)
 
     // Function-local static const table (and compiles check with rollback).
     need(
@@ -4120,47 +4116,47 @@ fn pythonic():
     // Str forwarders
     words_ = ["alpha", "beta", "gamma"]
 
-    need(", ".join(words_.all()).is("alpha, beta, gamma"), 3046)
+    need(", ".join(words_.all()) == "alpha, beta, gamma", 3046)
 
     need(
-        "-".join(w for w in words_ if not w.begins("b")).is("alpha-gamma"),
+        "-".join(w for w in words_ if not w.begins("b")) == "alpha-gamma",
         3047
     )
 
-    need("  \t hello \r\n ".strip().is("hello"), 3048)
-    need("xxhelloxy".strip("xy").is("hello"), 3049)
+    need("  \t hello \r\n ".strip() == "hello", 3048)
+    need("xxhelloxy".strip("xy") == "hello", 3049)
 
     lines = Vec(splitLines("a\r\nb\nc\n"))
 
     need(
         lines.size() == 3
-        and lines[0].is("a")
-        and lines[1].is("b")
-        and lines[2].is("c"),
+        and lines[0] == "a"
+        and lines[1] == "b"
+        and lines[2] == "c",
         3050
     )
 
     ws2 = Vec(splitWords("  one\ttwo\n  three  "))
 
-    need(ws2.size() == 3 and ws2[0].is("one") and ws2[2].is("three"), 3051)
+    need(ws2.size() == 3 and ws2[0] == "one" and ws2[2] == "three", 3051)
 
     k, v = "key=a=b".splitOnce('=')
 
-    need(k.is("key") and v.orElse("").is("a=b"), 3052)
+    need(k == "key" and v.orElse("") == "a=b", 3052)
 
     k2, v2 = "plain".splitOnce('=')
 
-    need(k2.is("plain") and v2 == null, 3053)
-    need("a-b-a".replace("a", "XYZ").is("XYZ-b-XYZ"), 3054)
-    need(toStr(u32(0)).is("0") and toStr(u32(42)).is("42"), 3055)
+    need(k2 == "plain" and v2 == null, 3053)
+    need("a-b-a".replace("a", "XYZ") == "XYZ-b-XYZ", 3054)
+    need(toStr(u32(0)) == "0" and toStr(u32(42)) == "42", 3055)
 
     need(
-        toStr(i32(-2147483648)).is("-2147483648")
-        and toStr(i64(-9000000000000)).is("-9000000000000"),
+        toStr(i32(-2147483648)) == "-2147483648"
+        and toStr(i64(-9000000000000)) == "-9000000000000",
         3056
     )
 
-    need(toStr(true).is("true") and toStr(false).is("false"), 3057)
+    need(toStr(true) == "true" and toStr(false) == "false", 3057)
 
     need(
         "file.sk".ends(".sk")
@@ -4169,7 +4165,7 @@ fn pythonic():
         3058
     )
 
-    need("pre:val".after("pre:").orElse("").is("val"), 3059)
+    need("pre:val".after("pre:").orElse("") == "val", 3059)
 
     need(
         words_.all().has("beta")
@@ -4211,7 +4207,7 @@ fn fams():
 
     h = f.head() else abort()
 
-    need(h.tag == 0 and h.msg.is(""), 3071)
+    need(h.tag == 0 and h.msg == "", 3071)
 
     h.tag = 10
     h.msg = "fam"
@@ -4232,7 +4228,7 @@ fn fams():
 
     h2 = f.head() else abort()
 
-    need(h2.tag == 10 and h2.msg.is("fam"), 3074)
+    need(h2.tag == 10 and h2.msg == "fam", 3074)
 
     s2 = block unsafe break f.items(h2, 6)
 
@@ -4265,7 +4261,7 @@ fn fams():
 
     buCheck = block unsafe break u.items(hu, 5)
 
-    need(buCheck.is("hello"), 3079)
+    need(buCheck == "hello", 3079)
 
     unsafe u.resizeRaw(5, 2)
 
@@ -4273,33 +4269,33 @@ fn fams():
 
     bu2 = block unsafe break u.items(hu2, 2)
 
-    need(bu2.is("he"), 3080)
+    need(bu2 == "he", 3080)
 
 
 // Path helpers, Set/HashSet, endian helpers, and unified number() parsing.
 fn stdlibExtras():
     // path.sk
-    need(pathJoin("a/b", "c.sk").is("a/b/c.sk"), 3081)
-    need(pathJoin("a/b/", "c.sk").is("a/b/c.sk"), 3081)
-    need(pathJoin("/", "etc").is("/etc"), 3081)
-    need(pathJoin("a", "/abs").is("/abs"), 3081)
-    need(pathJoin("", "rel").is("rel") and pathJoin("a", "").is("a"), 3081)
-    need(pathDir("").is(".") and pathDir("foo").is("."), 3082)
-    need(pathDir("/").is("/") and pathDir("///").is("/"), 3082)
-    need(pathDir("/foo").is("/") and pathDir("a/b/c").is("a/b"), 3082)
-    need(pathDir("a/b/").is("a") and pathDir("a//b").is("a"), 3082)
-    need(pathBase("").is(".") and pathBase("/").is("/"), 3083)
-    need(pathBase("a/b/c.sk").is("c.sk") and pathBase("a/b/").is("b"), 3083)
-    need(pathExt("a/b/foo.sk").is(".sk") and pathExt("a.b/foo").is(""), 3084)
-    need(pathExt(".bashrc").is("") and pathExt("foo.tar.gz").is(".gz"), 3084)
-    need(pathExt("foo.").is(".") and pathExt("..").is(""), 3084)
-    need(pathStem("dir/foo.wasm").is("foo"), 3085)
-    need(pathStem(".bashrc").is(".bashrc"), 3085)
-    need(pathStem("a/b/foo.tar.gz").is("foo.tar"), 3085)
-    need(pathClean("").is(".") and pathClean("/").is("/"), 3086)
-    need(pathClean("///a//b/./c/..").is("/a/b"), 3086)
-    need(pathClean("a/b/../c").is("a/c") and pathClean("a/..").is("."), 3086)
-    need(pathClean("../a/..").is("..") and pathClean("/../a").is("/a"), 3086)
+    need(pathJoin("a/b", "c.sk") == "a/b/c.sk", 3081)
+    need(pathJoin("a/b/", "c.sk") == "a/b/c.sk", 3081)
+    need(pathJoin("/", "etc") == "/etc", 3081)
+    need(pathJoin("a", "/abs") == "/abs", 3081)
+    need(pathJoin("", "rel") == "rel" and pathJoin("a", "") == "a", 3081)
+    need(pathDir("") == "." and pathDir("foo") == ".", 3082)
+    need(pathDir("/") == "/" and pathDir("///") == "/", 3082)
+    need(pathDir("/foo") == "/" and pathDir("a/b/c") == "a/b", 3082)
+    need(pathDir("a/b/") == "a" and pathDir("a//b") == "a", 3082)
+    need(pathBase("") == "." and pathBase("/") == "/", 3083)
+    need(pathBase("a/b/c.sk") == "c.sk" and pathBase("a/b/") == "b", 3083)
+    need(pathExt("a/b/foo.sk") == ".sk" and pathExt("a.b/foo") == "", 3084)
+    need(pathExt(".bashrc") == "" and pathExt("foo.tar.gz") == ".gz", 3084)
+    need(pathExt("foo.") == "." and pathExt("..") == "", 3084)
+    need(pathStem("dir/foo.wasm") == "foo", 3085)
+    need(pathStem(".bashrc") == ".bashrc", 3085)
+    need(pathStem("a/b/foo.tar.gz") == "foo.tar", 3085)
+    need(pathClean("") == "." and pathClean("/") == "/", 3086)
+    need(pathClean("///a//b/./c/..") == "/a/b", 3086)
+    need(pathClean("a/b/../c") == "a/c" and pathClean("a/..") == ".", 3086)
+    need(pathClean("../a/..") == ".." and pathClean("/../a") == "/a", 3086)
 
     // Set<T> (insertion-ordered)
     s = Set<Str>()
@@ -4318,9 +4314,9 @@ fn stdlibExtras():
 
     need(
         order.size() == 3
-        and order[0].is("b")
-        and order[1].is("a")
-        and order[2].is("c"),
+        and order[0] == "b"
+        and order[1] == "a"
+        and order[2] == "c",
         3089
     )
 
@@ -4488,7 +4484,7 @@ struct EvHandler:
 
 
 fn visitValue(h: *mut EvHandler, name: Str, n: u32) -> u32:
-    if name.is("read"):
+    if name == "read":
         h.total += n
 
         return n
@@ -4508,7 +4504,7 @@ struct ThrowVis
 
 
 fn visitValue(_: ThrowVis, name: Str, n: u32) throws -> u32:
-    if name.is("write"):
+    if name == "write":
         throw "bad write"
 
     return n + 1
@@ -4536,7 +4532,7 @@ fn resultsAndErrs():
 
         gotMsg = e.what()
 
-    need(gotMsg.is("bad config"), 3202)
+    need(gotMsg == "bad config", 3202)
 
     // @error("custom") struct variant (auto-boxed to *CustomFail)
     gotFail  = ""
@@ -4550,7 +4546,7 @@ fn resultsAndErrs():
         gotFCode = cf.code
         gotFail  = e.what()
 
-    need(gotFCode == 404 and gotFail.is("missing#404"), 3204)
+    need(gotFCode == 404 and gotFail == "missing#404", 3204)
 
     // Throwing *CustomFail directly (zero-copy)
     gotPtr = ""
@@ -4558,7 +4554,7 @@ fn resultsAndErrs():
     rethrowKind(5) else e:
         gotPtr = e.what()
 
-    need(gotPtr.is("ptr#500"), 3204)
+    need(gotPtr == "ptr#500", 3204)
 
     // Success path
     ok = rethrowKind(4) else fatal("ok path")
@@ -4569,7 +4565,7 @@ fn resultsAndErrs():
     e1 = Err("wrapped")
     e2 = Err(CustomFail(9, "nine"))
 
-    need(e1.what().is("wrapped") and e2.what().is("nine#9"), 3206)
+    need(e1.what() == "wrapped" and e2.what() == "nine#9", 3206)
 
     // Result<T, E> with duck-typed else e:
     rOk = checkRes(5) else fatal("result ok")
@@ -4583,7 +4579,7 @@ fn resultsAndErrs():
         resCode = e.code
         resWhat = e.what()
 
-    need(resCode == 7 and resWhat.is("zero#7"), 3208)
+    need(resCode == 7 and resWhat == "zero#7", 3208)
 
     // Union visit with stateful closure + disambiguating duplicate field types
     h = EvHandler()
@@ -4616,7 +4612,7 @@ fn resultsAndErrs():
     evW.visit(ThrowVis()) else e:
         tvErr = e.what()
 
-    need(tvErr.is("bad write"), 3220)
+    need(tvErr == "bad write", 3220)
 
     // Nested unions sharing tag slot (misaligned payAt, 3-level, const,
     // Result<T, Err>).
@@ -4668,7 +4664,7 @@ fn resultsAndErrs():
     l2b = flB.l2 else fatal("flB.l2")
 
     need(l2b.l1 == null and l2b.z.orElse(0) == 66 and flB.w == null, 3215)
-    need(flC.l2 == null and flC.w.orElse("").is("deep"), 3216)
+    need(flC.l2 == null and flC.w.orElse("") == "deep", 3216)
 
     // Result<u32, Err> shares Err's tag slot on wasm and works with else e:.
     rErr = resultErr<u32, Err>(Err("boom"))
@@ -4677,7 +4673,7 @@ fn resultsAndErrs():
     rErr else e:
         rMsg = e.what()
 
-    need(rMsg.is("boom"), 3217)
+    need(rMsg == "boom", 3217)
 
 
 union FlatSmall:
@@ -4800,7 +4796,7 @@ fn rvalueReceivers():
     // Escaping pointer to materialized rvalue (GC heap-promoted on Wasm)
     ep = makeEscapedRval(100, "esc")
 
-    need(ep.total == 107 and ep.label.is("esc"), 4505)
+    need(ep.total == 107 and ep.label == "esc", 4505)
 
     // Rvalue fixed array [3]u32 passed to []u32 and []mut u32 receivers
     need(makeFixedArrRval(10).sumSliceRval() == 33, 4506)
@@ -4830,7 +4826,7 @@ fn rvalueReceivers():
 
     block done:
         _ = callTryRval(false, 1) else e:
-            failed = e.what().is("rval fail")
+            failed = e.what() == "rval fail"
 
             break done
 
@@ -4892,7 +4888,7 @@ fn runFmtTests() throws:
     s1[0] = '!'
 
     rawBuf.commit(1)
-    need(rawBuf.all().is("hello!"), 4602)
+    need(rawBuf.all() == "hello!", 4602)
 
     // 2. Writer.asBuffered() promotion vs fallback
     sink = CountingSink()
@@ -4913,13 +4909,13 @@ fn runFmtTests() throws:
     // Next 4 bytes cross chunk=8 -> flushes "abcde" (write #1), buffers "fghi"
     _ = bwTest.write("fghi".all())
 
-    need(sink.writes == 1 and sink.data.all().is("abcde"), 4607)
+    need(sink.writes == 1 and sink.data.all() == "abcde", 4607)
 
     // Big write >= chunk flushes "fghi" (write #2) then writes direct (write
     // #3)
     _ = bwTest.write("0123456789".all())
 
-    need(sink.writes == 3 and sink.data.all().is("abcdefghi0123456789"), 4608)
+    need(sink.writes == 3 and sink.data.all() == "abcdefghi0123456789", 4608)
 
     // next/commit on BufWriter
     p = bwTest.next(3)
@@ -4931,18 +4927,14 @@ fn runFmtTests() throws:
     bwTest.commit(3)
     need(sink.writes == 3, 4609)
     bwTest.flush()
-
-    need(
-        sink.writes == 4 and sink.data.all().is("abcdefghi0123456789XYZ"),
-        4610
-    )
+    need(sink.writes == 4 and sink.data.all() == "abcdefghi0123456789XYZ", 4610)
 
     // 4. io.copy zero-copy path into Buffer
     src    = BytesReader("zero-copy stream".all())
     dstBuf = Buffer()
     copied = copy(Writer(&dstBuf), Reader(&src))
 
-    need(copied == 16 and dstBuf.all().is("zero-copy stream"), 4611)
+    need(copied == 16 and dstBuf.all() == "zero-copy stream", 4611)
 
     // 5. Fmt chaining on rvalue over plain Writer (auto-creates BufWriter)
     plain = CountingSink()
@@ -4966,7 +4958,7 @@ fn runFmtTests() throws:
     need(plain.writes == 1, 4612)
 
     need(
-        plain.data.all().is("x=42 hex=1a HEX=001A bin=0101 oct=77 dec=007\n"),
+        plain.data.all() == "x=42 hex=1a HEX=001A bin=0101 oct=77 dec=007\n",
         4613
     )
 
@@ -4995,16 +4987,15 @@ fn runFmtTests() throws:
         .flush()
 
     need(
-        buf.all().is(
-            "-9223372036854775808 true false (-3, 7) \"hi\" boom [ab   |  cd]"
-        ),
+        buf.all()
+        == "-9223372036854775808 true false (-3, 7) \"hi\" boom [ab   |  cd]",
         4614
     )
 
     // 7. fmtStr for non-throwing callers
     s = fmtStr(fn(f) _ = f.out("val=").outHex(u64(0xdeadbeef)))
 
-    need(s.is("val=deadbeef"), 4615)
+    need(s == "val=deadbeef", 4615)
 
     // 8. Error propagation on throwing sink
     bad    = CountingSink(Buffer(), 0, 1)
@@ -5012,7 +5003,7 @@ fn runFmtTests() throws:
 
     block errCheck:
         Fmt(&bad).out("hello").flush() else e:
-            gotErr = e.what().is("sink full")
+            gotErr = e.what() == "sink full"
 
             break errCheck
 
@@ -5123,7 +5114,7 @@ fn cleanupsRun() throws:
 
     need(w.asBuffered() != null, 4626)
     Fmt(&mb).out("ok=").out(u32(99)).flush()
-    need(mb.raw.all().is("ok=99"), 4628)
+    need(mb.raw.all() == "ok=99", 4628)
 
 
 @nozero

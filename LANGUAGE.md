@@ -42,7 +42,7 @@ fn first():
 
     other = Hit("GET".all(), h.path, 200, 512) // or all of them
 
-    need(other.path.is("/a"))
+    need(other.path == "/a")
 ```
 
 - The first `=` makes a name; `x = u64()` makes one of zeros. Everything begins
@@ -208,7 +208,7 @@ fn values(h: *Hit, hits: []Hit):
     else:
         break "ours"
 
-    need(kind.is("theirs"))
+    need(kind == "theirs")
 
     largest = block:
         n = u32(0)
@@ -424,7 +424,7 @@ fn mixed(hits: []Hit):
     for x in halves(20) if x % 2 == 0 step said.append(x) defer:
         said.pushBack(' ')
 
-    need(said.all().is(" 20 10 2"))
+    need(said.all() == " 20 10 2")
 ```
 
 ### How to use it
@@ -648,7 +648,7 @@ fn puts():
         [1] = Hit("GET".all(), "/b".all(), 404, 2)
 
     text.put(hits.all())
-    need(text.all().is("/a 200, /b 404"))
+    need(text.all() == "/a 200, /b 404")
 ```
 
 A function with no name takes its types from its place. It sees the locals
@@ -688,7 +688,7 @@ fn quoted(to: *mut Buffer, text: Str):
 
     defer to.put("]")
 
-    if text.is("none"):
+    if text == "none":
         return
 
     to.put(text)
@@ -848,7 +848,7 @@ const RULES = [3]?fn(h: *Hit) -> bool:
 
 
 fn verbOf(h: *Hit) -> u32:
-    for i in range(VERBS.size()) if h.verb.is(VERBS[i]):
+    for i in range(VERBS.size()) if h.verb == VERBS[i]:
         return i
 
     return OTHER
@@ -904,7 +904,7 @@ fn chosen():
     how = block when sk.wasm break "wasm" else break "host"
 
     when sk.wasm if width(u16(1)) == 4:
-        need(how.is("wasm"))
+        need(how == "wasm")
 
     assert(sizeof(u64) == 8, "u64 is 8 bytes")
 ```
@@ -996,7 +996,7 @@ fn collected():
     last = NEWEST else:
         fatal("no page")
 
-    need(last.path.is("/b") and last.last == a)
+    need(last.path == "/b" and last.last == a)
 ```
 
 - Pointers into the middle of heap objects (struct fields, array elements,
@@ -1030,7 +1030,7 @@ fn takes(r: *Rule, h: *Hit) -> bool:
     if path = r.under:
         p = path.all()
 
-        return h.path.size() >= p.size() and h.path.part(0, p.size()).same(p)
+        return h.path.size() >= p.size() and h.path.part(0, p.size()) == p
 
     if size = r.over:
         return h.size > size
@@ -1107,14 +1107,14 @@ fn streamed():
 
     out = drainAndClose(ReadCloser(&src)) else fatal("stream")
 
-    need(out.all().is("hello") and src.closed)
+    need(out.all() == "hello" and src.closed)
 
     dst  = Buffer()
     src2 = BytesReader("world".all())
 
     n = copy(Writer(&dst), Reader(&src2)) else fatal("copy")
 
-    need(n == 5 and dst.all().is("world"))
+    need(n == 5 and dst.all() == "world")
 
     maybeR = ?Reader()
 
@@ -1260,7 +1260,7 @@ fn main(args: []Str) -> i32:
     marks = Buffer()
 
     folded(hits.all(), &marks)
-    need(marks.all().is("!.......>)]"))
+    need(marks.all() == "!.......>)]")
     values(&hits[1], hits.all())
     steps("a b c".all())
     elses("x".all())
@@ -1278,7 +1278,7 @@ fn main(args: []Str) -> i32:
     marks.clear()
     quoted(&marks, "a")
     quoted(&marks, "none")
-    need(marks.all().is("[a][]"))
+    need(marks.all() == "[a][]")
     sequences()
     onSequences()
     makes()
@@ -1286,7 +1286,7 @@ fn main(args: []Str) -> i32:
     chosen()
     marks.clear()
     report("G /a 200 1\nG /b 404 1\nG /c 404 1\n".all(), &marks)
-    need(marks.all().is("404 often, 200 once"))
+    need(marks.all() == "404 often, 200 once")
 
     cnt = makeCounter(10)
 

@@ -387,7 +387,7 @@ fn onScalar(s: *mut TomlDomSink, kind: u8, text: []u8) -> bool:
 
         if kind == TOML_BOOL:
             break TomlValue:
-                flag = raw.is("true")
+                flag = raw == "true"
 
         if kind == TOML_DATETIME:
             break TomlValue:
@@ -498,13 +498,13 @@ fn tomlTypeName(kind: u8) -> Str:
 
 
 fn normalizeTomlFloat(text: Str) -> Str:
-    if text.is("nan") or text.is("+nan") or text.is("-nan"):
+    if text == "nan" or text == "+nan" or text == "-nan":
         return "nan"
 
-    if text.is("inf") or text.is("+inf"):
+    if text == "inf" or text == "+inf":
         return "inf"
 
-    if text.is("-inf"):
+    if text == "-inf":
         return "-inf"
 
     return text

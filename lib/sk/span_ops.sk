@@ -23,9 +23,6 @@ fn same(a: []u8, b: []u8) -> bool:
     return memSame(a, b)
 
 
-fn is(s: []u8, text: Str) -> bool return s.same(text.all())
-
-
 // What a for goes through, in for x in s: the items there were at its start.
 fn each(s: []T) -> T:
     for i in range(s.size()):
@@ -33,14 +30,14 @@ fn each(s: []T) -> T:
 
 
 fn begins(s: []u8, with: []u8) -> bool:
-    return s.size() >= with.size() and s.part(0, with.size()).same(with)
+    return s.size() >= with.size() and s.part(0, with.size()) == with
 
 
 fn begins(s: []u8, with: Str) -> bool return s.begins(with.all())
 
 
 fn ends(s: []u8, with: []u8) -> bool:
-    return s.size() >= with.size() and s.rest(s.size() - with.size()).same(with)
+    return s.size() >= with.size() and s.rest(s.size() - with.size()) == with
 
 
 fn has(s: []u8, b: u8) -> bool return memHas(s, b)

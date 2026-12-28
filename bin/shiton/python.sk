@@ -397,7 +397,7 @@ fn errorBind(body: []Act, asked: *Var) -> ?*mut Var:
     cal = v.is.vCall else:
         return null
 
-    if not cal.fn_.name.is("error") or v.of.size() != 1:
+    if cal.fn_.name != "error" or v.of.size() != 1:
         return null
 
     arg = v.of[0]
@@ -578,7 +578,7 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
                 if ctor = y.p.defaultCtor(elem, v.at):
                     y.reachInst(ctor)
         else:
-            if x.fn_.name.is("construct") and x.fn_.maker == MAKER_NONE:
+            if x.fn_.name == "construct" and x.fn_.maker == MAKER_NONE:
                 y.directCtors.add(x.id)
 
             y.reachInst(x)
@@ -737,16 +737,16 @@ fn isReservedMethod(cls: *PyClass, name: Str) -> bool:
     if cls.fields.has(name):
         return true
 
-    if name.is("copy") or name.is("set") or name.is("swap") or name.is("make"):
+    if name == "copy" or name == "set" or name == "swap" or name == "make":
         return true
 
     if cls.t.kind == IS_UNION:
         return (
-            name.is("tag")
-            or name.is("val")
-            or name.is("get")
-            or name.is("at")
-            or name.is("field")
+            name == "tag"
+            or name == "val"
+            or name == "get"
+            or name == "at"
+            or name == "field"
         )
 
     return false
@@ -771,7 +771,7 @@ fn ownerOf(y: *Py, of: *Instance) -> ?*mut PyClass:
     cls = y.classes[b0] else:
         return null
 
-    if of.fn_.name.is("construct"):
+    if of.fn_.name == "construct":
         return cls
 
     if cls.isReservedMethod(y.own(of.fn_.name)):
@@ -915,12 +915,10 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
                 and id != INT_EQ
                 and id != INT_CMP
                 and id != INT_ITER_RANGE
-                and id != INT_STR_IS
                 and id != INT_STR_SAME
                 and id != INT_SPAN_SIZE
                 and id != INT_SPAN_REST
                 and id != INT_SPAN_SAME
-                and id != INT_SPAN_IS
                 and id != INT_SPAN_BEGINS
                 and id != INT_SPAN_ENDS
                 and id != INT_SPAN_HAS
@@ -1101,7 +1099,7 @@ fn plan(y: *mut Py):
 
             ctor = (
                 owner != null
-                and inst.fn_.name.is("construct")
+                and inst.fn_.name == "construct"
                 and inst.fn_.maker == MAKER_NONE
             )
 
@@ -1115,7 +1113,7 @@ fn plan(y: *mut Py):
                     and g.ctor == ctor
                     and y.sameSignature(g.of, inst)
                 ):
-                    if gk = y.callsKey(g.of.body.all()) if gk.same(keyStr):
+                    if gk = y.callsKey(g.of.body.all()) if gk == keyStr:
                         g.insts.pushBack(inst)
 
                         y.byInst[inst.id] = g
@@ -1159,11 +1157,11 @@ fn plan(y: *mut Py):
     // Wire __hash__ and __eq__ on classes that have both hash(self) and
     // same(self, other) methods.
     for cls in y.classList for m in cls.methods:
-        if m.of.fn_.name.is("hash") and m.of.params.size() == 1:
+        if m.of.fn_.name == "hash" and m.of.params.size() == 1:
             cls.hashFn = m
 
         if (
-            m.of.fn_.name.is("same")
+            m.of.fn_.name == "same"
             and m.of.params.size() == 2
             and m.of.params[1].behind() == cls.t
         ):
@@ -1175,7 +1173,7 @@ fn registerOne(y: *mut Py, inst: *mut Instance):
 
     ctor = (
         owner != null
-        and inst.fn_.name.is("construct")
+        and inst.fn_.name == "construct"
         and inst.fn_.maker == MAKER_NONE
     )
 
@@ -1319,7 +1317,7 @@ fn isSame(v: *Value) -> bool:
 
 
 fn noteVar(y: *mut Py, x: *Var):
-    if x.name.is("_"):
+    if x.name == "_":
         return
 
     y.varFrame[x.number] = y.boxFrames.size()
@@ -1499,22 +1497,22 @@ fn box(y: *mut Py, s: *DoSay) y.box(s.value)
 
 
 fn binPrec(op: Str) -> u32:
-    if op.is("*") or op.is("/") or op.is("%"):
+    if op == "*" or op == "/" or op == "%":
         return 80
 
-    if op.is("+") or op.is("-"):
+    if op == "+" or op == "-":
         return 70
 
-    if op.is("<<") or op.is(">>"):
+    if op == "<<" or op == ">>":
         return 60
 
-    if op.is("&"):
+    if op == "&":
         return 55
 
-    if op.is("^"):
+    if op == "^":
         return 50
 
-    if op.is("|"):
+    if op == "|":
         return 45
 
     return 40
@@ -1533,7 +1531,7 @@ fn precOf(y: *Py, v: *Value) -> u32:
             return u32(100)
 
     if op = is_.vLogic:
-        if op.is("and"):
+        if op == "and":
             return u32(20)
         else:
             return u32(10)
@@ -1545,10 +1543,10 @@ fn precOf(y: *Py, v: *Value) -> u32:
         return 40
 
     if op = is_.vBinary:
-        if op.is("<<") and not v.t.isSigned():
+        if op == "<<" and not v.t.isSigned():
             return 55
 
-        if (op.is("/") or op.is("%")) and v.t.isSigned():
+        if (op == "/" or op == "%") and v.t.isSigned():
             return 100
 
         return binPrec(op)
@@ -1597,10 +1595,8 @@ fn precOf(y: *Py, v: *Value) -> u32:
                 return u32(55)
 
         if (
-            id == INT_STR_IS
-            or id == INT_STR_SAME
+            id == INT_STR_SAME
             or id == INT_SPAN_SAME
-            or id == INT_SPAN_IS
             or id == INT_SPAN_HAS
             or id == INT_EQ
         ):
@@ -1785,7 +1781,7 @@ fn local(y: *mut Py, x: *Var, changed: bool) -> Str:
 
 
 fn put(all: *mut Vec<Str>, name: Str):
-    for x in *all if x.same(name):
+    for x in *all if x == name:
         return
 
     all.pushBack(name)
@@ -1947,18 +1943,18 @@ fn operated(
     if v_ = vb:
         sb = y.paren(b, v_, p + 1)
 
-    if op.is("<<"):
+    if op == "<<":
         of = filled("% << %", [sa, sb])
 
         return t.around(of)
 
-    if op.is("/"):
+    if op == "/":
         if t.isSigned():
             return filled("quot_(%, %)", [a, b])
 
         return filled("% // %", [sa, sb])
 
-    if op.is("%"):
+    if op == "%":
         if t.isSigned():
             return filled("rem_(%, %)", [a, b])
 
@@ -2032,12 +2028,7 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> Str:
                 ]
             )
 
-        if (
-            id == INT_STR_IS
-            or id == INT_STR_SAME
-            or id == INT_SPAN_IS
-            or id == INT_SPAN_SAME
-        ):
+        if id == INT_STR_SAME or id == INT_SPAN_SAME:
             two = y.several(inner.of.all())
 
             return filled(
@@ -2056,13 +2047,13 @@ fn onLogic(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
     b = v.of[1]
 
     if not b.hasSteps():
-        p = block if x.is("and") break u32(20) else break u32(10)
+        p = block if x == "and" break u32(20) else break u32(10)
 
         return filled("% % %", [y.pySub(a, p), x, y.pySub(b, p + 1)])
 
     got = y.kept(y.py(a), "t")
 
-    y.say(block if x.is("and") break "if %:" else break "if not %:", got)
+    y.say(block if x == "and" break "if %:" else break "if not %:", got)
 
     y.deep += 1
 
@@ -2116,7 +2107,7 @@ fn onCompare(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
         or b.is.vNull != null
         or t.kind == IS_POINTER and y.isThing(t.to())
     ):
-        op = block if op.is("==") break "is" else break "is not"
+        op = block if op == "==" break "is" else break "is not"
 
     return filled(
         "% % %",
@@ -2332,7 +2323,7 @@ fn called(y: *mut Py, v: *mut Value, args: []Str) throws -> Str:
         )
 
     if x = v.is.vCallOfC:
-        if x.name.is("strlen") and args.size() == 1:
+        if x.name == "strlen" and args.size() == 1:
             return filled("len(%)", [args[0]])
 
         return filled("%(%)", [y.ofC(x.name, v.at), args.listed()])
@@ -2691,7 +2682,7 @@ fn foreignOf(
     if id == INT_STR_ALL:
         return args[0]
 
-    if id == INT_STR_IS or id == INT_STR_SAME:
+    if id == INT_STR_SAME:
         return filled(
             "% == %",
             [y.paren(args[0], v.of[0], 41), y.paren(args[1], v.of[1], 41)]
@@ -2769,7 +2760,7 @@ fn foreignOf(
     if id == INT_SPAN_PART:
         r0 = y.paren(args[0], v.of[0], 100)
 
-        if args[1].is("0"):
+        if args[1] == "0":
             return filled("%[:%]", [r0, args[2]])
 
         off = args[1]
@@ -2784,7 +2775,7 @@ fn foreignOf(
 
         return filled("%[%:]", [r0, args[1]])
 
-    if id == INT_SPAN_SAME or id == INT_SPAN_IS:
+    if id == INT_SPAN_SAME:
         return filled(
             "% == %",
             [y.paren(args[0], v.of[0], 41), y.paren(args[1], v.of[1], 41)]
@@ -2862,7 +2853,7 @@ fn foreignOf(
         return filled("(hash(%) & 0xffffffff)", [args[0]])
 
     if id == INT_ITER_RANGE:
-        rng = block if args.size() == 2 and args[0].is("0"):
+        rng = block if args.size() == 2 and args[0] == "0":
             break filled("range(%)", [args[1]])
         else:
             break filled("range(%)", [args.listed()])
@@ -3182,7 +3173,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
 
 fn target(y: *mut Py, x: *mut Var) -> Str:
-    if not x.name.is("_"):
+    if x.name != "_":
         name = y.own(x.name)
 
         if y.usedTop.has(name):
@@ -3600,20 +3591,20 @@ fn doChange(y: *mut Py, s: *DoChange) throws:
     op = s.op
 
     if (
-        op.is("+")
-        or op.is("-")
-        or op.is("*")
-        or op.is("&")
-        or op.is("|")
-        or op.is("^")
-        or op.is(">>")
+        op == "+"
+        or op == "-"
+        or op == "*"
+        or op == "&"
+        or op == "|"
+        or op == "^"
+        or op == ">>"
     ):
         y.say("% %= %", [to_, op, by])
 
         return
 
-    if not place.t.isSigned() and (op.is("/") or op.is("%")):
-        pyOp = block if op.is("/") break "//" else break "%"
+    if not place.t.isSigned() and (op == "/" or op == "%"):
+        pyOp = block if op == "/" break "//" else break "%"
 
         y.say("% %= %", [to_, pyOp, by])
 
@@ -3842,7 +3833,7 @@ fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
     // Idiomatic walrus form: `if (x := expr) is None:` for `x = expr else: ...`
     if not y.isDouble(t) and not s.value.hasSteps() if then = s.then:
         if dl = then.is.doLocal if dv = dl.value if dv.is.vGot != null:
-            if not dl.named.boxed and not dl.named.name.is("_"):
+            if not dl.named.boxed and dl.named.name != "_":
                 tname = y.target(dl.named)
 
                 y.say("if (% := %) is None:", [tname, y.given(s.value)])

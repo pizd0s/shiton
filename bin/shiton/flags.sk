@@ -53,14 +53,14 @@ fn isOf(e: *Expr) throws -> bool:
     if of = e.is.within:
         return of.of.isOf()
 
-    if of = e.is.unary if of.op.is("not"):
+    if of = e.is.unary if of.op == "not":
         return not of.of.isOf()
 
-    if of = e.is.binary if of.op.is("and") or of.op.is("or"):
+    if of = e.is.binary if of.op == "and" or of.op == "or":
         left  = of.left.isOf()
         right = of.right.isOf()
 
-        if of.op.is("and"):
+        if of.op == "and":
             return left and right
         else:
             return left or right

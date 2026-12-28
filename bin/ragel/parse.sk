@@ -96,7 +96,7 @@ fn startsAt(p: *RagelParser, lit: Str) -> bool:
     if p.at + s.size() > p.src.size():
         return false
 
-    return p.src.part(p.at, s.size()).same(s)
+    return p.src.part(p.at, s.size()) == s
 
 
 fn skipWs(p: *mut RagelParser):
@@ -278,7 +278,7 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool) throws:
         if not word.size():
             throw p.parseFail("expected statement inside Ragel block")
 
-        if word.is("machine"):
+        if word == "machine":
             p.skipWs()
 
             name = p.readIdent()
@@ -290,15 +290,15 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool) throws:
             p.spec.prefix = upperSnake(name)
 
             p.expectSemi()
-        else if word.is("alphtype"):
+        else if word == "alphtype":
             p.skipUntilSemi()
-        else if word.is("access"):
+        else if word == "access":
             p.spec.access = p.readUntilSemi()
-        else if word.is("variable"):
+        else if word == "variable":
             p.parseVariable()
-        else if word.is("include"):
+        else if word == "include":
             p.parseInclude()
-        else if word.is("action"):
+        else if word == "action":
             p.skipWs()
 
             name = p.readIdent()
@@ -315,9 +315,9 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool) throws:
 
             if p.peekAt(0) == ';':
                 _ = p.bump()
-        else if word.is("write"):
+        else if word == "write":
             _ = p.readUntilSemi()
-        else if word.is("prepush") or word.is("postpop") or word.is("getkey"):
+        else if word == "prepush" or word == "postpop" or word == "getkey":
             p.skipWs()
 
             if p.peekAt(0) == '{':
@@ -353,30 +353,30 @@ fn parseVariable(p: *mut RagelParser) throws:
     kind = p.readIdent()
     val  = p.readUntilSemi()
 
-    if kind.is("data"):
+    if kind == "data":
         p.spec.varData = val
-    else if kind.is("p"):
+    else if kind == "p":
         p.spec.varP = val
-    else if kind.is("pe"):
+    else if kind == "pe":
         p.spec.varPe = val
-    else if kind.is("eof"):
+    else if kind == "eof":
         p.spec.varEof = val
-    else if kind.is("cs"):
+    else if kind == "cs":
         p.spec.varCs    = val
         p.spec.hasVarCs = true
-    else if kind.is("ts"):
+    else if kind == "ts":
         p.spec.varTs    = val
         p.spec.hasVarTs = true
-    else if kind.is("te"):
+    else if kind == "te":
         p.spec.varTe    = val
         p.spec.hasVarTe = true
-    else if kind.is("act"):
+    else if kind == "act":
         p.spec.varAct    = val
         p.spec.hasVarAct = true
-    else if kind.is("stack"):
+    else if kind == "stack":
         p.spec.varStack    = val
         p.spec.hasVarStack = true
-    else if kind.is("top"):
+    else if kind == "top":
         p.spec.varTop    = val
         p.spec.hasVarTop = true
 
@@ -425,13 +425,13 @@ fn parseInclude(p: *mut RagelParser) throws:
 
 fn resolveInclude(p: *RagelParser, name: Str) -> Str:
     dir  = pathDir(p.path)
-    cand = block if dir.is(".") break name else break pathJoin(dir, name)
+    cand = block if dir == "." break name else break pathJoin(dir, name)
 
     if fileExists(cand):
         return cand
 
     for d in p.incDirs:
-        alt = block if d.is(".") break name else break pathJoin(d, name)
+        alt = block if d == "." break name else break pathJoin(d, name)
 
         if fileExists(alt):
             return alt
@@ -1333,25 +1333,25 @@ fn expandCi(bs: ByteSet) -> ByteSet:
 
 
 fn builtinExpr(name: Str) -> ?*Expr:
-    if name.is("any") or name.is("extend"):
+    if name == "any" or name == "extend":
         return mkBytes(byteSetAll())
 
-    if name.is("ascii"):
+    if name == "ascii":
         return mkBytes(byteSetRange(0x00, 0x7f))
 
-    if name.is("digit"):
+    if name == "digit":
         return mkBytes(byteSetRange('0', '9'))
 
-    if name.is("lower"):
+    if name == "lower":
         return mkBytes(byteSetRange('a', 'z'))
 
-    if name.is("upper"):
+    if name == "upper":
         return mkBytes(byteSetRange('A', 'Z'))
 
-    if name.is("alpha"):
+    if name == "alpha":
         return mkBytes(united(byteSetRange('a', 'z'), byteSetRange('A', 'Z')))
 
-    if name.is("alnum"):
+    if name == "alnum":
         return mkBytes(
             united(
                 byteSetRange('0', '9'),
@@ -1359,7 +1359,7 @@ fn builtinExpr(name: Str) -> ?*Expr:
             )
         )
 
-    if name.is("xdigit"):
+    if name == "xdigit":
         return mkBytes(
             united(
                 byteSetRange('0', '9'),
@@ -1367,20 +1367,20 @@ fn builtinExpr(name: Str) -> ?*Expr:
             )
         )
 
-    if name.is("cntrl"):
+    if name == "cntrl":
         bs = byteSetRange(0x00, 0x1f)
 
         bs.add(0x7f)
 
         return mkBytes(bs)
 
-    if name.is("graph"):
+    if name == "graph":
         return mkBytes(byteSetRange(0x21, 0x7e))
 
-    if name.is("print"):
+    if name == "print":
         return mkBytes(byteSetRange(0x20, 0x7e))
 
-    if name.is("punct"):
+    if name == "punct":
         return mkBytes(
             united(
                 united(byteSetRange(0x21, 0x2f), byteSetRange(0x3a, 0x40)),
@@ -1388,14 +1388,14 @@ fn builtinExpr(name: Str) -> ?*Expr:
             )
         )
 
-    if name.is("space"):
+    if name == "space":
         bs = byteSetRange(0x09, 0x0d)
 
         bs.add(0x20)
 
         return mkBytes(bs)
 
-    if name.is("zlen") or name.is("empty"):
+    if name == "zlen" or name == "empty":
         return mkEpsilon()
 
     return null

@@ -222,7 +222,7 @@ fn partsOf(
             break fields[part.name] else:
                 throw part.first.error("a % has no %", [said(t), part.name])
 
-        for x in *which if x.name.same(one_.name) and x.index == one_.index:
+        for x in *which if x.name == one_.name and x.index == one_.index:
             throw part.first.error("% is said twice", said(one_))
 
         which.pushBack(one_)
@@ -244,7 +244,7 @@ fn partsOf(
             break Which("", i)
 
         block next:
-            for x in *which if x.name.same(one_.name) and x.index == one_.index:
+            for x in *which if x.name == one_.name and x.index == one_.index:
                 break next
 
             of = block if t.kind == IS_STRUCT:
@@ -918,7 +918,7 @@ fn chosen(
     on: ?*mut Value,
     types: []*Type
 ) throws -> *mut Value:
-    if name.is("construct"):
+    if name == "construct":
         recName = ?Str()
 
         first = block if v = on:
@@ -971,7 +971,7 @@ fn chosenFrom(
 
     if f.intrinsic == INT_EQ:
         if x = one_.values[0].known if y = one_.values[1].known:
-            return constant(num(x.same(y)), boolean(), at)
+            return constant(num(x == y), boolean(), at)
 
         if f.params[0].kind == IS_NUMBER:
             return k.chosen(
@@ -1131,7 +1131,7 @@ fn choice(
     got = best else fatal("shiton: no function was chosen")
 
     if got.f.unsafe_:
-        who = block if name.is("index") break got.f.name else break name
+        who = block if name == "index" break got.f.name else break name
 
         k.needUnsafe(filled("@unsafe %", who.all()), at)
 
@@ -1285,11 +1285,11 @@ fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
         if of.is.giving != null or of.is.lambda != null or of.is.gather != null:
             return FOUND
 
-        if b = of.is.binary if b.op.is("and") or b.op.is("or"):
+        if b = of.is.binary if b.op == "and" or b.op == "or":
             return FOUND
 
         if nm = of.is.name for i in range(f.names.size()) if tok = f.names[i]:
-            if tok.text.same(nm.name):
+            if tok.text == nm.name:
                 counts[i] += 1
 
                 if args[i].known == null:
@@ -1313,7 +1313,7 @@ fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
     error = e.wrong else:
         return e
 
-    far = error.at.path.same(f.at.path) and not error.at.path.same(at.path)
+    far = error.at.path == f.at.path and error.at.path != at.path
     by  = block if far break error.at else break at
 
     msg = fmtStr fn(o):
@@ -1656,16 +1656,16 @@ fn misgiven(
 
 
 fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
-    if e.name.is("wrap"):
+    if e.name == "wrap":
         return k.wrapOf(e, at)
 
-    if e.name.is("cast"):
+    if e.name == "cast":
         return k.pointed(e, at)
 
-    if e.name.is("embed"):
+    if e.name == "embed":
         return k.embedded(e, at)
 
-    if e.name.is("assert"):
+    if e.name == "assert":
         throw at.error("assert is a statement, not a value")
 
     return k.compilesOf(e, at)
@@ -1838,7 +1838,7 @@ fn embedded(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         throw args[0].at.error("a file name has no 0 byte")
 
     dir     = pathDir(at.path)
-    rawPath = block if dir.is(".") break name else break pathJoin(dir, name)
+    rawPath = block if dir == "." break name else break pathJoin(dir, name)
     bytesT  = k.p.spanOf(int(U8), false, at)
 
     if data = k.p.assets[pathClean(rawPath)]:

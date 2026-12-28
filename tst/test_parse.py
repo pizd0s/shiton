@@ -178,7 +178,7 @@ fn main(args: []Str) -> i32:
 
     need(cs != GEN_ERROR and GEN_FINAL[cs] == 1, "gen final")
     need(starts == 2 and finishes == 3 and leaves == 2 and errs == 0, "gen counts")
-    need(out.all().is("xyzpqhi"), "gen out")
+    need(out.all() == "xyzpqhi", "gen out")
 
     // Test error action $!onErr on bad byte '@'.
     data2 = "AB:@".all()

@@ -697,7 +697,7 @@ fn onAs(g: *mut Go, v: *mut Value) throws -> Str:
     t  = v.t
     of = g.go(v.of[0])
 
-    if g.goType(s).same(g.goType(t)):
+    if g.goType(s) == g.goType(t):
         return of
 
     if t.kind == IS_MAYBE:
@@ -730,7 +730,7 @@ fn onCast(g: *mut Go, v: *mut Value) throws -> Str:
     t  = v.t.there()
     of = g.go(v.of[0])
 
-    if g.goType(v.of[0].t).same(g.goType(v.t)):
+    if g.goType(v.of[0].t) == g.goType(v.t):
         return of
 
     if s.kind == IS_POINTER and t.kind == IS_POINTER:
@@ -757,7 +757,7 @@ fn onNot(g: *mut Go, v: *mut Value) throws -> Str:
 
 // The second is worked out only when the first does not say.
 fn onLogic(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
-    both_ = x.is("and")
+    both_ = x == "and"
     a     = g.go(v.of[0])
     b     = g.piece(v.of[1])
 
@@ -797,7 +797,7 @@ fn onCompare(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
     if of.t.isNil():
         return filled("(% % nil)", [g.go(of), x])
 
-    form = block if x.is("==") break "!%.ok" else break "%.ok"
+    form = block if x == "==" break "!%.ok" else break "%.ok"
 
     return filled(form, [g.go(of).within()])
 
@@ -819,15 +819,15 @@ fn worked(
     by: *Value
 ) throws -> Str:
     if t == boolean():
-        if op.is("^"):
+        if op == "^":
             return filled("(% != %)", [a, b])
 
         return filled(
-            block if op.is("&") break "and__(%, %)" else break "or__(%, %)",
+            block if op == "&" break "and__(%, %)" else break "or__(%, %)",
             [a, b]
         )
 
-    if op.is("<<") or op.is(">>"):
+    if op == "<<" or op == ">>":
         if n = by.known:
             return filled("(% % %)", [a, op, said(n)])
 
@@ -835,16 +835,16 @@ fn worked(
 
         return filled("(% % by__(%, %))", [a, op, b, width_])
 
-    if op.is("&") or op.is("|") or op.is("^"):
+    if op == "&" or op == "|" or op == "^":
         return filled("(% % %)", [a, op, b])
 
-    name = block if op.is("+"):
+    name = block if op == "+":
         break "add"
-    else if op.is("-"):
+    else if op == "-":
         break "sub"
-    else if op.is("*"):
+    else if op == "*":
         break "mul"
-    else if op.is("/"):
+    else if op == "/":
         break "quotient"
     else:
         break "rest"
@@ -1222,7 +1222,7 @@ fn foreign(
             and q.to() == int(U8)
         )
 
-        if not isBytes and not g.goType(q).same(g.goType(k)):
+        if not isBytes and g.goType(q) != g.goType(k):
             kindName = block if id == INT_SET_HAS or id == INT_SET_REMOVE:
                 break "HashSet lookup of %"
             else:
@@ -1279,7 +1279,7 @@ fn foreign(
     if id == INT_STR_ALL:
         return filled("bytesOf__(%)", [args[0]])
 
-    if id == INT_STR_IS or id == INT_STR_SAME:
+    if id == INT_STR_SAME:
         if of.params[1].isSlice():
             return filled("(% == string(%))", [args[0], args[1]])
 
@@ -1644,7 +1644,7 @@ fn body(g: *mut Go, of: *mut Instance, name: Str) throws:
 
 // The name a new local has where Go is given what it is.
 fn target(g: *mut Go, x: *mut Var) throws -> Str:
-    if x.name.is("_"):
+    if x.name == "_":
         x.called = "_"
 
     return g.local(x)
@@ -1738,7 +1738,7 @@ fn does(g: *mut Go, s: *DoLocal) throws:
         name = g.target(x)
 
         g.say(
-            block if name.is("_") break "% = %" else break "% := %",
+            block if name == "_" break "% = %" else break "% := %",
             [name, of]
         )
     else:
@@ -1756,7 +1756,7 @@ fn does(g: *mut Go, s: *DoNames) throws:
         x    = s.named[i]
         name = g.target(x)
 
-        if not name.is("_"):
+        if name != "_":
             g.say("% := %.a%", [name, got, said(num(i))])
 
 
@@ -1825,7 +1825,7 @@ fn does(g: *mut Go, s: *DoIf) throws:
     of   = g.go(s.test)
     name = g.target(x)
 
-    if s.test.t.isNil() and not name.is("_"):
+    if s.test.t.isNil() and name != "_":
         g.say("if % := %; % != nil {", [name, of, name])
     else:
         got = g.named("got")
@@ -1837,7 +1837,7 @@ fn does(g: *mut Go, s: *DoIf) throws:
 
         g.say(form, [got, of, got])
 
-        form = block if name.is("_") break "\t% = %.v" else break "\t% := %.v"
+        form = block if name == "_" break "\t% = %.v" else break "\t% := %.v"
 
         if not s.test.t.isNil():
             g.say(form, [name, got])
@@ -1967,7 +1967,7 @@ fn inlineFor(
     for v in allVars:
         saved.pushBack(v.called)
 
-        if not v.name.is("_"):
+        if v.name != "_":
             v.called = g.namedText(v.name)
 
     outLabel = ?Str()
@@ -2052,7 +2052,7 @@ fn does(g: *mut Go, s: *DoEach) throws:
     if s.named.size() == 1:
         name = g.target(s.named[0])
 
-        if name.is("_"):
+        if name == "_":
             g.say("for range % {", of)
         else:
             g.say("for % := range % {", [name, of])
@@ -2065,7 +2065,7 @@ fn does(g: *mut Go, s: *DoEach) throws:
         for i in range(s.named.size()):
             name = g.target(s.named[i])
 
-            if not name.is("_"):
+            if name != "_":
                 g.say("\t% := %.a%", [name, got, said(num(i))])
 
     g.under(s.body.all())
@@ -2160,7 +2160,7 @@ fn does(g: *mut Go, s: *DoYield) throws:
         if e.s.named.size() == 1:
             name = g.target(e.s.named[0])
 
-            if name.is("_"):
+            if name == "_":
                 if not s.value.isQuiet():
                     g.say("_ = %", val)
             else:
@@ -2174,7 +2174,7 @@ fn does(g: *mut Go, s: *DoYield) throws:
             for i in range(e.s.named.size()):
                 name = g.target(e.s.named[i])
 
-                if not name.is("_"):
+                if name != "_":
                     g.say("% := %.a%", [name, got, said(num(i))])
 
         g.inlineEach = e.around

@@ -42,7 +42,7 @@ fn done(act: Act) -> Done return Done(act, false)
 
 
 fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
-    if s.word.is("when"):
+    if s.word == "when":
         return k.choice(s, at)
 
     named_ = ?*mut Var()
@@ -92,7 +92,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 
 
 fn isWhenOpen(s: *Step) -> bool:
-    if of = s.is.if_ if of.word.is("when"):
+    if of = s.is.if_ if of.word == "when":
         other = of.otherwise else:
             return true
 
@@ -163,23 +163,23 @@ fn knows(k: *mut Checker, e: *Expr, who: Str) throws -> bool:
     if of = e.is.within:
         return k.knows(&of.of, who)
 
-    if of = e.is.unary if of.op.is("not"):
+    if of = e.is.unary if of.op == "not":
         return not k.knows(&of.of, who)
 
     if of = e.is.binary:
-        if of.op.is("and"):
+        if of.op == "and":
             return k.knows(&of.left, who) and k.knows(&of.right, who)
 
-        if of.op.is("or"):
+        if of.op == "or":
             return k.knows(&of.left, who) or k.knows(&of.right, who)
 
         if k.isType(&of.left) or k.isType(&of.right):
-            if not of.op.is("==") and not of.op.is("!="):
+            if of.op != "==" and of.op != "!=":
                 throw e.at.error("of two types % asks == or !=", who)
 
             is_ = k.typeSaid(&of.left, who) == k.typeSaid(&of.right, who)
 
-            return is_ == of.op.is("==")
+            return is_ == (of.op == "==")
 
     v = k.value(e).truth()
 
@@ -313,7 +313,7 @@ fn conflicts(a: StepTarget, b: StepTarget) -> bool:
         return false
 
     if fa = a.field if fb = b.field:
-        return fa.same(fb)
+        return fa == fb
 
     return true
 
@@ -323,7 +323,7 @@ fn hasTarget(targets: []StepTarget, t: StepTarget) -> bool:
         if y.field == null and t.field == null:
             return true
 
-        if fy = y.field if ft = t.field if fy.same(ft):
+        if fy = y.field if ft = t.field if fy == ft:
             return true
 
     return false
@@ -480,8 +480,8 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
             [said(item), said(num(s.names.size()))]
         )
 
-    for i in range(s.names.size()) if not s.names[i].text.is("_"):
-        for j in range(i) if s.names[i].text.same(s.names[j].text):
+    for i in range(s.names.size()) if s.names[i].text != "_" for j in range(i):
+        if s.names[i].text == s.names[j].text:
             throw s.names[i].error("% is there already", s.names[i].text)
 
     made = &DoEach:
@@ -564,7 +564,7 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
     body = Vec<Act>()
 
     // One of no name is left by nothing: it is what says where it begins.
-    if s.name.is("_") or not s.name.all().size():
+    if s.name == "_" or not s.name.all().size():
         leaves = k.block_(s.body, &body)
 
         return Done(asAct(&DoBlock(s.name, null, body), at), leaves)
@@ -655,7 +655,7 @@ fn valued(
 ) throws -> *mut Value:
     at = e.word
 
-    if e.name.is("_"):
+    if e.name == "_":
         throw at.error(
             [
                 "a block that gives a value is left by a break: it is of no ",
@@ -1507,7 +1507,7 @@ fn hoistVal(k: *mut Checker, v: *mut Value, ahead: *mut Vec<Act>) -> *mut Value:
 fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
     e = &s.value
 
-    if s.op.is("=") if name = s.to.is.name:
+    if s.op == "=" if name = s.to.is.name:
         if k.isNew(name.name):
             v = k.value(e).some()
 
@@ -1518,12 +1518,12 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
             return done(k.new_(s.to.at, v.t, v))
 
-        if name.name.is("_"):
+        if name.name == "_":
             v = k.concrete(k.value(e).some())
 
             return done(k.new_(s.to.at, v.t, v))
 
-    if s.op.is("="):
+    if s.op == "=":
         return k.assign(&s.to, e, null, at)
 
     if idx = s.to.unwrapped().is.index:
@@ -1574,7 +1574,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
                 got.numeric(at)
 
                 op     = Str(s.op.all().part(0, s.op.all().size() - 1))
-                shifts = op.is("<<") or op.is(">>")
+                shifts = op == "<<" or op == ">>"
                 want   = ?*Type()
 
                 if not shifts:
@@ -1591,7 +1591,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
                     wrong_ = block if shifts:
                         break n.below or n.size >= got.t.count
                     else:
-                        break n.isZero() and (op.is("/") or op.is("%"))
+                        break n.isZero() and (op == "/" or op == "%")
 
                     if wrong_:
                         throw at.error(
@@ -1640,7 +1640,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
         want = ?*Type()
 
-        if not s.op.is("<<=") and not s.op.is(">>="):
+        if s.op != "<<=" and s.op != ">>=":
             want = place.t
 
         return done(k.change(place, s.op, k.value(e, want), at))
@@ -1649,7 +1649,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
     t     = place.t
     want  = ?*Type()
 
-    if not s.op.is("<<=") and not s.op.is(">>="):
+    if s.op != "<<=" and s.op != ">>=":
         want = t
 
     return done(k.change(place, s.op, k.value(e, want), at))
@@ -1670,7 +1670,7 @@ fn change(
 
     t      = place.t
     op     = Str(op_.all().part(0, op_.all().size() - 1))
-    shifts = op.is("<<") or op.is(">>")
+    shifts = op == "<<" or op == ">>"
     v      = of.numeric(at)
 
     v = block if shifts break k.concrete(v) else break k.given(v, t, v.at)
@@ -1679,7 +1679,7 @@ fn change(
         wrong_ = block if shifts:
             break n.below or n.size >= t.count
         else:
-            break n.isZero() and (op.is("/") or op.is("%"))
+            break n.isZero() and (op == "/" or op == "%")
 
         if wrong_:
             throw at.error("% % of a %", [op_, said(n), said(t)])
@@ -1690,7 +1690,7 @@ fn change(
 // Whether what is given a value is a new local.
 fn isNew(k: *Checker, name: Str) -> bool:
     return (
-        not name.is("_")
+        name != "_"
         and not name.all().begins("c.")
         and not k.find(name)
         and not k.p.globals.has(name)
@@ -1732,7 +1732,7 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
     if e.is.index != null:
         throw at.error("this says nothing by itself")
 
-    if call = e.is.call if call.name.is("assert"):
+    if call = e.is.call if call.name == "assert":
         k.asserted(call, e.at)
 
         empty = Vec<Act>()
@@ -1921,12 +1921,12 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
         made.then = k.apart(names, of.at, got)
 
     if x = of.is.assign_:
-        if not x.op.is("="):
+        if x.op != "=":
             made.then = k.change(k.target(&x.to), x.op, got, of.at)
 
             return
 
-        if name = x.to.is.name if name.name.is("_") or k.isNew(name.name):
+        if name = x.to.is.name if name.name == "_" or k.isNew(name.name):
             made.then = k.new_(x.to.at, got.t, got)
 
             return
@@ -1939,7 +1939,7 @@ fn nameIn(s: *Step) -> Str:
     if names = s.is.names_:
         return names.names[0].text
 
-    if assign = s.is.assign_ if assign.op.is("=") if name = assign.to.is.name:
+    if assign = s.is.assign_ if assign.op == "=" if name = assign.to.is.name:
         return name.name
 
     return "value"

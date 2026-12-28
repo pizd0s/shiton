@@ -300,7 +300,7 @@ fn express(o: *mut Pieces, e: *Binary):
 fn express(o: *mut Pieces, e: *Unary):
     o.add(e.op)
 
-    if e.op.is("not"):
+    if e.op == "not":
         o.add(" ")
         o.operand(&e.of)
     else:
@@ -608,7 +608,7 @@ fn whole(o: *mut Pieces, e: *Expr):
 
     long = e.is.binary != null
 
-    if unary = e.is.unary if unary.op.is("not"):
+    if unary = e.is.unary if unary.op == "not":
         long = unary.of.is.binary != null
 
     if long:
@@ -629,7 +629,7 @@ fn wholeHeader(o: *mut Pieces, e: *Expr):
 
     long = e.is.binary != null or isChain(e)
 
-    if unary = e.is.unary if unary.op.is("not"):
+    if unary = e.is.unary if unary.op == "not":
         long = unary.of.is.binary != null or isChain(&unary.of)
 
     if long:
@@ -765,7 +765,7 @@ fn isFlatLeaf(s: *Step) -> bool:
         if v.is.lambda != null or ending(&v) != null or v.is.whole != null:
             return false
 
-        if un = v.is.unary if un.op.is("&"):
+        if un = v.is.unary if un.op == "&":
             if un.of.is.whole != null:
                 return false
 
@@ -997,7 +997,7 @@ fn before(o: *mut Pieces, e: *Expr):
         o.before(&binary.right)
     else if unary = e.is.unary:
         o.add(unary.op)
-        o.add(block if unary.op.is("not") break " " else break "")
+        o.add(block if unary.op == "not" break " " else break "")
         o.before(&unary.of)
     else if g = e.is.giving:
         o.givingHead(&g)
@@ -1257,7 +1257,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
 
     args = ?*Args()
 
-    if un = e.is.unary if un.op.is("&"):
+    if un = e.is.unary if un.op == "&":
         if value = un.of.is.whole:
             o.add("&")
             o.add(typed(&value.of))
@@ -1703,14 +1703,14 @@ fn leaveScope(y: *mut Styler):
 
 
 fn hasName(y: *Styler, name: Str) -> bool:
-    for n in y.bound if n.same(name):
+    for n in y.bound if n == name:
         return true
 
     return false
 
 
 fn bindName(y: *mut Styler, name: Str):
-    if not name.is("_") and not y.hasName(name):
+    if name != "_" and not y.hasName(name):
         y.bound.pushBack(name)
 
 
@@ -1721,7 +1721,7 @@ fn bindStep(y: *mut Styler, s: *Step):
         for tok in n.names:
             y.bindName(tok.text)
     else if a = s.is.assign_:
-        if a.op.is("=") if nm = a.to.is.name:
+        if a.op == "=" if nm = a.to.is.name:
             y.bindName(nm.name)
     else if other = s.is.otherwise_:
         y.bindStep(&other.of)
@@ -1737,7 +1737,7 @@ fn stepKind(
 ) -> u32:
     if all.useFlat(depth):
         if a = s.is.assign_:
-            if a.op.is("=") if nm = a.to.is.name if not y.hasName(nm.name):
+            if a.op == "=" if nm = a.to.is.name if not y.hasName(nm.name):
                 return STEP_BIND
 
             return STEP_ASSIGN
@@ -1774,7 +1774,7 @@ fn stepKind(
         return STEP_BIND
 
     if a = s.is.assign_:
-        if a.op.is("=") if nm = a.to.is.name if not y.hasName(nm.name):
+        if a.op == "=" if nm = a.to.is.name if not y.hasName(nm.name):
             return STEP_BIND
 
         return STEP_ASSIGN
@@ -1905,7 +1905,7 @@ fn lastLine(e: *Expr, line: u32) -> u32:
     if value = e.is.whole:
         return lastLine(value.parts)
 
-    if un = e.is.unary if un.op.is("&"):
+    if un = e.is.unary if un.op == "&":
         if value = un.of.is.whole:
             return lastLine(value.parts)
 
@@ -2782,7 +2782,7 @@ fn styled(path: Str, of: []u8) throws -> Str:
     second = Styler(path, out.all())
     again  = second.file()
 
-    if not again.all().same(out.all()) or not sameWords(path, of, out.all()):
+    if again.all() != out.all() or not sameWords(path, of, out.all()):
         fatal(
             "sk: a style that is not one, or of another program: a bug of ours"
         )
@@ -2798,7 +2798,7 @@ fn sameWords(path: Str, a: []u8, b: []u8) throws -> bool:
     if one.size() != other.size():
         return false
 
-    for i in range(one.size()) if not one[i].same(other[i]):
+    for i in range(one.size()) if one[i] != other[i]:
         return false
 
     return true
@@ -2830,7 +2830,7 @@ fn inStyle(path: Str, was: []u8) throws:
     number = u32(0)
     at     = usize(0)
 
-    if want.same(was):
+    if want == was:
         return
 
     for line in was.split('\n') step at += line.size() + 1:
@@ -2838,7 +2838,7 @@ fn inStyle(path: Str, was: []u8) throws:
 
         there_ = at < want.size()
 
-        if not there_ or not line.same(want.rest(at).upTo('\n')):
+        if not there_ or line != want.rest(at).upTo('\n'):
             throw notInStyle(path, number, want.rest(min(at, want.size())))
 
     if at < want.size():
@@ -2870,5 +2870,5 @@ fn style(path: Str) throws:
     was = readFile(path)
     now = styled(path, was.all())
 
-    if not now.all().same(was.all()):
+    if now.all() != was.all():
         writeFile(path, now.all())

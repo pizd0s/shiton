@@ -974,13 +974,13 @@ fn subsetConstruct(n: *Nfa, entries: []EntryInfo, isScanner: bool) -> Dfa:
 
         dfa.entries.pushBack(EntryInfo(ent.name, sid))
 
-        if ent.name.is("main"):
+        if ent.name == "main":
             dfa.startState = sid
 
     if (
         dfa.entries.size()
         and dfa.startState == 1
-        and not dfa.entries[0].name.is("main")
+        and dfa.entries[0].name != "main"
     ):
         dfa.startState = dfa.entries[0].state
 
@@ -1851,7 +1851,7 @@ fn compileSpec(spec: *MachineSpec) throws -> Dfa:
     // Detect if main is a scanner |* ... *|.
     mainExpr = ?*Expr()
 
-    for ent in spec.entries if ent.name.is("main"):
+    for ent in spec.entries if ent.name == "main":
         mainExpr = ent.expr
 
     if m = mainExpr if m.kind == EXPR_SCANNER:

@@ -161,16 +161,16 @@ fn testJsonPrimitives():
     )
 
     need(
-        mustJson("-3.14159e+10").asNum().orElse("").is("-3.14159e+10"),
+        mustJson("-3.14159e+10").asNum().orElse("") == "-3.14159e+10",
         "json float text"
     )
 
-    need(mustJson("0.0E-0").asNum().orElse("").is("0.0E-0"), "json exp")
+    need(mustJson("0.0E-0").asNum().orElse("") == "0.0E-0", "json exp")
 
 
 fn testJsonStrings():
-    need(mustJson("\"\"").asStr().orElse("x").is(""), "json empty str")
-    need(mustJson("\"hello\"").asStr().orElse("").is("hello"), "json plain str")
+    need(mustJson("\"\"").asStr().orElse("x") == "", "json empty str")
+    need(mustJson("\"hello\"").asStr().orElse("") == "hello", "json plain str")
 
     esc = mustJson("\"a\\\"b\\\\c\\/d\\be\\ff\\ng\\rh\\ti\"").asStr().orElse("")
 
@@ -262,13 +262,13 @@ fn testJsonContainersAndRoundtrip():
 
     kval = elem3.get("k") else fatal("missing k")
 
-    need(kval.asStr().orElse("").is("v\n"), "json nested val")
+    need(kval.asStr().orElse("") == "v\n", "json nested val")
 
     // Roundtrip format -> parse.
     printed = formatJson(doc)
     again   = mustJson(printed)
 
-    need(formatJson(again).is(printed), "json roundtrip")
+    need(formatJson(again) == printed, "json roundtrip")
 
     // Deep nesting (200 levels, well within 512 limit).
     deep = Buffer()
@@ -298,7 +298,7 @@ fn testJsonSax():
         fatal("json sax ok")
 
     need(
-        sink.log.all().is("{;key:x;[;num:1;bool:false;null;str:hi;];}"),
+        sink.log.all() == "{;key:x;[;num:1;bool:false;null;str:hi;];}",
         "json sax trace"
     )
 
@@ -477,7 +477,7 @@ fn testTomlCore():
     need(doc.isTable(), "toml root table")
 
     need(
-        doc.get("lit").orElse(doc).asStr().orElse("").is("C:\\Users\\new"),
+        doc.get("lit").orElse(doc).asStr().orElse("") == "C:\\Users\\new",
         "toml lit"
     )
 
@@ -497,22 +497,22 @@ fn testTomlCore():
 
     when sk.python:
         need(
-            doc.get("flt").orElse(doc).asFloatText().orElse("").is("314.15"),
+            doc.get("flt").orElse(doc).asFloatText().orElse("") == "314.15",
             "toml flt py"
         )
     else:
         need(
-            doc.get("flt").orElse(doc).asFloatText().orElse("").is("3.1415e+2"),
+            doc.get("flt").orElse(doc).asFloatText().orElse("") == "3.1415e+2",
             "toml flt"
         )
 
     need(
-        doc.get("infv").orElse(doc).asFloatText().orElse("").is("-inf"),
+        doc.get("infv").orElse(doc).asFloatText().orElse("") == "-inf",
         "toml inf"
     )
 
     need(
-        doc.get("nanv").orElse(doc).asFloatText().orElse("").is("nan"),
+        doc.get("nanv").orElse(doc).asFloatText().orElse("") == "nan",
         "toml nan"
     )
 
@@ -520,30 +520,24 @@ fn testTomlCore():
 
     when sk.python:
         need(
-            doc.get("dt")
-                .orElse(doc)
-                .asDatetime()
-                .orElse("")
-                .is("1979-05-27T07:32:00+00:00"),
+            doc.get("dt").orElse(doc).asDatetime().orElse("")
+            == "1979-05-27T07:32:00+00:00",
             "toml dt py"
         )
     else:
         need(
-            doc.get("dt")
-                .orElse(doc)
-                .asDatetime()
-                .orElse("")
-                .is("1979-05-27 07:32:00Z"),
+            doc.get("dt").orElse(doc).asDatetime().orElse("")
+            == "1979-05-27 07:32:00Z",
             "toml dt"
         )
 
     need(
-        doc.get("d").orElse(doc).asDatetime().orElse("").is("2024-02-29"),
+        doc.get("d").orElse(doc).asDatetime().orElse("") == "2024-02-29",
         "toml leap date"
     )
 
     need(
-        doc.get("t").orElse(doc).asDatetime().orElse("").is("07:32:00.123"),
+        doc.get("t").orElse(doc).asDatetime().orElse("") == "07:32:00.123",
         "toml time"
     )
 
@@ -556,12 +550,12 @@ fn testTomlCore():
 
     // Multiline strings
     need(
-        doc.get("mlb").orElse(doc).asStr().orElse("").is("hello world \"\""),
+        doc.get("mlb").orElse(doc).asStr().orElse("") == "hello world \"\"",
         "toml mlb"
     )
 
     need(
-        doc.get("mll").orElse(doc).asStr().orElse("").is("raw ''line"),
+        doc.get("mll").orElse(doc).asStr().orElse("") == "raw ''line",
         "toml mll"
     )
 
@@ -581,13 +575,8 @@ fn testTomlCore():
     need(items.size() == 2, "toml aot len")
 
     need(
-        items.get(1)
-            .orElse(doc)
-            .get("name")
-            .orElse(doc)
-            .asStr()
-            .orElse("")
-            .is("two"),
+        items.get(1).orElse(doc).get("name").orElse(doc).asStr().orElse("")
+        == "two",
         "toml aot 1"
     )
 
@@ -610,9 +599,8 @@ fn testTomlSax():
 
     when not sk.python:
         need(
-            sink.log.all().is(
-                "[t];k:a.b;[;integer:1;{;k:c;bool:true;};];[[arr]];k:x;string:hi"
-            ),
+            sink.log.all()
+            == "[t];k:a.b;[;integer:1;{;k:c;bool:true;};];[[arr]];k:x;string:hi",
             "toml sax trace"
         )
 

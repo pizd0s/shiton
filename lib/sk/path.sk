@@ -84,7 +84,7 @@ fn pathBase(path: Str) -> Str:
 fn pathExt(path: Str) -> Str:
     base = pathBase(path).all()
 
-    if base.is(".") or base.is("..") or base.is("/"):
+    if base == "." or base == ".." or base == "/":
         return ""
 
     dot = base.size()
@@ -116,9 +116,9 @@ fn pathClean(path: Str) -> Str:
     abs   = s[0] == '/'
     parts = Vec<[]u8>()
 
-    for seg in s.split('/') if seg.size() and not seg.is("."):
-        if seg.is(".."):
-            if parts.size() and not parts[parts.size() - 1].is(".."):
+    for seg in s.split('/') if seg.size() and seg != ".":
+        if seg == "..":
+            if parts.size() and parts[parts.size() - 1] != "..":
                 _ = parts.pop()
             else if not abs:
                 parts.pushBack(seg)

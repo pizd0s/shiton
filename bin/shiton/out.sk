@@ -130,7 +130,7 @@ fn given(of: *Instance, i: usize) -> ?*mut Var:
     if not names.size() or of.fn_.isSynthMaker():
         return of.vars[i]
 
-    if at = names[i] for x in of.vars if x.name.same(at.text):
+    if at = names[i] for x in of.vars if x.name == at.text:
         return x
 
     return null

@@ -62,10 +62,6 @@ fn rest(s: []mut T, off: usize) -> []mut T
 fn same(a: []u8, b: []u8) -> bool
 
 
-@intrinsic("span.is")
-fn is(s: []u8, text: Str) -> bool
-
-
 @intrinsic("span.each")
 fn each(s: []T) -> Iter<T>
 
@@ -75,7 +71,7 @@ fn begins(s: []u8, with: Str) -> bool
 
 
 fn begins(s: []u8, with: []u8) -> bool:
-    return s.size() >= with.size() and s.part(0, with.size()).same(with)
+    return s.size() >= with.size() and s.part(0, with.size()) == with
 
 
 @intrinsic("span.ends")

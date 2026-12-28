@@ -101,11 +101,11 @@ fn options(o: *mut Options, args: []Str) throws:
     while i < args.size():
         arg = args[i].all()
 
-        if arg.is("--flag") and i + 1 < args.size():
+        if arg == "--flag" and i + 1 < args.size():
             i += 1
 
             o.flags.pushBack(args[i])
-        else if arg.is("--c") and i + 1 < args.size():
+        else if arg == "--c" and i + 1 < args.size():
             i += 1
 
             of = readFile(args[i]) else e:
@@ -116,10 +116,10 @@ fn options(o: *mut Options, args: []Str) throws:
             o.names.add(Str(of.all()))
 
             o.given = true
-        else if arg.is("--name") and i + 1 < args.size():
+        else if arg == "--name" and i + 1 < args.size():
             i      += 1
             o.name  = args[i]
-        else if arg.is("-o") and i + 1 < args.size():
+        else if arg == "-o" and i + 1 < args.size():
             i    += 1
             o.to  = args[i]
         else:
@@ -159,7 +159,7 @@ fn raiseAll(o: *Options) throws:
         raise("wasi")
 
     for flag in o.flags:
-        for name in own if flag.is(name):
+        for name in own if flag == name:
             throw flag.wrongFlag("the compiler itself says it")
 
         if not flag.isFlag():
@@ -312,7 +312,7 @@ fn main(args: []Str) -> i32:
     if args.size() > 1:
         cmd = args[1].all()
 
-        if cmd.is("fmt") and args.size() > 2 when sk.style:
+        if cmd == "fmt" and args.size() > 2 when sk.style:
             for path in args.rest(2):
                 style(path) else e:
                     saidOf(path, e)
@@ -321,13 +321,13 @@ fn main(args: []Str) -> i32:
 
             return status
 
-        if cmd.is("ar") and args.size() > 2:
+        if cmd == "ar" and args.size() > 2:
             buildArchive(args.rest(2)) else:
                 return 1
 
             return 0
 
-        if cmd.is("bind") and args.size() > 2 when sk.bind:
+        if cmd == "bind" and args.size() > 2 when sk.bind:
             runBind(args.rest(2)) else e:
                 said("", e.what())
 
@@ -335,13 +335,13 @@ fn main(args: []Str) -> i32:
 
             return 0
 
-        if cmd.is("check") and args.size() > 2:
+        if cmd == "check" and args.size() > 2:
             program(args.rest(2), false) else:
                 return 1
 
             return 0
 
-        if cmd.is("cc") and args.size() > 2:
+        if cmd == "cc" and args.size() > 2:
             program(args.rest(2), true) else:
                 return 1
 

@@ -93,7 +93,7 @@ fn bindFindBytes(hay: []u8, needle: []u8, from: usize) -> ?usize:
 
     last = hay.size() - needle.size()
 
-    for i in range(from, last + 1) if same(hay.part(i, needle.size()), needle):
+    for i in range(from, last + 1) if hay.part(i, needle.size()) == needle:
         return i
 
     return null
@@ -106,7 +106,7 @@ fn bindRfindBytes(hay: []u8, needle: []u8) -> ?usize:
     i = hay.size() - needle.size()
 
     loop step i -= 1:
-        if same(hay.part(i, needle.size()), needle):
+        if hay.part(i, needle.size()) == needle:
             return i
 
         if i == 0:
@@ -239,9 +239,9 @@ fn bindParsePax(payload: []u8, paxPath: *mut ?Str, paxSize: *mut ?u64):
                 k = body.part(0, eq)
                 v = body.rest(eq + 1)
 
-                if k.is("path"):
+                if k == "path":
                     *paxPath = Str(v)
-                else if k.is("size") if sz = parseU64Base(v, 10):
+                else if k == "size" if sz = parseU64Base(v, 10):
                     *paxSize = sz
 
         i = end
@@ -255,8 +255,8 @@ fn bindCleanTarPath(raw: Str) throws -> Str:
 
     out = Buffer()
 
-    for seg in s.split('/') if seg.size() and not seg.is("."):
-        if seg.is(".."):
+    for seg in s.split('/') if seg.size() and seg != ".":
+        if seg == "..":
             throw filled("shiton bind: unsafe path in tar: %", [raw])
 
         if out.size():
@@ -466,52 +466,52 @@ fn bindFnType(
 
 
 fn bindNumberType(name: Str) -> ?BindType:
-    if name.is("_Bool") or name.is("bool"):
+    if name == "_Bool" or name == "bool":
         return bindPrim("bool")
 
-    if name.is("char"):
+    if name == "char":
         return bindPrim("char")
 
-    if name.is("signed char"):
+    if name == "signed char":
         return bindPrim("i8")
 
-    if name.is("unsigned char"):
+    if name == "unsigned char":
         return bindPrim("u8")
 
-    if name.is("short"):
+    if name == "short":
         return bindPrim("i16")
 
-    if name.is("unsigned short"):
+    if name == "unsigned short":
         return bindPrim("u16")
 
-    if name.is("int") or name.is("long") or name.is("__ptrdiff_t"):
+    if name == "int" or name == "long" or name == "__ptrdiff_t":
         return bindPrim("i32")
 
-    if name.is("__signed_size_t"):
+    if name == "__signed_size_t":
         return bindPrim("i32")
 
-    if name.is("unsigned int") or name.is("unsigned long"):
+    if name == "unsigned int" or name == "unsigned long":
         return bindPrim("u32")
 
-    if name.is("__size_t"):
+    if name == "__size_t":
         return bindPrim("u32")
 
-    if name.is("long long"):
+    if name == "long long":
         return bindPrim("i64")
 
-    if name.is("unsigned long long"):
+    if name == "unsigned long long":
         return bindPrim("u64")
 
-    if name.is("float"):
+    if name == "float":
         return bindPrim("f32")
 
-    if name.is("double") or name.is("long double"):
+    if name == "double" or name == "long double":
         return bindPrim("f64")
 
-    if name.is("void"):
+    if name == "void":
         return bindPrim("void")
 
-    if name.is("__builtin_va_list"):
+    if name == "__builtin_va_list":
         return bindPtr(false, bindPrim("u8"))
 
     return null
@@ -667,7 +667,7 @@ fn bindMakeSpelled(
                 k += 1
 
             s.words.pushBack(Str(toks.part(start, k - start)))
-        else if k + 3 <= toks.size() and toks.part(k, 3).is("..."):
+        else if k + 3 <= toks.size() and toks.part(k, 3) == "...":
             s.words.pushBack("...")
 
             k += 3
@@ -680,7 +680,7 @@ fn bindMakeSpelled(
 
 
 fn sees(s: *BindSpelled, w: Str) -> bool:
-    return s.at < s.words.size() and s.words[s.at].is(w)
+    return s.at < s.words.size() and s.words[s.at] == w
 
 
 fn takes(s: *mut BindSpelled, w: Str) -> bool:
@@ -719,7 +719,7 @@ fn parseType(s: *mut BindSpelled) throws -> BindQualType:
 
     base = block:
         if s.sees("struct") or s.sees("union") or s.sees("enum"):
-            isEnum = s.words[s.at].is("enum")
+            isEnum = s.words[s.at] == "enum"
 
             s.at += 1
 
@@ -794,7 +794,7 @@ fn declared(
 
     while s.takes("*"):
         elem = block:
-            if p = base.prim if p.is("void"):
+            if p = base.prim if p == "void":
                 break bindPrim("u8")
 
             break base
@@ -808,9 +808,9 @@ fn declared(
         s.sees("(")
         and s.at + 1 < s.words.size()
         and (
-            s.words[s.at + 1].is("*")
-            or s.words[s.at + 1].is("(")
-            or s.words[s.at + 1].is("[")
+            s.words[s.at + 1] == "*"
+            or s.words[s.at + 1] == "("
+            or s.words[s.at + 1] == "["
         )
     ):
         inner = s.at + 1
@@ -881,7 +881,7 @@ fn parseFn(s: *mut BindSpelled, result: BindType) throws -> BindType:
 
         _ = s.takes(",")
 
-    if params.size() == 1 if p = params[0].prim if p.is("void"):
+    if params.size() == 1 if p = params[0].prim if p == "void":
         params.clear()
 
     return bindFnType(params, result, variadic)
@@ -1060,7 +1060,7 @@ fn bindComplete(node: JsonValue, out: *mut Vec<JsonValue>):
         bindComplete(item, out)
 
     if (
-        bindJStr(node, "kind").orElse("").is("RecordDecl")
+        bindJStr(node, "kind").orElse("") == "RecordDecl"
         and bindJBool(node, "completeDefinition")
     ):
         out.pushBack(node)
@@ -1086,7 +1086,7 @@ fn bindPlaces(node: JsonValue, file: *mut Str):
         if obj["offset"] != null if f = obj["file"] if s = f.str:
             *file = s
 
-        for k, item in obj if not k.is("includedFrom"):
+        for k, item in obj if k != "includedFrom":
             bindPlaces(item, file)
 
 
@@ -1101,7 +1101,7 @@ fn bindCounted(node: JsonValue) -> ?BindInt:
 
         cur = inner[0]
 
-        if bindJStr(cur, "kind").orElse("").is("ConstantExpr"):
+        if bindJStr(cur, "kind").orElse("") == "ConstantExpr":
             if v = cur["value"]:
                 return bindParseInt(bindJText(v).all())
 
@@ -1236,7 +1236,7 @@ fn bindLaid(h: *mut BindHeaders, nodes: []JsonValue) throws:
         if rname = bindJStr(records[i], "name") if rname.size():
             lw = bindLastWord(saidL[i].name.all())
 
-            if not same(rname.all(), lw):
+            if rname.all() != lw:
                 bad = true
 
     if bad:
@@ -1300,13 +1300,13 @@ fn bindFields(
     for item in bindJInner(node) block nextItem:
         kind = bindJStr(item, "kind").orElse("")
 
-        if kind.is("RecordDecl"):
+        if kind == "RecordDecl":
             last = item
 
             if iname = bindJStr(item, "name") if iname.size():
                 h.bindRecord(item, iname, own)
 
-        if not kind.is("FieldDecl"):
+        if kind != "FieldDecl":
             break nextItem
 
         tyObj = item["type"] else:
@@ -1379,7 +1379,7 @@ fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
     for item in inner:
         k = bindJStr(item, "kind").orElse("")
 
-        if k.is("ParmVarDecl"):
+        if k == "ParmVarDecl":
             pname = bindJStr(item, "name").orElse("")
             pty   = ""
 
@@ -1388,14 +1388,14 @@ fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
 
             params.pushBack(BindParam(pname, h.bindTyped(pty)))
         else if (
-            k.is("C11NoReturnAttr")
-            or k.is("NoReturnAttr")
-            or k.is("CXX11NoReturnAttr")
+            k == "C11NoReturnAttr"
+            or k == "NoReturnAttr"
+            or k == "CXX11NoReturnAttr"
         ):
             hasNoReturn = true
-        else if k.is("CompoundStmt"):
+        else if k == "CompoundStmt":
             hasInline = true
-        else if k.is("ReturnsTwiceAttr"):
+        else if k == "ReturnsTwiceAttr":
             hasTwice = true
 
     fnObj = block:
@@ -1424,7 +1424,7 @@ fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
 
     mangled = bindJStr(node, "mangledName").orElse(name)
 
-    if not mangled.is(name):
+    if mangled != name:
         fnObj.symbol = mangled
 
 
@@ -1432,7 +1432,7 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
     kind = bindJStr(node, "kind").orElse("")
     name = bindJStr(node, "name").orElse("")
 
-    if kind.is("RecordDecl"):
+    if kind == "RecordDecl":
         if name.size():
             h.bindRecord(node, name, own)
         else:
@@ -1440,11 +1440,11 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
 
         return
 
-    if kind.is("EnumDecl"):
+    if kind == "EnumDecl":
         vals = Vec<BindInt>()
 
         for item in bindJInner(node):
-            if bindJStr(item, "kind").orElse("").is("EnumConstantDecl"):
+            if bindJStr(item, "kind").orElse("") == "EnumConstantDecl":
                 if own:
                     h.members.pushBack(bindJStr(item, "name").orElse(""))
 
@@ -1462,7 +1462,7 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
 
         return
 
-    if kind.is("TypedefDecl"):
+    if kind == "TypedefDecl":
         if oid = bindOwning(node):
             if rec = h.records[oid]:
                 _     = h.records.remove(oid)
@@ -1496,13 +1496,13 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
 
         sameStruct = block:
             if sn = qt.ty.struct_:
-                break sn.is(name)
+                break sn == name
 
             break false
 
         if own and not sameStruct:
             h.owned[name] = true
-    else if kind.is("VarDecl") and own:
+    else if kind == "VarDecl" and own:
         qtype = ""
 
         if tyObj = node["type"]:
@@ -1515,7 +1515,7 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
             return
 
         h.vars[name] = ty
-    else if kind.is("FunctionDecl") and own:
+    else if kind == "FunctionDecl" and own:
         h.bindFunction(node, name) else e if msg = e.msg:
             h.absent[name] = msg
 
@@ -1595,11 +1595,11 @@ fn bindHasMoves(text: []u8) -> bool:
             w = text.part(start, i - start)
 
             if (
-                w.is("__LINE__")
-                or w.is("__FILE__")
-                or w.is("__DATE__")
-                or w.is("__TIME__")
-                or w.is("__COUNTER__")
+                w == "__LINE__"
+                or w == "__FILE__"
+                or w == "__DATE__"
+                or w == "__TIME__"
+                or w == "__COUNTER__"
             ):
                 return true
         else:
@@ -1855,7 +1855,7 @@ fn bindConstant(
     block unwrap loop:
         k = bindJStr(cur, "kind").orElse("")
 
-        if k.is("ParenExpr") or k.is("ImplicitCastExpr"):
+        if k == "ParenExpr" or k == "ImplicitCastExpr":
             inner = bindJInner(cur)
 
             if inner.size():
@@ -1867,7 +1867,7 @@ fn bindConstant(
 
     ck = bindJStr(cur, "kind").orElse("")
 
-    if ck.is("StringLiteral"):
+    if ck == "StringLiteral":
         sv = bindJStr(cur, "value").orElse("")
 
         if sv.size() >= 2 and sv.all()[0] == '"':
@@ -1880,18 +1880,18 @@ fn bindConstant(
 
             return
 
-    if pn = t.prim if pn.is("f32") or pn.is("f64"):
+    if pn = t.prim if pn == "f32" or pn == "f64":
         neg = false
 
         block fwrap loop:
             k = bindJStr(cur, "kind").orElse("")
 
             if (
-                k.is("ParenExpr")
-                or k.is("UnaryOperator")
-                or k.is("ImplicitCastExpr")
+                k == "ParenExpr"
+                or k == "UnaryOperator"
+                or k == "ImplicitCastExpr"
             ):
-                if bindJStr(cur, "opcode").orElse("").is("-"):
+                if bindJStr(cur, "opcode").orElse("") == "-":
                     neg = not neg
 
                 inner = bindJInner(cur)
@@ -1903,7 +1903,7 @@ fn bindConstant(
             else:
                 break fwrap
 
-        if bindJStr(cur, "kind").orElse("").is("FloatingLiteral"):
+        if bindJStr(cur, "kind").orElse("") == "FloatingLiteral":
             fv = bindJStr(cur, "value").orElse("0")
 
             h.consts[name] = BindConst(t):
@@ -1929,14 +1929,14 @@ fn bindConstant(
         return
 
     at = (
-        bindJStr(cur, "kind").orElse("").is("UnaryOperator")
-        and bindJStr(cur, "opcode").orElse("").is("*")
+        bindJStr(cur, "kind").orElse("") == "UnaryOperator"
+        and bindJStr(cur, "opcode").orElse("") == "*"
     )
 
     if at block awrap loop:
         k = bindJStr(cur, "kind").orElse("")
 
-        if k.is("ParenExpr") or k.is("UnaryOperator"):
+        if k == "ParenExpr" or k == "UnaryOperator":
             inner = bindJInner(cur)
 
             if inner.size():
@@ -1949,7 +1949,7 @@ fn bindConstant(
     called = cur
     isCall = false
 
-    if bindJStr(cur, "kind").orElse("").is("CallExpr"):
+    if bindJStr(cur, "kind").orElse("") == "CallExpr":
         ci = bindJInner(cur)
 
         if ci.size() == 1:
@@ -1959,9 +1959,9 @@ fn bindConstant(
                 called = ci0[0]
                 isCall = true
 
-    if bindJStr(called, "kind").orElse("").is("DeclRefExpr"):
+    if bindJStr(called, "kind").orElse("") == "DeclRefExpr":
         if ref = called["referencedDecl"]:
-            if bindJStr(ref, "kind").orElse("").is("FunctionDecl"):
+            if bindJStr(ref, "kind").orElse("") == "FunctionDecl":
                 rname = bindJStr(ref, "name").orElse("")
 
                 vkind = block:
@@ -2023,7 +2023,7 @@ fn bindAsk(h: *mut BindHeaders) throws:
     for node in nodes:
         kind = bindJStr(node, "kind").orElse("")
 
-        if kind.is("VarDecl"):
+        if kind == "VarDecl":
             nname = bindJStr(node, "name").orElse("")
 
             if (
@@ -2041,7 +2041,7 @@ fn bindAsk(h: *mut BindHeaders) throws:
 
                     if inner.size():
                         values[usize(idx)] = inner[0]
-        else if kind.is("EnumDecl") for item in bindJInner(node):
+        else if kind == "EnumDecl" for item in bindJInner(node):
             iname = bindJStr(item, "name").orElse("")
 
             if iname.all().begins("sk_".all()) if num = bindCounted(item):
@@ -2087,7 +2087,7 @@ fn bindRead(h: *mut BindHeaders) throws:
         if not bindJBool(node, "isImplicit"):
             h.bindDeclared(node, file.all().begins(h.own.all()))
 
-        if obj = node.obj for k, v in obj if not k.is("loc"):
+        if obj = node.obj for k, v in obj if k != "loc":
             bindPlaces(v, &file)
 
     h.bindDefined()
@@ -2499,9 +2499,9 @@ fn runBind(args: []Str) throws:
     ownIdx  = ?usize()
     tars    = Vec<Str>()
 
-    while i + 1 < args.size() and (args[i].is("--of") or args[i].is("--with")):
+    while i + 1 < args.size() and (args[i] == "--of" or args[i] == "--with"):
         step i += 2:
-            if args[i].is("--of"):
+            if args[i] == "--of":
                 ownIdx = tars.size()
 
             tars.pushBack(args[i + 1])

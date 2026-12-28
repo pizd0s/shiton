@@ -592,7 +592,7 @@ fn shape(m: *mut Module, takes_: []u8, gives: []u8) -> u32:
     for i in range(m.shapes.size()):
         s = m.shapes[i]
 
-        if s.takes.all().same(takes_) and s.gives.all().same(gives):
+        if s.takes.all() == takes_ and s.gives.all() == gives:
             return i
 
     s = &Shape_()
@@ -1528,7 +1528,7 @@ fn ends(c_: *Verifier, b: *Basic) throws:
 
         c_.kinds(b.gives.all(), shape.takes.all(), "a tail call")
 
-        if not shape.gives.all().same(c_.f.shape.gives.all()):
+        if shape.gives.all() != c_.f.shape.gives.all():
             throw c_.error("a tail call of another result", [])
     else if b.end == TAILS_BY:
         if not b.gives.size() or c_.kind(b.gives[0]) != W32:
@@ -1538,7 +1538,7 @@ fn ends(c_: *Verifier, b: *Basic) throws:
 
         c_.kinds(b.gives.all().rest(1), shape.takes.all(), "a tail call")
 
-        if not shape.gives.all().same(c_.f.shape.gives.all()):
+        if shape.gives.all() != c_.f.shape.gives.all():
             throw c_.error("a tail call of another result", [])
 
     for e in b.to:
@@ -1637,7 +1637,7 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
     else if kind == IS_BOOL:
         l.ones(IN_U8)
     else if kind == IS_FLOAT:
-        l.ones(either(t.name.is("f32"), IN_F32, IN_F64))
+        l.ones(either(t.name == "f32", IN_F32, IN_F64))
     else if kind == IS_NULL:
         l.few   = true
         l.split = true
@@ -3236,26 +3236,26 @@ fn worked(
     of      = w.lay(t).of
     signed_ = t.kind == IS_INT and t.isSigned()
 
-    if op_.is("+"):
+    if op_ == "+":
         return w.op(OP_SUM, of, kind, [a, b], 0)
 
-    if op_.is("-"):
+    if op_ == "-":
         return w.op(OP_LESS, of, kind, [a, b], 0)
 
-    if op_.is("*"):
+    if op_ == "*":
         return w.op(OP_TIMES, of, kind, [a, b], 0)
 
-    if op_.is("&"):
+    if op_ == "&":
         return w.pure(OP_AND, kind, [a, b])
 
-    if op_.is("|"):
+    if op_ == "|":
         return w.pure(OP_OR, kind, [a, b])
 
-    if op_.is("^"):
+    if op_ == "^":
         return w.pure(OP_XOR, kind, [a, b])
 
-    if op_.is("/") or op_.is("%"):
-        how = block if op_.is("/"):
+    if op_ == "/" or op_ == "%":
+        how = block if op_ == "/":
             break either(signed_, OP_DIVS, OP_DIV)
         else:
             break either(signed_, OP_REMS, OP_REM)
@@ -3279,7 +3279,7 @@ fn worked(
     else if its == W64 and kind == W32:
         n = w.pure(OP_LOW, W32, [b])
 
-    if op_.is("<<"):
+    if op_ == "<<":
         return w.narrowed(w.pure(OP_SHL, kind, [a, n]), t)
 
     return w.pure(either(signed_, OP_SAR, OP_SHR), kind, [a, n])
@@ -3385,25 +3385,25 @@ fn onCompare(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
             less    = either(signed_, OP_LTS, OP_LT)
             most    = either(signed_, OP_LES, OP_LE)
 
-            if is_.is("<"):
+            if is_ == "<":
                 return w.pure(less, W32, [p, q])
 
-            if is_.is(">"):
+            if is_ == ">":
                 return w.pure(less, W32, [q, p])
 
-            if is_.is("<="):
+            if is_ == "<=":
                 return w.pure(most, W32, [p, q])
 
-            if is_.is(">="):
+            if is_ == ">=":
                 return w.pure(most, W32, [q, p])
 
-            return w.pure(either(is_.is("=="), OP_EQ, OP_NE), W32, [p, q])
+            return w.pure(either(is_ == "==", OP_EQ, OP_NE), W32, [p, q])
 
     // null is of what may be none.
     if a.t.kind == IS_NULL or b.t.kind == IS_NULL:
         there_ = w.isThere(block if a.t.kind == IS_NULL break b else break a)
 
-        if is_.is("!="):
+        if is_ == "!=":
             return there_
 
         return w.pure(OP_EQ, W32, [there_, w.number(0)])
@@ -3420,8 +3420,8 @@ fn onCompare(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     p = w.pointed(p, q)
     q = w.pointed(q, p)
 
-    if is_.is("==") or is_.is("!="):
-        return w.pure(either(is_.is("=="), OP_EQ, OP_NE), W32, [p, q])
+    if is_ == "==" or is_ == "!=":
+        return w.pure(either(is_ == "==", OP_EQ, OP_NE), W32, [p, q])
 
     if a.t.kind != IS_INT:
         p = w.asNumber(p)
@@ -3431,13 +3431,13 @@ fn onCompare(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     less    = either(signed_, OP_LTS, OP_LT)
     most    = either(signed_, OP_LES, OP_LE)
 
-    if is_.is("<"):
+    if is_ == "<":
         return w.pure(less, W32, [p, q])
 
-    if is_.is(">"):
+    if is_ == ">":
         return w.pure(less, W32, [q, p])
 
-    if is_.is("<="):
+    if is_ == "<=":
         return w.pure(most, W32, [p, q])
 
     return w.pure(most, W32, [q, p])
@@ -3479,7 +3479,7 @@ fn ask(w: *mut Low, v: *mut Value, then: *mut Basic, other: *mut Basic) throws:
     if x = v.is.vLogic:
         more = w.now.f.newBlock()
 
-        if x.is("and"):
+        if x == "and":
             w.ask(v.of[0], more, other)
         else:
             w.ask(v.of[0], then, more)
@@ -3502,7 +3502,7 @@ fn onLogic(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     out    = f.newBlock()
     got    = f.param(out, W32)
     a      = w.value(v.of[0])
-    is_    = x.is("and")
+    is_    = x == "and"
     short_ = f.newBlock()
 
     w.now.b.branches(
@@ -5016,7 +5016,7 @@ fn do_(w: *mut Low, s: *DoLocal) throws:
 
 // A name of what is somewhere, or is a value at hand.
 fn keep(w: *mut Low, x: *mut Var, held: u32) throws:
-    if x.name.is("_"):
+    if x.name == "_":
         return
 
     p = w.local(x)
@@ -5291,7 +5291,7 @@ fn canTail(w: *mut Low, v: *Value) throws -> bool:
 
         f = w.function(x)
 
-        return f.shape.gives.all().same(w.now.f.shape.gives.all())
+        return f.shape.gives.all() == w.now.f.shape.gives.all()
 
     if v.is.vThrough:
         if v.of[0].t.isFnOfC():
@@ -5303,7 +5303,7 @@ fn canTail(w: *mut Low, v: *Value) throws -> bool:
         closes_ = w.p.closes(v.of[0].t)
         form    = w.formOf(closes_, v.of[0].t.takes(), v.t, false)
 
-        return form.gives.all().same(w.now.f.shape.gives.all())
+        return form.gives.all() == w.now.f.shape.gives.all()
 
     return false
 
@@ -8072,7 +8072,7 @@ fn few(
     args: []u32,
     line: u32
 ) -> bool:
-    if args.size() == 1 and of.name.is("strlen") if n = k.lengthAt(args[0]):
+    if args.size() == 1 and of.name == "strlen" if n = k.lengthAt(args[0]):
         o.map[v]  = k.f.const_(W32, u64(n))
         k.more   += 1
 
@@ -8081,9 +8081,9 @@ fn few(
     if args.size() != 3:
         return false
 
-    if of.name.is("memcpy"):
+    if of.name == "memcpy":
         _ = k.puts(OP_COPY, IN_REF, NOTHING, args, 0, line)
-    else if of.name.is("memset"):
+    else if of.name == "memset":
         _ = k.puts(OP_FILL, 0, NOTHING, args, 0, line)
     else:
         return false
@@ -8234,10 +8234,10 @@ fn puts(
 
 
 fn isAs(a: *Shape_, b: *Shape_) -> bool:
-    if not a.takes.all().same(b.takes.all()):
+    if a.takes.all() != b.takes.all():
         return false
 
-    return a.gives.all().same(b.gives.all())
+    return a.gives.all() == b.gives.all()
 
 
 // ---- what is to fit ---------------------------------------------------------
@@ -8611,7 +8611,7 @@ fn better(m: *mut Module) throws:
     for d in m.data for x in d.links if x.code:
         m.funcs[x.of].calls += 2
 
-    for f in m.funcs if not f.known for name in KEEP_NONE if f.name.is(name):
+    for f in m.funcs if not f.known for name in KEEP_NONE if f.name == name:
         f.keeps.resize(16)
 
     for i in range(m.funcs.size()) if m.funcs[i].known and not m.funcs[i].state:

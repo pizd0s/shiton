@@ -217,7 +217,7 @@ fn maps():
     for k, _ in ord:
         joined.append(k)
 
-    need(joined.all().is("firstthird"), 289)
+    need(joined.all() == "firstthird", 289)
     ord.clear()
     need(ord.size() == 0 and not ord.has("first".all()), 288)
 
@@ -231,8 +231,8 @@ fn strings():
 
     empty = Str()
 
-    need(empty.size() == 0 and empty.all().size() == 0 and empty.is(""), 291)
-    need(empty.same("") and empty.hash() == hash("".all()), 292)
+    need(empty.size() == 0 and empty.all().size() == 0 and empty == "", 291)
+    need(empty == "" and empty.hash() == hash("".all()), 292)
 
     buf = Buffer()
 
@@ -243,9 +243,9 @@ fn strings():
 
     buf[0] = 'X'
 
-    need(s1.is("hello world") and s2.is("hello world") and s1.size() == 11, 293)
-    need(s1.same(s2) and s1.same("hello world".all()), 294)
-    need(not s1.is("Xello world") and not s1.same(buf.all()), 295)
+    need(s1 == "hello world" and s2 == "hello world" and s1.size() == 11, 293)
+    need(s1 == s2 and s1 == "hello world".all(), 294)
+    need(s1 != "Xello world" and s1 != buf.all(), 295)
 
     opt = ?Str()
 
@@ -256,7 +256,7 @@ fn strings():
     need(opt != null and opt, 297)
 
     if got = opt:
-        need(got.size() == 0 and got.is(""), 298)
+        need(got.size() == 0 and got == "", 298)
     else:
         fatal("empty ?Str was null")
 
@@ -265,7 +265,7 @@ fn strings():
     out.append(s1)
     out.pushBack('!')
     out.append(" ok")
-    need(out.all().is("hello world! ok"), 299)
+    need(out.all() == "hello world! ok", 299)
 
     counts = Map<Str, u32>()
 
@@ -295,7 +295,7 @@ fn strings():
         kept.pushBack(Str(src.all().part(off, 16)))
 
     need(
-        kept[0].is("0123456789abcdef") and kept[3999].is("f0123456789abcde"),
+        kept[0] == "0123456789abcdef" and kept[3999] == "f0123456789abcde",
         308
     )
 
@@ -371,7 +371,7 @@ fn hashMapsGC():
 
     k599 = churn["k599".all()] else fatal("no k599")
 
-    need(k599.name.is("k599"), 321)
+    need(k599.name == "k599", 321)
     churn.clear()
     need(churn.size() == 0 and churn["k599".all()] == null, 322)
 
@@ -608,7 +608,7 @@ fn unions() throws:
     for i in irange(2):
         marks[i].say(&to)
 
-    need(to.all().is("4.") and marks[1].line == 2, 36)
+    need(to.all() == "4." and marks[1].line == 2, 36)
 
     n = node("marked")
 
@@ -973,10 +973,10 @@ fn auditGC():
     s5 = "a\0b"
 
     need(
-        s1.is("KEPT_HEAP")
-        and s2.is("v:KEPT_HEAP")
-        and s3.is("s:KEPT_HEAP")
-        and s4.is("c:errno")
+        s1 == "KEPT_HEAP"
+        and s2 == "v:KEPT_HEAP"
+        and s3 == "s:KEPT_HEAP"
+        and s4 == "c:errno"
         and s5.size() == 3
         and s5[0] == 'a'
         and s5[1] == 0
@@ -1206,7 +1206,7 @@ fn interfacesGC():
 
     n1 = r.read(head.all()) else fatal("iface gc r")
 
-    need(n1 == 3 and head.all().is("gc-"), 77)
+    need(n1 == 3 and head.all() == "gc-", 77)
     churn(4000)
 
     if ur = u.rd:
@@ -1219,7 +1219,7 @@ fn interfacesGC():
     rest = readAll(rs[0]) else fatal("iface gc vec")
 
     need(
-        h.pad == 99 and h.out.all().is("interface-data") and rest.size() == 0,
+        h.pad == 99 and h.out.all() == "interface-data" and rest.size() == 0,
         78
     )
 

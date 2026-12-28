@@ -29,7 +29,6 @@ enum:
     INT_STR_FROM_BYTES
     INT_STR_SIZE
     INT_STR_ALL
-    INT_STR_IS
     INT_STR_SAME
     INT_STR_HASH
     INT_SPAN_NEW
@@ -40,7 +39,6 @@ enum:
     INT_SPAN_ALL
     INT_SPAN_EACH
     INT_SPAN_SAME
-    INT_SPAN_IS
     INT_SPAN_BEGINS
     INT_SPAN_ENDS
     INT_SPAN_HAS
@@ -161,38 +159,38 @@ fn checkCompilerStruct(at: *Token, id: Str, typeCount: usize) throws -> u32:
     targets = u32(0)
     wantN   = usize(0)
 
-    if id.is("str"):
+    if id == "str":
         got     = INT_T_STR
         targets = T_GO | T_PYTHON
-    else if id.is("fam"):
+    else if id == "fam":
         got     = INT_T_FAM
         targets = T_WASM
         wantN   = 2
-    else if id.is("span"):
+    else if id == "span":
         got     = INT_T_SPAN
         targets = T_GO | T_PYTHON
         wantN   = 1
-    else if id.is("mutSpan"):
+    else if id == "mutSpan":
         got     = INT_T_MUT_SPAN
         targets = T_GO | T_PYTHON
         wantN   = 1
-    else if id.is("vec"):
+    else if id == "vec":
         got     = INT_T_VEC
         targets = T_GO | T_PYTHON
         wantN   = 1
-    else if id.is("hashmap"):
+    else if id == "hashmap":
         got     = INT_T_HASHMAP
         targets = T_GO
         wantN   = 2
-    else if id.is("map"):
+    else if id == "map":
         got     = INT_T_MAP
         targets = T_PYTHON
         wantN   = 2
-    else if id.is("set"):
+    else if id == "set":
         got     = INT_T_SET
         targets = T_PYTHON
         wantN   = 1
-    else if id.is("hashset"):
+    else if id == "hashset":
         got     = INT_T_HASHSET
         targets = T_GO | T_PYTHON
         wantN   = 1
@@ -216,247 +214,241 @@ fn intHit(id: u32, targets: u32) -> (u32, u32) return (id, targets)
 
 
 fn lookupCompilerFn(id: Str) -> (u32, u32):
-    if id.is("swap"):
+    if id == "swap":
         return intHit(INT_SWAP, T_ALL)
 
-    if id.is("copy"):
+    if id == "copy":
         return intHit(INT_COPY, T_ALL)
 
-    if id.is("mem.fill"):
+    if id == "mem.fill":
         return intHit(INT_MEM_FILL, T_WASM)
 
-    if id.is("mem.copy"):
+    if id == "mem.copy":
         return intHit(INT_MEM_COPY, T_WASM)
 
-    if id.is("ptr.offset"):
+    if id == "ptr.offset":
         return intHit(INT_PTR_OFFSET, T_WASM)
 
-    if id.is("fam.head"):
+    if id == "fam.head":
         return intHit(INT_FAM_HEAD, T_WASM)
 
-    if id.is("fam.items"):
+    if id == "fam.items":
         return intHit(INT_FAM_ITEMS, T_WASM)
 
-    if id.is("fam.resizeRaw"):
+    if id == "fam.resizeRaw":
         return intHit(INT_FAM_RESIZE_RAW, T_WASM)
 
-    if id.is("str.fromBytes"):
+    if id == "str.fromBytes":
         return intHit(INT_STR_FROM_BYTES, T_GO | T_PYTHON)
 
-    if id.is("str.size"):
+    if id == "str.size":
         return intHit(INT_STR_SIZE, T_GO | T_PYTHON)
 
-    if id.is("str.all"):
+    if id == "str.all":
         return intHit(INT_STR_ALL, T_GO | T_PYTHON)
 
-    if id.is("str.is"):
-        return intHit(INT_STR_IS, T_GO | T_PYTHON)
-
-    if id.is("str.same"):
+    if id == "str.same":
         return intHit(INT_STR_SAME, T_GO | T_PYTHON)
 
-    if id.is("str.hash"):
+    if id == "str.hash":
         return intHit(INT_STR_HASH, T_PYTHON)
 
-    if id.is("span.new"):
+    if id == "span.new":
         return intHit(INT_SPAN_NEW, T_GO | T_PYTHON)
 
-    if id.is("span.size"):
+    if id == "span.size":
         return intHit(INT_SPAN_SIZE, T_GO | T_PYTHON)
 
-    if id.is("span.items"):
+    if id == "span.items":
         return intHit(INT_SPAN_ITEMS, T_GO | T_PYTHON)
 
-    if id.is("span.part"):
+    if id == "span.part":
         return intHit(INT_SPAN_PART, T_GO | T_PYTHON)
 
-    if id.is("span.rest"):
+    if id == "span.rest":
         return intHit(INT_SPAN_REST, T_PYTHON)
 
-    if id.is("span.all"):
+    if id == "span.all":
         return intHit(INT_SPAN_ALL, T_PYTHON)
 
-    if id.is("span.each"):
+    if id == "span.each":
         return intHit(INT_SPAN_EACH, T_PYTHON)
 
-    if id.is("span.same"):
+    if id == "span.same":
         return intHit(INT_SPAN_SAME, T_PYTHON)
 
-    if id.is("span.is"):
-        return intHit(INT_SPAN_IS, T_PYTHON)
-
-    if id.is("span.begins"):
+    if id == "span.begins":
         return intHit(INT_SPAN_BEGINS, T_PYTHON)
 
-    if id.is("span.ends"):
+    if id == "span.ends":
         return intHit(INT_SPAN_ENDS, T_PYTHON)
 
-    if id.is("span.has"):
+    if id == "span.has":
         return intHit(INT_SPAN_HAS, T_PYTHON)
 
-    if id.is("span.hash"):
+    if id == "span.hash":
         return intHit(INT_SPAN_HASH, T_PYTHON)
 
-    if id.is("vec.fromSlice"):
+    if id == "vec.fromSlice":
         return intHit(INT_VEC_FROM_SLICE, T_PYTHON)
 
-    if id.is("vec.fromIter"):
+    if id == "vec.fromIter":
         return intHit(INT_VEC_FROM_ITER, T_PYTHON)
 
-    if id.is("vec.size"):
+    if id == "vec.size":
         return intHit(INT_VEC_SIZE, T_GO | T_PYTHON)
 
-    if id.is("vec.room"):
+    if id == "vec.room":
         return intHit(INT_VEC_ROOM, T_GO)
 
-    if id.is("vec.all"):
+    if id == "vec.all":
         return intHit(INT_VEC_ALL, T_GO | T_PYTHON)
 
-    if id.is("vec.part"):
+    if id == "vec.part":
         return intHit(INT_VEC_PART, T_PYTHON)
 
-    if id.is("vec.at"):
+    if id == "vec.at":
         return intHit(INT_VEC_AT, T_GO | T_PYTHON)
 
-    if id.is("vec.pushBack"):
+    if id == "vec.pushBack":
         return intHit(INT_VEC_PUSH_BACK, T_GO | T_PYTHON)
 
-    if id.is("vec.pop"):
+    if id == "vec.pop":
         return intHit(INT_VEC_POP, T_GO | T_PYTHON)
 
-    if id.is("vec.append"):
+    if id == "vec.append":
         return intHit(INT_VEC_APPEND, T_GO | T_PYTHON)
 
-    if id.is("vec.resize"):
+    if id == "vec.resize":
         return intHit(INT_VEC_RESIZE, T_GO | T_PYTHON)
 
-    if id.is("vec.cut"):
+    if id == "vec.cut":
         return intHit(INT_VEC_CUT, T_GO | T_PYTHON)
 
-    if id.is("vec.clear"):
+    if id == "vec.clear":
         return intHit(INT_VEC_CLEAR, T_GO | T_PYTHON)
 
-    if id.is("vec.added"):
+    if id == "vec.added":
         return intHit(INT_VEC_ADDED, T_GO | T_PYTHON)
 
-    if id.is("vec.next"):
+    if id == "vec.next":
         return intHit(INT_VEC_NEXT, T_GO | T_PYTHON)
 
-    if id.is("vec.commit"):
+    if id == "vec.commit":
         return intHit(INT_VEC_COMMIT, T_GO | T_PYTHON)
 
-    if id.is("vec.each"):
+    if id == "vec.each":
         return intHit(INT_VEC_EACH, T_PYTHON)
 
-    if id.is("vec.only"):
+    if id == "vec.only":
         return intHit(INT_VEC_ONLY, T_PYTHON)
 
-    if id.is("map.size"):
+    if id == "map.size":
         return intHit(INT_MAP_SIZE, T_GO | T_PYTHON)
 
-    if id.is("map.has"):
+    if id == "map.has":
         return intHit(INT_MAP_HAS, T_GO | T_PYTHON)
 
-    if id.is("map.get"):
+    if id == "map.get":
         return intHit(INT_MAP_GET, T_GO | T_PYTHON)
 
-    if id.is("map.find"):
+    if id == "map.find":
         return intHit(INT_MAP_FIND, T_PYTHON)
 
-    if id.is("map.put"):
+    if id == "map.put":
         return intHit(INT_MAP_PUT, T_GO | T_PYTHON)
 
-    if id.is("map.remove"):
+    if id == "map.remove":
         return intHit(INT_MAP_REMOVE, T_GO | T_PYTHON)
 
-    if id.is("map.clear"):
+    if id == "map.clear":
         return intHit(INT_MAP_CLEAR, T_GO | T_PYTHON)
 
-    if id.is("map.each"):
+    if id == "map.each":
         return intHit(INT_MAP_EACH, T_PYTHON)
 
-    if id.is("set.fromSlice"):
+    if id == "set.fromSlice":
         return intHit(INT_SET_FROM_SLICE, T_PYTHON)
 
-    if id.is("set.fromIter"):
+    if id == "set.fromIter":
         return intHit(INT_SET_FROM_ITER, T_PYTHON)
 
-    if id.is("set.size"):
+    if id == "set.size":
         return intHit(INT_SET_SIZE, T_GO | T_PYTHON)
 
-    if id.is("set.has"):
+    if id == "set.has":
         return intHit(INT_SET_HAS, T_GO | T_PYTHON)
 
-    if id.is("set.add"):
+    if id == "set.add":
         return intHit(INT_SET_ADD, T_GO | T_PYTHON)
 
-    if id.is("set.remove"):
+    if id == "set.remove":
         return intHit(INT_SET_REMOVE, T_GO | T_PYTHON)
 
-    if id.is("set.clear"):
+    if id == "set.clear":
         return intHit(INT_SET_CLEAR, T_GO | T_PYTHON)
 
-    if id.is("set.each"):
+    if id == "set.each":
         return intHit(INT_SET_EACH, T_PYTHON)
 
-    if id.is("math.min"):
+    if id == "math.min":
         return intHit(INT_MATH_MIN, T_PYTHON)
 
-    if id.is("math.max"):
+    if id == "math.max":
         return intHit(INT_MATH_MAX, T_PYTHON)
 
-    if id.is("math.hash"):
+    if id == "math.hash":
         return intHit(INT_MATH_HASH, T_PYTHON)
 
-    if id.is("math.wrapAdd"):
+    if id == "math.wrapAdd":
         return intHit(INT_MATH_WRAP_ADD, T_ALL)
 
-    if id.is("math.wrapSub"):
+    if id == "math.wrapSub":
         return intHit(INT_MATH_WRAP_SUB, T_ALL)
 
-    if id.is("math.wrapMul"):
+    if id == "math.wrapMul":
         return intHit(INT_MATH_WRAP_MUL, T_ALL)
 
-    if id.is("eq"):
+    if id == "eq":
         return intHit(INT_EQ, T_ALL)
 
-    if id.is("cmp"):
+    if id == "cmp":
         return intHit(INT_CMP, T_ALL)
 
-    if id.is("iter.range"):
+    if id == "iter.range":
         return intHit(INT_ITER_RANGE, T_PYTHON)
 
-    if id.is("json.parse"):
+    if id == "json.parse":
         return intHit(INT_JSON_PARSE, T_PYTHON)
 
-    if id.is("toml.parse"):
+    if id == "toml.parse":
         return intHit(INT_TOML_PARSE, T_PYTHON)
 
-    if id.is("proc.run"):
+    if id == "proc.run":
         return intHit(INT_PROC_RUN, T_GO | T_PYTHON)
 
-    if id.is("fs.abs"):
+    if id == "fs.abs":
         return intHit(INT_FS_ABS, T_GO | T_PYTHON)
 
-    if id.is("fs.isDir"):
+    if id == "fs.isDir":
         return intHit(INT_FS_IS_DIR, T_GO | T_PYTHON)
 
-    if id.is("fs.mkdirAll"):
+    if id == "fs.mkdirAll":
         return intHit(INT_FS_MKDIR_ALL, T_GO | T_PYTHON)
 
-    if id.is("fs.tempDir"):
+    if id == "fs.tempDir":
         return intHit(INT_FS_TEMP_DIR, T_GO | T_PYTHON)
 
-    if id.is("fs.removeAll"):
+    if id == "fs.removeAll":
         return intHit(INT_FS_REMOVE_ALL, T_GO | T_PYTHON)
 
-    if id.is("fs.exists"):
+    if id == "fs.exists":
         return intHit(INT_FS_EXISTS, T_GO | T_PYTHON)
 
-    if id.is("fs.readDir"):
+    if id == "fs.readDir":
         return intHit(INT_FS_READ_DIR, T_GO | T_PYTHON)
 
-    if id.is("os.getEnv"):
+    if id == "os.getEnv":
         return intHit(INT_OS_GET_ENV, T_GO | T_PYTHON)
 
     return intHit(INT_NONE, 0)
@@ -616,14 +608,6 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and not res.sliceMut()
         )
 
-    if got == INT_STR_IS:
-        return (
-            n == 2
-            and p.isTypeInt(f.params[0], INT_T_STR)
-            and p.isTypeInt(f.params[1], INT_T_STR)
-            and res == b
-        )
-
     if got == INT_STR_SAME:
         return (
             n == 2
@@ -697,7 +681,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and res == b
         )
 
-    if got == INT_SPAN_IS or got == INT_SPAN_BEGINS:
+    if got == INT_SPAN_BEGINS:
         return (
             n == 2
             and isImmutBytes(f.params[0])
@@ -1105,55 +1089,55 @@ fn checkCompilerFn(p: *mut Program, f: *Fn, id: Str) throws -> u32:
 
 
 fn lookupHookFn(id: Str) -> u32:
-    if id.is("error.ok"):
+    if id == "error.ok":
         return INT_HOOK_ERROR_OK
 
-    if id.is("error.why"):
+    if id == "error.why":
         return INT_HOOK_ERROR_WHY
 
-    if id.is("trap.notFits"):
+    if id == "trap.notFits":
         return INT_HOOK_NOT_FITS
 
-    if id.is("trap.byZero"):
+    if id == "trap.byZero":
         return INT_HOOK_BY_ZERO
 
-    if id.is("trap.pastShift"):
+    if id == "trap.pastShift":
         return INT_HOOK_PAST_SHIFT
 
-    if id.is("trap.outside"):
+    if id == "trap.outside":
         return INT_HOOK_OUTSIDE
 
-    if id.is("trap.insidePart"):
+    if id == "trap.insidePart":
         return INT_HOOK_INSIDE_PART
 
-    if id.is("math.mulU64"):
+    if id == "math.mulU64":
         return INT_HOOK_MUL_U64
 
-    if id.is("math.mulI64"):
+    if id == "math.mulI64":
         return INT_HOOK_MUL_I64
 
-    if id.is("gc.new"):
+    if id == "gc.new":
         return INT_HOOK_GC_NEW
 
-    if id.is("gc.more"):
+    if id == "gc.more":
         return INT_HOOK_GC_MORE
 
-    if id.is("gc.room"):
+    if id == "gc.room":
         return INT_HOOK_GC_ROOM
 
-    if id.is("gc.pushed"):
+    if id == "gc.pushed":
         return INT_HOOK_GC_PUSHED
 
-    if id.is("gc.marked"):
+    if id == "gc.marked":
         return INT_HOOK_GC_MARKED
 
-    if id.is("gc.resizedFam"):
+    if id == "gc.resizedFam":
         return INT_HOOK_GC_RESIZED_FAM
 
-    if id.is("rt.started"):
+    if id == "rt.started":
         return INT_HOOK_RT_STARTED
 
-    if id.is("rt.ended"):
+    if id == "rt.ended":
         return INT_HOOK_RT_ENDED
 
     return INT_NONE
@@ -1165,7 +1149,7 @@ fn hookGlobal(p: *Program, id: u32) -> ?*mut Global_ return p.intGlobal[id]
 
 
 fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
-    if id.is("str"):
+    if id == "str":
         if (T_WASM & targetBit()) == 0:
             throw r.at.error("no struct intrinsic \"%\"", id)
 
@@ -1181,14 +1165,14 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
 
         return key
 
-    if id.is("span") or id.is("mutSpan"):
+    if id == "span" or id == "mutSpan":
         if (T_WASM & targetBit()) == 0:
             throw r.at.error("no struct intrinsic \"%\"", id)
 
         if r.isUnion or r.types.size() != 1:
             throw r.at.error("@intrinsic(\"%\") takes 1 type parameter", id)
 
-        key = block if id.is("mutSpan"):
+        key = block if id == "mutSpan":
             break u32(INT_T_MUT_SPAN)
         else:
             break u32(INT_T_SPAN)
@@ -1205,7 +1189,7 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
 
         return key
 
-    if id.is("err"):
+    if id == "err":
         if not r.isUnion or r.types.size() != 0:
             throw r.at.error("@intrinsic(\"err\") is a non-generic union")
 
@@ -1223,7 +1207,7 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
 
         return key
 
-    if not id.is("error"):
+    if id != "error":
         throw r.at.error("no struct intrinsic \"%\"", id)
 
     if r.types.size() != 1:
@@ -1240,7 +1224,7 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
 
 
 fn registerHookGlobal(p: *mut Program, g: *mut Global_, id: Str) throws -> u32:
-    if not id.is("gc.heap"):
+    if id != "gc.heap":
         throw g.at.error("no var intrinsic \"%\"", id)
 
     key = u32(INT_HOOK_GC_HEAP)

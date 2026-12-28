@@ -444,7 +444,7 @@ fn evalCall(
 
     retT = block if calleeInst.fn_.yields:
         break calleeInst.result
-    else if hasSelf or calleeInst.fn_.name.is("construct"):
+    else if hasSelf or calleeInst.fn_.name == "construct":
         break calleeInst.params[0].to()
     else:
         break v.t
@@ -684,7 +684,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
     if callee = is_.vCall:
         res = e.evalCall(g, callee, v.of.all(), v, false)
 
-        if callee.fn_.name.is("construct"):
+        if callee.fn_.name == "construct":
             g.addEdge(res, NODE_HEAP)
 
             return NODE_NONE
@@ -936,7 +936,7 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
                     if ev.loopDepth < g.loopDepth:
                         g.addLoop(vn, ev.loopDepth)
             else if (
-                g.inst.fn_.name.is("construct")
+                g.inst.fn_.name == "construct"
                 and base.kind == BASE_INDIRECT
                 and g.params.size() > 0
                 and base.node == g.params[0]

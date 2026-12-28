@@ -89,7 +89,7 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
     body = of.body else:
         return null
 
-    constructs = f.name.is("construct")
+    constructs = f.name == "construct"
 
     for i in range(x.params.size()) if name = f.names[i]:
         t = x.params[i]
@@ -123,7 +123,7 @@ fn finishOne(w: *mut Waiting) throws:
     if f.inferred:
         x.result = k.finishFrame(w.first, f.at, f.yields)
 
-        if f.name.is("construct") and x.result != nothing():
+        if f.name == "construct" and x.result != nothing():
             throw f.at.error(
                 [
                     "construct makes what is behind its first parameter: fn ",
@@ -183,22 +183,22 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
         s = &body.steps[i]
 
         block next:
-            if of = s.is.assign_ if of.op.is("="):
+            if of = s.is.assign_ if of.op == "=":
                 if field = of.to.is.field:
-                    if to_ = field.of.is.name if to_.name.same(name):
+                    if to_ = field.of.is.name if to_.name == name:
                         if not of.value.mentions(name):
-                            left.only fn(y) return not same(*y, field.name)
+                            left.only fn(y) return *y != field.name
 
                             break next
-                else if star = of.to.is.unary if star.op.is("*"):
-                    if to_ = star.of.is.name if to_.name.same(name):
+                else if star = of.to.is.unary if star.op == "*":
+                    if to_ = star.of.is.name if to_.name == name:
                         if not of.value.mentions(name):
                             left.clear()
 
                             break next
 
             if say = s.is.say_ if call = say.value.is.call:
-                if call.name.is("construct"):
+                if call.name == "construct":
                     target = ?Expr()
                     start  = usize(0)
 
@@ -208,7 +208,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
                         firstArg = &call.args.of[0]
 
                         if u = firstArg.is.unary:
-                            if u.op.is("&"):
+                            if u.op == "&":
                                 target = u.of
                             else:
                                 target = *firstArg
@@ -226,13 +226,12 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 
                         if clean:
                             if field = tgt.is.field:
-                                if to_ = field.of.is.name:
-                                    if to_.name.same(name):
-                                        left.only fn(y):
-                                            return not same(*y, field.name)
+                                if to_ = field.of.is.name if to_.name == name:
+                                    left.only fn(y):
+                                        return *y != field.name
 
-                                        break next
-                            else if to_ = tgt.is.name if to_.name.same(name):
+                                    break next
+                            else if to_ = tgt.is.name if to_.name == name:
                                 left.clear()
 
                                 break next
@@ -262,7 +261,7 @@ fn find(k: *Checker, name: Str) -> ?*mut Var:
     while i:
         i -= 1
 
-        for x in k.scopes[i].of if x.name.same(name):
+        for x in k.scopes[i].of if x.name == name:
             return x
 
     return null
@@ -288,7 +287,7 @@ fn variable(name: Str, t: *Type, at: *Token, depth_: u32) -> *mut Var:
 fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
     name = at.text
 
-    if name.is("_"):
+    if name == "_":
         k.p.sound(given_, at)
 
         unread = variable(name, given_, at, k.depth())
@@ -359,7 +358,7 @@ fn bound(
 
     scope = k.scopes[k.scopes.size() - 1]
 
-    for x in vars if not x.name.is("_"):
+    for x in vars if x.name != "_":
         scope.of.pushBack(x)
 
     leaves = k.block_(body, to_)
@@ -375,7 +374,7 @@ fn labelOf(k: *Checker, name: Str) -> ?*mut Label:
     while i:
         i -= 1
 
-        if k.labels[i].name.same(name):
+        if k.labels[i].name == name:
             return k.labels[i].label
 
     return null
@@ -962,10 +961,10 @@ fn valued(
     if at.kind == STRING:
         return asValue(kText(at.string()), k.p.strOf(at), at)
 
-    if at.text.is("null"):
+    if at.text == "null":
         return asValue(kNull(), basic(IS_NULL), at)
 
-    return constant(num(at.text.is("true")), boolean(), at)
+    return constant(num(at.text == "true"), boolean(), at)
 
 
 fn valued(
@@ -1096,12 +1095,12 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         how, val = what.firstField()
         of       = filled("c.%", val.mustStr().all())
 
-        if how.is("is"):
+        if how == "is":
             return k.ofC(of, at)
 
         v = k.callOfC(of, [], at)
 
-        if how.is("call"):
+        if how == "call":
             return v
 
         return v.as_(v.t.to()).behind(at)
@@ -1117,7 +1116,7 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         )
 
     if t == boolean():
-        bval = value.flag.orElse(value.num.orElse("").is("1"))
+        bval = value.flag.orElse(value.num.orElse("") == "1")
 
         return constant(num(bval), t, at)
 
@@ -1860,7 +1859,7 @@ fn indexed(
 
     k.resolved(got)
 
-    if by = got.callOf() if by.fn_.name.is("indexAt"):
+    if by = got.callOf() if by.fn_.name == "indexAt":
         if got.isYielding() or got.throws_:
             throw at.error(
                 [
@@ -1908,10 +1907,10 @@ fn valued(
     at: *Token,
     want: ?*Type
 ) throws -> *mut Value:
-    if e.op.is("*"):
+    if e.op == "*":
         return k.value(&e.of).some().behind(at)
 
-    if e.op.is("&"):
+    if e.op == "&":
         of = e.of.unwrapped()
 
         if field = of.is.field:
@@ -1949,7 +1948,7 @@ fn valued(
 
         return k.value(&e.of).some().address(at)
 
-    if e.op.is("not"):
+    if e.op == "not":
         v    = k.value(&e.of).truth()
         made = asValue(kNot(), boolean(), at).with(v)
 
@@ -1960,7 +1959,7 @@ fn valued(
 
     v = k.settled(k.value(&e.of).numeric(at))
 
-    if e.op.is("-"):
+    if e.op == "-":
         if not v.isNumber() and not v.t.isSigned():
             throw at.error("a % has no sign", said(v.t))
 
@@ -2069,12 +2068,12 @@ fn valued(
 ) throws -> *mut Value:
     op = e.op
 
-    if op.is("and") or op.is("or"):
+    if op == "and" or op == "or":
         a = k.value(&e.left).truth()
         b = k.value(&e.right).truth()
 
         if x = a.known if y = b.known:
-            right = block if op.is("and"):
+            right = block if op == "and":
                 break not x.isZero() and not y.isZero()
             else:
                 break not x.isZero() or not y.isZero()
@@ -2090,13 +2089,13 @@ fn valued(
         return k.comparison(op, a, b, at)
 
     if a.t == boolean() and b.t == boolean():
-        if op.is("&") or op.is("|") or op.is("^"):
+        if op == "&" or op == "|" or op == "^":
             if x = a.known if y = b.known:
                 return constant(folded(op, x, y, at, null), boolean(), at)
 
             return asValue(kBinary(op), boolean(), at).with(a).with(b)
 
-    if op.is("<<") or op.is(">>"):
+    if op == "<<" or op == ">>":
         return k.shift(op, a.numeric(at), b.numeric(at), at)
 
     two = k.peers(a, b, at)
@@ -2104,7 +2103,7 @@ fn valued(
     if x = two.a.known if y = two.b.known:
         return at.worked(two.a.t, folded(op, x, y, at, two.a.t.typeKnown()))
 
-    if op.is("/") or op.is("%"):
+    if op == "/" or op == "%":
         if y = two.b.known if y.isZero():
             throw at.error("a division by 0")
 
@@ -2139,7 +2138,7 @@ fn comparison(
     b: *mut Value,
     at: *Token
 ) throws -> *mut Value:
-    if op.is("==") or op.is("!="):
+    if op == "==" or op == "!=":
         res = k.chosen("same", at, [a, b], null, [])
 
         if res.throws_:
@@ -2151,7 +2150,7 @@ fn comparison(
                 [op, said(res.t)]
             )
 
-        if op.is("=="):
+        if op == "==":
             return res
 
         made = asValue(kNot(), boolean(), at).with(res)
@@ -2181,19 +2180,19 @@ fn comparison(
 
 
 fn isRight(op: Str, a: Num, b: Num) -> bool:
-    if op.is("=="):
-        return a.same(b)
+    if op == "==":
+        return a == b
 
-    if op.is("!="):
-        return not a.same(b)
+    if op == "!=":
+        return a != b
 
-    if op.is("<"):
+    if op == "<":
         return a.isLess(b)
 
-    if op.is(">"):
+    if op == ">":
         return b.isLess(a)
 
-    if op.is("<="):
+    if op == "<=":
         return not b.isLess(a)
 
     return not a.isLess(b)

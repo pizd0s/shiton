@@ -50,9 +50,9 @@ fn wasiInitPaths():
                 while s.size() and s[s.size() - 1] == 0:
                     s = s.part(0, s.size() - 1)
 
-                if s.is(".") and WASI_CWD_FD < 0:
+                if s == "." and WASI_CWD_FD < 0:
                     WASI_CWD_FD = fd
-                else if (s.is("/") or not s.size()) and WASI_ROOT_FD < 0:
+                else if (s == "/" or not s.size()) and WASI_ROOT_FD < 0:
                     WASI_ROOT_FD = fd
 
     if WASI_CWD_FD >= 0 or WASI_ROOT_FD < 0:

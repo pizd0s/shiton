@@ -314,7 +314,7 @@ struct Fields:
 
 
 fn which(f: *Fields, name: Str) -> ?usize:
-    for i in range(f.names.size()) if f.names[i].same(name):
+    for i in range(f.names.size()) if f.names[i] == name:
         return i
 
     return null
@@ -781,12 +781,8 @@ fn checkAll(p: *mut Program) throws:
 fn blamed(x: *Instance, e: Err) -> Err:
     if at = x.at if error = e.wrong if x.letters.names.size():
         // Who called what another file has is to look at the call.
-        far = (
-            error.at.path.same(x.fn_.at.path)
-            and not error.at.path.same(at.path)
-        )
-
-        by = block if far break error.at else break at
+        far = error.at.path == x.fn_.at.path and error.at.path != at.path
+        by  = block if far break error.at else break at
 
         msg = fmtStr fn(o):
             _ = o.out(error.text).out("\n    in ").out(x.fn_.name).out(" of ")
@@ -816,7 +812,7 @@ fn blamed(x: *Instance, e: Err) -> Err:
 
 
 fn isNamed(at: *Token) throws:
-    if at.text.is("_"):
+    if at.text == "_":
         throw at.error(
             "_ is a local or a parameter nobody reads: it names nothing here"
         )
@@ -886,7 +882,7 @@ fn isGlobalName(at: *Token) throws:
 
 
 fn isLocalName(at: *Token) throws:
-    if not at.text.is("_") and not isCamelCase(at.text.all()):
+    if at.text != "_" and not isCamelCase(at.text.all()):
         throw at.error("% is not camelCase: a local is camelCase", at.text)
 
 
@@ -1040,7 +1036,7 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
                     throw eat.error("@error is not of %", said(srcT))
 
                 if errRec = p.hookRecord(INT_HOOK_ERR):
-                    if srcT.kind == IS_UNION and srcT.name.same(errRec.name):
+                    if srcT.kind == IS_UNION and srcT.name == errRec.name:
                         throw eat.error("@error is not of @intrinsic(\"err\")")
 
                 boxed = srcT.isRecord() and p.typeIntrinsic(srcT) != INT_T_STR
@@ -1068,7 +1064,7 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
     // Check unique variant names and unique concrete types in declaration order
     // so duplicates are reported on the later declaration.
     for i in range(found.size()) for j in range(i):
-        if found[i].name.same(found[j].name):
+        if found[i].name == found[j].name:
             throw found[i].at.error(
                 "error variant \"%\" is declared twice",
                 found[i].name
@@ -1172,11 +1168,11 @@ fn asLetters(types: *Vec<Str>) -> *mut Letters:
 // What the language has as functions.
 fn isOfLanguage(name: Str) -> bool:
     return (
-        name.is("wrap")
-        or name.is("cast")
-        or name.is("embed")
-        or name.is("assert")
-        or name.is("compiles")
+        name == "wrap"
+        or name == "cast"
+        or name == "embed"
+        or name == "assert"
+        or name == "compiles"
     )
 
 
@@ -1260,7 +1256,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
                 [name, name]
             )
 
-    if name.is("construct"):
+    if name == "construct":
         right = block:
             if f.params.size() if f.params[0].kind == IS_POINTER:
                 to_ = f.params[0]
@@ -1329,7 +1325,7 @@ fn apart(p: *mut Program) throws:
         for f in fns.of if f.params.size():
             to_ = f.params[0].behind()
 
-            if to_.isRecord() and to_.name.same(name):
+            if to_.isRecord() and to_.name == name:
                 throw f.at.error(
                     "% is a field of %: x.% would be two things",
                     [part.text, name, part.text]
@@ -1637,7 +1633,7 @@ fn areAll(at: *Token, name: Str, count: usize, given_: usize) throws:
 
 
 fn says(all: *Vec<Str>, name: Str) -> bool:
-    for x in *all if x.same(name):
+    for x in *all if x == name:
         return true
 
     return false
@@ -1896,7 +1892,7 @@ fn defaultCtor(p: *mut Program, t: *Type, at: ?*Token) throws -> ?*mut Instance:
             and not f.throws_
             and not f.unsafe_
             and not f.foreign
-            and f.params[0].to().name.same(t.name)
+            and f.params[0].to().name == t.name
         ):
             letters = &Letters()
 
@@ -2066,7 +2062,7 @@ fn constructOverloads(
 
         if selfT.kind == IS_LETTER:
             of.of.pushBack(f)
-        else if name = recName if selfT.name.same(name):
+        else if name = recName if selfT.name == name:
             if f.maker != MAKER_FIELDS or not closed:
                 of.of.pushBack(f)
 
@@ -2218,7 +2214,7 @@ fn isClosed(p: *mut Program, t: *Type, at: *Token) -> bool:
 
     record = p.record(t.name)
 
-    return record.foreign or not record.at.path.same(at.path) and record.opaque
+    return record.foreign or record.at.path != at.path and record.opaque
 
 
 // ---- globals ----------------------------------------------------------------

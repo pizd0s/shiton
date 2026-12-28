@@ -69,29 +69,29 @@ fn runRagel(args: []Str) throws:
     while i < args.size():
         arg = args[i]
 
-        if arg.is("-o"):
+        if arg == "-o":
             if i + 1 >= args.size():
                 throw RAGEL_USAGE
 
             outPath  = args[i + 1]
             i       += 2
-        else if arg.is("-I"):
+        else if arg == "-I":
             if i + 1 >= args.size():
                 throw RAGEL_USAGE
 
             incDirs.pushBack(args[i + 1])
 
             i += 2
-        else if arg.is("--flat"):
+        else if arg == "--flat":
             mode  = 1
             i    += 1
-        else if arg.is("--comb"):
+        else if arg == "--comb":
             mode  = 2
             i    += 1
-        else if arg.is("--stats"):
+        else if arg == "--stats":
             stats  = true
             i     += 1
-        else if arg.is("-h") or arg.is("--help"):
+        else if arg == "-h" or arg == "--help":
             said("", RAGEL_USAGE)
 
             return

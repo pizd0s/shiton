@@ -319,18 +319,18 @@ fn scanBodyFlags(src: []u8, fl: *mut ActionFlags):
 
             word = src.part(start, at - start)
 
-            if word.is("fc"):
+            if word == "fc":
                 fl.usesCh = true
-            else if word.is("fhold") or word.is("fexec"):
+            else if word == "fhold" or word == "fexec":
                 fl.usesHold = true
-            else if word.is("fgoto"):
+            else if word == "fgoto":
                 fl.usesJump = true
-            else if word.is("fnext"):
+            else if word == "fnext":
                 fl.usesNext = true
-            else if word.is("fcall") or word.is("fret"):
+            else if word == "fcall" or word == "fret":
                 fl.usesCall = true
                 fl.usesJump = true
-            else if word.is("fbreak"):
+            else if word == "fbreak":
                 fl.usesBreak = true
         else:
             at += 1
@@ -536,7 +536,7 @@ fn emitSingleStmt(
     isScanner: bool,
     usesHold: bool
 ) throws:
-    if s.is("fbreak"):
+    if s == "fbreak":
         if not isScanner:
             if usesHold:
                 _ = o.out(indent)
@@ -552,7 +552,7 @@ fn emitSingleStmt(
 
         return
 
-    if s.is("fhold"):
+    if s == "fhold":
         _ = o.out(indent).out("ragelHold_ = true\n")
 
         return
@@ -587,7 +587,7 @@ fn emitSingleStmt(
 
         return
 
-    if s.is("fret") and not isScanner:
+    if s == "fret" and not isScanner:
         _ = o.out(indent)
             .out(spec.exprTop())
             .out(" -= 1\n")
@@ -658,7 +658,7 @@ fn expandTokens(spec: *MachineSpec, src: []u8, isScanner: bool) -> Str:
                 // Do not replace field accesses like "parser.ts".
                 prevDot = start > 0 and src[start - 1] == '.'
 
-                if not prevDot and word.is("fc"):
+                if not prevDot and word == "fc":
                     if isScanner:
                         _ = o.out(spec.varData)
                             .outChar('[')
@@ -666,7 +666,7 @@ fn expandTokens(spec: *MachineSpec, src: []u8, isScanner: bool) -> Str:
                             .outChar(']')
                     else:
                         _ = o.out("ragelCh_")
-                else if not prevDot and word.is("fpc"):
+                else if not prevDot and word == "fpc":
                     _ = o.out(spec.varP)
                 else:
                     _ = o.out(word)

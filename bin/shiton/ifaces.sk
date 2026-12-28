@@ -53,7 +53,7 @@ fn pickImplLetter(used: []Str) -> Str:
         cand  = Str(pool.part(i, 1))
         taken = false
 
-        for u in used if u.same(cand):
+        for u in used if u == cand:
             taken = true
 
         if not taken:
@@ -145,7 +145,7 @@ fn shapeSame(a: *Shape, b: *Shape) -> bool:
 
     if na = a.is.named:
         if nb = b.is.named:
-            if not na.name.same(nb.name) or na.args.size() != nb.args.size():
+            if na.name != nb.name or na.args.size() != nb.args.size():
                 return false
 
             for i in range(na.args.size()):
@@ -220,7 +220,7 @@ fn shapeSubst(s: *Shape, params: []Str, args: []Shape) -> Shape:
 
     if x = s.is.named:
         if not x.args.size() for i in range(params.size()):
-            if x.name.same(params[i]):
+            if x.name == params[i]:
                 return args[i]
 
         xs = Vec<Shape>()
@@ -332,7 +332,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
         for prev in info.allEmbeds:
             if (
-                prev.targetName.same(sub.name)
+                prev.targetName == sub.name
                 and shapesSame(prev.targetArgs.all(), embNamed.args.all())
             ):
                 hasDirect = true
@@ -364,7 +364,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
             for prev in info.allEmbeds:
                 if (
-                    prev.targetName.same(te.targetName)
+                    prev.targetName == te.targetName
                     and shapesSame(prev.targetArgs.all(), tArgs.all())
                 ):
                     hasTrans = true
@@ -394,9 +394,9 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
             dupSame = false
 
-            for prev in info.slots if prev.name.same(sl.name):
+            for prev in info.slots if prev.name == sl.name:
                 if (
-                    prev.originName.same(sl.originName)
+                    prev.originName == sl.originName
                     and shapesSame(prev.originArgs.all(), oArgs.all())
                 ):
                     dupSame = true
@@ -454,7 +454,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
     for m in info.ast.methods:
         m.name.isNamed()
 
-        for prev in info.slots if prev.name.same(m.name.text):
+        for prev in info.slots if prev.name == m.name.text:
             throw m.name.error(
                 "method % is declared twice in interface %",
                 [m.name.text, info.name]
@@ -710,7 +710,7 @@ fn emitIfaceItems(
         sat = sl.at
 
         p0Name = block if tok = sl.paramNames[0]:
-            if tok.text.is("_"):
+            if tok.text == "_":
                 break "self_"
 
             break tok.text
@@ -725,12 +725,12 @@ fn emitIfaceItems(
 
         for j in range(sl.params.size()):
             an = block if tok = sl.paramNames[j + 1]:
-                if tok.text.is("_") or tok.text.same(p0Name):
+                if tok.text == "_" or tok.text == p0Name:
                     break filled("a%_", [said(num(j))])
 
                 taken = false
 
-                for prev in argNames if prev.same(tok.text):
+                for prev in argNames if prev == tok.text:
                     taken = true
 
                 if taken:

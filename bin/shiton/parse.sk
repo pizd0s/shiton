@@ -115,7 +115,7 @@ fn ahead(p: *Parser, count: usize) -> *Token:
 
 
 fn says(t: *Token, what: Str) -> bool:
-    return (t.kind == IDENT or t.kind == PUNCT) and t.text.is(what)
+    return (t.kind == IDENT or t.kind == PUNCT) and t.text == what
 
 
 fn sees(p: *Parser, what: Str) -> bool return p.now().says(what)
@@ -820,7 +820,7 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
     else if other = call.is.call:
         break other.args
     else if u = call.is.unary:
-        if u.op.is("&") if other = u.of.is.call:
+        if u.op == "&" if other = u.of.is.call:
             break other.args
 
         return call
@@ -863,7 +863,7 @@ fn giving(p: *mut Parser, at: *Token) throws -> Expr:
 
 // What is under a block, whose name is said by the breaks there.
 fn within(p: *mut Parser, name: Str, gives: bool) throws -> *Body:
-    if gives or name.all().size() and not name.is("_"):
+    if gives or name.all().size() and name != "_":
         p.blocks.pushBack(Around(name, gives))
 
         body = p.under(true, gives)
@@ -937,10 +937,10 @@ fn isHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in HEADERS.all().split(' ') if t.text.same(word):
+    for word in HEADERS.all().split(' ') if t.text == word:
         return true
 
-    return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
+    return t.text == "return" or t.text == "yield" or t.text == "tail"
 
 
 const HEADERS = "if when for while loop step block defer unsafe throw break"
@@ -951,7 +951,7 @@ fn isBodyHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in BODY_HEADERS.all().split(' ') if t.text.same(word):
+    for word in BODY_HEADERS.all().split(' ') if t.text == word:
         return true
 
     return false
@@ -1008,7 +1008,7 @@ fn isAssign(t: *Token) -> bool:
     if t.kind != PUNCT:
         return false
 
-    for op in ASSIGNS.all().split(' ') if t.text.same(op):
+    for op in ASSIGNS.all().split(' ') if t.text == op:
         return true
 
     return false
@@ -1150,7 +1150,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
     p.i += 1
 
-    of = block if op.text.is("="):
+    of = block if op.text == "=":
         break p.value()
     else:
         break p.expression(1, true)
@@ -1187,7 +1187,7 @@ fn around(p: *Parser, name: []u8) -> ?Around:
     while i > p.others:
         i -= 1
 
-        if p.blocks[i].name.same(name):
+        if p.blocks[i].name == name:
             return p.blocks[i]
 
     return null
@@ -1344,33 +1344,33 @@ fn attributes(p: *mut Parser) throws -> Said:
         name = what.text
 
         if (
-            name.is("cold") and noted.cold
-            or name.is("inline") and noted.inline
-            or name.is("opaque") and noted.opaque
-            or name.is("zero") and noted.zero
-            or name.is("nozero") and noted.nozero
-            or name.is("entry") and noted.entry
-            or name.is("unsafe") and noted.unsafe_
-            or name.is("intrinsic") and noted.intrinsic != null
-            or name.is("error") and noted.errorName != null
+            name == "cold" and noted.cold
+            or name == "inline" and noted.inline
+            or name == "opaque" and noted.opaque
+            or name == "zero" and noted.zero
+            or name == "nozero" and noted.nozero
+            or name == "entry" and noted.entry
+            or name == "unsafe" and noted.unsafe_
+            or name == "intrinsic" and noted.intrinsic != null
+            or name == "error" and noted.errorName != null
         ):
             throw what.error("@% is said twice", name.all())
 
-        if name.is("cold"):
+        if name == "cold":
             noted.cold = true
-        else if name.is("inline"):
+        else if name == "inline":
             noted.inline = true
-        else if name.is("opaque"):
+        else if name == "opaque":
             noted.opaque = true
-        else if name.is("zero"):
+        else if name == "zero":
             noted.zero = true
-        else if name.is("nozero"):
+        else if name == "nozero":
             noted.nozero = true
-        else if name.is("entry"):
+        else if name == "entry":
             noted.entry = true
-        else if name.is("unsafe"):
+        else if name == "unsafe":
             noted.unsafe_ = true
-        else if name.is("intrinsic"):
+        else if name == "intrinsic":
             p.need("(")
 
             if p.now().kind != STRING:
@@ -1380,7 +1380,7 @@ fn attributes(p: *mut Parser) throws -> Said:
             p.i             += 1
 
             p.need(")")
-        else if name.is("error"):
+        else if name == "error":
             p.need("(")
 
             if p.now().kind != STRING:

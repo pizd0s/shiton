@@ -123,7 +123,7 @@ fn add(n: *mut NamesOfC, file: Str):
             if rest_.size() and rest_[rest_.size() - 1] == ',':
                 rest_ = rest_.part(0, rest_.size() - 1)
 
-            if rest_.is(": {") or rest_.is(": ["):
+            if rest_ == ": {" or rest_ == ": [":
                 group = groupOf(name)
 
                 break next
@@ -135,7 +135,7 @@ fn add(n: *mut NamesOfC, file: Str):
 fn groupOf(name: []u8) -> ?u32:
     i = u32(0)
 
-    for word in C_GROUP_NAMES.all().split(' ') step i += 1 if word.same(name):
+    for word in C_GROUP_NAMES.all().split(' ') step i += 1 if word == name:
         return i
 
     return null
@@ -152,7 +152,7 @@ fn put(
     e  = &Entry(file, from, count, null)
     of = &n.of[group]
 
-    if was = of[name] if not was.said().same(e.said()) and group != C_ABSENT:
+    if was = of[name] if was.said() != e.said() and group != C_ABSENT:
         n.twice[Str(name)] = true
 
     of[Str(name)] = e
@@ -242,13 +242,13 @@ fn typeNamed(n: *NamesOfC, name: Str, at: *Token) throws -> *Type:
 // A type of C's: of a struct only its name is looked at.
 fn typeOfC(j: JsonValue) -> *Type:
     if s = j.str:
-        if s.is("char"):
+        if s == "char":
             return int(U8)
 
-        if s.is("void"):
+        if s == "void":
             return nothing()
 
-        if s.is("f32") or s.is("f64"):
+        if s == "f32" or s == "f64":
             return named(IS_FLOAT, s)
 
         return PLAIN[s] else fatal("shiton: a type of C's nobody knows")
@@ -257,13 +257,13 @@ fn typeOfC(j: JsonValue) -> *Type:
     kind = arr[0].mustStr()
     of   = arr[1]
 
-    if kind.is("struct"):
+    if kind == "struct":
         return structOfC(of.mustStr())
 
-    if kind.is("[]"):
+    if kind == "[]":
         return array(typeOfC(arr[2]), countOf(of))
 
-    if kind.is("fn"):
+    if kind == "fn":
         takes_ = Vec<*Type>()
 
         for x in of.mustArr():
@@ -276,7 +276,7 @@ fn typeOfC(j: JsonValue) -> *Type:
     if to_.kind == IS_FUNCTION:
         return maybe(to_)
 
-    return maybe(pointer(to_, kind.is("*mut")))
+    return maybe(pointer(to_, kind == "*mut"))
 
 
 // How many an array of C's is of: none is said of one of any.
@@ -300,9 +300,9 @@ fn room(n: *NamesOfC, j: JsonValue) -> ?Room:
 
         size = block if t.kind == IS_INT:
             break t.count / 8
-        else if t.name.is("f32"):
+        else if t.name == "f32":
             break 4
-        else if t.name.is("f64"):
+        else if t.name == "f64":
             break 8
         else:
             break 1
@@ -312,7 +312,7 @@ fn room(n: *NamesOfC, j: JsonValue) -> ?Room:
     arr  = j.mustArr()
     kind = arr[0].mustStr()
 
-    if kind.is("struct"):
+    if kind == "struct":
         e = n.of[C_STRUCTS][arr[1].mustStr()] else:
             return null
 
@@ -320,7 +320,7 @@ fn room(n: *NamesOfC, j: JsonValue) -> ?Room:
 
         return Room(of.must("size").count(), of.must("align").count())
 
-    if kind.is("[]"):
+    if kind == "[]":
         of = n.room(arr[2]) else:
             return null
 
@@ -449,14 +449,14 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
 
 
 fn hasBits(l: *Layout, name: Str) -> bool:
-    for x in l.bits if x.same(name):
+    for x in l.bits if x == name:
         return true
 
     return false
 
 
 fn hasOverlap(l: *Layout, name: Str) -> bool:
-    for x in l.overlaps if x.same(name):
+    for x in l.overlaps if x == name:
         return true
 
     return false

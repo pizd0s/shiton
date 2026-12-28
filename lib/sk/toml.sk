@@ -495,7 +495,7 @@ fn emitTable(p: *mut TomlParser) -> bool:
 fn classifyScalar(text: []u8) -> u8:
     n = text.size()
 
-    if text.is("true") or text.is("false"):
+    if text == "true" or text == "false":
         return TOML_BOOL
 
     if n >= 8 and text[2] == ':':

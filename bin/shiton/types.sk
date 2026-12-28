@@ -65,7 +65,7 @@ fn same(a: Form, b: Form) -> bool:
         or s.throws_ != t.throws_
         or s.count != t.count
         or s.of.size() != t.of.size()
-        or not s.name.same(t.name)
+        or s.name != t.name
     ):
         return false
 
@@ -176,8 +176,8 @@ fn isSlice(t: *Type) -> bool:
         t.kind == IS_STRUCT
         and t.of.size() == 1
         and (
-            SPAN_NAME.size() != 0 and t.name.same(SPAN_NAME)
-            or MUT_SPAN_NAME.size() != 0 and t.name.same(MUT_SPAN_NAME)
+            SPAN_NAME.size() != 0 and t.name == SPAN_NAME
+            or MUT_SPAN_NAME.size() != 0 and t.name == MUT_SPAN_NAME
         )
     )
 
@@ -187,7 +187,7 @@ fn sliceMut(t: *Type) -> bool:
         t.kind == IS_STRUCT
         and t.of.size() == 1
         and MUT_SPAN_NAME.size() != 0
-        and t.name.same(MUT_SPAN_NAME)
+        and t.name == MUT_SPAN_NAME
     )
 
 
@@ -296,7 +296,7 @@ fn behind(t: *Type) -> *Type:
 fn isNumeric(t: *Type) -> bool return t.kind == IS_INT or t.kind == IS_NUMBER
 fn isRecord(t: *Type) -> bool return t.kind == IS_STRUCT or t.kind == IS_UNION
 fn isSigned(t: *Type) -> bool return t.name[0] == 'i'
-fn isFnOfC(t: *Type) -> bool return t.kind == IS_FUNCTION and t.name.is("c.fn")
+fn isFnOfC(t: *Type) -> bool return t.kind == IS_FUNCTION and t.name == "c.fn"
 
 
 // What an Iter<T> or TryIter<T> gives; none of another type.
@@ -349,7 +349,7 @@ fn isOpen(t: *Type) -> bool:
 
 fn says(t: *Type, letter: Str) -> bool:
     if t.kind == IS_LETTER:
-        return t.name.same(letter)
+        return t.name == letter
 
     for x in t.of if x.says(letter):
         return true
@@ -434,7 +434,7 @@ struct Letters:
 
 
 fn which(l: *Letters, name: Str) -> ?usize:
-    for i in range(l.names.size()) if l.names[i].same(name):
+    for i in range(l.names.size()) if l.names[i] == name:
         return i
 
     return null
@@ -539,7 +539,7 @@ fn unified(t: *Type, of: *Type, l: *mut Letters) -> bool:
         or t.throws_ != of.throws_
         or t.count != of.count
         or t.of.size() != of.of.size()
-        or not t.name.same(of.name)
+        or t.name != of.name
     ):
         return false
 
