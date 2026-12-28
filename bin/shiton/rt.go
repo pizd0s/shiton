@@ -5,7 +5,7 @@
 // of a program is so.
 //
 // A *T is a pointer of Go's, nil where a ?*T is none; what else may be none is
-// a maybe__. A []T is a slice, and so is an Array, whose room is all its own. An
+// a maybe__. A []T is a slice, and so is a Vec, whose room is all its own. An
 // error is a panic, for the first who has an else.
 package main
 

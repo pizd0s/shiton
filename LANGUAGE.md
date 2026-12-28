@@ -1374,8 +1374,8 @@ fn main(args: []Str) -> i32:
     flexible array fields (plain C structs and integer/string C constants are
     safe);
   - calling any `@unsafe` function, including `Span(p, n)`, `MutSpan(p, n)`,
-    `offset(p, i)`, `fromC(p)`, `Array.resizeRaw`, `Fam.items`,
-    `Fam.resizeRaw`, and `rawZero`/`rawFill`/`rawCopy`.
+    `offset(p, i)`, `fromC(p)`, `Fam.items`, `Fam.resizeRaw`, and
+    `rawZero`/`rawFill`/`rawCopy`.
   - A lambda (`fn(...) ...`) inside `unsafe:` or `@unsafe fn` does not inherit
     the unsafe context.
 - `new T`, `new T(args...)`, and `new T:` allocate any non-`Never`, non-opaque-C
@@ -1441,8 +1441,7 @@ is layered by target using `// sk:build`:
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_wasi.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_wasm.sk` / `gc_other.sk`.
-- **Layer 2 (memory model & `Array` / `Fam`):** `array_generic.sk` (wasm),
-  `fam_generic.sk` (wasm), `array_vec.sk` (Go / Python over native `Vec`).
+- **Layer 2 (memory model & `Fam`):** `fam_generic.sk` (wasm).
 - **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
   (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
   `span_common.sk`.
@@ -1462,21 +1461,11 @@ implemented by the compiler, while `@intrinsic("id")` on a `fn` with a body, a
 as `@intrinsic("error")`, `@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`,
 `@intrinsic("gc.new")`). Generic / wasm (Go and Python declare their own native
 `@intrinsic` slices/containers in `*_go.sk` and `*_python.sk` instead of
-`Array` / `offset`):
+`Fam` / `offset`):
 
 ```sk library
-@intrinsic("array")
-struct Array<T>
-
 @intrinsic("fam")
 struct Fam<S, T>
-
-@intrinsic("array.all")
-fn all(a: *Array<T>) -> []T // and of a *mut one
-
-@intrinsic("array.resizeRaw")
-@unsafe
-fn resizeRaw(a: *mut Array<T>, count: usize)
 
 @intrinsic("fam.head")
 fn head(f: *Fam<S, T>) -> ?*S // and of a *mut one

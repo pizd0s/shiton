@@ -172,12 +172,17 @@ fn replace(s: Str, old: Str, by: Str) -> Str:
     return Str(b.all())
 
 
-// ---- Str convenience forwarders ---------------------------------------------
+// ---- Str / []u8 comparison and prefix/suffix forwarders ---------------------
 
 
-fn ends(s: []u8, with: Str) -> bool return s.ends(with.all())
+fn same(a: []u8, b: Str) -> bool return b.same(a)
+fn is(a: []u8, b: []u8) -> bool return a.same(b)
+fn is(a: Str, b: []u8) -> bool return a.same(b)
 fn begins(s: Str, with: Str) -> bool return s.all().begins(with)
+fn begins(s: Str, with: []u8) -> bool return s.all().begins(with)
+fn ends(s: []u8, with: Str) -> bool return s.ends(with.all())
 fn ends(s: Str, with: Str) -> bool return s.all().ends(with.all())
+fn ends(s: Str, with: []u8) -> bool return s.all().ends(with)
 fn has(s: Str, b: u8) -> bool return s.all().has(b)
 fn number(s: Str) -> ?u32 return s.all().number()
 

@@ -115,7 +115,7 @@ fn add(n: *mut NamesOfC, file: Str):
     at = usize(0)
 
     for line in file.all().split('\n') step at += line.size() + 1:
-        s = line.trimmed()
+        s = line.rstrip()
 
         block next if s.size() > 2 and s[0] == '"':
             name  = s.rest(1).upTo('"')

@@ -218,7 +218,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
         b.append(") ")
         b.append(g.goType(g.p.gives(t)))
 
-        return Str(b.all().trimmed())
+        return Str(b.all().rstrip())
 
     if kind == IS_INTERFACE:
         return g.ifaceAs(t)

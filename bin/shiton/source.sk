@@ -208,13 +208,6 @@ fn width(s: []u8) -> usize:
     return count
 
 
-fn trimmed(s: []u8) -> []u8 return s.rstrip()
-
-
-fn begins(s: []u8, with: []u8) -> bool:
-    return s.size() >= with.size() and s.part(0, with.size()).same(with)
-
-
 // ---- words of the language --------------------------------------------------
 
 
@@ -378,7 +371,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
         return
 
     if line.rest(at).begins("//"):
-        l.comment(l.token(COMMENT, line.rest(at).trimmed(), at + 1), true)
+        l.comment(l.token(COMMENT, line.rest(at).rstrip(), at + 1), true)
 
         return
 
@@ -405,7 +398,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
 
         at += count
 
-        t = l.token(kind, s.part(0, count).trimmed(), column)
+        t = l.token(kind, s.part(0, count).rstrip(), column)
 
         if kind == COMMENT:
             l.comment(t, false)

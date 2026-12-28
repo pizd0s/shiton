@@ -3309,19 +3309,14 @@ fn mapIndexing():
 
     need(fv == 55 and errPut == 8 and errGet == 7, 241)
 
-    // Str and Array<T> @vec indexing.
+    // Str @vec indexing and symmetric Str / []u8 comparison helpers.
     s = "hello"
+    b = s.all()
 
     need(s[0] == 'h' and s[4] == 'o', 242)
-
-    arr: Array<u32>
-
-    arr.resize(4)
-
-    arr[0] = 10
-    arr[3] = 40
-
-    need(arr[0] == 10 and arr[1] == 0 and arr[3] == 40, 243)
+    need(s.is(b) and b.is(b) and b.same(s) and s.same(b), 243)
+    need(s.begins("he") and s.begins("he".all()) and b.begins("he".all()), 243)
+    need(s.ends("lo") and s.ends("lo".all()) and b.ends("lo"), 243)
 
 
 // ---- interfaces -------------------------------------------------------------

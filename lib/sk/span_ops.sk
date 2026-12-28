@@ -32,10 +32,11 @@ fn each(s: []T) -> T:
         yield s[i]
 
 
-fn begins(s: []u8, with: Str) -> bool:
-    head = with.all()
+fn begins(s: []u8, with: []u8) -> bool:
+    return s.size() >= with.size() and s.part(0, with.size()).same(with)
 
-    return s.size() >= head.size() and s.part(0, head.size()).same(head)
+
+fn begins(s: []u8, with: Str) -> bool return s.begins(with.all())
 
 
 fn ends(s: []u8, with: []u8) -> bool:

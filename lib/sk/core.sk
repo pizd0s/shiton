@@ -73,16 +73,6 @@ fn iter(next: fn() -> ?T) -> T:
             return
 
 
-// The least of what there is.
-fn least(items: Iter<T>) -> ?T:
-    found: ?T
-
-    for x in items:
-        found = block if y = found break min(y, x) else break x
-
-    return found
-
-
 // ---- values -----------------------------------------------------------------
 
 

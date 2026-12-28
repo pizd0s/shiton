@@ -1874,7 +1874,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     if not behind:
         p.within.append(around.all())
 
-    // Compiler-implemented generic containers (Array, Vec, Map, HashMap) store
+    // Compiler-implemented generic containers (Fam, Vec, Map, HashMap) store
     // their type arguments on the heap behind a pointer, so recursive types
     // like `struct Node: kids: Vec<Node>` are finite, while Never and opaque C
     // types still cannot be stored by value.

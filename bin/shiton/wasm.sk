@@ -1856,10 +1856,6 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     else if w.p.typeIntrinsic(t) == INT_T_FAM:
         // Fam<H, T>: offset 0 is a single Kept pointer from gc.resizedFam.
         l.has(w, w.kept.orElse(any))
-    else:
-        // Array<T>: offset 0 is a Kept pointer from gc.resizedArray.
-        l.has(w, w.kept.orElse(any))
-        l.has(w, size)
 
     l.size = rounded(l.size, l.align)
 
@@ -4691,7 +4687,7 @@ fn foreignWith(
     return w.foreignWasm(of, v, args.all(), to_)
 
 
-// Array and Fam intrinsics.
+// Fam intrinsics.
 fn foreignWasm(
     w: *mut Low,
     of: *mut Instance,
@@ -4700,31 +4696,6 @@ fn foreignWasm(
     to_: u32
 ) throws -> u32:
     id = of.fn_.intrinsic
-
-    if id == INT_ARRAY_ALL:
-        w.move(to_, args[0], v.t)
-
-        return 0
-
-    if id == INT_ARRAY_RESIZE_RAW:
-        t    = v.of[0].t.to().of[0]
-        size = w.number(w.lay(t).size)
-        lib  = w.ofHook(INT_HOOK_GC_RESIZED_ARRAY, "gc.resizedArray")
-
-        given_: Vec<u32>
-
-        given_.pushBack(w.load(args[0], 0, IN_REF))
-        given_.pushBack(w.load(args[0], 4, IN_U32))
-        given_.pushBack(args[1])
-        given_.pushBack(size)
-        given_.pushBack(w.mapAt(t))
-
-        made_ = w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id))
-
-        w.store(args[0], 0, IN_REF, made_)
-        w.store(args[0], 4, IN_U32, args[1])
-
-        return 0
 
     if id == INT_FAM_HEAD:
         p = w.load(args[0], 0, IN_REF)

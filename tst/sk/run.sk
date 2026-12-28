@@ -530,7 +530,7 @@ fn unions() throws:
 
 struct Chain:
     next:  ?*mut Chain
-    words: Array<u64>
+    words: Vec<u64>
 
 
 var NEAR_ALL: u64 // no pointer: what is there stays there
@@ -628,11 +628,11 @@ fn deeper(n: u64, first: []u64) -> u64:
 
 // What was made long ago is changed: what is new is only there.
 fn changed():
-    all: Array<?*mut Few>
+    all: Vec<?*mut Few>
 
     all.resize(3000)
 
-    other: Array<?*mut Few>
+    other: Vec<?*mut Few>
 
     other.resize(3000)
 
@@ -689,7 +689,7 @@ fn dropped(n: u64) -> u64:
 
         // So much is old at once, so all is collected.
         for _ in irange(8):
-            much: Array<u8>
+            much: Buffer
 
             much.resize(1 << 20)
             need(much[1000] == 0, 54)
@@ -703,11 +703,11 @@ fn dropped(n: u64) -> u64:
 // is of so many things that who looks for them cannot have them all in mind,
 // and some are as deep as they are many.
 fn crowded():
-    all: Array<?*mut Crowd>
+    all: Vec<?*mut Crowd>
 
     all.resize(150_000)
 
-    trees: Array<Tree>
+    trees: Vec<Tree>
 
     trees.resize(10_000)
 

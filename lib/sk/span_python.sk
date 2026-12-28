@@ -72,6 +72,10 @@ fn each(s: []T) -> Iter<T>
 fn begins(s: []u8, with: Str) -> bool
 
 
+fn begins(s: []u8, with: []u8) -> bool:
+    return s.size() >= with.size() and s.part(0, with.size()).same(with)
+
+
 @intrinsic("span.ends")
 fn ends(s: []u8, with: []u8) -> bool
 

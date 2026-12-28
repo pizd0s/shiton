@@ -568,7 +568,7 @@ func (m *collection) roots() {
 	}
 	for n := range count {
 		x := get32(m.own, at+4+4*n)
-		if uint64(x)+4 > low {
+		if uint64(x&^1)+4 > low {
 			m.g.broken()
 		}
 		m.point(&m.own, x&^1, x&1 != 0)

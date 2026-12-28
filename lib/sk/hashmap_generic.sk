@@ -10,8 +10,9 @@ struct HashSlot<K, V>:
 
 
 struct HashMapData<K, V>:
-    ctrl:  Array<u8>
-    slots: Array<HashSlot<K, V>>
+    ctrl:  Fam<Unit, u8>
+    slots: Fam<Unit, HashSlot<K, V>>
+    cap:   usize
     count: usize
     used:  usize
 
@@ -36,6 +37,42 @@ fn ensure(m: *mut HashMap<K, V>) -> *mut HashMapData<K, V>:
     return d
 
 
+fn ctrlSlice(d: *HashMapData<K, V>) -> []u8:
+    h = d.ctrl.head() else:
+        return []
+
+    unsafe:
+        return Span(d.ctrl.items(h), d.cap)
+
+
+fn ctrlMut(d: *mut HashMapData<K, V>) -> []mut u8:
+    h = d.ctrl.head() else:
+        empty: []mut u8
+
+        return empty
+
+    unsafe:
+        return MutSpan(d.ctrl.items(h), d.cap)
+
+
+fn slotsSlice(d: *HashMapData<K, V>) -> []HashSlot<K, V>:
+    h = d.slots.head() else:
+        return []
+
+    unsafe:
+        return Span(d.slots.items(h), d.cap)
+
+
+fn slotsMut(d: *mut HashMapData<K, V>) -> []mut HashSlot<K, V>:
+    h = d.slots.head() else:
+        empty: []mut HashSlot<K, V>
+
+        return empty
+
+    unsafe:
+        return MutSpan(d.slots.items(h), d.cap)
+
+
 fn size(m: *HashMap<K, V>) -> usize:
     if d = m.data:
         return d.count
@@ -44,16 +81,15 @@ fn size(m: *HashMap<K, V>) -> usize:
 
 
 fn which(d: *HashMapData<K, V>, key: Q) -> ?usize:
-    ctrl = d.ctrl.all()
-
-    if not ctrl.size():
+    if not d.cap:
         return null
 
+    ctrl  = d.ctrlSlice()
     h     = hash(key)
     tag   = u8(0x80 | h >> 25)
-    mask  = ctrl.size() - 1
+    mask  = d.cap - 1
     at    = h & mask
-    slots = d.slots.all()
+    slots = d.slotsSlice()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
         if ctrl[at] == tag and same(slots[at].key, key):
@@ -77,7 +113,7 @@ fn getBy(m: *HashMap<K, V>, key: Q) -> ?V:
     at = d.which(key) else:
         return null
 
-    return d.slots[at].value
+    return d.slotsSlice()[at].value
 
 
 fn get(m: *HashMap<K, V>, key: K) -> ?V return m.getBy(key)
@@ -85,18 +121,24 @@ fn get(m: *HashMap<K, V>, key: Q) -> ?V return m.getBy(key)
 
 
 fn rehash(d: *mut HashMapData<K, V>, cap: usize):
-    newCtrl: Array<u8>
-    newSlots: Array<HashSlot<K, V>>
+    newCtrl: Fam<Unit, u8>
+    newSlots: Fam<Unit, HashSlot<K, V>>
 
     unsafe:
-        newCtrl.resizeRaw(cap)
-        newSlots.resizeRaw(cap)
+        newCtrl.resizeRaw(0, cap)
+        newSlots.resizeRaw(0, cap)
 
-    oldC = d.ctrl.all()
-    oldS = d.slots.all()
+    hc = newCtrl.head() else:
+        return
+
+    hs = newSlots.head() else:
+        return
+
+    oldC = d.ctrlSlice()
+    oldS = d.slotsSlice()
     mask = cap - 1
-    ctrl = newCtrl.all()
-    dst  = newSlots.all()
+    ctrl = block unsafe break MutSpan(newCtrl.items(hc), cap)
+    dst  = block unsafe break MutSpan(newSlots.items(hs), cap)
 
     for i in range(oldC.size()) if oldC[i] >= 0x80:
         slot = oldS[i]
@@ -112,31 +154,30 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
 
     d.ctrl  = newCtrl
     d.slots = newSlots
+    d.cap   = cap
     d.used  = d.count
 
 
 fn grow(d: *mut HashMapData<K, V>):
-    cap = d.ctrl.all().size()
-
-    if not cap:
+    if not d.cap:
         d.rehash(8)
-    else if d.count * 2 < cap:
-        d.rehash(cap)
+    else if d.count * 2 < d.cap:
+        d.rehash(d.cap)
     else:
-        d.rehash(cap * 2)
+        d.rehash(d.cap * 2)
 
 
 fn put(m: *mut HashMap<K, V>, key: K, value: V):
     d = m.ensure()
 
-    if (d.used + 1) * 4 > d.ctrl.all().size() * 3:
+    if (d.used + 1) * 4 > d.cap * 3:
         d.grow()
 
     h     = hash(key)
     tag   = u8(0x80 | h >> 25)
-    ctrl  = d.ctrl.all()
-    slots = d.slots.all()
-    mask  = ctrl.size() - 1
+    ctrl  = d.ctrlMut()
+    slots = d.slotsMut()
+    mask  = d.cap - 1
     at    = h & mask
 
     tomb: ?usize
@@ -167,9 +208,9 @@ fn remove(m: *mut HashMap<K, V>, key: Q) -> bool:
     at = d.which(key) else:
         return false
 
-    d.ctrl[at] = 1
+    d.ctrlMut()[at] = 1
 
-    clearSlice(d.slots.all().part(at, 1))
+    clearSlice(d.slotsMut().part(at, 1))
 
     d.count -= 1
 
@@ -179,8 +220,9 @@ fn remove(m: *mut HashMap<K, V>, key: Q) -> bool:
 fn clear(m: *mut HashMap<K, V>):
     if d = m.data:
         unsafe:
-            d.ctrl.resizeRaw(0)
-            d.slots.resizeRaw(0)
+            d.ctrl.resizeRaw(d.cap, 0)
+            d.slots.resizeRaw(d.cap, 0)
 
+        d.cap   = 0
         d.count = 0
         d.used  = 0
