@@ -308,6 +308,28 @@ def cut_vec_(b, n):
         del v[n:]
 
 
+_buf_pending_ = {}
+
+
+def buf_next_(b, need):
+    v = b.v
+    if v is None:
+        v = b.v = bytearray()
+    buf = bytearray(need)
+    _buf_pending_[id(v)] = buf
+    return buf
+
+
+def buf_commit_(b, n):
+    v = b.v
+    pending = None if v is None else _buf_pending_.pop(id(v), None)
+    if not n:
+        return
+    if pending is None or n > len(pending):
+        outside_(n, 0 if pending is None else len(pending))
+    v.extend(pending[:n])
+
+
 def clear_vec_(b):
     v = b.v
     if v is not None:

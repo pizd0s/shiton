@@ -328,6 +328,35 @@ func resizeVec__[T any](v *[]T, count uint32) struct{} {
 	return struct{}{}
 }
 
+func bufNext__(v *[]byte, need uint32) []byte {
+	s := *v
+	n := len(s)
+	want := n + int(need)
+	if want > cap(s) {
+		nc := cap(s) * 2
+		if nc < want {
+			nc = want
+		}
+		if nc < 64 {
+			nc = 64
+		}
+		more := make([]byte, n, nc)
+		copy(more, s)
+		*v = more
+		s = more
+	}
+	return s[n:cap(s)]
+}
+
+func bufCommit__(v *[]byte, count uint32) struct{} {
+	s := *v
+	if uint64(len(s))+uint64(count) > uint64(cap(s)) {
+		outside__(len(s)+int(count), cap(s))
+	}
+	*v = s[:len(s)+int(count)]
+	return struct{}{}
+}
+
 func swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }
 
 func bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }

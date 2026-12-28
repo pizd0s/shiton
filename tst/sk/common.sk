@@ -4496,6 +4496,178 @@ fn rvalueReceivers():
     need(failed, 4513)
 
 
+struct CountingSink:
+    data:   Buffer
+    writes: u32
+    failAt: u32
+
+
+fn write(s: *mut CountingSink, data: []u8) throws -> usize:
+    s.writes += 1
+
+    if s.failAt and s.writes >= s.failAt:
+        throw "sink full"
+
+    s.data.append(data)
+
+    return data.size()
+
+
+struct FmtPoint:
+    x: i32
+    y: i32
+
+
+fn output(f: *mut Fmt, p: *FmtPoint) throws:
+    _ = f.out("(").out(p.x).out(", ").out(p.y).out(")")
+
+
+struct FmtQuoted:
+    text: Str
+
+
+fn output(f: *mut Fmt, q: FmtQuoted) throws:
+    _ = f.outChar('"').out(q.text).outChar('"')
+
+
+fn runFmtTests() throws:
+    // 1. Buffer.next / Buffer.commit directly
+    rawBuf: Buffer
+
+    s0 = rawBuf.next(5)
+
+    need(s0.size() >= 5, 4601)
+
+    s0[0] = 'h'
+    s0[1] = 'e'
+    s0[2] = 'l'
+    s0[3] = 'l'
+    s0[4] = 'o'
+
+    rawBuf.commit(5)
+    rawBuf.commit(0)
+
+    s1 = rawBuf.next(2)
+
+    s1[0] = '!'
+
+    rawBuf.commit(1)
+    need(rawBuf.all().is("hello!"), 4602)
+
+    // 2. Writer.asBuffered() promotion vs fallback
+    sink: CountingSink
+
+    need(Writer(&sink).asBuffered() == null, 4603)
+    need(Writer(&rawBuf).asBuffered() != null, 4604)
+
+    bwTest = BufWriter(Writer(&sink), 8)
+
+    need(Writer(&bwTest).asBuffered() != null, 4605)
+
+    // 3. BufWriter chunking, direct write bypass, and next/commit auto-flush
+    _ = bwTest.write("abc".all())
+    _ = bwTest.write("de".all())
+
+    need(sink.writes == 0, 4606)
+
+    // Next 4 bytes cross chunk=8 -> flushes "abcde" (write #1), buffers "fghi"
+    _ = bwTest.write("fghi".all())
+
+    need(sink.writes == 1 and sink.data.all().is("abcde"), 4607)
+
+    // Big write >= chunk flushes "fghi" (write #2) then writes direct (write
+    // #3)
+    _ = bwTest.write("0123456789".all())
+
+    need(sink.writes == 3 and sink.data.all().is("abcdefghi0123456789"), 4608)
+
+    // next/commit on BufWriter
+    p = bwTest.next(3)
+
+    p[0] = 'X'
+    p[1] = 'Y'
+    p[2] = 'Z'
+
+    bwTest.commit(3)
+    need(sink.writes == 3, 4609)
+    bwTest.flush()
+
+    need(
+        sink.writes == 4 and sink.data.all().is("abcdefghi0123456789XYZ"),
+        4610
+    )
+
+    // 4. io.copy zero-copy path into Buffer
+    src = BytesReader("zero-copy stream".all())
+
+    dstBuf: Buffer
+
+    copied = copy(Writer(&dstBuf), Reader(&src))
+
+    need(copied == 16 and dstBuf.all().is("zero-copy stream"), 4611)
+
+    // 5. Fmt chaining on rvalue over plain Writer (auto-creates BufWriter)
+    plain: CountingSink
+
+    Fmt(&plain).out("x=").out(42).out(" hex=").outHex(0x1a).out(" HEX=").outHEX(
+        0x1a,
+        4
+    ).out(" bin=").outBin(u8(5), 4).out(" oct=").outOct(u32(63)).out(
+        " dec="
+    ).outDec(u32(7), 3).nl().flush()
+
+    need(plain.writes == 1, 4612)
+
+    need(
+        plain.data.all().is("x=42 hex=1a HEX=001A bin=0101 oct=77 dec=007\n"),
+        4613
+    )
+
+    // 6. Fmt over Buffer (promotes directly, no adapter) +
+    // signed/bool/Err/custom
+    buf: Buffer
+
+    pt = FmtPoint(-3, 7)
+
+    Fmt(&buf).out(i64(-9223372036854775807 - 1)).outChar(' ').out(true).outChar(
+        ' '
+    ).out(false).outChar(' ').out(&pt).outChar(' ').out(FmtQuoted("hi")).out(
+        " "
+    ).out(Err("boom")).out(" [").outLeft("ab", 5).out("|").outRight(
+        "cd",
+        4
+    ).out("]").flush()
+
+    need(
+        buf.all().is(
+            "-9223372036854775808 true false (-3, 7) \"hi\" boom [ab   |  cd]"
+        ),
+        4614
+    )
+
+    // 7. fmtStr for non-throwing callers
+    s = fmtStr(fn(f) _ = f.out("val=").outHex(u64(0xdeadbeef)))
+
+    need(s.is("val=deadbeef"), 4615)
+
+    // 8. Error propagation on throwing sink
+    bad    = CountingSink(Buffer(), 0, 1)
+    gotErr = false
+
+    block errCheck:
+        Fmt(&bad).out("hello").flush() else e:
+            gotErr = e.what().is("sink full")
+
+            break errCheck
+
+    need(gotErr, 4616)
+
+
+fn bufferedAndFmt():
+    runFmtTests() else:
+        need(false, 4699)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -4533,3 +4705,4 @@ fn common(which: u32):
     stdlibExtras()
     resultsAndErrs()
     rvalueReceivers()
+    bufferedAndFmt()

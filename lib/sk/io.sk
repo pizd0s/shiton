@@ -7,6 +7,18 @@ interface Reader:
 
 interface Writer:
     fn write(w: *mut Writer, data: []u8) throws -> usize
+    fn asBuffered(w: *mut Writer) -> ?BufferedWriter
+
+
+interface BufferedWriter:
+    Writer
+    fn next(w: *mut BufferedWriter, need: usize) throws -> []mut u8
+    fn commit(w: *mut BufferedWriter, n: usize) throws
+    fn flush(w: *mut BufferedWriter) throws
+
+
+// Default duck-typed promotion fallback: plain Writers are not buffered.
+fn asBuffered(_: *mut T) -> ?BufferedWriter return null
 
 
 interface Closer:
@@ -52,16 +64,84 @@ fn read(r: *mut BytesReader, buf: []mut u8) -> usize:
     return n
 
 
-// Appends bytes to a Buffer, satisfying Writer.
+// Appends bytes to a Buffer, satisfying Writer and BufferedWriter directly.
 fn write(b: *mut Buffer, data: []u8) -> usize:
     b.append(data)
 
     return data.size()
 
 
+fn flush(_: *mut Buffer) return
+fn asBuffered(b: *mut Buffer) -> ?BufferedWriter return BufferedWriter(b)
+
+
+// Adapter turning any Writer into a zero-copy BufferedWriter.
+struct BufWriter:
+    sink:  Writer
+    buf:   Buffer
+    chunk: usize
+
+
+fn construct(b: *mut BufWriter, sink: Writer):
+    b.sink  = sink
+    b.chunk = IO_BUF_SIZE
+
+
+fn construct(b: *mut BufWriter, sink: Writer, chunk: usize):
+    b.sink  = sink
+    b.chunk = max(chunk, usize(1))
+
+
+fn flush(b: *mut BufWriter) throws:
+    if b.buf.size():
+        defer b.buf.cut(0)
+
+        writeAll(b.sink, b.buf.all())
+
+
+fn next(b: *mut BufWriter, need: usize) throws -> []mut u8:
+    if b.buf.size() and b.buf.size() + need > b.chunk:
+        b.flush()
+
+    return b.buf.next(need)
+
+
+fn commit(b: *mut BufWriter, n: usize) throws:
+    b.buf.commit(n)
+
+    if b.buf.size() >= b.chunk:
+        b.flush()
+
+
+fn write(b: *mut BufWriter, data: []u8) throws -> usize:
+    if not data.size():
+        return 0
+
+    if b.buf.size() + data.size() < b.chunk:
+        b.buf.append(data)
+
+        return data.size()
+
+    b.flush()
+
+    if data.size() < b.chunk:
+        b.buf.append(data)
+
+        return data.size()
+
+    writeAll(b.sink, data)
+
+    return data.size()
+
+
+fn asBuffered(b: *mut BufWriter) -> ?BufferedWriter return BufferedWriter(b)
+
+
 const:
     _ = Reader(new BytesReader)
     _ = Writer(new Buffer())
+    _ = BufferedWriter(new Buffer())
+    _ = BufferedWriter(new BufWriter(Writer(new Buffer())))
 
 
 const IO_BUF_SIZE = 16384
@@ -81,10 +161,23 @@ fn writeAll(dst: Writer, bytes: []u8) throws:
 
 
 // Copies all bytes from src to dst until EOF, returning the byte count.
+// Promotes dst to BufferedWriter when possible to read directly into its
+// buffer.
 fn copy(dst: Writer, src: Reader) throws -> usize:
-    buf: [IO_BUF_SIZE]u8
-
     total = usize(0)
+
+    if bw = dst.asBuffered() loop:
+        room = bw.next(IO_BUF_SIZE)
+        n    = src.read(room)
+
+        if not n:
+            return total
+
+        bw.commit(n)
+
+        total += n
+
+    buf: [IO_BUF_SIZE]u8
 
     loop:
         n = src.read(buf.all())

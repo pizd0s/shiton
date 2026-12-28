@@ -261,3 +261,32 @@ fn at(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
 
 // No items, and no backing memory.
 fn clear(v: *mut Vec<T>) unsafe v.data.resizeRaw(0, 0)
+
+
+// Returns at least `need` writable bytes past the current end without changing
+// size(). Pair with commit(n) after writing n bytes.
+fn next(b: *mut Buffer, need: usize) -> []mut u8:
+    want = b.size() + need
+
+    b.reserve(want)
+
+    h = b.data.head() else:
+        empty: []mut u8
+
+        return empty
+
+    unsafe:
+        return b.data.items(h, h.cap).rest(h.count)
+
+
+fn commit(b: *mut Buffer, n: usize):
+    if not n:
+        return
+
+    h = b.data.head() else:
+        outside(n, 0)
+
+    if n > h.cap - h.count:
+        outside(h.count + n, h.cap)
+
+    h.count += n

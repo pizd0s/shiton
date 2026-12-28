@@ -58,6 +58,8 @@ enum:
     INT_VEC_CUT
     INT_VEC_CLEAR
     INT_VEC_ADDED
+    INT_VEC_NEXT
+    INT_VEC_COMMIT
     INT_VEC_EACH
     INT_VEC_ONLY
     INT_MAP_NEW
@@ -318,6 +320,12 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("vec.added"):
         return intHit(INT_VEC_ADDED, T_GO | T_PYTHON)
+
+    if id.is("vec.next"):
+        return intHit(INT_VEC_NEXT, T_GO | T_PYTHON)
+
+    if id.is("vec.commit"):
+        return intHit(INT_VEC_COMMIT, T_GO | T_PYTHON)
 
     if id.is("vec.each"):
         return intHit(INT_VEC_EACH, T_PYTHON)
@@ -760,6 +768,24 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             n == 1
             and p.isPtrToInt(f.params[0], INT_T_VEC, true)
             and res == pointer(f.params[0].to().to(), true)
+        )
+
+    if got == INT_VEC_NEXT:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and f.params[0].to().to() == int(U8)
+            and f.params[1] == u
+            and res == slice_(int(U8), true)
+        )
+
+    if got == INT_VEC_COMMIT:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and f.params[0].to().to() == int(U8)
+            and f.params[1] == u
+            and res == v
         )
 
     if got == INT_VEC_EACH:

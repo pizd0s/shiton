@@ -1429,6 +1429,12 @@ fn foreign(
     if id == INT_VEC_RESIZE:
         return filled("resizeVec__(%, %)", [args[0], args[1]])
 
+    if id == INT_VEC_NEXT:
+        return filled("bufNext__(%, %)", [args[0], args[1]])
+
+    if id == INT_VEC_COMMIT:
+        return filled("bufCommit__(%, %)", [args[0], args[1]])
+
     if id == INT_VEC_POP:
         if v.t.isNil():
             return filled("popNil__(%)", [args[0]])

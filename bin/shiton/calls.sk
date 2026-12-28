@@ -793,28 +793,32 @@ fn madeIface(
     if known_ = k.p.ifaceImpls[key]:
         return asValue(kIfaceMake(known_), ifaceT, at).with(arg)
 
-    impl = k.buildIfaceImpl(ifaceT, def, concreteT, at)
+    impl = new IfaceImpl:
+        ifaceT    = ifaceT
+        concreteT = concreteT
 
     k.p.ifaceImpls[key] = impl
+
+    k.buildIfaceImpl(impl, ifaceT, def, concreteT, at) else e:
+        _ = k.p.ifaceImpls.remove(key)
+
+        throw e
 
     return asValue(kIfaceMake(impl), ifaceT, at).with(arg)
 
 
 fn buildIfaceImpl(
     k: *mut Checker,
+    impl: *mut IfaceImpl,
     ifaceT: *Type,
     def: *IfaceDef,
     concreteT: *Type,
     at: *Token
-) throws -> *mut IfaceImpl:
+) throws:
     ifaceLetters = new Letters
 
     for j in range(def.types.size()):
         ifaceLetters[def.types[j]] = ifaceT.of[j]
-
-    impl = new IfaceImpl:
-        ifaceT    = ifaceT
-        concreteT = concreteT
 
     for slot in def.slots:
         recvT      = pointer(concreteT, slot.recMut)
@@ -920,8 +924,6 @@ fn buildIfaceImpl(
 
         k.p.all.pushBack(inst)
         impl.thunks.pushBack(inst)
-
-    return impl
 
 
 // The type a call is of by its name.

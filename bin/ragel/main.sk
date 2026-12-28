@@ -22,39 +22,27 @@ fn fileExists(path: Str) -> bool:
     return true
 
 
-fn printStats(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables):
-    b: Buffer
+fn printStats(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables) throws:
+    f = sysE()
 
-    b.append("ragel: ")
-    b.append(spec.name)
-    b.append(" (")
-    b.append(block if d.isScanner break "scanner" else break "fsm")
-    b.append("): nfa=")
-    b.append(toStr(d.statNfaStates))
-    b.append(" dfa=")
-    b.append(toStr(d.statRawDfaStates))
-    b.append(" min=")
-    b.append(toStr(d.statMinDfaStates))
+    _ = f.out("ragel: ").out(spec.name).out(" (").out(
+        block if d.isScanner break "scanner" else break "fsm"
+    ).out("): nfa=").out(d.statNfaStates).out(" dfa=").out(
+        d.statRawDfaStates
+    ).out(" min=").out(d.statMinDfaStates)
 
     if d.isScanner:
-        b.append(" leafFolded=")
-        b.append(toStr(d.statLeafFolded))
-        b.append(" inner=")
-        b.append(toStr(d.innerStates))
+        _ = f.out(" leafFolded=").out(d.statLeafFolded).out(" inner=").out(
+            d.innerStates
+        )
 
-    b.append(" classes=")
-    b.append(toStr(d.statInitClasses))
-    b.append("->")
-    b.append(toStr(d.numClasses))
-    b.append(" rows=")
-    b.append(toStr(tbl.numRows))
-    b.append(" flat=")
-    b.append(toStr(tbl.flatBytes))
-    b.append("B comb=")
-    b.append(toStr(tbl.combBytes))
-    b.append("B chosen=")
-    b.append(block if tbl.useComb break "comb" else break "flat")
-    said("", Str(b.all()))
+    f.out(" classes=").out(d.statInitClasses).out("->").out(d.numClasses).out(
+        " rows="
+    ).out(tbl.numRows).out(" flat=").out(tbl.flatBytes).out("B comb=").out(
+        tbl.combBytes
+    ).out("B chosen=").out(
+        block if tbl.useComb break "comb" else break "flat"
+    ).nl().flush()
 
 
 fn runRagel(args: []Str) throws:

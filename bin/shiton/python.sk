@@ -2590,6 +2590,12 @@ fn foreignOf(
     if id == INT_VEC_CLEAR:
         return filled("clear_vec_(%)", [args[0]])
 
+    if id == INT_VEC_NEXT:
+        return filled("buf_next_(%, %)", [args[0], args[1]])
+
+    if id == INT_VEC_COMMIT:
+        return filled("buf_commit_(%, %)", [args[0], args[1]])
+
     if id == INT_VEC_RESIZE:
         elem = b0.to()
 

@@ -71,6 +71,14 @@ fn clear(v: *mut Vec<T>)
 fn added(v: *mut Vec<T>) -> *mut T
 
 
+@intrinsic("vec.next")
+fn next(b: *mut Buffer, need: usize) -> []mut u8
+
+
+@intrinsic("vec.commit")
+fn commit(b: *mut Buffer, n: usize)
+
+
 @intrinsic("vec.each")
 fn each(v: *Vec<T>) -> Iter<T>
 
