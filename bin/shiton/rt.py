@@ -452,6 +452,38 @@ def map_iter_(b):
     return iter(() if d is None else list(d.items()))
 
 
+def add_set_(b, k):
+    d = b.v
+    if d is None:
+        d = b.v = {}
+    d[k] = None
+
+
+def set_items_(b):
+    d = b.v
+    return [] if d is None else list(d)
+
+
+def set_iter_(b):
+    d = b.v
+    return iter(() if d is None else list(d))
+
+
+def add_hashset_(b, k):
+    s = b.v
+    if s is None:
+        s = b.v = set()
+    s.add(k)
+
+
+def remove_hashset_(b, k):
+    s = b.v
+    if s is not None and k in s:
+        s.remove(k)
+        return True
+    return False
+
+
 class Iter_:
     __slots__ = ("make", "args")
 

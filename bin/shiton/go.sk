@@ -272,6 +272,8 @@ fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
             or ti == INT_T_VEC
             or ti == INT_T_MAP
             or ti == INT_T_HASHMAP
+            or ti == INT_T_SET
+            or ti == INT_T_HASHSET
         ):
             return false
 
@@ -305,6 +307,17 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
             )
 
         return filled("map[%]%", [g.goType(t.of[0]), g.goType(t.of[1])])
+
+    if ti == INT_T_HASHSET:
+        if not g.isComparableKey(t.of[0]):
+            at = g.at else fatal("shiton: a HashSet nowhere")
+
+            throw at.no(
+                "HashSet of %, which Go cannot compare as a key: use Set",
+                said(t.of[0])
+            )
+
+        return filled("map[%]struct{}", [g.goType(t.of[0])])
 
     if g.p.layout(t):
         cname = t.name.all().rest(2)
@@ -985,7 +998,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
     if t.kind == IS_STRUCT:
         ti = g.p.typeIntrinsic(t)
 
-        if ti == INT_T_VEC or ti == INT_T_HASHMAP:
+        if ti == INT_T_VEC or ti == INT_T_HASHMAP or ti == INT_T_HASHSET:
             return filled("(%)(nil)", [g.goType(t)])
 
         if ti == INT_T_STR:
@@ -1042,7 +1055,13 @@ fn onNew(g: *mut Go, x: *VNew, v: *mut Value) throws -> Str:
 
     ti = g.p.typeIntrinsic(t)
 
-    if t.isSlice() or ti == INT_T_VEC or ti == INT_T_HASHMAP or ti == INT_T_STR:
+    if (
+        t.isSlice()
+        or ti == INT_T_VEC
+        or ti == INT_T_HASHMAP
+        or ti == INT_T_HASHSET
+        or ti == INT_T_STR
+    ):
         return filled("ptr__(%)", [g.whole(t, &x.which, v)])
 
     return filled("(&%)", [g.whole(t, &x.which, v)])
@@ -1173,21 +1192,30 @@ fn foreign(
 ) throws -> Str:
     id = of.fn_.intrinsic
 
-    if id == INT_MAP_NEW:
+    if id == INT_MAP_NEW or id == INT_SET_NEW:
         hm = of.params[0].behind()
 
         return filled("make(%)", [g.goType(hm)])
 
-    if id == INT_MAP_SIZE:
+    if id == INT_MAP_SIZE or id == INT_SET_SIZE:
         return filled("uint32(len(*%))", [args[0]])
 
-    if id == INT_MAP_CLEAR:
+    if id == INT_MAP_CLEAR or id == INT_SET_CLEAR:
         return filled("clearMap__(%)", [args[0]])
 
     if id == INT_MAP_PUT:
         return filled("putMap__(%, %, %)", [args[0], args[1], args[2]])
 
-    if id == INT_MAP_HAS or id == INT_MAP_GET or id == INT_MAP_REMOVE:
+    if id == INT_SET_ADD:
+        return filled("putMap__(%, %, struct{}{})", [args[0], args[1]])
+
+    if (
+        id == INT_MAP_HAS
+        or id == INT_MAP_GET
+        or id == INT_MAP_REMOVE
+        or id == INT_SET_HAS
+        or id == INT_SET_REMOVE
+    ):
         hm = of.params[0].behind()
         k  = hm.of[0]
         q  = of.params[1]
@@ -1199,12 +1227,14 @@ fn foreign(
         )
 
         if not isBytes and not g.goType(q).same(g.goType(k)):
-            throw v.at.no(
-                "HashMap lookup of %",
-                filled("% with %", [said(k), said(q)])
-            )
+            kindName = block if id == INT_SET_HAS or id == INT_SET_REMOVE:
+                break "HashSet lookup of %"
+            else:
+                break "HashMap lookup of %"
 
-        if id == INT_MAP_HAS:
+            throw v.at.no(kindName, filled("% with %", [said(k), said(q)]))
+
+        if id == INT_MAP_HAS or id == INT_SET_HAS:
             fn_ = block if isBytes:
                 break "hasMapBytes__(%, %)"
             else:
@@ -1212,7 +1242,7 @@ fn foreign(
 
             return filled(fn_, [args[0], args[1]])
 
-        if id == INT_MAP_REMOVE:
+        if id == INT_MAP_REMOVE or id == INT_SET_REMOVE:
             fn_ = block if isBytes:
                 break "removeMapBytes__(%, %)"
             else:

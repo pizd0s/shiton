@@ -50,7 +50,8 @@ const PY_WORDS = [
     "pop_double_ cut_vec_ clear_vec_ resize_buf_ resize_vec_ added_",
     "added_box_ added_buf_ only_ only_box_ vec_iter_ has_map_ get_map_",
     "get_double_ find_map_ put_map_ remove_map_ clear_map_ map_items_",
-    "map_iter_ get_bytes_ put_bytes_ wasi_errno_ as_type_"
+    "map_iter_ add_set_ set_items_ set_iter_ add_hashset_ remove_hashset_",
+    "get_bytes_ put_bytes_ wasi_errno_ as_type_"
 ]
 
 
@@ -181,6 +182,14 @@ fn isByte(t: *Type) -> bool return t == int(U8)
 fn isVec(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_VEC
 fn isBuffer(y: *Py, t: *Type) -> bool return y.isVec(t) and t.to().isByte()
 fn isMap(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_MAP
+
+
+fn isSet(y: *Py, t: *Type) -> bool:
+    ti = y.p.typeIntrinsic(t)
+
+    return ti == INT_T_SET or ti == INT_T_HASHSET
+
+
 fn isStr(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_STR
 
 
@@ -190,7 +199,13 @@ fn isOwnRecord(y: *Py, t: *Type) -> bool:
 
     ti = y.p.typeIntrinsic(t)
 
-    return ti != INT_T_VEC and ti != INT_T_MAP and ti != INT_T_STR
+    return (
+        ti != INT_T_VEC
+        and ti != INT_T_MAP
+        and ti != INT_T_SET
+        and ti != INT_T_HASHSET
+        and ti != INT_T_STR
+    )
 
 
 // Mutable in-place value types in Python (Struct_, Union_, fixed arrays).
@@ -224,7 +239,12 @@ fn isDouble(y: *Py, t: *Type) -> bool:
 
     inner = t.to()
 
-    return inner.kind == IS_MAYBE or y.isVec(inner) or y.isMap(inner)
+    return (
+        inner.kind == IS_MAYBE
+        or y.isVec(inner)
+        or y.isMap(inner)
+        or y.isSet(inner)
+    )
 
 
 fn isOfBytes(t: *Type) -> bool return t.kind == IS_POINTER and t.to().isByte()
@@ -294,7 +314,7 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
 
         return filled(form, [y.zero(t.to()), count])
 
-    if y.isVec(t) or y.isMap(t):
+    if y.isVec(t) or y.isMap(t) or y.isSet(t):
         return "None"
 
     if y.isStr(t):
@@ -426,6 +446,16 @@ fn reachType(y: *mut Py, t: *Type) throws:
 
         // If the map key is a user struct with hash(K) and same(K, K), reach
         // those methods so we can wire __hash__ and __eq__ on the Python class.
+        if y.isOwnRecord(k):
+            y.reachMapKey(k)
+
+        return
+
+    if y.isSet(t):
+        k = t.of[0]
+
+        y.reachType(k)
+
         if y.isOwnRecord(k):
             y.reachMapKey(k)
 
@@ -2164,7 +2194,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []Str) throws -> Str:
 
         return filled("%()", [class_])
 
-    if y.isVec(t) or y.isMap(t) or y.isStr(t):
+    if y.isVec(t) or y.isMap(t) or y.isSet(t) or y.isStr(t):
         return y.zero(t)
 
     parts: Vec<Str>
@@ -2545,6 +2575,71 @@ fn foreignOf(
             return items
 
         return filled("Iter_(map_iter_, %)", [args[0]])
+
+    if id == INT_SET_NEW:
+        if y.p.typeIntrinsic(b0) == INT_T_HASHSET:
+            return "set()"
+
+        return "{}"
+
+    if id == INT_SET_FROM_SLICE or id == INT_SET_FROM_ITER:
+        elem   = b0.to()
+        isHash = y.p.typeIntrinsic(b0) == INT_T_HASHSET
+        isB    = elem.isSlice() and elem.to().isByte()
+
+        if isB:
+            if isHash:
+                return filled("{bytes(_x) for _x in %}", [args[0]])
+
+            return filled("dict.fromkeys(bytes(_x) for _x in %)", [args[0]])
+
+        if id == INT_SET_FROM_SLICE and y.hasThings(elem):
+            cp = y.another(elem, "_x")
+
+            if isHash:
+                return filled("{% for _x in %}", [cp, args[0]])
+
+            return filled("dict.fromkeys(% for _x in %)", [cp, args[0]])
+
+        if isHash:
+            return filled("set(%)", [args[0]])
+
+        return filled("dict.fromkeys(%)", [args[0]])
+
+    if id == INT_SET_SIZE:
+        return filled("len_vec_(%)", [args[0]])
+
+    if id == INT_SET_HAS:
+        k = y.mapKey(args[1], v.of[1], of.params[1])
+
+        return filled("has_map_(%, %)", [args[0], k])
+
+    if id == INT_SET_ADD:
+        k = y.mapKey(args[1], v.of[1], of.params[1])
+
+        if y.p.typeIntrinsic(b0) == INT_T_HASHSET:
+            return filled("add_hashset_(%, %)", [args[0], k])
+
+        return filled("add_set_(%, %)", [args[0], k])
+
+    if id == INT_SET_REMOVE:
+        k = y.mapKey(args[1], v.of[1], of.params[1])
+
+        if y.p.typeIntrinsic(b0) == INT_T_HASHSET:
+            return filled("remove_hashset_(%, %)", [args[0], k])
+
+        return filled("remove_map_(%, %)", [args[0], k])
+
+    if id == INT_SET_CLEAR:
+        return filled("clear_map_(%)", [args[0]])
+
+    if id == INT_SET_EACH:
+        items = filled("set_items_(%)", [args[0]])
+
+        if direct:
+            return items
+
+        return filled("Iter_(set_iter_, %)", [args[0]])
 
     if id == INT_STR_FROM_BYTES:
         if y.isExactBytes(v.of[0]):
@@ -3806,7 +3901,7 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> Str:
 
         return "list = _field(default_factory=list)"
 
-    if y.isVec(t) or y.isMap(t):
+    if y.isVec(t) or y.isMap(t) or y.isSet(t):
         return "object = None"
 
     if y.isStr(t):
