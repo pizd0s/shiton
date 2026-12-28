@@ -18,8 +18,8 @@ const GO_WORDS = [
     "cap append copy make new min max clear close complex delete ",
     "imag panic print println real recover int uint int8 int16 ",
     "int32 int64 uint8 uint16 uint32 uint64 uintptr float32 float64 ",
-    "error byte rune comparable fallthrough bytes fmt os strings ",
-    "syscall unsafe main init"
+    "error byte rune comparable fallthrough debug fmt os syscall ",
+    "time unsafe main init"
 ]
 
 
@@ -41,9 +41,10 @@ struct GoDefer:
 
 
 struct Go:
-    p:     *mut Program
-    words: HashMap<Str, bool>
-    cs:    HashMap<Str, bool> // of C's
+    p:        *mut Program
+    words:    HashMap<Str, bool>
+    cs:       HashMap<Str, bool> // of C's
+    cStructs: HashMap<Str, bool> // C structs defined in rt.go
     // How many there are of a name, and what a type is there.
     counts: HashMap<Str, u32>
     types:  HashMap<*Type, Str>
@@ -315,6 +316,15 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
         return filled("map[%]%", [g.goType(t.of[0]), g.goType(t.of[1])])
 
     if g.p.layout(t):
+        cname = t.name.all().rest(2)
+
+        if g.cStructs.has(cname):
+            name = filled("c__%", [Str(cname)])
+
+            g.types[t] = name
+
+            return name
+
         at = g.at else fatal("shiton: a struct of C's, nowhere")
 
         throw at.no("%, a struct of C's", said(t))
@@ -348,7 +358,10 @@ fn isGoStruct(g: *Go, t: *Type) -> bool:
     if ti == INT_T_STR or ti == INT_T_VEC or ti == INT_T_HASHMAP:
         return false
 
-    return g.p.layout(t) == null
+    if g.p.layout(t):
+        return g.cStructs.has(t.name.all().rest(2))
+
+    return true
 
 
 fn ifaceOrigin(g: *Go, ifaceT: *Type, slot: *IfaceSlot) -> *Type:
@@ -2366,8 +2379,11 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
 
     words(&g.words, GO_WORDS.all())
 
-    for line in GO_RUNTIME.split('\n') if of = line.after("func c__"):
-        g.cs[Str(of.upTo('('))] = true
+    for line in GO_RUNTIME.split('\n'):
+        if of = line.after("func c__"):
+            g.cs[Str(of.upTo('('))] = true
+        else if of = line.after("type c__"):
+            g.cStructs[Str(of.upTo(' '))] = true
 
     g.say("// ---- % ----", name)
     g.say("")

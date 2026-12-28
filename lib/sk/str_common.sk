@@ -15,17 +15,3 @@ fn cBytes(s: []u8) -> Buffer:
 
 
 fn cBytes(s: Str) -> Buffer return cBytes(s.all())
-
-
-// The bytes of a null-terminated C string, without the trailing 0.
-@unsafe
-fn fromC(text: *u8) -> []u8:
-    when sk.go or sk.python:
-        return Span(text, c.strlen(text))
-    else:
-        n = usize(0)
-
-        while *offset(text, n) != 0:
-            n += 1
-
-        return Span(text, n)

@@ -55,16 +55,16 @@ To refresh the bootstrap seed after language or compiler changes:
   `tree.sk`, `parse.sk`, `walk.sk`, `style.sk`, `types.sk`, `numbers.sk`,
   `names.sk`, `typed.sk`, `intrinsics.sk`, `program.sk`, `check.sk`, `calls.sk`,
   `steps.sk`, `errors.sk`, `out.sk`, `escape.sk`, `wasm.sk`, `go.sk`,
-  `python.sk`, `main.sk`), embedded runtimes (`rt.go`, `rt.py`), embedded ABI
-  manifests (`host.json`, `wasi.json`), and `c.py` (Clang header extractor).
+  `python.sk`, `main.sk`), embedded WASI runtimes (`rt.go`, `rt.py`), embedded
+  WASI ABI manifest (`wasi.json`), and `c.py` (Clang header extractor).
 - `bin/sk/shiton.py` — checked-in Python bootstrap seed.
 - `bin/skrun/` — WASI + `shiton_gc` Wasm runner built on `wazero` (supports
   `-interpreter`, `-chaos`, `-chaos-inplace`, and `-memory SIZE`).
 - `lib/sk/` — layered standard library packed into `libsk.a`, covering core
   types, slices, `Vec`/`Map`/`HashMap`/`Ring`/`Str`, `io.sk` streaming
-  interfaces, Wasm bulk memory & GC (`mem_wasm.sk`, `gc_wasm.sk`), WASI OS/I/O
-  (`os_wasi.sk`, `file_wasi.sk`, `time_wasi.sk` under `// sk:build wasi`), and
-  host OS/I/O (`os_host.sk`, `file_host.sk` under `// sk:build host`).
+  interfaces, Wasm bulk memory & GC (`mem_wasm.sk`, `gc_wasm.sk`), and the
+  unified WASI OS/I/O layer (`os_wasi.sk`, `file_wasi.sk`, `time_wasi.sk` under
+  `// sk:build wasi`, shared across wasm, Go, and Python).
 - `tst/` — language, runtime, GC stress, self-host fixpoint, and specification
   tests (`test_sk.py`, `test_shiton.py`, `test_language.py`).
 

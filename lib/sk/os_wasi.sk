@@ -61,40 +61,41 @@ fn wasiInitPaths():
     if WASI_CWD_FD >= 0 or WASI_ROOT_FD < 0:
         return
 
-    count: u32
-    bufSize: u32
+    when sk.wasm:
+        count: u32
+        bufSize: u32
 
-    err = block unsafe break c.environ_sizes_get(&count, &bufSize)
+        err = block unsafe break c.environ_sizes_get(&count, &bufSize)
 
-    if err != 0 or not count or not bufSize:
-        return
-
-    ptrs: Vec<u32>
-    buf: Buffer
-
-    ptrs.resize(count)
-    buf.resize(bufSize)
-
-    err2 = block unsafe break c.environ_get(ptrs.at(0), buf.at(0))
-
-    if err2 != 0:
-        return
-
-    base = block unsafe break cast<usize>(buf.at(0))
-
-    for i in range(count):
-        off = usize(ptrs[i] - u32(base))
-        end = off
-
-        while end < buf.size() and buf[end] != 0:
-            end += 1
-
-        entry = buf.part(off, end - off)
-
-        if entry.begins("PWD="):
-            WASI_CWD = Str(entry.rest(4))
-
+        if err != 0 or not count or not bufSize:
             return
+
+        ptrs: Vec<u32>
+        buf: Buffer
+
+        ptrs.resize(count)
+        buf.resize(bufSize)
+
+        err2 = block unsafe break c.environ_get(ptrs.at(0), buf.at(0))
+
+        if err2 != 0:
+            return
+
+        base = block unsafe break cast<usize>(buf.at(0))
+
+        for i in range(count):
+            off = usize(ptrs[i] - u32(base))
+            end = off
+
+            while end < buf.size() and buf[end] != 0:
+                end += 1
+
+            entry = buf.part(off, end - off)
+
+            if entry.begins("PWD="):
+                WASI_CWD = Str(entry.rest(4))
+
+                return
 
 
 fn leave(status: i32) -> Never unsafe c.proc_exit(status)
@@ -295,42 +296,45 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
 
 @intrinsic("rt.started")
 fn started() -> []Str:
-    when sk.wasm unsafe moreRoom(0)
+    when sk.wasm:
+        unsafe moreRoom(0)
 
-    argc: u32
-    bufSize: u32
+        argc: u32
+        bufSize: u32
 
-    err = block unsafe break c.args_sizes_get(&argc, &bufSize)
+        err = block unsafe break c.args_sizes_get(&argc, &bufSize)
 
-    if err != 0 or not argc:
-        return []
-
-    ptrs: Vec<u32>
-    buf: Buffer
-
-    ptrs.resize(argc)
-    buf.resize(bufSize)
-
-    if bufSize:
-        err2 = block unsafe break c.args_get(ptrs.at(0), buf.at(0))
-
-        if err2 != 0:
+        if err != 0 or not argc:
             return []
 
-        base = block unsafe break cast<usize>(buf.at(0))
+        ptrs: Vec<u32>
+        buf: Buffer
+
+        ptrs.resize(argc)
+        buf.resize(bufSize)
+
+        if bufSize:
+            err2 = block unsafe break c.args_get(ptrs.at(0), buf.at(0))
+
+            if err2 != 0:
+                return []
+
+            base = block unsafe break cast<usize>(buf.at(0))
+
+            for i in range(argc):
+                ptrs[i] -= u32(base)
+
+        out: Vec<Str>
 
         for i in range(argc):
-            ptrs[i] -= u32(base)
+            off = usize(ptrs[i])
+            end = off
 
-    out: Vec<Str>
+            while end < buf.size() and buf[end] != 0:
+                end += 1
 
-    for i in range(argc):
-        off = usize(ptrs[i])
-        end = off
+            out.pushBack(Str(buf.part(off, end - off)))
 
-        while end < buf.size() and buf[end] != 0:
-            end += 1
-
-        out.pushBack(Str(buf.part(off, end - off)))
-
-    return out.all()
+        return out.all()
+    else:
+        return []

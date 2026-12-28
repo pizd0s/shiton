@@ -1556,8 +1556,8 @@ FLAGS = [
     # A flag of a command.
     ("a", "fn f() return", "--flag a: no file asks for it"),
     ("wasm", "fn f() return", "--flag wasm: the compiler itself says it"),
-    ("host", "fn f() return", "--flag host: the compiler itself says it"),
-    ("", "// sk:build host\n\nfn f() nobody()", None),
+    ("go", "fn f() return", "--flag go: the compiler itself says it"),
+    ("", "// sk:build go\n\nfn f() nobody()", None),
     ("a-b", "fn f() return", "--flag a-b: a flag is a name"),
     ("1a", "fn f() return", "--flag 1a: a flag is a name"),
     ("not", "fn f() return", "--flag not: a flag is a name"),

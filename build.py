@@ -32,7 +32,6 @@ SK_CORE = build.glob("$(S)/lib/sk/*.sk")
 #   shiton                    -> again/shiton.go (fixpoint), shiton.py, seed/shiton.py
 SHITON_SEED = "$(S)/bin/sk/shiton.py"
 SHITON_EMBEDDED = [
-    "$(S)/bin/shiton/host.json",
     "$(S)/bin/shiton/wasi.json",
     "$(S)/bin/shiton/rt.go",
     "$(S)/bin/shiton/rt.py",

@@ -1130,8 +1130,7 @@ fn badZero():
   in Go it compiles directly to a native Go `interface`.
 - Standard streaming I/O lives in `lib/sk/io.sk` (`Reader`, `Writer`, `Closer`,
   `ReadCloser`, `WriteCloser`, `ReadWriteCloser`, `BytesReader`, `Buffer.write`,
-  `copy`, `readAll`, `writeAll`) and `lib/sk/file_wasi.sk` /
-  `lib/sk/file_host.sk` (`File`).
+  `copy`, `readAll`, `writeAll`) and `lib/sk/file_wasi.sk` (`File`).
 
 ## C
 
@@ -1359,9 +1358,9 @@ fn main(args: []Str) -> i32:
 
 - What is after a `when` that leaves is its other way. There is no `when` around
   a function: that is two files with a `// sk:build` each.
-- The compiler raises `go`, `python`, or `wasm` by what it makes; `wasi` for
-  wasm when no `--c` (or `.a` with C names) says what C has; and `host` for Go,
-  Python, or `check` without `--c`. A flag that nobody raised is false.
+- The compiler raises `go`, `python`, or `wasm` by what it makes, and `wasi`
+  when no `--c` (or `.a` with C names) says what C has. A flag that nobody
+  raised is false.
 
 ### Memory
 
@@ -1426,9 +1425,11 @@ fn main(args: []Str) -> i32:
 A program is made one file of Go or of Python too: wasm and Go are the primary
 targets, while the Python backend exists for bootstrapping the compiler (so
 minor semantic differences on Python, such as `Vec` aliasing, are acceptable as
-long as bootstrap works). Of C they have what `rt.go` and `rt.py` say,
-`c__open` for `c.open`, and no structs. The size of anything but a number is an
-error there, and so is a `cast`, but between a string and its bytes.
+long as bootstrap works). All three targets share the default WASI preview1
+platform layer (`wasi.json`), backed by WASI stubs in `rt.go` and `rt.py`
+(`c__fd_read`, `c__path_open`, `c__wasi_iovec`, etc.). Arbitrary C structs,
+`sizeof` of non-numeric types, and pointer-to-integer `cast` are rejected on Go
+and Python.
 
 ### What the compiler asks of a library
 
@@ -1438,7 +1439,7 @@ type `fn(put: fn(x: T) -> bool)` where the form that needs one is used. `lib/sk`
 is layered by target using `// sk:build`:
 
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
-- **Layer 1 (OS, raw memory, GC):** `os_wasi.sk` / `os_host.sk`,
+- **Layer 1 (OS, raw memory, GC):** `os_wasi.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_wasm.sk` / `gc_other.sk`.
 - **Layer 2 (memory model & `Array` / `Fam`):** `array_generic.sk` (wasm),
   `fam_generic.sk` (wasm), `array_vec.sk` (Go / Python over native `Vec`).
@@ -1450,8 +1451,7 @@ is layered by target using `// sk:build`:
   `map_python.sk`, `hashmap_generic.sk` / `hashmap_go.sk` / `hashmap_python.sk`,
   `hash_generic.sk` / `hash_python.sk`, `str_generic.sk` / `str_common.sk` /
   `str_go.sk` / `str_python.sk`, `ring.sk`.
-- **Layer 5 (OS & I/O services):** `io.sk`, `file_wasi.sk` / `file_host.sk`,
-  `time_wasi.sk`.
+- **Layer 5 (OS & I/O services):** `io.sk`, `file_wasi.sk`, `time_wasi.sk`.
 
 What a target makes itself and library-implemented hooks called by the compiler
 are both declared explicitly with `@intrinsic("id")`: bodyless `fn` and

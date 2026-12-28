@@ -35,14 +35,14 @@ const PY_WORDS = [
     "__package__ __spec__ abs aiter all and anext any as ascii assert",
     "async await bin bool break breakpoint bytearray bytes callable",
     "case chr class classmethod compile complex continue copyright",
-    "credits def del delattr dict dir divmod elif else enumerate eval",
+    "credits def del delattr dict dir divmod elif else enumerate errno eval",
     "except exec exit filter finally float for format from frozenset",
     "getattr global globals hasattr hash help hex id if import in input",
     "int is isinstance issubclass iter lambda len license list locals",
     "map match max memoryview min next nonlocal not object oct open or",
-    "ord os pass pow print property quit raise range re repr return",
+    "ord os pass pow print property quit raise range repr return",
     "reversed round set setattr slice sorted staticmethod str sum super",
-    "sys threading try tuple type vars while with yield zip",
+    "sys threading time try tuple type vars while with yield zip",
     "dataclass Err G Struct_ Union_ Box_ Field_ Item_ Iter_ run_",
     "signed_ quot_ rem_ copy_ set_ swap_ swap_box_",
     "filled_ len_vec_ vec_all_ buf_all_ bytes_vec_ part_vec_ part_buf_",
@@ -50,7 +50,7 @@ const PY_WORDS = [
     "pop_double_ cut_vec_ clear_vec_ resize_buf_ resize_vec_ added_",
     "added_box_ added_buf_ only_ only_box_ vec_iter_ has_map_ get_map_",
     "get_double_ find_map_ put_map_ remove_map_ clear_map_ map_items_",
-    "map_iter_ text_of_ as_type_"
+    "map_iter_ get_bytes_ put_bytes_ wasi_errno_ as_type_"
 ]
 
 
@@ -115,9 +115,10 @@ struct PyFrame:
 
 
 struct Py:
-    p:     *mut Program
-    words: HashMap<Str, bool>
-    cs:    HashMap<Str, bool>
+    p:        *mut Program
+    words:    HashMap<Str, bool>
+    cs:       HashMap<Str, bool>
+    cStructs: HashMap<Str, bool>
     // Reached classes, functions, and globals.
     classes:    HashMap<*Type, *mut PyClass>
     classNames: HashMap<Str, bool>
@@ -241,6 +242,11 @@ fn whatIs(y: *Py, t: *Type, of: Str) -> Str:
 
 fn className(y: *mut Py, t: *Type) throws -> Str:
     if y.p.layout(t):
+        cname = Str(t.name.all().rest(2))
+
+        if y.cStructs.has(cname):
+            return filled("c__%", [cname])
+
         at = y.at else fatal("shiton: a struct of C's, nowhere")
 
         throw at.noPython("has no %, a struct of C's", [said(t)])
@@ -435,6 +441,9 @@ fn reachType(y: *mut Py, t: *Type) throws:
         return
 
     if y.p.layout(t):
+        if y.cStructs.has(Str(t.name.all().rest(2))):
+            return
+
         at = y.at else fatal("shiton: a struct of C's, nowhere")
 
         throw at.noPython("has no %, a struct of C's", [said(t)])
@@ -3931,8 +3940,11 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
 
     words(&y.words, PY_WORDS.all())
 
-    for line in PY_RUNTIME.split('\n') if of = line.after("def c__"):
-        y.cs[Str(of.upTo('('))] = true
+    for line in PY_RUNTIME.split('\n'):
+        if of = line.after("def c__"):
+            y.cs[Str(of.upTo('('))] = true
+        else if of = line.after("class c__"):
+            y.cStructs[Str(of.upTo('('))] = true
 
     mainInst = p.wayIn(name)
 

@@ -36,7 +36,6 @@ class Tags(HTMLParser):
 def rejected(shiton, codes):
     """What of the wrong is right, or is wrong for another reason."""
     library = [str(path) for path in sorted((ROOT / "lib" / "sk").glob("*.sk"))]
-    wasi = str(ROOT / "bin" / "shiton" / "wasi.json")
 
     with tempfile.TemporaryDirectory() as where:
         right, wrong = Path(where, "right.sk"), Path(where, "wrong.sk")
@@ -48,7 +47,7 @@ def rejected(shiton, codes):
 
             wrong.write_text(code)
             got = subprocess.run(
-                [shiton, "check", "--flag", "wasi", "--c", wasi, *library, str(right), str(wrong)],
+                [shiton, "check", *library, str(right), str(wrong)],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,

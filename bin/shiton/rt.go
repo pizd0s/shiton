@@ -10,12 +10,11 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"runtime/debug"
-	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -329,20 +328,6 @@ func swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }
 
 func bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }
 
-// A string of C's from where its first byte is, and where that of one is.
-func text__(p *uint8) string {
-	if p == nil {
-		return ""
-	}
-	count := 0
-	for *(*uint8)(unsafe.Add(unsafe.Pointer(p), count)) != 0 {
-		count++
-	}
-	return string(unsafe.Slice(p, count))
-}
-
-func ofText__(text string) *uint8 { return &append([]byte(text), 0)[0] }
-
 // ---- what is made, and what ends --------------------------------------------
 
 func made__[T any](construct func(x *T)) T {
@@ -368,120 +353,215 @@ func ending__(end func()) func(func() bool) {
 	}
 }
 
-// ---- what is C's: as much as there is here ----------------------------------
+// ---- WASI preview1 host runtime ---------------------------------------------
 
-var c__errno int32
+type c__wasi_ciovec struct {
+	buf     *uint8
+	buf_len uint32
+}
 
-func c____errno_location() *int32 { return &c__errno }
+type c__wasi_iovec struct {
+	buf     *uint8
+	buf_len uint32
+}
 
-// What a call of the system's gives: -1 and why, when it does not.
-func tried__(call func() (int, error)) int32 {
+type c__wasi_prestat struct {
+	tag      uint8
+	name_len uint32
+}
+
+var startTime__ = time.Now()
+
+func wasiErrno__(err error) int32 {
+	if err == nil {
+		return 0
+	}
+	if e, ok := err.(syscall.Errno); ok {
+		switch e {
+		case syscall.EACCES:
+			return 2
+		case syscall.EAGAIN:
+			return 6
+		case syscall.EBADF:
+			return 8
+		case syscall.EEXIST:
+			return 20
+		case syscall.EFAULT:
+			return 21
+		case syscall.EINTR:
+			return 27
+		case syscall.EINVAL:
+			return 28
+		case syscall.EIO:
+			return 29
+		case syscall.EISDIR:
+			return 31
+		case syscall.ENAMETOOLONG:
+			return 37
+		case syscall.ENOENT:
+			return 44
+		case syscall.ENOMEM:
+			return 48
+		case syscall.ENOTDIR:
+			return 54
+		case syscall.EPERM:
+			return 63
+		case syscall.ERANGE:
+			return 68
+		}
+	}
+	return 29
+}
+
+func c__proc_exit(status int32) { os.Exit(int(status & 0xff)) }
+
+func c__fd_read(fd int32, iovs *c__wasi_iovec, iovs_len uint32, nread *uint32) int32 {
+	if iovs_len == 0 {
+		*nread = 0
+		return 0
+	}
+	vecs := unsafe.Slice(iovs, iovs_len)
+	for _, iov := range vecs {
+		if iov.buf_len == 0 {
+			continue
+		}
+		buf := unsafe.Slice(iov.buf, iov.buf_len)
+		for {
+			n, err := syscall.Read(int(fd), buf)
+			if err == syscall.EINTR {
+				continue
+			}
+			if err != nil {
+				return wasiErrno__(err)
+			}
+			*nread = uint32(n)
+			return 0
+		}
+	}
+	*nread = 0
+	return 0
+}
+
+func c__fd_write(fd int32, iovs *c__wasi_ciovec, iovs_len uint32, nwritten *uint32) int32 {
+	if iovs_len == 0 {
+		*nwritten = 0
+		return 0
+	}
+	vecs := unsafe.Slice(iovs, iovs_len)
+	for _, iov := range vecs {
+		if iov.buf_len == 0 {
+			continue
+		}
+		buf := unsafe.Slice(iov.buf, iov.buf_len)
+		for {
+			n, err := syscall.Write(int(fd), buf)
+			if err == syscall.EINTR {
+				continue
+			}
+			if err != nil {
+				return wasiErrno__(err)
+			}
+			*nwritten = uint32(n)
+			return 0
+		}
+	}
+	*nwritten = 0
+	return 0
+}
+
+func c__fd_close(fd int32) int32 {
+	return wasiErrno__(syscall.Close(int(fd)))
+}
+
+func c__fd_prestat_get(fd int32, buf *c__wasi_prestat) int32 {
+	if fd == 3 || fd == 4 {
+		buf.tag = 0
+		buf.name_len = 1
+		return 0
+	}
+	return 8
+}
+
+func c__fd_prestat_dir_name(fd int32, path *uint8, path_len uint32) int32 {
+	var ch byte
+	switch fd {
+	case 3:
+		ch = '.'
+	case 4:
+		ch = '/'
+	default:
+		return 8
+	}
+	if path_len > 0 {
+		unsafe.Slice(path, path_len)[0] = ch
+	}
+	return 0
+}
+
+func c__path_open(dirfd int32, dirflags uint32, path *uint8, path_len uint32, oflags uint32, rightsBase uint64, rightsInh uint64, fdflags uint32, openedFd *int32) int32 {
+	rel := ""
+	if path_len > 0 {
+		rel = string(unsafe.Slice(path, path_len))
+	}
+	var full string
+	switch dirfd {
+	case 3:
+		full = rel
+	case 4:
+		if rel == "." || rel == "" {
+			full = "/"
+		} else {
+			full = "/" + rel
+		}
+	default:
+		return 8
+	}
+	wantRead := rightsBase&0x2 != 0
+	wantWrite := rightsBase&0x40 != 0
+	flags := syscall.O_CLOEXEC
+	switch {
+	case wantRead && wantWrite:
+		flags |= syscall.O_RDWR
+	case wantWrite:
+		flags |= syscall.O_WRONLY
+	default:
+		flags |= syscall.O_RDONLY
+	}
+	if oflags&1 != 0 {
+		flags |= syscall.O_CREAT
+	}
+	if oflags&2 != 0 {
+		flags |= syscall.O_DIRECTORY
+	}
+	if oflags&4 != 0 {
+		flags |= syscall.O_EXCL
+	}
+	if oflags&8 != 0 {
+		flags |= syscall.O_TRUNC
+	}
+	if fdflags&1 != 0 {
+		flags |= syscall.O_APPEND
+	}
 	for {
-		got, err := call()
+		fd, err := syscall.Open(full, flags, 0o666)
 		if err == syscall.EINTR {
 			continue
 		}
 		if err != nil {
-			c__errno = int32(err.(syscall.Errno))
-			return -1
+			return wasiErrno__(err)
 		}
-		return int32(got)
+		*openedFd = int32(fd)
+		return 0
 	}
 }
 
-// What printf makes of a form: of numbers, strings and characters.
-func form__(form string, args []any) []byte {
-	var made []byte
-	for i := 0; i < len(form); i++ {
-		if form[i] != '%' {
-			made = append(made, form[i])
-			continue
-		}
-		for i++; strings.IndexByte("lzh*", form[i]) >= 0; i++ {
-		}
-		if form[i] == '%' {
-			made = append(made, '%')
-			continue
-		}
-		x := args[0]
-		args = args[1:]
-		if p, is := x.(*uint8); is {
-			if p == nil {
-				x = "(null)"
-			} else {
-				x = text__(p)
-			}
-		}
-		switch form[i] {
-		case 'x':
-			made = fmt.Appendf(made, "%x", x)
-		case 'c':
-			made = append(made, fmt.Sprintf("%c", x)...)
-		default:
-			made = fmt.Append(made, x)
-		}
+func c__clock_time_get(id uint32, precision uint64, out *uint64) int32 {
+	if id == 0 {
+		*out = uint64(time.Now().UnixNano())
+	} else {
+		*out = uint64(time.Since(startTime__).Nanoseconds())
 	}
-	return made
-}
-
-func c__dprintf(fd int32, form *uint8, args ...any) int32 {
-	return tried__(func() (int, error) { return syscall.Write(int(fd), form__(text__(form), args)) })
-}
-
-func c__snprintf(to *uint8, count uint32, form *uint8, args ...any) int32 {
-	text := form__(text__(form), args)
-	if count != 0 {
-		kept := text[:min(len(text), int(count)-1)]
-		copy(unsafe.Slice(to, count), kept)
-		unsafe.Slice(to, count)[len(kept)] = 0
-	}
-	return int32(len(text))
-}
-
-func c__exit(status int32) { os.Exit(int(status & 0xff)) }
-func c__abort()            { os.Exit(134) }
-
-func c__strlen(text *uint8) uint32 { return uint32(len(text__(text))) }
-
-func c__atoi(text *uint8) int32 {
-	var n int32
-	fmt.Sscanf(text__(text), "%d", &n)
-	return n
-}
-
-func c__abs(x int32) int32 { return max(x, -x) }
-
-func c__strerror(error int32) *uint8 {
-	text := syscall.Errno(error).Error()
-	return ofText__(strings.ToUpper(text[:1]) + text[1:])
-}
-
-func c__memchr(of *uint8, b int32, count uint32) *uint8 {
-	at := bytes.IndexByte(unsafe.Slice(of, count), byte(b))
-	if at < 0 {
-		return nil
-	}
-	return (*uint8)(unsafe.Add(unsafe.Pointer(of), at))
-}
-
-func c__open(path *uint8, flags int32, mode ...any) int32 {
-	bits := uint32(0)
-	if len(mode) != 0 {
-		fmt.Sscan(fmt.Sprint(mode[0]), &bits)
-	}
-	return tried__(func() (int, error) { return syscall.Open(text__(path), int(flags), bits) })
-}
-
-func c__close(fd int32) int32 {
-	return tried__(func() (int, error) { return 0, syscall.Close(int(fd)) })
-}
-
-func c__read(fd int32, to *uint8, count uint32) int32 {
-	return tried__(func() (int, error) { return syscall.Read(int(fd), unsafe.Slice(to, count)) })
-}
-
-func c__write(fd int32, of *uint8, count uint32) int32 {
-	return tried__(func() (int, error) { return syscall.Write(int(fd), unsafe.Slice(of, count)) })
+	return 0
 }
 
 // ---- the program ------------------------------------------------------------
@@ -492,5 +572,5 @@ func run__(main func(args []string) int32) {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(400)
 	}
-	c__exit(main(os.Args))
+	c__proc_exit(main(os.Args))
 }

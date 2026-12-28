@@ -60,3 +60,14 @@ fn same(a: Str, b: Str) -> bool:
 
 
 fn same(a: Str, b: []u8) -> bool return a.all().same(b)
+
+
+// The bytes of a null-terminated C string, without the trailing 0.
+@unsafe
+fn fromC(text: *u8) -> []u8:
+    n = usize(0)
+
+    while *offset(text, n) != 0:
+        n += 1
+
+    return Span(text, n)

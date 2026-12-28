@@ -66,14 +66,14 @@ WRONG_GO = {
     "fn f() unsafe c.fork()": "text:1:15: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f() unsafe:\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
-    "fn f() unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:1:20: the Go has no cast of a ?*mut u8 so",
+    "fn f():\n    x = u8(1)\n\n    unsafe need(cast<usize>(&x) > 0)": "text:4:17: the Go has no cast of a *mut u8 so",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
     "fn f() need(embed(\"told.bin\").size() == 8)": None,
     "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton fmt writes it",
     "fn f() need(true)\nfn g() return": None,
     "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton fmt writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build wasm or python\n\n\nfn f() return": "common:38:5: no function is named f",
+    "// sk:build wasm or python\n\n\nfn f() return": "common:39:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton fmt writes it",
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and not sk.wasm unsafe c.fork()": "text:2:39: the Go has no c.fork: bin/shiton/rt.go is where it would be",
@@ -86,7 +86,7 @@ WRONG_PYTHON = {
     "fn f():\n    when sk.python and not sk.wasm unsafe c.fork()": "text:2:43: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when not sk.python or sk.go or sk.wasm unsafe c.fork()": None,
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
-    "fn f() unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:1:20: the Python has no cast of a ?*mut u8 to a u32",
+    "fn f():\n    x = u8(1)\n\n    unsafe need(cast<usize>(&x) > 0)": "text:4:17: the Python has no cast of a *mut u8 to a u32",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
     "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.all().items() != null)": "text:8:20: the Python has no pointer to several Two",
     (
@@ -96,8 +96,8 @@ WRONG_PYTHON = {
         "    m.put(2, 99)\n\n"
         "    if p = m.find(u32(1)):\n"
         "        *p += 8\n\n"
-        "    v1 = m.get(u32(1)) else unsafe c.abort()\n\n"
-        "    v2 = m.get(u32(2)) else unsafe c.abort()\n\n"
+        "    v1 = m.get(u32(1)) else abort()\n\n"
+        "    v2 = m.get(u32(2)) else abort()\n\n"
         "    need(v1 == 50 and v2 == 99 and m.find(u32(3)) == null)\n\n"
         "    a: Array<u32>\n\n"
         "    a.resize(3)\n\n"
@@ -118,17 +118,17 @@ WRONG_PYTHON = {
         "    sm1 = Map<u32, u32>()\n"
         "    sm2 = sm1\n\n"
         "    sm2.put(1, 5)\n\n"
-        "    smv1 = sm1.get(u32(1)) else unsafe c.abort()\n\n"
+        "    smv1 = sm1.get(u32(1)) else abort()\n\n"
         "    need(sm1.size() == 1 and smv1 == 5)\n"
         "    sm2.clear()\n"
         "    sm2.put(2, 6)\n\n"
-        "    smv2 = sm1.get(u32(2)) else unsafe c.abort()\n\n"
+        "    smv2 = sm1.get(u32(2)) else abort()\n\n"
         "    need(sm1.size() == 1 and smv2 == 6)\n\n"
         "    ev: Vec<u32>\n\n"
         "    ov = ?Vec<u32>(ev)\n\n"
         "    if gv = ov:\n"
         "        need(gv.size() == 0)\n"
-        "    else unsafe c.abort()\n\n"
+        "    else abort()\n\n"
         "    it  = Iter<u32>(irange(2, 5))\n"
         "    sum = u32(0)\n\n"
         "    for x in it:\n"
@@ -154,10 +154,10 @@ WRONG_PYTHON = {
         "    need(opt != null and opt)\n\n"
         "    if g = opt:\n"
         "        need(g.size() == 0 and g.is(\"\"))\n"
-        "    else unsafe c.abort()\n\n"
+        "    else abort()\n\n"
         "    sm: Map<Str, u32>\n\n"
         "    sm.put(s1, 7)\n\n"
-        "    sv = sm.get(\"hello\".all()) else unsafe c.abort()\n\n"
+        "    sv = sm.get(\"hello\".all()) else abort()\n\n"
         "    need(sm.has(\"hello\".all()) and sv == 7)\n\n"
         "    out: Buffer\n\n"
         "    out.append(s1)\n"
@@ -167,7 +167,7 @@ WRONG_PYTHON = {
         "    hm.put(\"a\", 1)\n"
         "    hm.put(\"b\", 2)\n"
         "    need(hm.size() == 2 and hm.has(\"a\".all()) and not hm.has(\"c\".all()))\n\n"
-        "    hv = hm.get(\"a\".all()) else unsafe c.abort()\n\n"
+        "    hv = hm.get(\"a\".all()) else abort()\n\n"
         "    need(hv == 1 and hm.remove(\"a\".all()) and not hm.remove(\"a\".all()))\n"
         "    need(hm.size() == 1 and hm.get(\"a\".all()) == null)\n"
         "    hm.clear()\n"
@@ -194,7 +194,7 @@ WRONG_WASM_IN = {
 MAIN = """
 fn need(right: bool):
     if not right:
-        unsafe c.abort()
+        abort()
 
 
 @entry
@@ -248,7 +248,6 @@ FLAGS = [arg for flag in CAN for arg in ("--flag", flag)]
 EMBEDDED = [
     ROOT / "bin" / "shiton" / "rt.go",
     ROOT / "bin" / "shiton" / "rt.py",
-    ROOT / "bin" / "shiton" / "host.json",
     ROOT / "bin" / "shiton" / "wasi.json",
     ROOT / "tst" / "sk" / "told.bin",
 ]
@@ -361,10 +360,23 @@ def programs(compiled):
 
 
 def of_c():
-    """How what a runtime has of C is not what host.json says of it."""
-    said = set(json.loads((ROOT / "bin" / "shiton" / "host.json").read_text())["functions"])
-    has = {path: set(re.findall(r"^(?:func|def) c__(\w+)\(", (ROOT / "bin" / path).read_text(), re.M)) for path in ("shiton/rt.go", "shiton/rt.py")}
-    return ["%s and host.json: not in both are %s" % (path, ", ".join(sorted(said ^ of))) for path, of in has.items() if of != said]
+    """How what a runtime has of WASI is not what wasi.json says of it."""
+    wasi = json.loads((ROOT / "bin" / "shiton" / "wasi.json").read_text())
+    said_fn = {
+        name for name, spec in wasi["functions"].items()
+        if spec.get("module") == "wasi_snapshot_preview1" and not name.startswith(("args_", "environ_"))
+    }
+    said_st = set(wasi["structs"])
+    failed = []
+    for path in ("shiton/rt.go", "shiton/rt.py"):
+        text = (ROOT / "bin" / path).read_text()
+        has_fn = set(re.findall(r"^(?:func|def) c__(\w+)\(", text, re.M))
+        has_st = set(re.findall(r"^(?:type|class) c__(\w+)[ (]", text, re.M))
+        if has_fn != said_fn:
+            failed.append("%s and wasi.json functions: not in both are %s" % (path, ", ".join(sorted(said_fn ^ has_fn))))
+        if has_st != said_st:
+            failed.append("%s and wasi.json structs: not in both are %s" % (path, ", ".join(sorted(said_st ^ has_st))))
+    return failed
 
 
 def made(program, paths):
@@ -377,8 +389,8 @@ def made(program, paths):
     failed = []
 
     for of, flags, c_paths, first, output in (
-        (WRONG_GO, (), paths[1:], others, "it.go"),
-        (WRONG_PYTHON, (), paths[1:], others, "it.py"),
+        (WRONG_GO, ("wasi",), paths, others, "it.go"),
+        (WRONG_PYTHON, ("wasi",), paths, others, "it.py"),
         (WRONG_WASM, (), paths[1:], [("common", wasm_str)], "it.wasm"),
         (WRONG_WASM_IN, ("wasi",), paths, others, "it.wasm"),
     ):

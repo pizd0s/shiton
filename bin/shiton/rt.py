@@ -1,10 +1,11 @@
 # Runtime for Shiton compiled to Python (bin/shiton/python.sk), aimed at
 # readable, idiomatic bootstrap code.
 from dataclasses import dataclass, field as _field, fields as _fields
+import errno
 import os
-import re
 import sys
 import threading
+import time
 
 
 class Err(Exception):
@@ -422,16 +423,6 @@ def map_iter_(b):
     return iter(() if d is None else list(d.items()))
 
 
-def text_of_(p):
-    if p is None:
-        return b""
-    if isinstance(p, Item_):
-        i = p.of.find(0, p.at)
-        return bytes(p.of[p.at:] if i < 0 else p.of[p.at:i])
-    i = p.find(0)
-    return bytes(p if i < 0 else p[:i])
-
-
 class Iter_:
     __slots__ = ("make", "args")
 
@@ -447,105 +438,166 @@ class Iter_:
                 return
 
 
-c__errno = Box_(0)
+@dataclass(eq=False)
+class c__wasi_ciovec(Struct_):
+    buf: object = None
+    buf_len: object = 0
 
 
-def c____errno_location():
-    return c__errno
+@dataclass(eq=False)
+class c__wasi_iovec(Struct_):
+    buf: object = None
+    buf_len: object = 0
 
 
-def tried_(call, *args):
-    try:
-        return call(*args)
-    except OSError as error:
-        c__errno.v = error.errno
-        return -1
+@dataclass(eq=False)
+class c__wasi_prestat(Struct_):
+    tag: object = 0
+    name_len: object = 0
 
 
-def form_(form, args):
-    args = iter(args)
-
-    def one(m):
-        if m[1] == b"%":
-            return b"%"
-        x = next(args)
-        return (b"(null)" if x is None else text_of_(x)) if m[1] == b"s" else bytes([x]) if m[1] == b"c" else b"%x" % x if m[1] == b"x" else b"%d" % x
-
-    return re.sub(rb"%[lzh]*([%scdux])", one, form)
-
-
-def c__dprintf(fd, form, *args):
-    return tried_(os.write, fd, form_(text_of_(form), args))
-
-
-def c__snprintf(to, count, form, *args):
-    text = form_(text_of_(form), args)
-    if count:
-        kept = text[:count - 1] + b"\0"
-        if isinstance(to, Item_):
-            to.of[to.at:to.at + len(kept)] = kept
-        else:
-            to[:len(kept)] = kept
-    return len(text)
+_WASI_ERRNO = {
+    errno.EACCES: 2,
+    errno.EAGAIN: 6,
+    errno.EBADF: 8,
+    errno.EEXIST: 20,
+    errno.EFAULT: 21,
+    errno.EINTR: 27,
+    errno.EINVAL: 28,
+    errno.EIO: 29,
+    errno.EISDIR: 31,
+    errno.ENAMETOOLONG: 37,
+    errno.ENOENT: 44,
+    errno.ENOMEM: 48,
+    errno.ENOTDIR: 54,
+    errno.EPERM: 63,
+    errno.ERANGE: 68,
+}
 
 
-def c__exit(status):
+def wasi_errno_(code):
+    return _WASI_ERRNO.get(code, 29)
+
+
+def get_bytes_(of, count):
+    if not count:
+        return b""
+    return bytes(of.of[of.at:of.at + count] if isinstance(of, Item_) else of[:count])
+
+
+def put_bytes_(to, data):
+    if not data:
+        return
+    if isinstance(to, Item_):
+        to.of[to.at:to.at + len(data)] = data
+    else:
+        to[:len(data)] = data
+
+
+def c__proc_exit(status):
     ended_(status & 0xff)
 
 
-def c__abort():
-    ended_(134)
+def c__fd_read(fd, iovs, iovs_len, nread):
+    if not iovs_len:
+        nread.v = 0
+        return 0
+    vecs = [iovs[i] for i in range(iovs_len)] if isinstance(iovs, (list, Item_)) else [iovs]
+    for iov in vecs:
+        if not iov.buf_len:
+            continue
+        try:
+            got = os.read(fd, iov.buf_len)
+        except OSError as error:
+            return wasi_errno_(error.errno)
+        put_bytes_(iov.buf, got)
+        nread.v = len(got)
+        return 0
+    nread.v = 0
+    return 0
 
 
-def c__strlen(text):
-    return len(text_of_(text))
+def c__fd_write(fd, iovs, iovs_len, nwritten):
+    if not iovs_len:
+        nwritten.v = 0
+        return 0
+    vecs = [iovs[i] for i in range(iovs_len)] if isinstance(iovs, (list, Item_)) else [iovs]
+    for iov in vecs:
+        if not iov.buf_len:
+            continue
+        try:
+            n = os.write(fd, get_bytes_(iov.buf, iov.buf_len))
+        except OSError as error:
+            return wasi_errno_(error.errno)
+        nwritten.v = n
+        return 0
+    nwritten.v = 0
+    return 0
 
 
-def c__atoi(text):
-    return int(text_of_(text))
+def c__fd_close(fd):
+    try:
+        os.close(fd)
+        return 0
+    except OSError as error:
+        return wasi_errno_(error.errno)
 
 
-def c__abs(x):
-    return abs(x)
+def c__fd_prestat_get(fd, buf):
+    if fd in (3, 4):
+        buf.tag = 0
+        buf.name_len = 1
+        return 0
+    return 8
 
 
-def c__strerror(error):
-    return os.strerror(error).encode() + b"\0"
+def c__fd_prestat_dir_name(fd, path, path_len):
+    if fd == 3:
+        put_bytes_(path, b"."[:path_len])
+        return 0
+    if fd == 4:
+        put_bytes_(path, b"/"[:path_len])
+        return 0
+    return 8
 
 
-def c__memchr(p, byte, count):
-    if p is None:
-        return None
-    buf, off = (p.of, p.at) if isinstance(p, Item_) else (p, 0)
-    at = buf.find(byte, off, off + count)
-    return Item_(buf, at) if at >= 0 else None
+def c__path_open(dirfd, dirflags, path, path_len, oflags, rights_base, rights_inh, fdflags, opened_fd):
+    rel = get_bytes_(path, path_len)
+    if dirfd == 3:
+        full = rel
+    elif dirfd == 4:
+        full = b"/" if rel in (b".", b"") else b"/" + rel
+    else:
+        return 8
+    want_read = bool(rights_base & 0x2)
+    want_write = bool(rights_base & 0x40)
+    flags = getattr(os, "O_CLOEXEC", 0)
+    if want_read and want_write:
+        flags |= os.O_RDWR
+    elif want_write:
+        flags |= os.O_WRONLY
+    else:
+        flags |= os.O_RDONLY
+    if oflags & 1:
+        flags |= os.O_CREAT
+    if oflags & 2:
+        flags |= getattr(os, "O_DIRECTORY", 0)
+    if oflags & 4:
+        flags |= os.O_EXCL
+    if oflags & 8:
+        flags |= os.O_TRUNC
+    if fdflags & 1:
+        flags |= os.O_APPEND
+    try:
+        opened_fd.v = os.open(full, flags, 0o666)
+        return 0
+    except OSError as error:
+        return wasi_errno_(error.errno)
 
 
-def c__open(path, flags, *mode):
-    return tried_(os.open, text_of_(path), flags, *mode)
-
-
-def c__close(fd):
-    return tried_(lambda: os.close(fd) or 0)
-
-
-def c__read(fd, to, count):
-    got = tried_(os.read, fd, count)
-    if got == -1:
-        return -1
-    if got:
-        if isinstance(to, Item_):
-            to.of[to.at:to.at + len(got)] = got
-        else:
-            to[:len(got)] = got
-    return len(got)
-
-
-def c__write(fd, of, count):
-    if not count:
-        return tried_(os.write, fd, b"")
-    data = of.of[of.at:of.at + count] if isinstance(of, Item_) else of[:count]
-    return tried_(os.write, fd, bytes(data))
+def c__clock_time_get(clock_id, precision, out_t):
+    out_t.v = time.time_ns() if clock_id == 0 else time.monotonic_ns()
+    return 0
 
 
 class G:

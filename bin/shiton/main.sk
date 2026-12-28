@@ -14,10 +14,9 @@
 //
 // --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
 // file, // sk:build NAME. The compiler raises go, python or wasm, by what it
-// makes; wasi for wasm when no external C names are given; and host otherwise.
+// makes; and wasi when no external C names are given.
 
 
-const HOST_NAMES = embed("host.json")
 const WASI_NAMES = embed("wasi.json")
 
 
@@ -159,7 +158,7 @@ fn options(o: *mut Options, args: []Str) throws:
 
 // The flags that are up: those the compiler knows, and those of a command.
 fn raiseAll(o: *Options) throws:
-    own   = ["go", "python", "wasm", "host"]
+    own   = ["go", "python", "wasm"]
     ends_ = [".go", ".py", ".wasm"]
     made  = false
 
@@ -184,13 +183,8 @@ fn raiseAll(o: *Options) throws:
                 "name ends"
             )
 
-    if isRaised("go".all()) or isRaised("python".all()):
-        raise(own[3])
-    else if not o.given:
-        if isRaised("wasm".all()):
-            raise("wasi")
-        else:
-            raise(own[3])
+    if not o.given:
+        raise("wasi")
 
     for flag in o.flags:
         for name in own if flag.is(name):
@@ -260,7 +254,7 @@ fn program(args: []Str, emit: bool) throws:
 
         throw e
 
-    // Pre-load archives so bundled C names affect target flags (host/wasi)
+    // Pre-load archives so bundled C names affect the default wasi flag
     // and embedded assets are ready before parsing and checking.
     for i in o.files:
         path = args[i]
@@ -304,10 +298,7 @@ fn program(args: []Str, emit: bool) throws:
             throw e
 
     if not o.given:
-        if isRaised("wasm".all()):
-            o.names.add(Str(WASI_NAMES))
-        else:
-            o.names.add(Str(HOST_NAMES))
+        o.names.add(Str(WASI_NAMES))
 
     p = checked(&o.items, o.names, &o.assets) else e:
         saidOf("shiton", e)
