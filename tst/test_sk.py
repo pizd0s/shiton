@@ -176,7 +176,7 @@ WRONG = {
     "struct TreeNode:\n    kids: Vec<TreeNode>\n\nfn f(t: TreeNode) -> usize:\n    return t.kids.size()": None,
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
-    "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
+    "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(items: Iter<bool>) -> bool\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
     "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:102:13",
     "fn f(a: *mut Array<*Node>):\n    a.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, array_generic.sk:28:9",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
@@ -528,7 +528,7 @@ WRONG = {
     "@inline\n@cold\nfn f(a: u32) -> u32:\n    return a": "3:1: @cold keeps a function out of who calls it, and @inline puts it there",
     # A function of C's is one of its types (only inside unsafe).
     "const WAYS = [1]fn(n: i32) -> i32:\n    [0] = fn(n) unsafe return c.abs(n)\n\nfn f(n: i32) -> i32:\n    way = WAYS[0]\n    return way(n)": None,
-    "fn take(g: fn(n: i32) -> i32) _ = g\n\n@unsafe\nfn f() take(c.exit)": "4:13: this is a c.fn(i32), and a fn(i32) -> i32 is needed, by take(g: fn(i32) -> i32)",
+    "fn accept(g: fn(n: i32) -> i32) _ = g\n\n@unsafe\nfn f() accept(c.exit)": "4:15: this is a c.fn(i32), and a fn(i32) -> i32 is needed, by accept(g: fn(i32) -> i32)",
     "type Way = fn(text: *u8) -> i32\n\n@unsafe\nfn f() -> Way:\n    return Way(c.printf)": "5:16: this is a c.fn(?*u8, ...) -> i32, and a fn(*u8) -> i32 is needed",
     # What the compiler makes itself is what it says it does.
     "extern fn f(a: u32)": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'extern'",
@@ -816,7 +816,7 @@ WRONG = {
     "@unsafe\nfn raw(p: *u8) -> usize return cast<usize>(p)\n\nfn f(p: *u8) -> usize:\n    x = block unsafe break raw(p)\n    return x": None,
     "@unsafe\nfn raw(p: *u8) -> usize return cast<usize>(p)\n\n@unsafe\nfn f(p: *u8) -> usize:\n    return raw(p)": None,
     "@unsafe\nfn raw() return\n\nfn f():\n    h = raw\n    h()": "5:9: raw is @unsafe: wrap it in a fn(...) with unsafe",
-    "@unsafe\nfn raw() return\n\nfn take(h: fn()) h()\n\nfn f() take(raw)": "6:13: raw is @unsafe: wrap it in a fn(...) with unsafe, by take(h: fn())",
+    "@unsafe\nfn raw() return\n\nfn accept(h: fn()) h()\n\nfn f() accept(raw)": "6:15: raw is @unsafe: wrap it in a fn(...) with unsafe, by accept(h: fn())",
     "@unsafe\nfn raw() return\n\nfn f():\n    h = fn() unsafe raw()\n    h()": None,
     "fn f(p: *u8) -> fn() -> usize:\n    unsafe:\n        return fn() return cast<usize>(p)": "3:28: cast is only inside unsafe",
     "@unsafe\nfn f(p: *u8) -> fn() -> usize:\n    return fn() return cast<usize>(p)": "3:24: cast is only inside unsafe",

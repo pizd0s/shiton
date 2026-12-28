@@ -1,0 +1,253 @@
+// Pythonic string and byte-slice utilities.
+
+
+// ---- character classification and trimming ----------------------------------
+
+
+fn isSpace(b: u8) -> bool return b == ' ' or b >= '\t' and b <= '\r'
+
+
+fn lstrip(s: []u8) -> []u8:
+    at = usize(0)
+
+    while at < s.size() and isSpace(s[at]):
+        at += 1
+
+    return s.rest(at)
+
+
+fn rstrip(s: []u8) -> []u8:
+    end = s.size()
+
+    while end and isSpace(s[end - 1]):
+        end -= 1
+
+    return s.part(0, end)
+
+
+fn strip(s: []u8) -> []u8 return s.lstrip().rstrip()
+
+
+fn lstrip(s: []u8, chars: Str) -> []u8:
+    set = chars.all()
+    at  = usize(0)
+
+    while at < s.size() and set.has(s[at]):
+        at += 1
+
+    return s.rest(at)
+
+
+fn rstrip(s: []u8, chars: Str) -> []u8:
+    set = chars.all()
+    end = s.size()
+
+    while end and set.has(s[end - 1]):
+        end -= 1
+
+    return s.part(0, end)
+
+
+fn strip(s: []u8, chars: Str) -> []u8 return s.lstrip(chars).rstrip(chars)
+fn lstrip(s: Str) -> Str return Str(s.all().lstrip())
+fn rstrip(s: Str) -> Str return Str(s.all().rstrip())
+fn strip(s: Str) -> Str return Str(s.all().strip())
+fn lstrip(s: Str, chars: Str) -> Str return Str(s.all().lstrip(chars))
+fn rstrip(s: Str, chars: Str) -> Str return Str(s.all().rstrip(chars))
+fn strip(s: Str, chars: Str) -> Str return Str(s.all().strip(chars))
+
+
+// ---- joining, splitting, and replacing --------------------------------------
+
+
+fn join(sep: Str, items: []Str) -> Str:
+    b: Buffer
+
+    for i in range(items.size()):
+        if i:
+            b.append(sep)
+
+        b.append(items[i])
+
+    return Str(b.all())
+
+
+fn join(sep: Str, items: Iter<Str>) -> Str:
+    b: Buffer
+
+    first_ = true
+
+    for item in items:
+        if first_:
+            first_ = false
+        else:
+            b.append(sep)
+
+        b.append(item)
+
+    return Str(b.all())
+
+
+fn splitLines(s: []u8) -> []u8:
+    at = usize(0)
+
+    while at < s.size():
+        line = s.rest(at).upTo('\n')
+        next = at + line.size() + 1
+
+        if line.size() and line[line.size() - 1] == '\r':
+            line = line.part(0, line.size() - 1)
+
+        yield line
+
+        at = next
+
+
+fn splitLines(s: Str) -> Str:
+    for line in s.all().splitLines():
+        yield Str(line)
+
+
+fn splitWords(s: []u8) -> []u8:
+    at = usize(0)
+
+    while at < s.size():
+        while at < s.size() and isSpace(s[at]):
+            at += 1
+
+        start = at
+
+        while at < s.size() and not isSpace(s[at]):
+            at += 1
+
+        if at > start:
+            yield s.part(start, at - start)
+
+
+fn splitWords(s: Str) -> Str:
+    for word in s.all().splitWords():
+        yield Str(word)
+
+
+fn splitOnce(s: []u8, by: u8) -> ([]u8, ?[]u8):
+    for i in range(s.size()) if s[i] == by:
+        return (s.part(0, i), s.rest(i + 1))
+
+    return (s, null)
+
+
+fn splitOnce(s: Str, by: u8) -> (Str, ?Str):
+    head, tail_ = s.all().splitOnce(by)
+
+    if t = tail_:
+        return (Str(head), Str(t))
+
+    return (s, null)
+
+
+fn replace(s: Str, old: Str, by: Str) -> Str:
+    src = s.all()
+    pat = old.all()
+
+    if not pat.size() or pat.size() > src.size():
+        return s
+
+    b: Buffer
+
+    at = usize(0)
+
+    while at + pat.size() <= src.size():
+        if src.part(at, pat.size()).same(pat):
+            b.append(by)
+
+            at += pat.size()
+        else:
+            b.pushBack(src[at])
+
+            at += 1
+
+    if at < src.size():
+        b.append(src.rest(at))
+
+    return Str(b.all())
+
+
+// ---- Str convenience forwarders ---------------------------------------------
+
+
+fn ends(s: []u8, with: Str) -> bool return s.ends(with.all())
+fn begins(s: Str, with: Str) -> bool return s.all().begins(with)
+fn ends(s: Str, with: Str) -> bool return s.all().ends(with.all())
+fn has(s: Str, b: u8) -> bool return s.all().has(b)
+fn number(s: Str) -> ?u32 return s.all().number()
+
+
+fn after(s: Str, start: Str) -> ?Str:
+    if tail_ = s.all().after(start):
+        return Str(tail_)
+
+    return null
+
+
+fn split(s: Str, by: u8) -> Str:
+    for part_ in s.all().split(by):
+        yield Str(part_)
+
+
+// ---- formatting primitives --------------------------------------------------
+
+
+fn digitsIn(n: u64, room: []mut u8) -> []u8:
+    at   = room.size()
+    left = n
+
+    loop:
+        at       -= 1
+        room[at]  = '0' + u8(left % 10)
+        left     /= 10
+
+        if not left:
+            return room.rest(at)
+
+
+fn toStr(n: u32) -> Str:
+    room: [10]u8
+
+    return Str(n.digitsIn(room.all()))
+
+
+fn toStr(n: u64) -> Str:
+    room: [20]u8
+
+    return Str(n.digitsIn(room.all()))
+
+
+fn toStr(n: i32) -> Str:
+    room: [12]u8
+
+    if n < 0:
+        digits = wrap<u32>(wrapSub(0, n)).digitsIn(room.all())
+        off    = room.size() - digits.size() - 1
+
+        room[off] = '-'
+
+        return Str(room.all().rest(off))
+
+    return Str(u32(n).digitsIn(room.all()))
+
+
+fn toStr(n: i64) -> Str:
+    room: [21]u8
+
+    if n < 0:
+        digits = wrap<u64>(wrapSub(0, n)).digitsIn(room.all())
+        off    = room.size() - digits.size() - 1
+
+        room[off] = '-'
+
+        return Str(room.all().rest(off))
+
+    return Str(u64(n).digitsIn(room.all()))
+
+
+fn toStr(v: bool) -> Str if v return "true" else return "false"

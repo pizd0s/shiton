@@ -1,0 +1,188 @@
+// Sorting, searching, Option helpers, and numeric utilities.
+
+
+// ---- sorting and reversing --------------------------------------------------
+
+
+fn siftDown(s: []mut T, start: usize, end: usize, less: fn(a: T, b: T) -> bool):
+    root = start
+
+    loop:
+        child = root * 2 + 1
+
+        if child >= end:
+            return
+
+        if child + 1 < end and less(s[child], s[child + 1]):
+            child += 1
+
+        if not less(s[root], s[child]):
+            return
+
+        swap(&s[root], &s[child])
+
+        root = child
+
+
+fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
+    n = s.size()
+
+    if n <= 16:
+        for i in range(1, n):
+            j = i
+
+            while j and less(s[j], s[j - 1]):
+                swap(&s[j - 1], &s[j])
+
+                j -= 1
+
+        return
+
+    start = n / 2
+
+    while start:
+        start -= 1
+
+        siftDown(s, start, n, less)
+
+    end = n
+
+    while end > 1:
+        end -= 1
+
+        swap(&s[0], &s[end])
+        siftDown(s, 0, end, less)
+
+
+fn sort(s: []mut T) sort(s, fn(a, b) return a < b)
+
+
+fn sorted(items: Iter<T>) -> Vec<T>:
+    out = Vec(items)
+
+    out.all().sort()
+
+    return out
+
+
+fn sorted(items: Iter<T>, less: fn(a: T, b: T) -> bool) -> Vec<T>:
+    out = Vec(items)
+
+    out.all().sort(less)
+
+    return out
+
+
+fn sorted(s: []T) -> Vec<T>:
+    out = Vec(s)
+
+    out.all().sort()
+
+    return out
+
+
+fn sorted(s: []T, less: fn(a: T, b: T) -> bool) -> Vec<T>:
+    out = Vec(s)
+
+    out.all().sort(less)
+
+    return out
+
+
+fn reverse(s: []mut T):
+    n = s.size()
+
+    for i in range(n / 2):
+        swap(&s[i], &s[n - 1 - i])
+
+
+// ---- searching --------------------------------------------------------------
+
+
+fn has(s: []T, x: T) -> bool:
+    for item in s if same(item, x):
+        return true
+
+    return false
+
+
+fn indexOf(s: []T, x: T) -> ?usize:
+    for i in range(s.size()) if same(s[i], x):
+        return i
+
+    return null
+
+
+fn find(s: []T, pred: fn(x: T) -> bool) -> ?T:
+    for x in s if pred(x):
+        return x
+
+    return null
+
+
+fn find(items: Iter<T>, pred: fn(x: T) -> bool) -> ?T:
+    for x in items if pred(x):
+        return x
+
+    return null
+
+
+// First index i in 0..=s.size() where not (s[i] < x) (Python bisect_left).
+fn bisect(s: []T, x: T) -> usize:
+    lo = usize(0)
+    hi = s.size()
+
+    while lo < hi:
+        mid = lo + (hi - lo) / 2
+
+        if s[mid] < x:
+            lo = mid + 1
+        else:
+            hi = mid
+
+    return lo
+
+
+// First index i in 0..=s.size() where pred(s[i]) is true.
+fn bisect(s: []T, pred: fn(x: T) -> bool) -> usize:
+    lo = usize(0)
+    hi = s.size()
+
+    while lo < hi:
+        mid = lo + (hi - lo) / 2
+
+        if pred(s[mid]):
+            hi = mid
+        else:
+            lo = mid + 1
+
+    return lo
+
+
+// ---- Option and numbers -----------------------------------------------------
+
+
+fn orElse(x: ?T, fallback: T) -> T:
+    return x else:
+        return fallback
+
+
+fn orElse(x: ?T, make: fn() -> T) -> T:
+    return x else:
+        return make()
+
+
+fn abs(x: T) -> T if x < 0 return -x else return x
+
+
+fn clamp(x: T, lo: T, hi: T) -> T:
+    if x < lo:
+        return lo
+
+    if x > hi:
+        return hi
+
+    return x
+
+
+fn divMod(a: T, b: T) -> (T, T) return (a / b, a % b)

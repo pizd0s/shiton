@@ -187,12 +187,6 @@ fn isVowel(first: u8, second: u8) -> bool:
     return "AEIO".all().has(first) and isWord(second)
 
 
-// What there is, or another when that is nothing.
-fn orElse(x: ?T, other: T) -> T:
-    return x else:
-        return other
-
-
 // ---- letters ----------------------------------------------------------------
 
 
@@ -205,9 +199,6 @@ fn isWord(b: u8) -> bool:
     )
 
 
-fn isSpace(b: u8) -> bool return b == ' ' or b >= '\t' and b <= '\r'
-
-
 // How many characters some bytes are: those that go on with one are none.
 fn width(s: []u8) -> usize:
     count = usize(0)
@@ -217,12 +208,7 @@ fn width(s: []u8) -> usize:
     return count
 
 
-fn trimmed(s: []u8) -> []u8:
-    count = s.size()
-
-    while count and isSpace(s[count - 1]) block _ count -= 1
-
-    return s.part(0, count)
+fn trimmed(s: []u8) -> []u8 return s.rstrip()
 
 
 fn begins(s: []u8, with: []u8) -> bool:

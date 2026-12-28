@@ -1,0 +1,410 @@
+// Pythonic lazy iterators and reductions over Iter<T>, slices, and Vec<T>.
+
+
+// ---- reductions -------------------------------------------------------------
+
+
+fn all(items: Iter<bool>) -> bool:
+    for x in items if not x:
+        return false
+
+    return true
+
+
+fn any(items: Iter<bool>) -> bool:
+    for x in items if x:
+        return true
+
+    return false
+
+
+fn any(s: []bool) -> bool:
+    for x in s if x:
+        return true
+
+    return false
+
+
+fn sum(items: Iter<T>) -> T:
+    total: T
+
+    for x in items:
+        total += x
+
+    return total
+
+
+fn sum(items: Iter<T>, start: T) -> T:
+    total = start
+
+    for x in items:
+        total += x
+
+    return total
+
+
+fn sum(s: []T) -> T:
+    total: T
+
+    for x in s:
+        total += x
+
+    return total
+
+
+fn sum(s: []T, start: T) -> T:
+    total = start
+
+    for x in s:
+        total += x
+
+    return total
+
+
+fn min(items: Iter<T>) -> ?T:
+    found: ?T
+
+    for x in items:
+        found = block if y = found break min(y, x) else break x
+
+    return found
+
+
+fn min(s: []T) -> ?T:
+    if not s.size():
+        return null
+
+    best = s[0]
+
+    for i in range(1, s.size()) if s[i] < best:
+        best = s[i]
+
+    return best
+
+
+fn max(items: Iter<T>) -> ?T:
+    found: ?T
+
+    for x in items:
+        found = block if y = found break max(y, x) else break x
+
+    return found
+
+
+fn max(s: []T) -> ?T:
+    if not s.size():
+        return null
+
+    best = s[0]
+
+    for i in range(1, s.size()) if best < s[i]:
+        best = s[i]
+
+    return best
+
+
+fn count(items: Iter<T>) -> usize:
+    n = usize(0)
+
+    for _ in items:
+        n += 1
+
+    return n
+
+
+fn count(s: []T, x: T) -> usize:
+    n = usize(0)
+
+    for item in s if same(item, x):
+        n += 1
+
+    return n
+
+
+fn first(items: Iter<T>) -> ?T:
+    for x in items:
+        return x
+
+    return null
+
+
+fn first(s: []T) -> ?T:
+    if not s.size():
+        return null
+
+    return s[0]
+
+
+fn last(items: Iter<T>) -> ?T:
+    found: ?T
+
+    for x in items:
+        found = x
+
+    return found
+
+
+fn last(s: []T) -> ?T:
+    if not s.size():
+        return null
+
+    return s[s.size() - 1]
+
+
+fn fold(items: Iter<T>, init: A, combine: fn(acc: A, x: T) -> A) -> A:
+    acc = init
+
+    for x in items:
+        acc = combine(acc, x)
+
+    return acc
+
+
+fn fold(s: []T, init: A, combine: fn(acc: A, x: T) -> A) -> A:
+    acc = init
+
+    for x in s:
+        acc = combine(acc, x)
+
+    return acc
+
+
+// ---- lazy iterators ---------------------------------------------------------
+
+
+fn enumerate(items: Iter<T>, start: usize) -> (usize, T):
+    i = start
+
+    for x in items:
+        yield (i, x)
+
+        i += 1
+
+
+fn enumerate(items: Iter<T>) -> (usize, T):
+    for pair in enumerate(items, 0):
+        yield pair
+
+
+fn enumerate(s: []T, start: usize) -> (usize, T):
+    for i in range(s.size()):
+        yield (start + i, s[i])
+
+
+fn enumerate(s: []T) -> (usize, T):
+    for i in range(s.size()):
+        yield (i, s[i])
+
+
+fn enumerate(v: *Vec<T>, start: usize) -> (usize, T):
+    for pair in enumerate(v.all(), start):
+        yield pair
+
+
+fn enumerate(v: *Vec<T>) -> (usize, T):
+    for pair in enumerate(v.all()):
+        yield pair
+
+
+fn zip(a: []A, b: []B) -> (A, B):
+    for i in range(min(a.size(), b.size())):
+        yield (a[i], b[i])
+
+
+fn zip(a: *Vec<A>, b: *Vec<B>) -> (A, B):
+    for pair in zip(a.all(), b.all()):
+        yield pair
+
+
+fn zip(a: Iter<A>, b: []B) -> (A, B):
+    i = usize(0)
+
+    for x in a:
+        if i >= b.size():
+            return
+
+        yield (x, b[i])
+
+        i += 1
+
+
+fn zip(a: []A, b: Iter<B>) -> (A, B):
+    i = usize(0)
+
+    for y in b:
+        if i >= a.size():
+            return
+
+        yield (a[i], y)
+
+        i += 1
+
+
+fn zip(a: Iter<A>, b: *Vec<B>) -> (A, B):
+    for pair in zip(a, b.all()):
+        yield pair
+
+
+fn zip(a: *Vec<A>, b: Iter<B>) -> (A, B):
+    for pair in zip(a.all(), b):
+        yield pair
+
+
+fn reversed(s: []T) -> T:
+    i = s.size()
+
+    while i:
+        i -= 1
+
+        yield s[i]
+
+
+fn reversed(v: *Vec<T>) -> T:
+    for x in reversed(v.all()):
+        yield x
+
+
+// Stepped integer range (supports negative steps for signed integer types
+// without overflowing near type boundaries).
+fn range(low: T, high: T, by: T) -> T:
+    if by == 0:
+        fatal("sk: range step is 0")
+
+    when T == i8 or T == i16 or T == i32 or T == i64 if by < 0:
+        i = low
+
+        while i > high:
+            yield i
+
+            next = wrapAdd(i, by)
+
+            if next >= i:
+                return
+
+            i = next
+
+        return
+
+    i = low
+
+    while i < high:
+        yield i
+
+        next = wrapAdd(i, by)
+
+        if next <= i:
+            return
+
+        i = next
+
+
+fn take(items: Iter<T>, n: usize) -> T:
+    if not n:
+        return
+
+    left = n
+
+    for x in items:
+        yield x
+
+        left -= 1
+
+        if not left:
+            return
+
+
+fn drop(items: Iter<T>, n: usize) -> T:
+    skip = n
+
+    for x in items:
+        if skip:
+            skip -= 1
+        else:
+            yield x
+
+
+fn takeWhile(items: Iter<T>, pred: fn(x: T) -> bool) -> T:
+    for x in items:
+        if not pred(x):
+            return
+
+        yield x
+
+
+fn dropWhile(items: Iter<T>, pred: fn(x: T) -> bool) -> T:
+    dropping = true
+
+    for x in items:
+        if dropping and not pred(x):
+            dropping = false
+
+        if not dropping:
+            yield x
+
+
+fn chain(a: Iter<T>, b: Iter<T>) -> T:
+    for x in a:
+        yield x
+
+    for x in b:
+        yield x
+
+
+fn chain(a: []T, b: []T) -> T:
+    for x in a:
+        yield x
+
+    for x in b:
+        yield x
+
+
+fn repeat(x: T, n: usize) -> T:
+    for _ in range(n):
+        yield x
+
+
+fn chunks(s: []T, size: usize) -> []T:
+    if not size:
+        return
+
+    at = usize(0)
+
+    while at < s.size():
+        n = min(size, s.size() - at)
+
+        yield s.part(at, n)
+
+        at += n
+
+
+fn windows(s: []T, size: usize) -> []T:
+    if not size or size > s.size():
+        return
+
+    for i in range(s.size() - size + 1):
+        yield s.part(i, size)
+
+
+fn pairwise(s: []T) -> (T, T):
+    for i in range(1, s.size()):
+        yield (s[i - 1], s[i])
+
+
+fn filter(items: Iter<T>, pred: fn(x: T) -> bool) -> T:
+    for x in items if pred(x):
+        yield x
+
+
+fn filter(s: []T, pred: fn(x: T) -> bool) -> T:
+    for x in s if pred(x):
+        yield x
+
+
+fn mapped(items: Iter<A>, f: fn(x: A) -> B) -> B:
+    for x in items:
+        yield f(x)
+
+
+fn mapped(s: []A, f: fn(x: A) -> B) -> B:
+    for x in s:
+        yield f(x)

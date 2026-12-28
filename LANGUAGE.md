@@ -652,7 +652,7 @@ A function with no name takes its types from its place. It sees the locals
 around it, and changes them:
 
 ```sk
-fn sort(s: []mut T, before: fn(a: T, b: T) -> bool):
+fn order(s: []mut T, before: fn(a: T, b: T) -> bool):
     for i in range(1, s.size()) for j in range(i) if before(s[i], s[j]):
         swap(&s[i], &s[j])
 
@@ -660,12 +660,12 @@ fn sort(s: []mut T, before: fn(a: T, b: T) -> bool):
 fn functions():
     row = [u32(5), 2, 9, 4, 1]
 
-    row.sort fn(a, b) return a < b
+    row.order fn(a, b) return a < b
     need(row[0] == 1 and row[4] == 9)
 
     turns = u32(0)
 
-    row.sort fn(a, b): // the odd first
+    row.order fn(a, b): // the odd first
         turns += 1
 
         if a % 2 != b % 2:
@@ -1446,11 +1446,11 @@ is layered by target using `// sk:build`:
 - **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
   (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
   `span_common.sk`.
-- **Layer 4 (containers & strings):** `vec_generic.sk` / `vec_go.sk` /
+- **Layer 4 (containers, strings & utilities):** `vec_generic.sk` / `vec_go.sk` /
   `vec_python.sk` / `vec_ops.sk` / `vec_common.sk`, `map_generic.sk` /
   `map_python.sk`, `hashmap_generic.sk` / `hashmap_go.sk` / `hashmap_python.sk`,
   `hash_generic.sk` / `hash_python.sk`, `str_generic.sk` / `str_common.sk` /
-  `str_go.sk` / `str_python.sk`, `ring.sk`.
+  `str_ops.sk` / `str_go.sk` / `str_python.sk`, `ring.sk`, `iter.sk`, `algo.sk`.
 - **Layer 5 (OS & I/O services):** `io.sk`, `file_wasi.sk`, `time_wasi.sk`.
 
 What a target makes itself and library-implemented hooks called by the compiler

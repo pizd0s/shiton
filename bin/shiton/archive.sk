@@ -51,7 +51,7 @@ fn getU32(s: []u8, at: usize) -> u32:
     )
 
 
-fn isArchivePath(path: Str) -> bool return path.all().ends(".a".all())
+fn isArchivePath(path: Str) -> bool return path.ends(".a")
 
 
 // Normalizes path separators (collapses // and strips ./ segments).
@@ -150,24 +150,11 @@ fn lessBytes(a: []u8, b: []u8) -> bool:
 
 
 fn sortEntries(entries: *mut Vec<ArEntry>):
-    for i in range(1, entries.size()):
-        j = i
+    entries.all().sort fn(a, b):
+        if a.name.same(b.name):
+            return a.kind < b.kind
 
-        block done while j > 0:
-            a = entries[j - 1]
-            b = entries[j]
-
-            less = block if a.name.same(b.name):
-                break a.kind < b.kind
-            else:
-                break lessBytes(a.name.all(), b.name.all())
-
-            if less or a.name.same(b.name) and a.kind == b.kind:
-                break done
-
-            swap(&entries[j - 1], &entries[j])
-
-            j -= 1
+        return lessBytes(a.name.all(), b.name.all())
 
 
 fn packArchive(entries: []ArEntry) -> Buffer:

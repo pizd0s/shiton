@@ -672,6 +672,11 @@ class ArEntry(Struct_):
     name: bytes = b''
     data: bytes = b''
 
+    def unnamed(self, b):
+        if self.name == b.name:
+            return self.kind < b.kind
+        return lessBytes(self.name, b.name)
+
 
 @dataclass(eq=False)
 class Token(Struct_):
@@ -12743,7 +12748,7 @@ class Iface_Reader_:
     def __init__(self, v):
         self.v = v
 
-    def read_I56_(self, p0):
+    def read_I65_(self, p0):
         return self.v.iface_Reader_read(p0)
 
 
@@ -12753,7 +12758,7 @@ class Iface_Writer_:
     def __init__(self, v):
         self.v = v
 
-    def write_I55_(self, p0):
+    def write_I64_(self, p0):
         return iface_Writer_write(self.v, p0)
 
 
@@ -12763,7 +12768,7 @@ class Iface_Writer__2_:
     def __init__(self, v):
         self.v = v
 
-    def write_I55_(self, p0):
+    def write_I64_(self, p0):
         return self.v.iface_Writer_write(p0)
 
 
@@ -13000,7 +13005,7 @@ def copy(dst, src):
     buf = bytearray(16384)
     total = 0
     while True:
-        n = src.read_I56_(buf)
+        n = src.read_I65_(buf)
         if n == 0:
             return total
         writeAll(dst, buf[:n])
@@ -13010,7 +13015,7 @@ def copy(dst, src):
 def writeAll(dst, bytes_):
     left = bytes_
     while len(left) != 0:
-        n = dst.write_I55_(left)
+        n = dst.write_I64_(left)
         if n == 0:
             onWriteZero()
         left = left[n:]
@@ -13267,22 +13272,7 @@ def fileOf(path):
 
 
 def sortEntries(entries):
-    for i in range(1, len_vec_(entries)):
-        j = i
-        _out_170 = False
-        while True:
-            while j > 0:
-                a = entries.v[j - 1].copy()
-                b = entries.v[j].copy()
-                less = a.kind < b.kind if a.name == b.name else lessBytes(a.name, b.name)
-                if less or a.name == b.name and a.kind == b.kind:
-                    _out_170 = True
-                    break
-                swap_(entries.v[j - 1], entries.v[j])
-                j -= 1
-            if _out_170:
-                break
-            break
+    sort(vec_all_(entries), ArEntry.unnamed)
 
 
 def lessBytes(a, b):
@@ -13296,8 +13286,8 @@ def lessBytes(a, b):
 def packArchive(entries):
     indexSize = 12
     for e in entries:
-        _t_171 = 16 + len(e.name)
-        indexSize += _t_171
+        _t_170 = 16 + len(e.name)
+        indexSize += _t_170
     b = Box_(None)
     extend_buf_(b, G.AR_MAGIC)
     putU32(b, 1)
@@ -13309,8 +13299,8 @@ def packArchive(entries):
         putU32(b, off)
         putU32(b, len(e.data))
         extend_buf_(b, e.name)
-        _t_172 = len(e.data)
-        off += _t_172
+        _t_171 = len(e.data)
+        off += _t_171
     for e in entries:
         extend_buf_(b, e.data)
     return b.v
@@ -13326,8 +13316,8 @@ def putU32(b, n):
 def writeAs(path, of):
     try:
         writeFile(path, of)
-    except Err as _err_173:
-        e = _err_173.why
+    except Err as _err_172:
+        e = _err_172.why
         saidOf(path, e)
         raise Err(e)
 
@@ -13354,14 +13344,14 @@ def program(args, emit):
         if isArchivePath(path):
             try:
                 o.loadArchive(path)
-            except Err as _err_174:
-                e = _err_174.why
+            except Err as _err_173:
+                e = _err_173.why
                 saidOf(path, e)
                 raise Err(e)
     try:
         o.raiseAll()
-    except Err as _err_175:
-        e = _err_175.why
+    except Err as _err_174:
+        e = _err_174.why
         saidOf(b'shiton', e)
         raise Err(e)
     seenAr = Box_(None)
@@ -13374,23 +13364,23 @@ def program(args, emit):
                     fatal(b'shiton: missing archive')
                 try:
                     o.parsedArchive(ar)
-                except Err as _err_176:
-                    e = _err_176.why
+                except Err as _err_175:
+                    e = _err_175.why
                     saidOf(path, e)
                     raise Err(e)
         else:
             try:
                 o.parsed(path)
-            except Err as _err_177:
-                e = _err_177.why
+            except Err as _err_176:
+                e = _err_176.why
                 saidOf(path, e)
                 raise Err(e)
     if not o.given:
         o.names.add(bytes(G.WASI_NAMES))
     try:
         p = checked(Field_(o, 'items'), o.names, Field_(o, 'assets'))
-    except Err as _err_178:
-        e = _err_178.why
+    except Err as _err_177:
+        e = _err_177.why
         saidOf(b'shiton', e)
         raise Err(e)
     if (to_ := o.to) is None:
@@ -13398,15 +13388,15 @@ def program(args, emit):
     if not isRaised(b'python'):
         try:
             p.unthrown()
-        except Err as _err_179:
-            e = _err_179.why
+        except Err as _err_178:
+            e = _err_178.why
             saidOf(b'shiton', e)
             raise Err(e)
     outName = orElse(o.name, stemOf(to_))
     try:
         made = p.madeAs(outName, to_)
-    except Err as _err_180:
-        e = _err_180.why
+    except Err as _err_179:
+        e = _err_179.why
         saidOf(b'shiton', e)
         raise Err(e)
     writeAs(to_, made)
@@ -13462,16 +13452,20 @@ def nothing():
 
 def noNames():
     n = NamesOfC()
-    for _u_181 in range(8):
+    for _u_180 in range(8):
         added_box_(Field_(n, 'of'), None)
     return n
 
 
 def trimmed(s):
-    count = len(s)
-    while count != 0 and isSpace(s[count - 1]):
-        count -= 1
-    return s[:count]
+    return rstrip(s)
+
+
+def rstrip(s):
+    end = len(s)
+    while end != 0 and isSpace(s[end - 1]):
+        end -= 1
+    return s[:end]
 
 
 def isSpace(b):
@@ -13492,7 +13486,11 @@ def part(t, off, count):
 
 
 def isArchivePath(path):
-    return path.endswith(b'.a')
+    return ends(path, b'.a')
+
+
+def ends(s, with_):
+    return s.endswith(with_)
 
 
 def knowAll():
@@ -13547,19 +13545,19 @@ def filled_3(what, a, b, d):
         if letter != 37:
             push_buf_(made, letter)
         else:
-            _t_183 = made
+            _t_182 = made
             while True:
                 if at == 0:
-                    _gives_182 = a
+                    _gives_181 = a
                     break
                 elif at == 1:
-                    _gives_182 = b
+                    _gives_181 = b
                     break
                 else:
-                    _gives_182 = d
+                    _gives_181 = d
                     break
                 break
-            extend_buf_(_t_183, _gives_182)
+            extend_buf_(_t_182, _gives_181)
             at += 1
     return bytes(buf_all_(made))
 
@@ -13587,7 +13585,7 @@ def isBuilt(path, of):
     if not begins(line, G.BUILDING):
         return True
     asks = Box_(None)
-    for _u_184 in range(count):
+    for _u_183 in range(count):
         push_buf_(asks, 32)
     extend_buf_(asks, line[count:])
     l = lexer(path, while_(buf_all_(asks), unnamed))
@@ -13666,8 +13664,8 @@ def quotedIn(s):
     while i < len(s):
         if s[i] == s[0]:
             return i + 1
-        _t_185 = 2 if s[i] == 92 else 1
-        i += _t_185
+        _t_184 = 2 if s[i] == 92 else 1
+        i += _t_184
     return None
 
 
@@ -13695,7 +13693,7 @@ def lex(path, of):
     if (open_ := pop_vec_(Field_(l, 'brackets'))) is not None:
         raise Err(open_.error_3(b'% is not closed', quoted(open_.text)))
     l.line += 1
-    for _u_186 in range(1, len_vec_(Field_(l, 'depths'))):
+    for _u_185 in range(1, len_vec_(Field_(l, 'depths'))):
         l.put(9, 1)
     l.put(11, 1)
     return l
@@ -13730,16 +13728,16 @@ def checked(items, names, assets):
             p.function(item.at, f)
     p.flattenIfaces()
     p.apart()
-    for _u_187, alias in map_items_(Field_(p, 'aliases')):
+    for _u_186, alias in map_items_(Field_(p, 'aliases')):
         letters = asLetters(Field_(alias, 'types'))
         p.aliased_2(alias, vec_all_(Field_(letters, 'types')), alias.at)
-    for _u_188, g in map_items_(Field_(p, 'globals_')):
+    for _u_187, g in map_items_(Field_(p, 'globals_')):
         p.knownGlobal(g)
-    for _u_189, fns in map_items_(Field_(p, 'functions')):
+    for _u_188, fns in map_items_(Field_(p, 'functions')):
         for f in (Field_(fns, 'of').v or ()):
             if len_vec_(Field_(f, 'letters')) == 0 and not f.foreign and not f.isIface:
                 p.instance(f, Letters(), None)
-    for _u_190, record in map_items_(Field_(p, 'records')):
+    for _u_189, record in map_items_(Field_(p, 'records')):
         if len_vec_(Field_(record, 'types')) == 0:
             for i in range(len_vec_(Field_(record, 'fields'))):
                 field = Field_(record, 'fields').v[i]
@@ -13849,18 +13847,18 @@ def kLogic(op):
 
 
 def bindsOf(op):
-    _got_191 = get_map_(Field_(G, 'KNOWN'), op)
-    if _got_191 is None:
+    _got_190 = get_map_(Field_(G, 'KNOWN'), op)
+    if _got_190 is None:
         return 0
-    return _got_191
+    return _got_190
 
 
 def folded(op, a, b, at, t):
     got_ = foldedIn(op, a.copy(), b.copy(), at, t)
-    _got_192 = None if got_ is None else got_.copy()
-    if _got_192 is None:
+    _got_191 = None if got_ is None else got_.copy()
+    if _got_191 is None:
         raise Err(at.error(b'a number too large for the compiler'))
-    return _got_192
+    return _got_191
 
 
 def foldedIn(op, a, b, at, t):
@@ -14335,15 +14333,15 @@ def kIfaceNarrow(offset):
 def hexed(n):
     digits = Box_(None)
     left = n
-    _out_193 = False
+    _out_192 = False
     while True:
         while True:
             push_buf_(digits, at(b'0123456789abcdef', left & 15 & 4294967295).v)
             left >>= 4
             if left == 0:
-                _out_193 = True
+                _out_192 = True
                 break
-        if _out_193:
+        if _out_192:
             break
         break
     made = Box_(None)
@@ -14645,10 +14643,15 @@ def within(s):
 
 
 def listed_2(all_):
+    return join(b', ', all_)
+
+
+def join(sep, items):
     b = Box_(None)
-    for i in range(len(all_)):
-        extend_buf_(b, b'' if i == 0 else b', ')
-        extend_buf_(b, all_[i])
+    for i in range(len(items)):
+        if i != 0:
+            extend_buf_(b, sep)
+        extend_buf_(b, items[i])
     return bytes(buf_all_(b))
 
 
@@ -14826,24 +14829,65 @@ def anyBreakTo(all_, label):
     return False
 
 
-def areIdle(all_):
-    for v in all_:
-        if not v.isIdle():
+def areIdle(vs):
+    def _fn_193():
+        for v in vs:
+            yield v.isIdle()
+    return all_(Iter_(_fn_193))
+
+
+def all_(items):
+    for x in items:
+        if not x:
             return False
     return True
 
 
-def orElse(x, other):
+def sort(s, less):
+    n = len(s)
+    if n <= 16:
+        for i in range(1, n):
+            j = i
+            while j != 0 and less(s[j].copy(), s[j - 1].copy()):
+                swap_(s[j - 1], s[j])
+                j -= 1
+        return
+    start = n // 2
+    while start != 0:
+        start -= 1
+        siftDown(s, start, n, less)
+    end = n
+    while end > 1:
+        end -= 1
+        swap_(s[0], s[end])
+        siftDown(s, 0, end, less)
+
+
+def siftDown(s, start, end, less):
+    root = start
+    while True:
+        child = root * 2 + 1
+        if child >= end:
+            return
+        if child + 1 < end and less(s[child].copy(), s[child + 1].copy()):
+            child += 1
+        if not less(s[root].copy(), s[child].copy()):
+            return
+        swap_(s[root], s[child])
+        root = child
+
+
+def orElse(x, fallback):
     _got_194 = x
     if _got_194 is None:
-        return other
+        return fallback
     return _got_194
 
 
-def orElse_2(x, other):
+def orElse_2(x, fallback):
     _got_195 = None if x is None else x.copy()
     if _got_195 is None:
-        return other.copy()
+        return fallback.copy()
     return _got_195
 
 

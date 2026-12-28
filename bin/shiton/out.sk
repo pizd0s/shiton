@@ -6,14 +6,7 @@ struct Texts:
     of: Vec<Str>
 
 
-fn listed(all: []Str) -> Str:
-    b: Buffer
-
-    for i in range(all.size()):
-        b.append(block if i == 0 break "" else break ", ")
-        b.append(all[i])
-
-    return Str(b.all())
+fn listed(all: []Str) -> Str return ", ".join(all)
 
 
 // Whether nothing is changed by a value, nor is there an end or an error in it
@@ -82,11 +75,7 @@ fn isIdle(v: *Value) -> bool:
     return v.of.all().areIdle()
 
 
-fn areIdle(all: []*mut Value) -> bool:
-    for v in all if not v.isIdle():
-        return false
-
-    return true
+fn areIdle(vs: []*mut Value) -> bool return all(v.isIdle() for v in vs)
 
 
 // A file's name with no directory: what is made is the same wherever it is

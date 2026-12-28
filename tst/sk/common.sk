@@ -859,11 +859,6 @@ fn functions():
 
 
 // ---- functions of no name ---------------------------------------------------
-fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
-    for i in range(1, s.size()) for j in range(i) if less(s[i], s[j]):
-        swap(&s[i], &s[j])
-
-
 fn where(s: []T, keep: fn(x: T) -> bool) -> T:
     for x in s if keep(x):
         yield x
@@ -872,25 +867,6 @@ fn where(s: []T, keep: fn(x: T) -> bool) -> T:
 fn where(s: []T, keep: fn(x: T) throws -> bool) throws -> T:
     for x in s if keep(x):
         yield x
-
-
-fn mapped(items: Iter<T>, f: fn(x: T) -> R) -> R:
-    for x in items:
-        yield f(x)
-
-
-fn find(s: []T, right: fn(x: T) -> bool) -> ?T:
-    for x in s if right(x):
-        return x
-
-    return null
-
-
-fn orElse(x: ?T, other: fn() -> T) -> T:
-    if got = x:
-        return got
-
-    return other()
 
 
 fn times(n: u32, what: fn()):
@@ -3629,6 +3605,245 @@ fn interfaces():
     IfaceEmpty(be).noop()
 
 
+// ---- pythonic helpers (iter.sk, algo.sk, str_ops.sk) ------------------------
+
+
+fn pythonic():
+    xs = [u32(3), 1, 4, 1, 5, 9, 2, 6]
+    ys = [u32(10), 20, 30]
+    bs = [false, true, false]
+
+    // all / any (including short-circuiting)
+    seen = u32(0)
+
+    checkLess = fn(x: u32) -> bool:
+        seen += 1
+
+        return x < 4
+
+    need(all(x > 0 for x in xs), 3001)
+    need(not all(x < 5 for x in xs), 3002)
+    need(all(x > 0 for x in range(u32(0))), 3003)
+    need(any(x == 9 for x in xs) and not any(x == 7 for x in xs), 3004)
+    need(any(bs.all()) and not any([false, false].all()), 3005)
+    need(not all(checkLess(x) for x in xs) and seen == 3, 3006)
+
+    // sum / min / max / count / first / last / fold
+    need(sum(xs.all()) == 31 and sum(xs.all(), u32(100)) == 131, 3007)
+    need(sum(x * 2 for x in xs if x > 3) == 48, 3008)
+    need(sum((x for x in xs), u32(9)) == 40, 3009)
+    need(min(xs.all()).orElse(0) == 1 and max(xs.all()).orElse(0) == 9, 3010)
+
+    need(
+        min(x for x in xs if x > 4).orElse(0) == 5
+        and max(x for x in xs if x < 4).orElse(0) == 3,
+        3011
+    )
+
+    need(min(x for x in range(u32(0))) == null, 3012)
+
+    need(
+        count(x for x in xs if x > 3) == 4 and xs.all().count(u32(1)) == 2,
+        3013
+    )
+
+    need(
+        first(x for x in xs if x > 4).orElse(0) == 5
+        and last(x for x in xs if x < 5).orElse(0) == 2
+        and first(xs.all()).orElse(0) == 3
+        and last(xs.all()).orElse(0) == 6,
+        3014
+    )
+
+    need(fold(xs.all(), u32(0), fn(a, x) return a + x) == 31, 3015)
+    need(fold((x for x in ys), u32(1), fn(a, x) return a * x) == 6000, 3016)
+
+    // enumerate / zip / reversed / stepped range
+    idxSum = usize(0)
+    valSum = u32(0)
+
+    for i, v in enumerate(ys.all(), 10):
+        idxSum += i
+        valSum += v
+
+    need(idxSum == 33 and valSum == 60, 3017)
+
+    zSum = u32(0)
+
+    for a, b in zip(xs.all(), ys.all()):
+        zSum += a * b
+
+    need(zSum == 30 + 20 + 120, 3018)
+
+    zIter = u32(0)
+
+    for a, b in zip((x + 1 for x in xs), ys.all()):
+        zIter += a * b
+
+    need(zIter == 40 + 40 + 150, 3019)
+
+    zIter2 = u32(0)
+
+    for a, b in zip(ys.all(), (x * 2 for x in xs)):
+        zIter2 += a + b
+
+    need(zIter2 == 16 + 22 + 38, 3020)
+
+    rev = Vec(reversed(ys.all()))
+
+    need(rev.size() == 3 and rev[0] == 30 and rev[2] == 10, 3021)
+
+    stepped = Vec(range(u8(0), 255, 100))
+
+    need(stepped.size() == 3 and stepped[0] == 0 and stepped[2] == 200, 3022)
+
+    down = Vec(range(i32(10), 0, -3))
+
+    need(down.size() == 4 and down[0] == 10 and down[3] == 1, 3023)
+
+    // take / drop / takeWhile / dropWhile / chain / repeat / chunks / windows /
+    // pairwise / filter / mapped
+    need(sum(take((x for x in xs), 3)) == 8, 3024)
+    need(sum(drop((x for x in xs), 6)) == 8, 3025)
+    need(count(takeWhile((x for x in xs), fn(x) return x < 5)) == 4, 3026)
+
+    need(
+        first(dropWhile((x for x in xs), fn(x) return x < 5)).orElse(0) == 5,
+        3027
+    )
+
+    need(count(chain(ys.all(), ys.all())) == 6, 3028)
+    need(sum(repeat(u32(7), 4)) == 28, 3029)
+
+    ch = Vec(part.size() for part in chunks(xs.all(), 3))
+
+    need(ch.size() == 3 and ch[0] == 3 and ch[1] == 3 and ch[2] == 2, 3030)
+
+    ws = Vec(sum(w) for w in windows(ys.all(), 2))
+
+    need(ws.size() == 2 and ws[0] == 30 and ws[1] == 50, 3031)
+
+    diffs = Vec(b - a for a, b in pairwise(ys.all()))
+
+    need(diffs.size() == 2 and diffs[0] == 10 and diffs[1] == 10, 3032)
+    need(sum(filter(xs.all(), fn(x) return x % 2 == 1)) == 19, 3033)
+    need(sum(mapped(ys.all(), fn(x) return x / 10)) == 6, 3034)
+
+    // sort (both small <=16 and large >16 heapsort) / sorted / reverse / has /
+    // indexOf / bisect
+    s1 = sorted(xs.all())
+
+    need(s1.size() == 8 and s1[0] == 1 and s1[1] == 1 and s1[7] == 9, 3035)
+
+    big: Vec<u32>
+
+    for i in range(u32(0), 64):
+        big.pushBack((i * 37 + 13) % 64)
+
+    big.all().sort()
+
+    for i in range(u32(0), 64):
+        need(big[i] == i, 3036)
+
+    big.all().reverse()
+    need(big[0] == 63 and big[63] == 0, 3037)
+
+    s2 = sorted((x for x in ys), fn(a, b) return a > b)
+
+    need(s2[0] == 30 and s2[2] == 10, 3038)
+    need(xs.all().has(u32(9)) and not xs.all().has(u32(7)), 3039)
+
+    need(
+        xs.all().indexOf(u32(5)).orElse(99) == 4
+        and xs.all().indexOf(u32(7)) == null,
+        3040
+    )
+
+    need(
+        s1.all().bisect(u32(4)) == 4
+        and s1.all().bisect(u32(0)) == 0
+        and s1.all().bisect(u32(99)) == 8,
+        3041
+    )
+
+    need(s1.all().bisect(fn(x) return x >= 5) == 5, 3042)
+
+    // abs / clamp / divMod / orElse
+    need(abs(i32(-7)) == 7 and abs(i32(4)) == 4, 3043)
+
+    need(
+        clamp(u32(15), 0, 10) == 10
+        and clamp(i32(-5), 0, 10) == 0
+        and clamp(u32(5), 0, 10) == 5,
+        3044
+    )
+
+    q, r = divMod(u32(17), 5)
+
+    need(q == 3 and r == 2, 3045)
+
+    // join / strip / splitLines / splitWords / splitOnce / replace / toStr /
+    // Str forwarders
+    words_ = ["alpha", "beta", "gamma"]
+
+    need(", ".join(words_.all()).is("alpha, beta, gamma"), 3046)
+
+    need(
+        "-".join(w for w in words_ if not w.begins("b")).is("alpha-gamma"),
+        3047
+    )
+
+    need("  \t hello \r\n ".strip().is("hello"), 3048)
+    need("xxhelloxy".strip("xy").is("hello"), 3049)
+
+    lines = Vec(splitLines("a\r\nb\nc\n"))
+
+    need(
+        lines.size() == 3
+        and lines[0].is("a")
+        and lines[1].is("b")
+        and lines[2].is("c"),
+        3050
+    )
+
+    ws2 = Vec(splitWords("  one\ttwo\n  three  "))
+
+    need(ws2.size() == 3 and ws2[0].is("one") and ws2[2].is("three"), 3051)
+
+    k, v = "key=a=b".splitOnce('=')
+
+    need(k.is("key") and v.orElse("").is("a=b"), 3052)
+
+    k2, v2 = "plain".splitOnce('=')
+
+    need(k2.is("plain") and v2 == null, 3053)
+    need("a-b-a".replace("a", "XYZ").is("XYZ-b-XYZ"), 3054)
+    need(toStr(u32(0)).is("0") and toStr(u32(42)).is("42"), 3055)
+
+    need(
+        toStr(i32(-2147483648)).is("-2147483648")
+        and toStr(i64(-9000000000000)).is("-9000000000000"),
+        3056
+    )
+
+    need(toStr(true).is("true") and toStr(false).is("false"), 3057)
+
+    need(
+        "file.sk".ends(".sk")
+        and "abc".has('b')
+        and "123".number().orElse(0) == 123,
+        3058
+    )
+
+    need("pre:val".after("pre:").orElse("").is("val"), 3059)
+
+    need(
+        words_.all().has("beta")
+        and words_.all().indexOf("gamma").orElse(99) == 2,
+        3060
+    )
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -3661,3 +3876,4 @@ fn common(which: u32):
     auditFixes()
     mapIndexing()
     interfaces()
+    pythonic()
