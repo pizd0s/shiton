@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -247,7 +248,7 @@ def styles(shiton, compiled):
 
 
 native = shiton = None
-CAN = "to_go", "to_python", "to_wasm", "style"
+CAN = "to_go", "to_python", "to_wasm", "style", "bind"
 FLAGS = [arg for flag in CAN for arg in ("--flag", flag)]
 
 
@@ -596,6 +597,47 @@ def archives(compiled, of_python, seed, paths, parse_scans):
     return failed
 
 
+def binds(compiled, of_python):
+    """shiton bind produces the same names.json as Go and as Python, both from
+    a directory and from an uncompressed PAX include.tar archive."""
+    clang = shutil.which("clang")
+
+    if not clang:
+        return ["clang is not on PATH"]
+
+    want = (ROOT / "tst" / "sk" / "c" / "names.json").read_text()
+    sys_dir = str(ROOT / "tst" / "sk" / "sys")
+    c_dir = ROOT / "tst" / "sk" / "c"
+    failed = []
+
+    with tempfile.TemporaryDirectory() as where:
+        w = Path(where)
+        tar_path = w / "include.tar"
+
+        with tarfile.open(tar_path, "w", format=tarfile.PAX_FORMAT) as tf:
+            for p in sorted((c_dir / "include").rglob("*")):
+                tf.add(p, arcname=str(p.relative_to(c_dir)))
+
+        for label, cmd, of_arg in (
+            ("go/dir", [compiled], str(c_dir)),
+            ("go/tar", [compiled], str(tar_path)),
+            ("py/dir", [sys.executable, "-B", of_python], str(c_dir)),
+            ("py/tar", [sys.executable, "-B", of_python], str(tar_path)),
+        ):
+            out = w / (label.replace("/", "_") + ".json")
+            got = subprocess.run(
+                [*cmd, "bind", clang, str(out), sys_dir, "--of", of_arg, "odd.h"],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            )
+
+            if got.returncode != 0:
+                failed.append("bind %s failed (%d): %s" % (label, got.returncode, got.stdout + got.stderr))
+            elif (got_text := out.read_text()) != want:
+                failed += differ(want, got_text, "tst/sk/c/names.json", "bind " + label)
+
+    return failed
+
+
 def main():
     if len(sys.argv) != 12:
         raise SystemExit(__doc__)
@@ -607,7 +649,7 @@ def main():
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths, parse_scans), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths, parse_scans), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans), *binds(compiled, of_python)]
         failed += [said for case, end in zip(test_sk.RUNS.values(), test_sk.here(test_sk.RUNS, run)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]

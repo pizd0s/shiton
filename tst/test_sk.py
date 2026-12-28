@@ -4,7 +4,7 @@ program say, where, and in which words; the style it wants a file in; and what a
 program of tst/sk does when it runs, the ends of it the language has among that,
 on skrun (wazero + shiton_gc), there again with a collection at each new, and in
 tight memory; and of the tagged unions in tst/sk/shapes.sk; and what
-bin/shiton/c.py says of a header of C's.
+shiton bind says of a header of C's.
 
     test_sk.py <skrun> <run.wasm> <shiton> <wasi.json> <mock_c.json> <names.json of tst/sk/c> <json_scan.sk> <toml_scan.sk>
 """

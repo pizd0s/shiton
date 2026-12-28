@@ -1,0 +1,54 @@
+// sk:build not wasm and not go and not python
+
+
+// Signatures for target-less `shiton check` of host programs.
+
+
+struct ProcResult:
+    status: i32
+    stdout: Str
+    stderr: Str
+
+
+fn fsIsDir(path: Str) -> bool:
+    _ = path
+
+    return false
+
+
+fn runProcess(argv: []Str, stdin: []u8) throws -> ProcResult:
+    _ = argv
+    _ = stdin
+
+    if false:
+        throw 0
+
+    return ProcResult(0, "", "")
+
+
+fn absPath(path: Str) throws -> Str:
+    if false:
+        throw 0
+
+    return path
+
+
+fn mkdirAll(path: Str) throws:
+    _ = path
+
+    if false:
+        throw 0
+
+
+fn tempDir(prefix: Str) throws -> Str:
+    if false:
+        throw 0
+
+    return prefix
+
+
+fn removeAll(path: Str) throws:
+    _ = path
+
+    if false:
+        throw 0

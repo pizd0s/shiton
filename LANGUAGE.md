@@ -1135,7 +1135,7 @@ fn badZero():
 ## C
 
 Everything external (WASI imports by default on wasm, or C libraries extracted
-by `c.py` from headers with clang) is accessed via `c.`: functions, constants,
+by `shiton bind` from headers with clang) is accessed via `c.`: functions, constants,
 structs, and globals.
 
 ```sk
@@ -1418,7 +1418,7 @@ fn main(args: []Str) -> i32:
 - A union's fields are in one place, bits are read and given by `=`, and `char
   name[]` is a pointer to its first.
 - There is no call of what is only in a header, `htons`, nor of `setjmp`. What
-  `c.py` has no word for is in `absent`, with the reason.
+  `shiton bind` has no word for is in `absent`, with the reason.
 
 ### Go and Python
 

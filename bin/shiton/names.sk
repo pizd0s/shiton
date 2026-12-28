@@ -1,34 +1,48 @@
-// What C has, as bin/shiton/c.py wrote it down of the headers of libraries: all
+// What C has, as `shiton bind` wrote it down of the headers of libraries: all
 // of them are one c., and a type of C's is one of ours. A pointer of C's may be
 // null, a const char* is a ?*u8, and what a function is given of is c.fn(...),
 // the code of a function of a name and nothing it goes through.
 
 
-// ---- JSON helpers (backed by lib/parse) -------------------------------------
+// ---- JSON helpers (backed by lib/sk) ----------------------------------------
 
 
-fn firstField(j: *JsonValue) -> (Str, *JsonValue):
-    for k, v in j.fields:
+fn mustArr(j: JsonValue) -> []JsonValue:
+    a = j.items else fatal("shiton: expected JSON array")
+
+    return a.all()
+
+
+fn mustStr(j: JsonValue) -> Str:
+    return j.str else fatal("shiton: expected JSON string")
+
+
+fn mustNum(j: JsonValue) -> Str:
+    return j.num else fatal("shiton: expected JSON number")
+
+
+fn firstField(j: JsonValue) -> (Str, JsonValue):
+    if obj = j.obj for k, v in obj:
         return (k, v)
 
     fatal("shiton: empty JSON object")
 
 
-fn must(j: *JsonValue, key: Str) -> *JsonValue:
+fn must(j: JsonValue, key: Str) -> JsonValue:
     return j[key] else:
         fatal(key)
 
 
-fn has(j: *JsonValue, key: Str) -> bool return j[key] != null
+fn has(j: JsonValue, key: Str) -> bool return j[key] != null
 
 
-fn count(j: *JsonValue) -> u32:
-    return number(j.text.all()) else:
+fn count(j: JsonValue) -> u32:
+    return number(j.mustNum().all()) else:
         fatal("shiton: a size that is no number")
 
 
-fn numeral(j: *JsonValue) -> Num:
-    s     = j.text.all()
+fn numeral(j: JsonValue) -> Num:
+    s     = j.mustNum().all()
     below = s[0] == '-'
     n     = u64(0)
 
@@ -62,7 +76,7 @@ struct Entry:
     of:    Str // a file
     from:  usize
     count: usize
-    read:  ?*JsonValue
+    read:  ?JsonValue
 
 
 struct NamesOfC:
@@ -154,7 +168,7 @@ fn part(t: Str, off: usize, count: usize) -> []u8:
 
 struct Found:
     group: u32
-    of:    *JsonValue
+    of:    JsonValue
 
 
 // What a c.NAME is among some groups, from one to another.
@@ -176,7 +190,7 @@ fn find(
     return null
 
 
-fn json(e: *mut Entry) -> *JsonValue:
+fn json(e: *mut Entry) -> JsonValue:
     if of = e.read:
         return of
 
@@ -194,7 +208,7 @@ fn json(e: *mut Entry) -> *JsonValue:
 // The error of a name that is not there.
 fn none(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
     if e = n.of[C_ABSENT][name.all().rest(2)]:
-        throw at.error("% is %", [name, e.json().text])
+        throw at.error("% is %", [name, e.json().mustStr()])
 
     throw at.error("C has no %", name)
 
@@ -227,10 +241,8 @@ fn typeNamed(n: *NamesOfC, name: Str, at: *Token) throws -> *Type:
 
 
 // A type of C's: of a struct only its name is looked at.
-fn typeOfC(j: *JsonValue) -> *Type:
-    if j.kind == JSON_STRING:
-        s = j.text
-
+fn typeOfC(j: JsonValue) -> *Type:
+    if s = j.str:
         if s.is("char"):
             return int(U8)
 
@@ -242,26 +254,23 @@ fn typeOfC(j: *JsonValue) -> *Type:
 
         return PLAIN[s] else fatal("shiton: a type of C's nobody knows")
 
-    kind = j.items[0].text
-    of   = j.items[1]
+    arr  = j.mustArr()
+    kind = arr[0].mustStr()
+    of   = arr[1]
 
     if kind.is("struct"):
-        return structOfC(of.text)
+        return structOfC(of.mustStr())
 
     if kind.is("[]"):
-        return array(typeOfC(j.items[2]), countOf(of))
+        return array(typeOfC(arr[2]), countOf(of))
 
     if kind.is("fn"):
         takes_: Vec<*Type>
 
-        for x in of.items:
+        for x in of.mustArr():
             takes_.pushBack(typeOfC(x))
 
-        return functionOfC(
-            typeOfC(j.items[2]),
-            takes_.all(),
-            j.items.size() > 3
-        )
+        return functionOfC(typeOfC(arr[2]), takes_.all(), arr.size() > 3)
 
     to_ = typeOfC(of)
 
@@ -272,8 +281,8 @@ fn typeOfC(j: *JsonValue) -> *Type:
 
 
 // How many an array of C's is of: none is said of one of any.
-fn countOf(j: *JsonValue) -> u32:
-    if j.kind == JSON_NUMBER:
+fn countOf(j: JsonValue) -> u32:
+    if j.num != null:
         return j.count()
 
     return 0
@@ -286,8 +295,8 @@ struct Room:
 
 // How many bytes a type of C's takes, and what they are aligned to; none when
 // it is not known.
-fn room(n: *NamesOfC, j: *JsonValue) -> ?Room:
-    if j.kind == JSON_STRING:
+fn room(n: *NamesOfC, j: JsonValue) -> ?Room:
+    if j.str != null:
         t = typeOfC(j)
 
         size = block if t.kind == IS_INT:
@@ -301,19 +310,22 @@ fn room(n: *NamesOfC, j: *JsonValue) -> ?Room:
 
         return Room(size, size)
 
-    if j.items[0].text.is("struct"):
-        e = n.of[C_STRUCTS][j.items[1].text] else:
+    arr  = j.mustArr()
+    kind = arr[0].mustStr()
+
+    if kind.is("struct"):
+        e = n.of[C_STRUCTS][arr[1].mustStr()] else:
             return null
 
         of = e.json()
 
         return Room(of.must("size").count(), of.must("align").count())
 
-    if j.items[0].text.is("[]"):
-        of = n.room(j.items[2]) else:
+    if kind.is("[]"):
+        of = n.room(arr[2]) else:
             return null
 
-        return Room(of.size * countOf(j.items[1]), of.align)
+        return Room(of.size * countOf(arr[1]), of.align)
 
     return Room(4, 4)
 
@@ -369,9 +381,9 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
         return made
 
     of     = e.json()
-    fields = of.must("fields")
+    fields = of.must("fields").mustArr()
 
-    for field in fields.items if n.room(field.items[1]) == null:
+    for field in fields if n.room(field.mustArr()[1]) == null:
         return made
 
     size = of.must("size").count()
@@ -381,25 +393,27 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
     bitStart: Vec<u32>
     bitEnd: Vec<u32>
 
-    for field in fields.items:
-        room = n.room(field.items[1]) else:
+    for field in fields:
+        fa = field.mustArr()
+
+        room = n.room(fa[1]) else:
             return made
 
-        made.fields.pushBack(
-            Column(nowhere(field.items[0].text), null, typeOfC(field.items[1]))
-        )
+        fname = fa[0].mustStr()
 
-        some = field.items.size() == 4
-        at_  = field.items[2].count()
+        made.fields.pushBack(Column(nowhere(fname), null, typeOfC(fa[1])))
+
+        some = fa.size() == 4
+        at_  = fa[2].count()
 
         layout.at.pushBack(at_)
 
-        wide = block if some break field.items[3].count() else break 0
+        wide = block if some break fa[3].count() else break 0
 
         layout.wide.pushBack(wide)
 
         if some:
-            layout.bits.pushBack(field.items[0].text)
+            layout.bits.pushBack(fname)
             bitStart.pushBack(at_)
             bitEnd.pushBack(at_ + wide)
         else:
@@ -416,7 +430,7 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
     for i in range(bitStart.size()) if bitEnd[i] > bitStart[i] block hit:
         for j in range(bitStart.size()):
             if i != j and bitStart[i] < bitEnd[j] and bitStart[j] < bitEnd[i]:
-                layout.overlaps.pushBack(fields.items[i].items[0].text)
+                layout.overlaps.pushBack(fields[i].mustArr()[0].mustStr())
 
                 break hit
 

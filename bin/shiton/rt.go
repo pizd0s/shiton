@@ -10,8 +10,12 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime/debug"
 	"syscall"
 	"time"
@@ -376,7 +380,11 @@ func wasiErrno__(err error) int32 {
 	if err == nil {
 		return 0
 	}
-	if e, ok := err.(syscall.Errno); ok {
+	if errors.Is(err, exec.ErrNotFound) {
+		return 44
+	}
+	var e syscall.Errno
+	if errors.As(err, &e) {
 		switch e {
 		case syscall.EACCES:
 			return 2
@@ -562,6 +570,76 @@ func c__clock_time_get(id uint32, precision uint64, out *uint64) int32 {
 		*out = uint64(time.Since(startTime__).Nanoseconds())
 	}
 	return 0
+}
+
+// ---- host OS intrinsics -----------------------------------------------------
+
+func procRun__(argv []string, stdin []byte, out *string, errOut *string) int32 {
+	if len(argv) == 0 {
+		return -28
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	if len(stdin) > 0 {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var so, se bytes.Buffer
+	cmd.Stdout = &so
+	cmd.Stderr = &se
+	err := cmd.Run()
+	*out = so.String()
+	*errOut = se.String()
+	if err == nil {
+		return 0
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code := ee.ExitCode()
+		if code < 0 {
+			return 128
+		}
+		return int32(code)
+	}
+	return -wasiErrno__(err)
+}
+
+func fsAbs__(path string, out *string) int32 {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return wasiErrno__(err)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
+	}
+	*out = abs
+	return 0
+}
+
+func fsIsDir__(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func fsMkdirAll__(path string) int32 {
+	if path == "" {
+		return 0
+	}
+	return wasiErrno__(os.MkdirAll(path, 0o777))
+}
+
+func fsTempDir__(prefix string, out *string) int32 {
+	dir, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		return wasiErrno__(err)
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	*out = dir
+	return 0
+}
+
+func fsRemoveAll__(path string) int32 {
+	return wasiErrno__(os.RemoveAll(path))
 }
 
 // ---- the program ------------------------------------------------------------

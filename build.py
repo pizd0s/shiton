@@ -38,7 +38,7 @@ SHITON_EMBEDDED = [
     "$(S)/bin/shiton/rt.go",
     "$(S)/bin/shiton/rt.py",
 ]
-SHITON_ALL = ["to_go", "to_python", "to_wasm", "style"]
+SHITON_ALL = ["to_go", "to_python", "to_wasm", "style", "bind"]
 SHITON_FIRST = ["to_go", "style"]
 SHITON_SEEDS = ["to_go", "to_python"]
 RAGEL_SRCS = build.glob("$(S)/bin/ragel/*.sk")
@@ -233,9 +233,10 @@ sk_run_go = go_program("sk_run_go", command(
 # C header extraction fixture (tst/sk/c/include/odd.h).
 sk_names = command(
     name="sk_names",
-    inputs=[*build.glob("$(S)/tst/sk/sys/*.h"), "$(S)/tst/sk/c/include/odd.h", "$(S)/bin/shiton/c.py"],
+    inputs=[*build.glob("$(S)/tst/sk/sys/*.h"), "$(S)/tst/sk/c/include/odd.h"],
     outputs=["$(B)/tst/sk/names.json"],
-    cmd=["python3", "$(S)/bin/shiton/c.py", CLANG, "$(B)/tst/sk/names.json", "$(S)/tst/sk/sys", "--of", "$(S)/tst/sk/c", "odd.h"],
+    deps=[shiton],
+    cmd=[shiton.outputs[0], "bind", CLANG, "$(B)/tst/sk/names.json", "$(S)/tst/sk/sys", "--of", "$(S)/tst/sk/c", "odd.h"],
     descr="HD",
     color="green",
 )

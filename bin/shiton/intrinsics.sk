@@ -78,6 +78,12 @@ enum:
     INT_ITER_RANGE
     INT_JSON_PARSE
     INT_TOML_PARSE
+    INT_PROC_RUN
+    INT_FS_ABS
+    INT_FS_IS_DIR
+    INT_FS_MKDIR_ALL
+    INT_FS_TEMP_DIR
+    INT_FS_REMOVE_ALL
     // Library-implemented compiler hooks (@intrinsic("id")).
     INT_HOOK_ERROR
     INT_HOOK_ERROR_OK
@@ -373,6 +379,24 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("toml.parse"):
         return intHit(INT_TOML_PARSE, T_PYTHON)
+
+    if id.is("proc.run"):
+        return intHit(INT_PROC_RUN, T_GO | T_PYTHON)
+
+    if id.is("fs.abs"):
+        return intHit(INT_FS_ABS, T_GO | T_PYTHON)
+
+    if id.is("fs.isDir"):
+        return intHit(INT_FS_IS_DIR, T_GO | T_PYTHON)
+
+    if id.is("fs.mkdirAll"):
+        return intHit(INT_FS_MKDIR_ALL, T_GO | T_PYTHON)
+
+    if id.is("fs.tempDir"):
+        return intHit(INT_FS_TEMP_DIR, T_GO | T_PYTHON)
+
+    if id.is("fs.removeAll"):
+        return intHit(INT_FS_REMOVE_ALL, T_GO | T_PYTHON)
 
     return intHit(INT_NONE, 0)
 
@@ -872,6 +896,34 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and isImmutBytes(f.params[1].of[3])
             and res.kind == IS_MAYBE
             and p.isTypeInt(res.to(), INT_T_STR)
+        )
+
+    if got == INT_PROC_RUN:
+        return (
+            n == 4
+            and f.params[0].isSlice()
+            and not f.params[0].sliceMut()
+            and p.isTypeInt(f.params[0].to(), INT_T_STR)
+            and isImmutBytes(f.params[1])
+            and p.isPtrToInt(f.params[2], INT_T_STR, true)
+            and p.isPtrToInt(f.params[3], INT_T_STR, true)
+            and res == int(I32)
+        )
+
+    if got == INT_FS_ABS or got == INT_FS_TEMP_DIR:
+        return (
+            n == 2
+            and p.isTypeInt(f.params[0], INT_T_STR)
+            and p.isPtrToInt(f.params[1], INT_T_STR, true)
+            and res == int(I32)
+        )
+
+    if got == INT_FS_IS_DIR:
+        return n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == b
+
+    if got == INT_FS_MKDIR_ALL or got == INT_FS_REMOVE_ALL:
+        return (
+            n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == int(I32)
         )
 
     return false

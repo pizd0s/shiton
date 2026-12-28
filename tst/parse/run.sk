@@ -133,7 +133,7 @@ fn onInlineEnd(s: *mut TomlTraceSink) -> bool return s.stepToml("}")
 // ---- JSON tests -------------------------------------------------------------
 
 
-fn mustJson(src: Str) -> *JsonValue:
+fn mustJson(src: Str) -> JsonValue:
     return parseJson(src) else:
         fatal(src)
 
@@ -428,7 +428,7 @@ fn testJsonInvalid():
 // ---- TOML tests -------------------------------------------------------------
 
 
-fn mustToml(src: Str) -> *TomlValue:
+fn mustToml(src: Str) -> TomlValue:
     return parseToml(src) else:
         fatal(src)
 

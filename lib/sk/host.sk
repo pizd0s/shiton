@@ -1,0 +1,80 @@
+// sk:build go or python
+
+
+// Host OS primitives (process execution and filesystem) for Go and Python
+// targets.
+
+
+struct ProcResult:
+    status: i32
+    stdout: Str
+    stderr: Str
+
+
+@intrinsic("proc.run")
+fn procRunRaw(argv: []Str, stdin: []u8, out: *mut Str, err: *mut Str) -> i32
+
+
+@intrinsic("fs.abs")
+fn fsAbsRaw(path: Str, out: *mut Str) -> i32
+
+
+@intrinsic("fs.isDir")
+fn fsIsDir(path: Str) -> bool
+
+
+@intrinsic("fs.mkdirAll")
+fn fsMkdirAllRaw(path: Str) -> i32
+
+
+@intrinsic("fs.tempDir")
+fn fsTempDirRaw(prefix: Str, out: *mut Str) -> i32
+
+
+@intrinsic("fs.removeAll")
+fn fsRemoveAllRaw(path: Str) -> i32
+
+
+fn runProcess(argv: []Str, stdin: []u8) throws -> ProcResult:
+    out  = ""
+    err  = ""
+    code = procRunRaw(argv, stdin, &out, &err)
+
+    if code < 0:
+        throw -code
+
+    return ProcResult(code, out, err)
+
+
+fn absPath(path: Str) throws -> Str:
+    out = ""
+    e   = fsAbsRaw(path, &out)
+
+    if e != 0:
+        throw e
+
+    return out
+
+
+fn mkdirAll(path: Str) throws:
+    e = fsMkdirAllRaw(path)
+
+    if e != 0:
+        throw e
+
+
+fn tempDir(prefix: Str) throws -> Str:
+    out = ""
+    e   = fsTempDirRaw(prefix, &out)
+
+    if e != 0:
+        throw e
+
+    return out
+
+
+fn removeAll(path: Str) throws:
+    e = fsRemoveAllRaw(path)
+
+    if e != 0:
+        throw e

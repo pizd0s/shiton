@@ -9,7 +9,7 @@
 
 struct VOfC:
     name: Str
-    of:   *JsonValue
+    of:   JsonValue
 
 
 struct VMade:
@@ -118,12 +118,12 @@ fn kFunction(of: *mut Instance) -> Kind:
         vFunction = of
 
 
-fn kOfC(name: Str, of: *JsonValue) -> Kind:
+fn kOfC(name: Str, of: JsonValue) -> Kind:
     return Kind:
         vOfC = VOfC(name, of)
 
 
-fn kPlaceOfC(name: Str, of: *JsonValue) -> Kind:
+fn kPlaceOfC(name: Str, of: JsonValue) -> Kind:
     return Kind:
         vPlaceOfC = VOfC(name, of)
 
@@ -333,7 +333,7 @@ fn kCall(of: *mut Instance) -> Kind:
         vCall = of
 
 
-fn kCallOfC(name: Str, of: *JsonValue) -> Kind:
+fn kCallOfC(name: Str, of: JsonValue) -> Kind:
     return Kind:
         vCallOfC = VOfC(name, of)
 

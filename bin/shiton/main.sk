@@ -4,13 +4,15 @@
 //         [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
 //     shiton ar -o OUT.a [--c NAMES.json]... FILE...
 //     shiton ar -t LIB.a
+//     shiton bind CLANG OUT.json LIBC-INCLUDE [--of DIR|TAR] [--with DIR|TAR]... HEADER...
 //     shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
 //     shiton fmt FILE.sk...
 //
 // `fmt` writes files in the one form a file has; `check` says what is wrong
-// with a program; `ar` packs sources, assets, and C name manifests into a .a
-// archive (checking style of packed .sk files); `cc` compiles sources and .a
-// libraries into a standalone wasm module, Go file, Python file, or IR text.
+// with a program; `bind` extracts a C library's headers into a NAMES.json
+// manifest via clang; `ar` packs sources, assets, and C name manifests into a
+// .a archive (checking style of packed .sk files); `cc` compiles sources and
+// .a libraries into a standalone wasm module, Go file, Python file, or IR text.
 //
 // --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
 // file, // sk:build NAME. The compiler raises go, python or wasm, by what it
@@ -25,6 +27,7 @@ const USAGE = [
     "           [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...",
     "       shiton ar -o OUT.a [--c NAMES.json]... FILE...",
     "       shiton ar -t LIB.a",
+    "       shiton bind CLANG OUT.json LIBC-INCLUDE [--of DIR|TAR] [--with DIR|TAR]... HEADER...",
     "       shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...",
     "       shiton fmt FILE.sk..."
 ]
@@ -357,6 +360,12 @@ fn main(args: []Str) -> i32:
 
         if cmd.is("ar") and args.size() > 2:
             buildArchive(args.rest(2)) else:
+                return 1
+
+            return 0
+
+        if cmd.is("bind") and args.size() > 2 when sk.bind:
+            runBind(args.rest(2)) else:
                 return 1
 
             return 0

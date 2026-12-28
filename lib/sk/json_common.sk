@@ -23,89 +23,67 @@ fn parseJson(text: Str, sink: JsonSink) -> ?ParseError:
 // ---- JSON DOM ---------------------------------------------------------------
 
 
-enum:
-    JSON_NULL
-    JSON_BOOL
-    JSON_NUMBER
-    JSON_STRING
-    JSON_ARRAY
-    JSON_OBJECT
-
-
 @map
-struct JsonValue:
-    kind:   u8
-    flag:   bool
-    text:   Str
-    items:  Vec<*JsonValue>
-    fields: Map<Str, *JsonValue>
+union JsonValue:
+    nil:   Unit
+    flag:  bool
+    num:   Str
+    str:   Str
+    items: Vec<JsonValue>
+    obj:   Map<Str, JsonValue>
 
 
-fn jsonNull() -> *mut JsonValue:
-    return new JsonValue:
-        kind = JSON_NULL
+fn jsonNull() -> JsonValue:
+    return JsonValue:
+        nil = Unit()
 
 
-fn jsonBool(v: bool) -> *mut JsonValue:
-    return new JsonValue:
-        kind = JSON_BOOL
+fn jsonBool(v: bool) -> JsonValue:
+    return JsonValue:
         flag = v
 
 
-fn jsonNumber(raw: Str) -> *mut JsonValue:
-    return new JsonValue:
-        kind = JSON_NUMBER
-        text = raw
+fn jsonNumber(raw: Str) -> JsonValue:
+    return JsonValue:
+        num = raw
 
 
-fn jsonInt(n: i64) -> *mut JsonValue return jsonNumber(toStr(n))
+fn jsonInt(n: i64) -> JsonValue return jsonNumber(toStr(n))
 
 
-fn jsonString(s: Str) -> *mut JsonValue:
-    return new JsonValue:
-        kind = JSON_STRING
-        text = s
+fn jsonString(s: Str) -> JsonValue:
+    return JsonValue:
+        str = s
 
 
-fn jsonArray() -> *mut JsonValue:
-    return new JsonValue:
-        kind = JSON_ARRAY
+fn jsonArray(items: Vec<JsonValue>) -> JsonValue:
+    return JsonValue:
+        items = items
 
 
-fn jsonObject() -> *mut JsonValue:
-    return new JsonValue:
-        kind = JSON_OBJECT
+fn jsonObject(obj: Map<Str, JsonValue>) -> JsonValue:
+    return JsonValue:
+        obj = obj
 
 
-fn isNull(v: *JsonValue) -> bool return v.kind == JSON_NULL
+fn isNull(v: JsonValue) -> bool return v.nil != null
+fn asBool(v: JsonValue) -> ?bool return v.flag
+fn asNum(v: JsonValue) -> ?Str return v.num
+fn asStr(v: JsonValue) -> ?Str return v.str
 
 
-fn asBool(v: *JsonValue) -> ?bool:
-    if v.kind == JSON_BOOL:
-        return v.flag
-
-    return null
-
-
-fn asNum(v: *JsonValue) -> ?Str:
-    if v.kind == JSON_NUMBER:
-        return v.text
-
-    return null
-
-
-fn asInt(v: *JsonValue) -> ?i64:
-    if v.kind != JSON_NUMBER:
+fn asInt(v: JsonValue) -> ?i64:
+    raw = v.num else:
         return null
 
-    return parseI64Dec(v.text.all())
+    return parseI64Dec(raw.all())
 
 
-fn asUint(v: *JsonValue) -> ?u64:
-    if v.kind != JSON_NUMBER:
+fn asUint(v: JsonValue) -> ?u64:
+    raw = v.num else:
         return null
 
-    s = v.text.all()
+    s = raw.all()
 
     if not s.size() or s[0] == '-':
         return null
@@ -113,57 +91,50 @@ fn asUint(v: *JsonValue) -> ?u64:
     return parseU64Base(s, 10)
 
 
-fn asStr(v: *JsonValue) -> ?Str:
-    if v.kind == JSON_STRING:
-        return v.text
+fn size(v: JsonValue) -> usize:
+    if a = v.items:
+        return a.size()
 
-    return null
-
-
-fn size(v: *JsonValue) -> usize:
-    if v.kind == JSON_ARRAY:
-        return v.items.size()
-
-    if v.kind == JSON_OBJECT:
-        return v.fields.size()
+    if o = v.obj:
+        return o.size()
 
     return 0
 
 
-fn get(v: *JsonValue, key: Str) -> ?*JsonValue:
-    if v.kind != JSON_OBJECT:
-        return null
+fn get(v: JsonValue, key: Str) -> ?JsonValue:
+    if o = v.obj:
+        return o[key]
 
-    return v.fields[key]
+    return null
 
 
-fn get(v: *JsonValue, index: usize) -> ?*JsonValue:
-    if v.kind != JSON_ARRAY or index >= v.items.size():
-        return null
+fn get(v: JsonValue, index: usize) -> ?JsonValue:
+    if a = v.items if index < a.size():
+        return a[index]
 
-    return v.items[index]
+    return null
 
 
 struct JsonDomSink:
-    root:  ?*mut JsonValue
-    stack: Vec<*mut JsonValue>
+    root:  ?JsonValue
+    isObj: Vec<bool>
+    arrs:  Vec<Vec<JsonValue>>
+    objs:  Vec<Map<Str, JsonValue>>
     keys:  Vec<Str>
 
 
-fn place(s: *mut JsonDomSink, val: *mut JsonValue):
-    if not s.stack.size():
+fn place(s: *mut JsonDomSink, val: JsonValue):
+    if not s.isObj.size():
         s.root = val
 
         return
 
-    parent = s.stack[s.stack.size() - 1]
-
-    if parent.kind == JSON_ARRAY:
-        parent.items.pushBack(val)
-    else:
+    if s.isObj[s.isObj.size() - 1]:
         key = s.keys.pop() else fatal("parse: missing JSON object key")
 
-        parent.fields[key] = val
+        s.objs[s.objs.size() - 1][key] = val
+    else:
+        s.arrs[s.arrs.size() - 1].pushBack(val)
 
 
 fn onNull(s: *mut JsonDomSink) -> bool:
@@ -197,49 +168,55 @@ fn onKey(s: *mut JsonDomSink, key: []u8) -> bool:
 
 
 fn onArrayBegin(s: *mut JsonDomSink) -> bool:
-    arr = jsonArray()
+    s.isObj.pushBack(false)
 
-    s.place(arr)
-    s.stack.pushBack(arr)
+    _ = s.arrs.added()
 
     return true
 
 
 fn onArrayEnd(s: *mut JsonDomSink) -> bool:
-    _ = s.stack.pop()
+    _ = s.isObj.pop()
+
+    arr = s.arrs.pop() else fatal("parse: unbalanced JSON array")
+
+    s.place(jsonArray(arr))
 
     return true
 
 
 fn onObjectBegin(s: *mut JsonDomSink) -> bool:
-    obj = jsonObject()
+    s.isObj.pushBack(true)
 
-    s.place(obj)
-    s.stack.pushBack(obj)
+    _ = s.objs.added()
 
     return true
 
 
 fn onObjectEnd(s: *mut JsonDomSink) -> bool:
-    _ = s.stack.pop()
+    _ = s.isObj.pop()
+
+    obj = s.objs.pop() else fatal("parse: unbalanced JSON object")
+
+    s.place(jsonObject(obj))
 
     return true
 
 
-fn parseJson(text: []u8) -> Parsed<*JsonValue>:
+fn parseJson(text: []u8) -> Parsed<JsonValue>:
     dom: JsonDomSink
 
     if err = parseJson(text, JsonSink(&dom)):
-        return Parsed<*JsonValue>:
+        return Parsed<JsonValue>:
             err = err
 
     root = dom.root else:
-        return parseErr<*JsonValue>(1, 1, "empty JSON document")
+        return parseErr<JsonValue>(1, 1, "empty JSON document")
 
-    return parseOk<*JsonValue>(root)
+    return parseOk<JsonValue>(root)
 
 
-fn parseJson(text: Str) -> Parsed<*JsonValue> return parseJson(text.all())
+fn parseJson(text: Str) -> Parsed<JsonValue> return parseJson(text.all())
 
 
 // ---- JSON serializer --------------------------------------------------------
@@ -277,31 +254,31 @@ fn writeJsonString(out: *mut Buffer, text: []u8):
     out.pushBack('"')
 
 
-fn writeJson(out: *mut Buffer, v: *JsonValue):
-    if v.kind == JSON_NULL:
+fn writeJson(out: *mut Buffer, v: JsonValue):
+    if v.nil != null:
         out.append("null")
-    else if v.kind == JSON_BOOL:
-        out.append(toStr(v.flag))
-    else if v.kind == JSON_NUMBER:
-        out.append(v.text)
-    else if v.kind == JSON_STRING:
-        writeJsonString(out, v.text.all())
-    else if v.kind == JSON_ARRAY:
+    else if f = v.flag:
+        out.append(toStr(f))
+    else if n = v.num:
+        out.append(n)
+    else if s = v.str:
+        writeJsonString(out, s.all())
+    else if arr = v.items:
         out.pushBack('[')
 
-        for i in range(v.items.size()):
+        for i in range(arr.size()):
             if i:
                 out.pushBack(',')
 
-            writeJson(out, v.items[i])
+            writeJson(out, arr[i])
 
         out.pushBack(']')
-    else if v.kind == JSON_OBJECT:
+    else if obj = v.obj:
         out.pushBack('{')
 
         first = true
 
-        for k, child in v.fields:
+        for k, child in obj:
             if not first:
                 out.pushBack(',')
 
@@ -314,7 +291,7 @@ fn writeJson(out: *mut Buffer, v: *JsonValue):
         out.pushBack('}')
 
 
-fn formatJson(v: *JsonValue) -> Str:
+fn formatJson(v: JsonValue) -> Str:
     b: Buffer
 
     writeJson(&b, v)

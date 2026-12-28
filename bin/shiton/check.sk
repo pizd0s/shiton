@@ -1023,7 +1023,7 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         k.needUnsafe(name, at)
 
         how, val = what.firstField()
-        of       = filled("c.%", val.text.all())
+        of       = filled("c.%", val.mustStr().all())
 
         if how.is("is"):
             return k.ofC(of, at)
@@ -1035,8 +1035,9 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 
         return v.as_(v.t.to()).behind(at)
 
-    t     = typeOfC(what.items[0])
-    value = what.items[1]
+    pair  = what.mustArr()
+    t     = typeOfC(pair[0])
+    value = pair[1]
 
     if t.kind == IS_FLOAT:
         throw at.error(
@@ -1045,13 +1046,15 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         )
 
     if t == boolean():
-        return constant(num(value.asBool().orElse(value.text.is("1"))), t, at)
+        bval = value.flag.orElse(value.num.orElse("").is("1"))
+
+        return constant(num(bval), t, at)
 
     if t.kind == IS_INT:
         return constant(value.numeral(), basic(IS_NUMBER), at)
 
-    if value.kind == JSON_STRING:
-        return asValue(kText(value.text), k.p.strOf(at), at)
+    if s = value.str:
+        return asValue(kText(s), k.p.strOf(at), at)
 
     n = value.numeral()
 
@@ -1065,24 +1068,24 @@ struct Types:
     of: Vec<*Type>
 
 
-fn takesOfC(what: *JsonValue) -> *Types:
+fn takesOfC(what: JsonValue) -> *Types:
     all = new Types
 
-    for param in what.must("params").items:
-        all.of.pushBack(typeOfC(param.items[1]))
+    for param in what.must("params").mustArr():
+        all.of.pushBack(typeOfC(param.mustArr()[1]))
 
     return all
 
 
-fn symbolOf(what: *JsonValue, name: Str) -> Str:
+fn symbolOf(what: JsonValue, name: Str) -> Str:
     if of = what["symbol"]:
-        return of.text
+        return of.mustStr()
 
     return name
 
 
 // An error for a function of C's the language has no call of.
-fn isCallable(what: *JsonValue, name: Str, at: *Token) throws:
+fn isCallable(what: JsonValue, name: Str, at: *Token) throws:
     if what.has("twice"):
         throw at.error("% comes back twice: no function here does", name)
 

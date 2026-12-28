@@ -1,4 +1,4 @@
-// What a header of C's may say, for tst/test_sk.py: bin/shiton/c.py
+// What a header of C's may say, for tst/test_sk.py: `shiton bind`
 // makes tst/sk/c/names.json of it.
 #pragma once
 

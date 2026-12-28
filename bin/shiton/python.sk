@@ -2698,6 +2698,27 @@ fn foreignOf(
     if id == INT_TOML_PARSE:
         return filled("py_parse_toml_(%, %)", [args[0], args[1]])
 
+    if id == INT_PROC_RUN:
+        return filled(
+            "proc_run_(%, %, %, %)",
+            [args[0], args[1], args[2], args[3]]
+        )
+
+    if id == INT_FS_ABS:
+        return filled("fs_abs_(%, %)", [args[0], args[1]])
+
+    if id == INT_FS_IS_DIR:
+        return filled("fs_is_dir_(%)", [args[0]])
+
+    if id == INT_FS_MKDIR_ALL:
+        return filled("fs_mkdir_all_(%)", [args[0]])
+
+    if id == INT_FS_TEMP_DIR:
+        return filled("fs_temp_dir_(%, %)", [args[0], args[1]])
+
+    if id == INT_FS_REMOVE_ALL:
+        return filled("fs_remove_all_(%)", [args[0]])
+
     if id == INT_SPAN_NEW:
         st = v.t.behind()
 

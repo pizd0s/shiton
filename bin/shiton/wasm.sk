@@ -1988,8 +1988,9 @@ fn formOfC(
 
 // The same with the sizes the kernel is given: each goes before so many of what
 // C gives.
-fn sized(s: *mut Shape_, sizes: *JsonValue):
+fn sized(s: *mut Shape_, sizes: JsonValue):
     kinds = s.takes
+    arr   = sizes.mustArr()
 
     fresh: Vec<u8>
 
@@ -1998,7 +1999,7 @@ fn sized(s: *mut Shape_, sizes: *JsonValue):
     k = u32(0)
 
     for i in range(kinds.size() + 1):
-        while k < sizes.items.size() and sizes.items[k].items[0].count() == i:
+        while k < arr.size() and arr[k].mustArr()[0].count() == i:
             s.takes.pushBack(W32)
 
             k += 1
@@ -4063,7 +4064,7 @@ fn gives(w: *mut Low, call: u32, s: *Shape_) -> *mut Several_:
 fn functionOfC(
     w: *mut Low,
     name: Str,
-    of: *JsonValue,
+    of: JsonValue,
     at: *Token
 ) throws -> *mut Func:
     key = filled("c.%", [name])
@@ -4085,12 +4086,12 @@ fn functionOfC(
         f.shape.sized(sizes)
 
     if mod_ = of["module"]:
-        f.module = mod_.text
+        f.module = mod_.mustStr()
     else:
         f.module = "env"
 
     if sym_ = of["symbol"]:
-        f.importName = sym_.text
+        f.importName = sym_.mustStr()
     else:
         f.importName = name
 
@@ -4424,15 +4425,15 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
         throw v.at.error("the wasm has no c.%", x.name)
 
     if sizes = x.of["import"]:
+        arr = sizes.mustArr()
+
         given_: Vec<u32>
 
         k = u32(0)
 
         for i in range(args.size() + 1):
-            while (
-                k < sizes.items.size() and sizes.items[k].items[0].count() == i
-            ):
-                given_.pushBack(w.number(sizes.items[k].items[1].count()))
+            while k < arr.size() and arr[k].mustArr()[0].count() == i:
+                given_.pushBack(w.number(arr[k].mustArr()[1].count()))
 
                 k += 1
 

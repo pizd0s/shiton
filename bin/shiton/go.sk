@@ -1469,6 +1469,24 @@ fn foreign(
         if id == INT_VEC_ADDED:
             break "added"
 
+        if id == INT_PROC_RUN:
+            break "procRun"
+
+        if id == INT_FS_ABS:
+            break "fsAbs"
+
+        if id == INT_FS_IS_DIR:
+            break "fsIsDir"
+
+        if id == INT_FS_MKDIR_ALL:
+            break "fsMkdirAll"
+
+        if id == INT_FS_TEMP_DIR:
+            break "fsTempDir"
+
+        if id == INT_FS_REMOVE_ALL:
+            break "fsRemoveAll"
+
         fatal("shiton: unhandled intrinsic in Go")
 
     return filled("%__(%)", [helper, args.listed()])

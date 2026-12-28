@@ -1,7 +1,7 @@
 // TOML 1.0 SAX/DOM types, semantic validation, and toml-test formatter.
 
 
-// Scalar kinds reported by TomlSink and stored in TomlValue.
+// Scalar kinds reported by TomlSink.
 enum:
     TOML_STRING
     TOML_INT
@@ -29,106 +29,67 @@ fn parseToml(text: Str, sink: TomlSink) -> ?ParseError:
     return parseToml(text.all(), sink)
 
 
-// ---- TOML DOM with full TOML 1.0 semantic validation ------------------------
+// ---- TOML DOM ---------------------------------------------------------------
 
 
-enum:
-    TOML_N_TABLE
-    TOML_N_ARRAY
-    TOML_N_SCALAR
+@map
+union TomlValue:
+    str:           Str
+    int_:          i64
+    floatText:     Str
+    flag:          bool
+    datetime:      Str
+    datetimeLocal: Str
+    dateLocal:     Str
+    timeLocal:     Str
+    items:         Vec<TomlValue>
+    table:         Map<Str, TomlValue>
 
 
-struct TomlValue:
-    nodeKind:       u8
-    scalarKind:     u8
-    text:           Str
-    intVal:         i64
-    items:          Vec<*mut TomlValue>
-    fields:         Map<Str, *mut TomlValue>
-    inlineClosed:   bool
-    explicitHeader: bool
-    dotted:         bool
-    tableArray:     bool
+fn isTable(v: TomlValue) -> bool return v.table != null
+fn isArray(v: TomlValue) -> bool return v.items != null
+fn isScalar(v: TomlValue) -> bool return v.table == null and v.items == null
+fn asStr(v: TomlValue) -> ?Str return v.str
+fn asInt(v: TomlValue) -> ?i64 return v.int_
+fn asBool(v: TomlValue) -> ?bool return v.flag
+fn asFloatText(v: TomlValue) -> ?Str return v.floatText
 
 
-fn makeTomlNode(kind: u8) -> *mut TomlValue:
-    return new TomlValue:
-        nodeKind = kind
+fn asDatetime(v: TomlValue) -> ?Str:
+    if s = v.datetime:
+        return s
+
+    if s = v.datetimeLocal:
+        return s
+
+    if s = v.dateLocal:
+        return s
+
+    return v.timeLocal
 
 
-fn isTable(v: *TomlValue) -> bool return v.nodeKind == TOML_N_TABLE
-fn isArray(v: *TomlValue) -> bool return v.nodeKind == TOML_N_ARRAY
-fn isScalar(v: *TomlValue) -> bool return v.nodeKind == TOML_N_SCALAR
+fn size(v: TomlValue) -> usize:
+    if a = v.items:
+        return a.size()
 
-
-fn asStr(v: *TomlValue) -> ?Str:
-    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_STRING:
-        return v.text
-
-    return null
-
-
-fn asInt(v: *TomlValue) -> ?i64:
-    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_INT:
-        return v.intVal
-
-    return null
-
-
-fn asBool(v: *TomlValue) -> ?bool:
-    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_BOOL:
-        return v.text.is("true")
-
-    return null
-
-
-fn asFloatText(v: *TomlValue) -> ?Str:
-    if v.nodeKind == TOML_N_SCALAR and v.scalarKind == TOML_FLOAT:
-        return v.text
-
-    return null
-
-
-fn asDatetime(v: *TomlValue) -> ?Str:
-    if (
-        v.nodeKind == TOML_N_SCALAR
-        and (
-            v.scalarKind == TOML_DATETIME
-            or v.scalarKind == TOML_DATETIME_LOCAL
-            or v.scalarKind == TOML_DATE_LOCAL
-            or v.scalarKind == TOML_TIME_LOCAL
-        )
-    ):
-        return v.text
-
-    return null
-
-
-fn size(v: *TomlValue) -> usize:
-    if v.nodeKind == TOML_N_ARRAY:
-        return v.items.size()
-
-    if v.nodeKind == TOML_N_TABLE:
-        return v.fields.size()
+    if t = v.table:
+        return t.size()
 
     return 0
 
 
-fn get(v: *TomlValue, key: Str) -> ?*TomlValue:
-    if v.nodeKind != TOML_N_TABLE:
-        return null
-
-    if child = v.fields[key]:
-        return child
+fn get(v: TomlValue, key: Str) -> ?TomlValue:
+    if t = v.table:
+        return t[key]
 
     return null
 
 
-fn get(v: *TomlValue, index: usize) -> ?*TomlValue:
-    if v.nodeKind != TOML_N_ARRAY or index >= v.items.size():
-        return null
+fn get(v: TomlValue, index: usize) -> ?TomlValue:
+    if a = v.items if index < a.size():
+        return a[index]
 
-    return v.items[index]
+    return null
 
 
 fn parseTomlInt(text: []u8) -> ?i64:
@@ -151,14 +112,79 @@ fn parseTomlInt(text: []u8) -> ?i64:
     return parseI64Dec(text)
 
 
+// ---- TOML DOM builder with full TOML 1.0 semantic validation ----------------
+
+
+struct TomlBuildTable:
+    fields:         Map<Str, TomlBuild>
+    inlineClosed:   bool
+    explicitHeader: bool
+    dotted:         bool
+
+
+struct TomlBuildArray:
+    items:      Vec<TomlBuild>
+    tableArray: bool
+
+
+union TomlBuild:
+    scalar: TomlValue
+    arr:    *mut TomlBuildArray
+    tbl:    *mut TomlBuildTable
+
+
+fn tomlBuildScalar(v: TomlValue) -> TomlBuild:
+    return TomlBuild:
+        scalar = v
+
+
+fn tomlBuildArr(a: *mut TomlBuildArray) -> TomlBuild:
+    return TomlBuild:
+        arr = a
+
+
+fn tomlBuildTbl(t: *mut TomlBuildTable) -> TomlBuild:
+    return TomlBuild:
+        tbl = t
+
+
+fn freezeToml(b: TomlBuild) -> TomlValue:
+    if s = b.scalar:
+        return s
+
+    if a = b.arr:
+        out: Vec<TomlValue>
+
+        for x in a.items:
+            out.pushBack(freezeToml(x))
+
+        return TomlValue:
+            items = out
+
+    t = b.tbl else fatal("parse: empty TOML builder node")
+
+    out: Map<Str, TomlValue>
+
+    for k, v in t.fields:
+        out[k] = freezeToml(v)
+
+    return TomlValue:
+        table = out
+
+
+union TomlFrameTarget:
+    arr: *mut TomlBuildArray
+    tbl: *mut TomlBuildTable
+
+
 struct TomlFrame:
-    node: *mut TomlValue
-    path: Vec<Str>
+    target: TomlFrameTarget
+    path:   Vec<Str>
 
 
 struct TomlDomSink:
-    root:     *mut TomlValue
-    current:  *mut TomlValue
+    root:     *mut TomlBuildTable
+    current:  *mut TomlBuildTable
     rootPath: Vec<Str>
     stack:    Vec<TomlFrame>
     errMsg:   Str
@@ -173,70 +199,91 @@ fn onTable(s: *mut TomlDomSink, path: []Str, isArray: bool) -> bool:
         next_ = block if existing = at.fields[seg]:
             break existing
         else:
-            created = makeTomlNode(TOML_N_TABLE)
+            created = new TomlBuildTable
 
-            at.fields[seg] = created
+            at.fields[seg] = tomlBuildTbl(created)
 
-            break created
+            break tomlBuildTbl(created)
 
-        if next_.nodeKind == TOML_N_ARRAY and next_.tableArray:
-            next_ = next_.items[next_.items.size() - 1]
-        else if next_.nodeKind != TOML_N_TABLE or next_.inlineClosed:
+        if a = next_.arr:
+            if not a.tableArray:
+                s.errMsg = "cannot traverse non-table in table header"
+
+                return false
+
+            last = a.items[a.items.size() - 1]
+
+            t = last.tbl else:
+                s.errMsg = "cannot traverse non-table in table header"
+
+                return false
+
+            at = t
+        else if t = next_.tbl:
+            if t.inlineClosed:
+                s.errMsg = "cannot traverse non-table in table header"
+
+                return false
+
+            at = t
+        else:
             s.errMsg = "cannot traverse non-table in table header"
 
             return false
-
-        at = next_
 
     last = path[path.size() - 1]
 
     if isArray:
         target = block if existing = at.fields[last]:
-            break existing
-        else:
-            arr = makeTomlNode(TOML_N_ARRAY)
+            a = existing.arr else:
+                s.errMsg = "table array conflicts with existing entry"
 
-            arr.tableArray  = true
-            at.fields[last] = arr
+                return false
+
+            if not a.tableArray:
+                s.errMsg = "table array conflicts with existing entry"
+
+                return false
+
+            break a
+        else:
+            arr = new TomlBuildArray:
+                tableArray = true
+
+            at.fields[last] = tomlBuildArr(arr)
 
             break arr
 
-        if target.nodeKind != TOML_N_ARRAY or not target.tableArray:
-            s.errMsg = "table array conflicts with existing entry"
+        elem = new TomlBuildTable:
+            explicitHeader = true
 
-            return false
-
-        elem = makeTomlNode(TOML_N_TABLE)
-
-        elem.explicitHeader = true
-
-        target.items.pushBack(elem)
+        target.items.pushBack(tomlBuildTbl(elem))
 
         s.current = elem
 
         return true
 
     if existing = at.fields[last]:
-        if (
-            existing.nodeKind != TOML_N_TABLE
-            or existing.inlineClosed
-            or existing.dotted
-            or existing.explicitHeader
-        ):
+        t = existing.tbl else:
             s.errMsg = "cannot redefine table"
 
             return false
 
-        existing.explicitHeader = true
-        s.current               = existing
+        if t.inlineClosed or t.dotted or t.explicitHeader:
+            s.errMsg = "cannot redefine table"
+
+            return false
+
+        t.explicitHeader = true
+        s.current        = t
 
         return true
 
-    created = makeTomlNode(TOML_N_TABLE)
+    created = new TomlBuildTable:
+        explicitHeader = true
 
-    created.explicitHeader = true
-    at.fields[last]        = created
-    s.current              = created
+    at.fields[last] = tomlBuildTbl(created)
+    s.current       = created
 
     return true
 
@@ -254,9 +301,9 @@ fn onKey(s: *mut TomlDomSink, path: []Str) -> bool:
 
 fn attach(
     s: *mut TomlDomSink,
-    table: *mut TomlValue,
+    table: *mut TomlBuildTable,
     path: []Str,
-    node: *mut TomlValue
+    node: TomlBuild
 ) -> bool:
     at = table
 
@@ -264,22 +311,22 @@ fn attach(
         seg = path[i]
 
         if existing = at.fields[seg]:
-            if (
-                existing.nodeKind != TOML_N_TABLE
-                or existing.inlineClosed
-                or existing.explicitHeader
-                or not existing.dotted
-            ):
+            t = existing.tbl else:
                 s.errMsg = "cannot extend table via dotted key"
 
                 return false
 
-            at = existing
-        else:
-            created = makeTomlNode(TOML_N_TABLE)
+            if t.inlineClosed or t.explicitHeader or not t.dotted:
+                s.errMsg = "cannot extend table via dotted key"
 
-            created.dotted = true
-            at.fields[seg] = created
+                return false
+
+            at = t
+        else:
+            created = new TomlBuildTable:
+                dotted = true
+
+            at.fields[seg] = tomlBuildTbl(created)
             at             = created
 
     last = path[path.size() - 1]
@@ -294,39 +341,71 @@ fn attach(
     return true
 
 
-fn place(s: *mut TomlDomSink, node: *mut TomlValue) -> bool:
+fn place(s: *mut TomlDomSink, node: TomlBuild) -> bool:
     if not s.stack.size():
         return s.attach(s.current, s.rootPath.all(), node)
 
     top = &s.stack[s.stack.size() - 1]
 
-    if top.node.nodeKind == TOML_N_ARRAY:
-        top.node.items.pushBack(node)
+    if a = top.target.arr:
+        a.items.pushBack(node)
 
         return true
 
-    return s.attach(top.node, top.path.all(), node)
+    t = top.target.tbl else:
+        return false
+
+    return s.attach(t, top.path.all(), node)
 
 
 fn onScalar(s: *mut TomlDomSink, kind: u8, text: []u8) -> bool:
-    node = makeTomlNode(TOML_N_SCALAR)
+    raw = Str(text)
 
-    node.scalarKind = kind
-    node.text       = Str(text)
+    val = block:
+        if kind == TOML_STRING:
+            break TomlValue:
+                str = raw
 
-    if kind == TOML_INT:
-        n = parseTomlInt(text) else:
-            s.errMsg = "integer out of range"
+        if kind == TOML_INT:
+            n = parseTomlInt(text) else:
+                s.errMsg = "integer out of range"
 
-            return false
+                return false
 
-        node.intVal = n
+            break TomlValue:
+                int_ = n
 
-    return s.place(node)
+        if kind == TOML_FLOAT:
+            break TomlValue:
+                floatText = raw
+
+        if kind == TOML_BOOL:
+            break TomlValue:
+                flag = raw.is("true")
+
+        if kind == TOML_DATETIME:
+            break TomlValue:
+                datetime = raw
+
+        if kind == TOML_DATETIME_LOCAL:
+            break TomlValue:
+                datetimeLocal = raw
+
+        if kind == TOML_DATE_LOCAL:
+            break TomlValue:
+                dateLocal = raw
+
+        break TomlValue:
+            timeLocal = raw
+
+    return s.place(tomlBuildScalar(val))
 
 
 fn onArrayBegin(s: *mut TomlDomSink) -> bool:
-    s.stack.pushBack(TomlFrame(makeTomlNode(TOML_N_ARRAY), Vec<Str>()))
+    t = TomlFrameTarget:
+        arr = new TomlBuildArray
+
+    s.stack.pushBack(TomlFrame(t, Vec<Str>()))
 
     return true
 
@@ -335,11 +414,17 @@ fn onArrayEnd(s: *mut TomlDomSink) -> bool:
     frame = s.stack.pop() else:
         return false
 
-    return s.place(frame.node)
+    a = frame.target.arr else:
+        return false
+
+    return s.place(tomlBuildArr(a))
 
 
 fn onInlineBegin(s: *mut TomlDomSink) -> bool:
-    s.stack.pushBack(TomlFrame(makeTomlNode(TOML_N_TABLE), Vec<Str>()))
+    t = TomlFrameTarget:
+        tbl = new TomlBuildTable
+
+    s.stack.pushBack(TomlFrame(t, Vec<Str>()))
 
     return true
 
@@ -348,13 +433,16 @@ fn onInlineEnd(s: *mut TomlDomSink) -> bool:
     frame = s.stack.pop() else:
         return false
 
-    frame.node.inlineClosed = true
+    t = frame.target.tbl else:
+        return false
 
-    return s.place(frame.node)
+    t.inlineClosed = true
+
+    return s.place(tomlBuildTbl(t))
 
 
-fn parseToml(text: []u8) -> Parsed<*TomlValue>:
-    root = makeTomlNode(TOML_N_TABLE)
+fn parseToml(text: []u8) -> Parsed<TomlValue>:
+    root = new TomlBuildTable
 
     dom = TomlDomSink:
         root    = root
@@ -363,12 +451,12 @@ fn parseToml(text: []u8) -> Parsed<*TomlValue>:
     if err = parseToml(text, TomlSink(&dom)):
         msg = block if dom.errMsg.size() break dom.errMsg else break err.message
 
-        return parseErr<*TomlValue>(err.line, err.column, msg)
+        return parseErr<TomlValue>(err.line, err.column, msg)
 
-    return parseOk<*TomlValue>(root)
+    return parseOk<TomlValue>(freezeToml(tomlBuildTbl(root)))
 
 
-fn parseToml(text: Str) -> Parsed<*TomlValue> return parseToml(text.all())
+fn parseToml(text: Str) -> Parsed<TomlValue> return parseToml(text.all())
 
 
 // ---- toml-test JSON encoding formatter --------------------------------------
@@ -415,36 +503,47 @@ fn normalizeTomlFloat(text: Str) -> Str:
     return text
 
 
-fn writeTomlTestJson(out: *mut Buffer, v: *TomlValue):
-    if v.nodeKind == TOML_N_SCALAR:
-        out.append("{\"type\":")
-        writeJsonString(out, tomlTypeName(v.scalarKind).all())
-        out.append(",\"value\":")
+fn writeTomlTagged(out: *mut Buffer, kind: Str, val: Str):
+    out.append("{\"type\":")
+    writeJsonString(out, kind.all())
+    out.append(",\"value\":")
+    writeJsonString(out, val.all())
+    out.pushBack('}')
 
-        if v.scalarKind == TOML_INT:
-            writeJsonString(out, toStr(v.intVal).all())
-        else if v.scalarKind == TOML_FLOAT:
-            writeJsonString(out, normalizeTomlFloat(v.text).all())
-        else:
-            writeJsonString(out, v.text.all())
 
-        out.pushBack('}')
-    else if v.nodeKind == TOML_N_ARRAY:
+fn writeTomlTestJson(out: *mut Buffer, v: TomlValue):
+    if s = v.str:
+        writeTomlTagged(out, "string", s)
+    else if n = v.int_:
+        writeTomlTagged(out, "integer", toStr(n))
+    else if f = v.floatText:
+        writeTomlTagged(out, "float", normalizeTomlFloat(f))
+    else if b = v.flag:
+        writeTomlTagged(out, "bool", toStr(b))
+    else if dt = v.datetime:
+        writeTomlTagged(out, "datetime", dt)
+    else if dtl = v.datetimeLocal:
+        writeTomlTagged(out, "datetime-local", dtl)
+    else if dl = v.dateLocal:
+        writeTomlTagged(out, "date-local", dl)
+    else if tl = v.timeLocal:
+        writeTomlTagged(out, "time-local", tl)
+    else if arr = v.items:
         out.pushBack('[')
 
-        for i in range(v.items.size()):
+        for i in range(arr.size()):
             if i:
                 out.pushBack(',')
 
-            writeTomlTestJson(out, v.items[i])
+            writeTomlTestJson(out, arr[i])
 
         out.pushBack(']')
-    else:
+    else if tbl = v.table:
         out.pushBack('{')
 
         first = true
 
-        for k, child in v.fields:
+        for k, child in tbl:
             if not first:
                 out.pushBack(',')
 
@@ -457,7 +556,7 @@ fn writeTomlTestJson(out: *mut Buffer, v: *TomlValue):
         out.pushBack('}')
 
 
-fn formatTomlTestJson(v: *TomlValue) -> Str:
+fn formatTomlTestJson(v: TomlValue) -> Str:
     b: Buffer
 
     writeTomlTestJson(&b, v)

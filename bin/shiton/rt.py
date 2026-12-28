@@ -6,7 +6,10 @@ import errno
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -771,6 +774,62 @@ def py_parse_toml_(raw, emit):
         if err is not None:
             return err
     return None
+
+
+def proc_run_(argv, stdin, out, err_out):
+    if not argv:
+        return -28
+    try:
+        got = subprocess.run(argv, input=bytes(stdin), capture_output=True)
+    except OSError as error:
+        return -wasi_errno_(error.errno)
+    out.v = got.stdout
+    err_out.v = got.stderr
+    return (128 - got.returncode) if got.returncode < 0 else got.returncode
+
+
+def fs_abs_(path, out):
+    try:
+        out.v = os.fsencode(os.path.realpath(os.fsdecode(path)))
+        return 0
+    except OSError as error:
+        return wasi_errno_(error.errno)
+
+
+def fs_is_dir_(path):
+    return os.path.isdir(path)
+
+
+def fs_mkdir_all_(path):
+    if not path:
+        return 0
+    try:
+        os.makedirs(path, exist_ok=True)
+        return 0
+    except OSError as error:
+        return wasi_errno_(error.errno)
+
+
+def fs_temp_dir_(prefix, out):
+    try:
+        d = tempfile.mkdtemp(prefix=os.fsdecode(prefix))
+        out.v = os.fsencode(os.path.realpath(d))
+        return 0
+    except OSError as error:
+        return wasi_errno_(error.errno)
+
+
+def fs_remove_all_(path):
+    if not os.path.lexists(path):
+        return 0
+    try:
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+        return 0
+    except OSError as error:
+        return wasi_errno_(error.errno)
 
 
 class G:

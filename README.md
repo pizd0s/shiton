@@ -9,11 +9,14 @@ verified by `tst/test_language.py`; `./build language` renders it as HTML via
         [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
     shiton ar -o OUT.a [--c NAMES.json]... FILE...
     shiton ar -t LIB.a
+    shiton bind CLANG OUT.json LIBC-INCLUDE [--of DIR|TAR] [--with DIR|TAR]... HEADER...
     shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
     shiton fmt FILE.sk...
 
 `fmt` writes files in canonical style; `check` validates a program without
-emitting code; `ar` packs `.sk` sources (checking their style), embedded assets,
+emitting code; `bind` extracts a C library's headers into a `NAMES.json`
+manifest using clang (supporting both directories and uncompressed tar archives
+for `--of`/`--with`); `ar` packs `.sk` sources (checking their style), embedded assets,
 and optional `--c` ABI manifests into a `.a` archive (`SKAR` format: header +
 index + raw bytes, with no preprocessing, so one `.a` works across all
 `// sk:build` targets); `cc` compiles `.sk` sources and `.a` libraries into one
@@ -41,11 +44,11 @@ Shiton compiles itself starting from only Python and Go:
     shiton + libsk.a -> ragel (Go/Wasm), again/shiton.go (byte-identical fixpoint)
 
 Compiler capabilities are controlled by build flags (`to_go`, `to_python`,
-`to_wasm`, `style`):
+`to_wasm`, `style`, `bind`):
 - `bin/sk/shiton.py` (the checked-in bootstrap seed) has `to_go` and
-  `to_python` without `style`.
+  `to_python` without `style` or `bind`.
 - `shiton_first` has `to_go` and `style`.
-- `shiton` has all four.
+- `shiton` has all five.
 
 To refresh the bootstrap seed after language or compiler changes:
 
@@ -53,12 +56,12 @@ To refresh the bootstrap seed after language or compiler changes:
 
 ## Repository Layout
 
-- `bin/shiton/` — the compiler (`archive.sk`, `source.sk`, `flags.sk`,
-  `tree.sk`, `parse.sk`, `walk.sk`, `style.sk`, `types.sk`, `numbers.sk`,
-  `names.sk`, `typed.sk`, `intrinsics.sk`, `program.sk`, `check.sk`, `calls.sk`,
-  `steps.sk`, `errors.sk`, `out.sk`, `escape.sk`, `wasm.sk`, `go.sk`,
-  `python.sk`, `main.sk`), embedded WASI runtimes (`rt.go`, `rt.py`), embedded
-  WASI ABI manifest (`wasi.json`), and `c.py` (Clang header extractor).
+- `bin/shiton/` — the compiler (`archive.sk`, `bind.sk`, `source.sk`,
+  `flags.sk`, `tree.sk`, `parse.sk`, `walk.sk`, `style.sk`, `types.sk`,
+  `numbers.sk`, `names.sk`, `typed.sk`, `intrinsics.sk`, `program.sk`,
+  `check.sk`, `calls.sk`, `steps.sk`, `errors.sk`, `out.sk`, `escape.sk`,
+  `wasm.sk`, `go.sk`, `python.sk`, `main.sk`), embedded WASI runtimes (`rt.go`,
+  `rt.py`), and embedded WASI ABI manifest (`wasi.json`).
 - `bin/ragel/` — Ragel-to-Shiton state machine compiler (depends only on
   `lib/sk`), supporting scanners (`|* ... *|`) and general FSMs with NFA→DFA
   subset construction, dead-state pruning, Hopcroft DFA minimization, scanner
@@ -72,7 +75,8 @@ To refresh the bootstrap seed after language or compiler changes:
   interfaces, RFC 8259 JSON and TOML 1.0 SAX/DOM parsers (`parse.sk`,
   `json_common.sk`/`toml_common.sk`, Ragel scanners `json.rl`/`json.sk` and
   `toml.rl`/`toml.sk` on wasm/Go, native `json`/`tomllib` intrinsics in
-  `json_python.sk`/`toml_python.sk` on Python), Wasm bulk memory & GC
+  `json_python.sk`/`toml_python.sk` on Python), host OS intrinsics (`host.sk`
+  for Go/Python process execution and filesystem helpers), Wasm bulk memory & GC
   (`mem_wasm.sk`, `gc_wasm.sk`), and the unified WASI OS/I/O layer
   (`os_wasi.sk`, `file_wasi.sk`, `time_wasi.sk` under `// sk:build wasi`,
   shared across wasm, Go, and Python).
