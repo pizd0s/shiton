@@ -3,7 +3,6 @@
 
 // Native Go map[K]V-backed unordered HashMap<K, V>.
 @intrinsic("hashmap")
-@map
 struct HashMap<K, V>
 
 
@@ -20,15 +19,27 @@ fn has(m: *HashMap<K, V>, key: Q) -> bool
 
 
 @intrinsic("map.get")
-fn get(m: *HashMap<K, V>, key: K) -> ?V
+fn indexGet(m: *HashMap<K, V>, key: K) -> ?V
 
 
 @intrinsic("map.get")
-fn get(m: *HashMap<K, V>, key: Q) -> ?V
+fn indexGet(m: *HashMap<K, V>, key: Q) -> ?V
+
+
+@inline
+fn get(m: *HashMap<K, V>, key: K) -> ?V return m.indexGet(key)
+
+
+@inline
+fn get(m: *HashMap<K, V>, key: Q) -> ?V return m.indexGet(key)
 
 
 @intrinsic("map.put")
-fn put(m: *mut HashMap<K, V>, key: K, value: V)
+fn indexPut(m: *mut HashMap<K, V>, key: K, value: V)
+
+
+@inline
+fn put(m: *mut HashMap<K, V>, key: K, value: V) m.indexPut(key, value)
 
 
 @intrinsic("map.remove")

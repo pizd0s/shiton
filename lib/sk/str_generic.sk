@@ -10,7 +10,6 @@ struct StrHead:
 @intrinsic("str")
 @error("msg")
 @opaque
-@vec
 struct Str:
     data: Fam<StrHead, u8>
 

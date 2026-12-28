@@ -3,7 +3,6 @@
 
 // Native Go slice-backed Vec<T>.
 @intrinsic("vec")
-@vec
 struct Vec<T>
 
 
@@ -28,11 +27,11 @@ fn all(v: *mut Vec<T>) -> []mut T
 
 
 @intrinsic("vec.at")
-fn at(v: *Vec<T>, i: usize) -> *T
+fn indexAt(v: *Vec<T>, i: usize) -> *T
 
 
 @intrinsic("vec.at")
-fn at(v: *mut Vec<T>, i: usize) -> *mut T
+fn indexAt(v: *mut Vec<T>, i: usize) -> *mut T
 
 
 @intrinsic("vec.pushBack")

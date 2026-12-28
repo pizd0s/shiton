@@ -2243,8 +2243,6 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
         return (
             struct_.fields.size() > 0
             or struct_.said.opaque
-            or struct_.said.vec
-            or struct_.said.map
             or struct_.said.intrinsic != null
             or struct_.said.errorName != null
         )
@@ -2313,24 +2311,10 @@ fn attributes(s: *Struct) -> Str:
     if s.said.opaque:
         yield "@opaque"
 
-    if s.said.vec:
-        yield "@vec"
-
-    if s.said.map:
-        yield "@map"
-
 
 fn attributes(a: *Alias) -> Str:
     if name = a.said.errorName:
         yield filled("@error(\"%\")", [name])
-
-
-fn attributes(i: *Interface) -> Str:
-    if i.said.vec:
-        yield "@vec"
-
-    if i.said.map:
-        yield "@map"
 
 
 fn attributes(g: *Global) -> Str:
@@ -2412,12 +2396,6 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             y.columned(s.fields[s.fields.size() - 1].name)
 
     if iface = item.is.iface:
-        for attribute in attributes(iface):
-            o.add(attribute)
-            y.line(line, &o, false)
-
-            line = y.after(line)
-
         o.add("interface ")
         o.add(item.at.text)
         o.lettered(&iface.types)

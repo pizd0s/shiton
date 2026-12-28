@@ -3,7 +3,6 @@
 
 // Native Python dict-backed Map<K, V> (insertion-ordered).
 @intrinsic("map")
-@map
 struct Map<K, V>
 
 
@@ -20,11 +19,19 @@ fn has(m: *Map<K, V>, key: Q) -> bool
 
 
 @intrinsic("map.get")
-fn get(m: *Map<K, V>, key: K) -> ?V
+fn indexGet(m: *Map<K, V>, key: K) -> ?V
 
 
 @intrinsic("map.get")
-fn get(m: *Map<K, V>, key: Q) -> ?V
+fn indexGet(m: *Map<K, V>, key: Q) -> ?V
+
+
+@inline
+fn get(m: *Map<K, V>, key: K) -> ?V return m.indexGet(key)
+
+
+@inline
+fn get(m: *Map<K, V>, key: Q) -> ?V return m.indexGet(key)
 
 
 @intrinsic("map.find")
@@ -36,7 +43,11 @@ fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V
 
 
 @intrinsic("map.put")
-fn put(m: *mut Map<K, V>, key: K, value: V)
+fn indexPut(m: *mut Map<K, V>, key: K, value: V)
+
+
+@inline
+fn put(m: *mut Map<K, V>, key: K, value: V) m.indexPut(key, value)
 
 
 @intrinsic("map.remove")

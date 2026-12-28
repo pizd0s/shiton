@@ -18,7 +18,6 @@ struct HashMapData<K, V>:
 
 
 @opaque
-@map
 struct HashMap<K, V>:
     data: ?*mut HashMapData<K, V>
 
@@ -116,8 +115,16 @@ fn getBy(m: *HashMap<K, V>, key: Q) -> ?V:
     return d.slotsSlice()[at].value
 
 
-fn get(m: *HashMap<K, V>, key: K) -> ?V return m.getBy(key)
-fn get(m: *HashMap<K, V>, key: Q) -> ?V return m.getBy(key)
+fn indexGet(m: *HashMap<K, V>, key: K) -> ?V return m.getBy(key)
+fn indexGet(m: *HashMap<K, V>, key: Q) -> ?V return m.getBy(key)
+
+
+@inline
+fn get(m: *HashMap<K, V>, key: K) -> ?V return m.indexGet(key)
+
+
+@inline
+fn get(m: *HashMap<K, V>, key: Q) -> ?V return m.indexGet(key)
 
 
 fn rehash(d: *mut HashMapData<K, V>, cap: usize):
@@ -167,7 +174,7 @@ fn grow(d: *mut HashMapData<K, V>):
         d.rehash(d.cap * 2)
 
 
-fn put(m: *mut HashMap<K, V>, key: K, value: V):
+fn indexPut(m: *mut HashMap<K, V>, key: K, value: V):
     d = m.ensure()
 
     if (d.used + 1) * 4 > d.cap * 3:
@@ -199,6 +206,10 @@ fn put(m: *mut HashMap<K, V>, key: K, value: V):
     ctrl[at]   = tag
     slots[at]  = HashSlot(key, value)
     d.count   += 1
+
+
+@inline
+fn put(m: *mut HashMap<K, V>, key: K, value: V) m.indexPut(key, value)
 
 
 fn remove(m: *mut HashMap<K, V>, key: Q) -> bool:

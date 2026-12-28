@@ -246,8 +246,6 @@ struct IfaceDef:
     name:       Str
     at:         *Token
     types:      Vec<Str>
-    vec:        bool
-    map:        bool
     ast:        *Interface
     isMut:      bool
     flat:       bool
@@ -334,8 +332,7 @@ fn said(f: *Fn) -> Str:
 // ---- a program --------------------------------------------------------------
 
 
-// The fields of a struct of its types.
-@map
+// The fields of a struct's type, by name.
 struct Fields:
     names: Vec<Str>
     types: Vec<*Type>
@@ -348,7 +345,7 @@ fn which(f: *Fields, name: Str) -> ?usize:
     return null
 
 
-fn get(f: *Fields, name: Str) -> ?*Type:
+fn indexGet(f: *Fields, name: Str) -> ?*Type:
     i = f.which(name) else:
         return null
 
@@ -862,8 +859,6 @@ fn named(p: *mut Program, item: *Item) throws:
             foreign   = of.foreign
             isUnion   = of.isUnion
             opaque    = of.said.opaque or of.foreign
-            vec       = of.said.vec
-            map       = of.said.map
             intrinsic = intId
             errorName = of.said.errorName
             errorAt   = of.said.errorAt
@@ -889,8 +884,6 @@ fn named(p: *mut Program, item: *Item) throws:
         def = &IfaceDef:
             name = at.text
             at   = at
-            vec  = of.said.vec
-            map  = of.said.map
             ast  = of
 
         def.types.append(of.types.all())

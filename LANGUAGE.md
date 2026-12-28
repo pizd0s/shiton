@@ -774,7 +774,6 @@ through it need not say that it throws.
 ## What is made
 
 ```sk
-@vec
 struct Range:
     low:  u32
     high: u32
@@ -788,7 +787,7 @@ fn each(r: Range) -> u32:
         yield i
 
 
-fn at(r: *mut Range, i: u32) -> *mut u32:
+fn indexAt(r: *mut Range, i: u32) -> *mut u32:
     if i == 0:
         return &r.low
 
@@ -801,7 +800,7 @@ fn makes():
     // all of its fields: that one is there by itself
     s = Range(2, 4)
 
-    need(r[1] == 4 and s[0] == 2) // *at(&r, 1)
+    need(r[1] == 4 and s[0] == 2) // *indexAt(&r, 1)
 
     n = u32(0)
 
@@ -816,18 +815,18 @@ fn makes():
 
     ages: Map<Str, u32>
 
-    ages["ada"] = 36 // ages.put("ada", 36)
+    ages["ada"] = 36 // ages.indexPut("ada", 36)
 
-    age = ages["ada"] else fatal("missing") // ages.get("ada")
+    age = ages["ada"] else fatal("missing") // ages.indexGet("ada")
 
     need(age == 36 and ages["none"] == null)
 ```
 
-`T(...)` and `for y in x` are calls of `construct` and `each`. Indexing on a
-`struct` or `union` is explicit: mark it `@vec` for `x[i]` via `*x.at(i)`
-(returning `*T` or `*mut T`), or `@map` for `x[k]` via `x.get(k)` and `x[k] = v`
-via `x.put(k, v)`. `Vec`, `Map`, `HashMap` and `Buffer` are written this way, in
-`lib/sk`.
+`T(...)`, `for y in x`, `x[i]`, and `x[k] = v` are all resolved via duck typing
+through normal overload resolution: `construct`, `each`, `indexAt` (returning
+`*T` / `*mut T` for lvalue indexing), `indexGet`, and `indexPut`. `Vec`, `Str`,
+`Map`, `HashMap`, `JsonValue`, `TomlValue`, and `Buffer` are written this way,
+in `lib/sk`.
 
 What goes by a number is a table:
 
@@ -1311,9 +1310,10 @@ fn main(args: []Str) -> i32:
   `@unsafe`; an `@unsafe` function cannot be taken directly as a `fn(...)`
   value (wrap it in a lambda with `unsafe`).
 - Above a `struct` or `union`: `@opaque` limits all field access and struct
-  literals to its own file; `@vec` enables `x[i]` (including assignment and `&`)
-  via `at(x, i) -> *T / *mut T`; `@map` enables `x[k]` via `get(x, k)` and
-  `x[k] = v` via `put(x, k, v)`. `@vec` and `@map` are mutually exclusive.
+  literals to its own file. Indexing (`x[i]` and `x[k] = v`) works on any type
+  (including `interface`s and aliases) via duck-typed overload resolution on
+  `indexAt(x, i) -> *T / *mut T` (lvalue place) or `indexGet(x, k)` /
+  `indexPut(x, k, v)`.
 - A program's entry point is any function marked `@entry` with signature
   `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its

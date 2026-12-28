@@ -22,7 +22,6 @@ fn parseJson(text: Str, sink: JsonSink) throws parseJson(text.all(), sink)
 // ---- JSON DOM ---------------------------------------------------------------
 
 
-@map
 union JsonValue:
     nil:   Unit
     flag:  bool
@@ -112,6 +111,14 @@ fn get(v: JsonValue, index: usize) -> ?JsonValue:
         return a[index]
 
     return null
+
+
+@inline
+fn indexGet(v: JsonValue, key: Str) -> ?JsonValue return v.get(key)
+
+
+@inline
+fn indexGet(v: JsonValue, index: usize) -> ?JsonValue return v.get(index)
 
 
 struct JsonDomSink:

@@ -1785,56 +1785,36 @@ fn indexed(
             said(t)
         )
 
-    to_   = t.behind()
-    isVec = false
-    isMap = false
+    fns = &Fns()
 
-    if to_.isRecord():
-        rec = k.p.record(to_.name)
+    if ats = k.p.functions["indexAt"]:
+        fns.of.append(ats.of.all())
 
-        isVec = rec.vec
-        isMap = rec.map
-    else if to_.kind == IS_INTERFACE if def = k.p.ifaces[to_.name]:
-        isVec = def.vec
-        isMap = def.map
+    if gets = k.p.functions["indexGet"]:
+        fns.of.append(gets.of.all())
 
-    if isVec:
-        if index.t.isNumeric():
-            index = k.given(index, int(U32), indexAt)
+    if not fns.of.size():
+        throw at.error("a % has no index", said(t))
 
-        got = k.chosen("at", at, [index], v, [])
+    got = k.chosenFrom("index", at, fns, [index], v, [])
 
-        k.resolved(got)
+    k.resolved(got)
 
+    if by = got.callOf() if by.fn_.name.is("indexAt"):
         if got.isYielding() or got.throws_:
             throw at.error(
                 [
-                    "an at() of an index gives a pointer: it yields ",
+                    "an indexAt() of an index gives a pointer: it yields ",
                     "nothing and throws nothing"
                 ]
             )
 
         return got.behind(at)
 
-    if isMap:
-        got = k.chosen("get", at, [index], v, [])
+    if got.t == nothing():
+        throw at.error("an indexGet() of an index gives a value")
 
-        k.resolved(got)
-
-        if got.t == nothing():
-            throw at.error("a get() of an index gives a value")
-
-        return got
-
-    if t.kind == IS_POINTER:
-        throw at.error(
-            [
-                "a *T is to one T: an index is of an array, a slice, @vec or ",
-                "@map"
-            ]
-        )
-
-    throw at.error("a % has no index", said(t))
+    return got
 
 
 fn valued(

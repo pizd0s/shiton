@@ -9,7 +9,6 @@ struct VecHead:
 
 
 @opaque
-@vec
 struct Vec<T>:
     data: Fam<VecHead, T>
 
@@ -256,8 +255,8 @@ fn append(v: *mut Vec<T>, items: []T):
     h.count = count
 
 
-fn at(v: *Vec<T>, i: usize) -> *T return &v.all()[i]
-fn at(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
+fn indexAt(v: *Vec<T>, i: usize) -> *T return &v.all()[i]
+fn indexAt(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
 
 // No items, and no backing memory.
 fn clear(v: *mut Vec<T>) unsafe v.data.resizeRaw(0, 0)

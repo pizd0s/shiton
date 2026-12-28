@@ -676,7 +676,7 @@ fn dfaProductToFrag(n: *mut Nfa, da: *Dfa, db: *Dfa, isAnd: bool) -> Frag:
         clsBytes.pushBack(byteSetEmpty())
 
     for b in range(u32(256)):
-        clsBytes[clsOf[b]].add(u8(b))
+        clsBytes[usize(clsOf[b])].add(u8(b))
 
     startKey = (u64(da.startState) << 32) | u64(db.startState)
     startId  = n.newState()
@@ -792,7 +792,7 @@ fn partitionNfaAlphabet(n: *Nfa) -> (u32, [256]u8, Vec<u8>):
     filled_: [256]bool
 
     for b in range(u32(256)):
-        cid = clsOf[b]
+        cid = usize(clsOf[b])
 
         if not filled_[cid]:
             filled_[cid] = true

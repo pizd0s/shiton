@@ -1325,7 +1325,20 @@ fn chosen(
     on: ?*mut Value,
     types: []*Type
 ) throws -> *mut Value:
-    fns  = k.p.functions[name].orElse(&Fns())
+    fns = k.p.functions[name].orElse(&Fns())
+
+    return k.chosenFrom(name, at, fns, args, on, types)
+
+
+fn chosenFrom(
+    k: *mut Checker,
+    name: Str,
+    at: *Token,
+    fns: *Fns,
+    args: []*mut Value,
+    on: ?*mut Value,
+    types: []*Type
+) throws -> *mut Value:
     one_ = k.choice(name, at, fns, args, on, types)
     f    = one_.f
 
@@ -1446,7 +1459,9 @@ fn choice(
     got = best else fatal("shiton: no function was chosen")
 
     if got.f.unsafe_:
-        k.needUnsafe(filled("@unsafe %", name.all()), at)
+        who = block if name.is("index") break got.f.name else break name
+
+        k.needUnsafe(filled("@unsafe %", who.all()), at)
 
     k.inferred(got.f, got.values.all(), got.letters)
 

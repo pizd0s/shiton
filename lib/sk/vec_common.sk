@@ -1,4 +1,10 @@
 // Vec<T> and Buffer helpers built on top of Vec<T>, common to all targets.
+@inline
+fn at(v: *Vec<T>, i: usize) -> *T return v.indexAt(i)
+
+
+@inline
+fn at(v: *mut Vec<T>, i: usize) -> *mut T return v.indexAt(i)
 
 
 // The digits of a number.

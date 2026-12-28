@@ -417,7 +417,6 @@ fn article(t: *Type) -> Str:
 
 
 // The types letters are: none of one that something else is to say.
-@map
 struct Letters:
     names: Vec<Str>
     types: Vec<?*Type>
@@ -433,14 +432,14 @@ fn which(l: *Letters, name: Str) -> ?usize:
 fn has(l: *Letters, name: Str) -> bool return l.which(name) != null
 
 
-fn get(l: *Letters, name: Str) -> ?*Type:
+fn indexGet(l: *Letters, name: Str) -> ?*Type:
     i = l.which(name) else:
         return null
 
     return l.types[i]
 
 
-fn put(l: *mut Letters, name: Str, t: ?*Type):
+fn indexPut(l: *mut Letters, name: Str, t: ?*Type):
     if i = l.which(name):
         l.types[i] = t
     else:

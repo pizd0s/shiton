@@ -16,7 +16,6 @@ struct MapData<K, V>:
 
 // Values by their keys. A for goes through them in the order they came.
 @opaque
-@map
 struct Map<K, V>:
     data: ?*mut MapData<K, V>
 
@@ -79,8 +78,16 @@ fn getBy(m: *Map<K, V>, key: Q) -> ?V:
     return d.entries[i].value
 
 
-fn get(m: *Map<K, V>, key: K) -> ?V return m.getBy(key)
-fn get(m: *Map<K, V>, key: Q) -> ?V return m.getBy(key)
+fn indexGet(m: *Map<K, V>, key: K) -> ?V return m.getBy(key)
+fn indexGet(m: *Map<K, V>, key: Q) -> ?V return m.getBy(key)
+
+
+@inline
+fn get(m: *Map<K, V>, key: K) -> ?V return m.indexGet(key)
+
+
+@inline
+fn get(m: *Map<K, V>, key: Q) -> ?V return m.indexGet(key)
 
 
 // Where the value of a key is, until another key has one.
@@ -135,13 +142,17 @@ fn add(d: *mut MapData<K, V>, e: Keyed<K, V>):
     d.entries.pushBack(e)
 
 
-fn put(m: *mut Map<K, V>, key: K, value: V):
+fn indexPut(m: *mut Map<K, V>, key: K, value: V):
     d = m.ensure()
 
     if i = d.which(key):
         d.entries[i].value = value
     else:
         d.add(Keyed(key, value, hash(key)))
+
+
+@inline
+fn put(m: *mut Map<K, V>, key: K, value: V) m.indexPut(key, value)
 
 
 fn remove(m: *mut Map<K, V>, key: Q) -> bool:

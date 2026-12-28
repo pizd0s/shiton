@@ -31,7 +31,6 @@ fn parseToml(text: Str, sink: TomlSink) throws parseToml(text.all(), sink)
 // ---- TOML DOM ---------------------------------------------------------------
 
 
-@map
 union TomlValue:
     str:           Str
     int_:          i64
@@ -89,6 +88,14 @@ fn get(v: TomlValue, index: usize) -> ?TomlValue:
         return a[index]
 
     return null
+
+
+@inline
+fn indexGet(v: TomlValue, key: Str) -> ?TomlValue return v.get(key)
+
+
+@inline
+fn indexGet(v: TomlValue, index: usize) -> ?TomlValue return v.get(index)
 
 
 fn parseTomlInt(text: []u8) -> ?i64:

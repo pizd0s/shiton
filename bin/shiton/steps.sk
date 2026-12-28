@@ -55,10 +55,19 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
         v = test.some()
 
         if v.t.kind != IS_MAYBE:
-            throw name.error(
-                "an if names what may be none: this is a %. Is it % == ...?",
-                [said(v.t), name.text]
-            )
+            got = k.chosen("value", s.test.at, [], k.concrete(v), [])
+
+            k.resolved(got)
+
+            if got.t.kind != IS_MAYBE or got.throws_ or got.isYielding():
+                throw s.test.at.error(
+                    "an if asks for a ?T, and this is a %: %",
+                    [said(got.t), said(callee_(got).fn_)]
+                )
+
+            v = got
+
+        test = v
 
         x = k.fresh(name, v.t.to())
 
@@ -449,22 +458,6 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     if of.t.iterated():
         of = k.concrete(of)
     else if not of.isYielding():
-        kind = of.t.behind().kind
-
-        if (
-            not of.t.behind().isRecord()
-            and kind != IS_ARRAY
-            and kind != IS_LIST
-            or not k.p.functions.has("each")
-        ):
-            throw first.error(
-                [
-                    "a for goes through what a function yields, or what has ",
-                    "an each(): not %"
-                ],
-                article(of.t)
-            )
-
         of = k.chosen("each", first, [], of, [])
 
         k.resolved(of)
@@ -1315,7 +1308,7 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
     return k.checkPlace(place, name, x, was, e.at)
 
 
-// Assigns to a place, or calls put(x, k, v) for x[k] = v on a @map type.
+// Assigns to a place, or desugars x[k] = v via indexAt / indexPut.
 fn assign(
     k: *mut Checker,
     to_: *Expr,
@@ -1332,30 +1325,87 @@ fn assign(
         t    = v.t
 
         if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
-            rec = t.behind()
+            atFit: Vec<*mut Choice>
 
-            isMap = block if rec.isRecord():
-                break k.p.record(rec.name).map
-            else if rec.kind == IS_INTERFACE:
-                if def = k.p.ifaces[rec.name]:
-                    break def.map
+            if ats = k.p.functions["indexAt"]:
+                k.fitting(ats, [v, i], [], false, &atFit)
 
-                break false
-            else:
-                break false
+                if not atFit.size():
+                    k.fitting(ats, [v, i], [], true, &atFit)
 
-            if isMap:
+            if atFit.size():
+                gotAt = k.chosen("indexAt", to_.at, [i], v, [])
+
+                k.resolved(gotAt)
+
+                if gotAt.isYielding() or gotAt.throws_:
+                    throw to_.at.error(
+                        [
+                            "an indexAt() of an index gives a pointer: it ",
+                            "yields nothing and throws nothing"
+                        ]
+                    )
+
+                placeExpr = gotAt.behind(to_.at)
+
                 val = block if g = given_:
                     break g
                 else if e = rhs:
-                    break k.value(e).some()
+                    break k.value(e, placeExpr.t).some()
                 else:
                     fatal("shiton: an assign of nothing")
 
-                got = k.chosen("put", at, [i, val], v, [])
+                putFit: Vec<*mut Choice>
+
+                if puts = k.p.functions["indexPut"]:
+                    k.fitting(puts, [v, i, val], [], false, &putFit)
+
+                    if not putFit.size():
+                        k.fitting(puts, [v, i, val], [], true, &putFit)
+
+                if putFit.size():
+                    both: Vec<*mut Choice>
+
+                    both.append(atFit.all())
+                    both.append(putFit.all())
+
+                    k.unchosen(
+                        "index",
+                        at,
+                        [v, i, val],
+                        true,
+                        false,
+                        &both,
+                        &Fns()
+                    )
+
+                place = k.checkPlace(placeExpr, name, x, was, to_.at)
+                valAt = block if e = rhs break e.at else break at
+
+                return done(
+                    asAct(DoAssign(place, k.given(val, place.t, valAt)), at)
+                )
+
+            val = block if g = given_:
+                break g
+            else if e = rhs:
+                break k.value(e).some()
+            else:
+                fatal("shiton: an assign of nothing")
+
+            putFit: Vec<*mut Choice>
+
+            if puts = k.p.functions["indexPut"]:
+                k.fitting(puts, [v, i, val], [], false, &putFit)
+
+                if not putFit.size():
+                    k.fitting(puts, [v, i, val], [], true, &putFit)
+
+            if putFit.size():
+                got = k.chosen("indexPut", at, [i, val], v, [])
 
                 if got.isYielding():
-                    throw at.error("a put() of an index yields nothing")
+                    throw at.error("an indexPut() of an index yields nothing")
 
                 if got.throws_:
                     k.passes(got)
@@ -1366,6 +1416,21 @@ fn assign(
                     k.p.pending.pushBack(PendingCall(got, of))
 
                 return Done(asAct(DoSay(got), at), got.t.kind == IS_NEVER)
+
+            all = &Fns()
+
+            if puts = k.p.functions["indexPut"]:
+                all.of.append(puts.of.all())
+
+            if ats = k.p.functions["indexAt"]:
+                all.of.append(ats.of.all())
+
+            if not all.of.size():
+                throw to_.at.error("a % has no index", said(t))
+
+            none: Vec<*mut Choice>
+
+            k.unchosen("index", at, [v, i, val], true, false, &none, all)
 
         place = k.checkPlace(
             k.indexed(v, i, idx.index.at, to_.at),
@@ -1626,12 +1691,7 @@ fn aside(
     else if v.place:
         break v.address(v.at)
     else:
-        break v
-
-    if not of.t.behind().isRecord():
-        throw v.at.error(
-            "this neither throws nor may be none: there is no else"
-        )
+        break k.concrete(v)
 
     k.count += 1
 
@@ -1651,32 +1711,10 @@ fn aside(
     return got
 
 
-// What the function of a name gives of a value, x.name(): none when there is no
-// such function of it.
-fn asks(k: *mut Checker, name: Str, x: *mut Value) throws -> ?*mut Value:
-    fns = k.p.functions[name] else:
-        return null
-
-    fit: Vec<*mut Choice>
-
-    k.fitting(fns, [x], [], false, &fit)
-    k.fitting(fns, [x], [], true, &fit)
-
-    if not fit.size():
-        return null
-
-    got = k.chosen(name, x.at, [], x, [])
+fn valueOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
+    got = k.chosen("value", at, [], x, [])
 
     k.resolved(got)
-
-    return got
-
-
-fn valueOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
-    got_ = k.asks("value", x)
-
-    got = got_ else:
-        throw at.error("this neither throws nor may be none: there is no else")
 
     if got.t.kind != IS_MAYBE or got.throws_ or got.isYielding():
         throw at.error(
@@ -1688,13 +1726,9 @@ fn valueOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
 
 
 fn errorOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
-    got_ = k.asks("error", x)
+    got = k.chosen("error", at, [], x, [])
 
-    got = got_ else:
-        throw at.error(
-            "a % says nothing of why there is none: it has no error()",
-            said(x.t.behind())
-        )
+    k.resolved(got)
 
     if got.throws_ or got.isYielding() or got.t == nothing():
         throw at.error(

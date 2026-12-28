@@ -1,6 +1,10 @@
 // Str indexing and C-string boundary helpers shared by all targets.
 @inline
-fn at(s: Str, i: usize) -> *u8 return &s.all()[i]
+fn indexAt(s: Str, i: usize) -> *u8 return &s.all()[i]
+
+
+@inline
+fn at(s: Str, i: usize) -> *u8 return s.indexAt(i)
 
 
 // A null-terminated copy for C calls that expect const char*.
