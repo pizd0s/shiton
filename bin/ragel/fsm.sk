@@ -1483,10 +1483,10 @@ fn foldScannerLeaves(d: *Dfa) -> Dfa:
             nxt     = d.trans[usize(s) * usize(nC) + usize(ci)]
             dstSlot = usize(ns) * usize(nC) + usize(ci)
 
-            if nxt != 0 and isLeaf[nxt]:
-                out.trans[dstSlot] = nInner + d.acceptRule[nxt]
+            out.trans[dstSlot] = block if nxt != 0 and isLeaf[nxt]:
+                break nInner + d.acceptRule[nxt]
             else:
-                out.trans[dstSlot] = remap[nxt]
+                break remap[nxt]
 
     return out
 

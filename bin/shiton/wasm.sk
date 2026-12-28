@@ -4081,15 +4081,15 @@ fn functionOfC(
     if sizes = of["import"]:
         f.shape.sized(sizes)
 
-    if mod_ = of["module"]:
-        f.module = mod_.mustStr()
+    f.module = block if mod_ = of["module"]:
+        break mod_.mustStr()
     else:
-        f.module = "env"
+        break "env"
 
-    if sym_ = of["symbol"]:
-        f.importName = sym_.mustStr()
+    f.importName = block if sym_ = of["symbol"]:
+        break sym_.mustStr()
     else:
-        f.importName = name
+        break name
 
     f.collects = of.has("collects")
     f.cold     = of.has("never")

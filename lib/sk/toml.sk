@@ -97,12 +97,12 @@ fn keyDoneMode(p: *TomlParser) -> u8:
 
 
 fn afterValue(p: *mut TomlParser):
-    if p.depth == 0:
-        p.mode = TOML_M_LINE_END
+    p.mode = block if p.depth == 0:
+        break TOML_M_LINE_END
     else if p.stack[p.depth - 1] == TOML_CTX_ARRAY:
-        p.mode = TOML_M_ARRAY_NEXT
+        break TOML_M_ARRAY_NEXT
     else:
-        p.mode = TOML_M_INLINE_NEXT
+        break TOML_M_INLINE_NEXT
 
 
 fn onNewline(p: *mut TomlParser) -> bool:

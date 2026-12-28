@@ -568,12 +568,12 @@ fn step_(
 
         return
 
-    if not more:
-        s.value = e.value(v)
+    s.value = block if not more:
+        break e.value(v)
     else if v.is.vRaise != null and v.of[0].isPlain() and v.t == w.says:
-        s.value = e.caught(asValue(kCaught(), w.gives, v.at).with(v.of[0]))
+        break e.caught(asValue(kCaught(), w.gives, v.at).with(v.of[0]))
     else:
-        s.value = e.right(w.gives, e.value(v), at)
+        break e.right(w.gives, e.value(v), at)
 
     to_.pushBack(asAct(s, at))
 

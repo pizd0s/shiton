@@ -1213,10 +1213,10 @@ fn valued(
         itemWant = block if u = of break u.of[i] else break null
         v        = k.value(&e.items[i], itemWant).some()
 
-        if wt = itemWant:
-            v = k.given(v, wt, v.at)
+        v = block if wt = itemWant:
+            break k.given(v, wt, v.at)
         else:
-            v = k.concrete(v)
+            break k.concrete(v)
 
         items.pushBack(v)
         types.pushBack(v.t)

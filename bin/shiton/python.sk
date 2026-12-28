@@ -2891,10 +2891,10 @@ fn made(
 
             caps.pushBack(filled("%=%", [cname, cname]))
 
-        if heads_.all().size():
-            heads_ = filled("%, *, %", [heads_, caps.all().listed()])
+        heads_ = block if heads_.all().size():
+            break filled("%, *, %", [heads_, caps.all().listed()])
         else:
-            heads_ = filled("*, %", [caps.all().listed()])
+            break filled("*, %", [caps.all().listed()])
 
     y.steps(steps)
     y.framed()

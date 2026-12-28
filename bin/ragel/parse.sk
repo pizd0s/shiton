@@ -1250,10 +1250,10 @@ fn reConcat(r: *mut RegexReader, p: *RagelParser) -> *Expr:
     while r.at < r.src.size() and r.src[r.at] != '|' and r.src[r.at] != ')':
         item = r.reRepeat(p)
 
-        if prev = res:
-            res = mkBin(EXPR_CONCAT, prev, item)
+        res = block if prev = res:
+            break mkBin(EXPR_CONCAT, prev, item)
         else:
-            res = item
+            break item
 
     return res else:
         return mkEpsilon()

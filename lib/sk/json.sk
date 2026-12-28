@@ -56,12 +56,12 @@ fn onNewline(p: *mut JsonParser, pos: usize):
 
 
 fn afterValue(p: *mut JsonParser):
-    if p.depth == 0:
-        p.mode = JSON_M_DONE
+    p.mode = block if p.depth == 0:
+        break JSON_M_DONE
     else if p.stack[p.depth - 1] == JSON_CTX_ARRAY:
-        p.mode = JSON_M_ARRAY_NEXT
+        break JSON_M_ARRAY_NEXT
     else:
-        p.mode = JSON_M_OBJECT_NEXT
+        break JSON_M_OBJECT_NEXT
 
 
 fn expectingValue(p: *JsonParser) -> bool:
