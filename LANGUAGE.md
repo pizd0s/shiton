@@ -1317,7 +1317,9 @@ fn main(args: []Str) -> i32:
   `Unit()`) when it has none. Recursive functions whose result is used before
   they finish state `-> T`, and `-> Never` is always written explicitly.
 - `fn f() throws -> T` returns the `@intrinsic("error")` type (`Error<T>` in
-  `core.sk`), a flat 4-variant `union` (`code: Errno | msg: Str | of: Fail | got: T`),
+  `core.sk`), a `union` (`why: Err | got: T`) whose wasm codegen shares `Err`'s
+  tag byte (4 flat tags, 12B for `T <= 8B`) — the same tag-sharing optimization
+  applies to any `union` whose first variant is itself a `union`. It is
   constructed via `@intrinsic("error.ok")` / `@intrinsic("error.why")`. `throw`
   accepts an `Err` directly or any value constructible into `Err` (`Errno`, `Str`,
   or `Fail` interface with `fn what(*Fail) -> Str`), and `else e:` binds `e: Err`

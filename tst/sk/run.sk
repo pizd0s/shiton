@@ -380,7 +380,32 @@ fn hashMapsGC():
 // ---- unions -----------------------------------------------------------------
 
 
+struct NestedBox:
+    val: u64
+
+
+struct NestedPair:
+    first:  u64
+    second: *NestedBox
+
+
+union NestedPtrL1:
+    num: u32
+    box: *NestedBox
+
+
+union NestedPtrL2:
+    l1:  NestedPtrL1
+    txt: Str
+
+
+union NestedPtrL3:
+    l2:   NestedPtrL2
+    pair: NestedPair
+
+
 var KEPT_TREE: Tree
+var KEPT_NESTED: NestedPtrL3
 
 
 fn unions() throws:
@@ -391,7 +416,89 @@ fn unions() throws:
         need(sizeof(Error<Unit>) == 12, 302)
         need(sizeof(Error<u32>) == 12, 303)
         need(sizeof(Error<*Node>) == 12, 304)
+        need(sizeof(Error<u64>) == 16, 306)
+        need(sizeof(Result<u32, Err>) == 12, 307)
+        need(sizeof(FlatMixed) == 16, 308)
+        need(sizeof(NestedPtrL1) == 8, 309)
+        need(sizeof(NestedPtrL2) == 8, 310)
+        need(sizeof(NestedPtrL3) == 24, 311)
         need(sizeof(Tree) == 8, 305)
+
+    // 3-level nested unions with pointers & differing payAt survive GC.
+    KEPT_NESTED = NestedPtrL3:
+        pair = NestedPair(u64(999), new NestedBox(777))
+
+    nested: Vec<NestedPtrL3>
+
+    for i in range(u32(0), 60):
+        if i % 4 == 0:
+            nested.pushBack:
+                NestedPtrL3:
+                    l2 = NestedPtrL2:
+                        l1 = NestedPtrL1:
+                            num = i
+        else if i % 4 == 1:
+            nested.pushBack:
+                NestedPtrL3:
+                    l2 = NestedPtrL2:
+                        l1 = NestedPtrL1:
+                            box = new NestedBox(u64(i) * 10)
+        else if i % 4 == 2:
+            b: Buffer
+
+            b.append("n#")
+            b.append(toStr(i))
+
+            nested.pushBack:
+                NestedPtrL3:
+                    l2 = NestedPtrL2:
+                        txt = Str(b.all())
+        else:
+            nested.pushBack:
+                NestedPtrL3:
+                    pair = NestedPair(u64(i), new NestedBox(u64(i) + 1000))
+
+    for i in range(u64(0), 500):
+        need(new Few(i).n == i, 354)
+
+    kp = KEPT_NESTED.pair else fatal("kept nested")
+
+    need(kp.first == 999 and kp.second.val == 777, 355)
+
+    for i in range(u32(0), 60):
+        item = nested[i]
+
+        if i % 4 == 0:
+            l2 = item.l2 else fatal("nested l2 0")
+
+            l1 = l2.l1 else fatal("nested l1 0")
+
+            v = l1.num else fatal("nested num")
+
+            need(v == i and item.pair == null and l2.txt == null, 356)
+        else if i % 4 == 1:
+            l2 = item.l2 else fatal("nested l2 1")
+
+            l1 = l2.l1 else fatal("nested l1 1")
+
+            bx = l1.box else fatal("nested box")
+
+            need(bx.val == u64(i) * 10 and l1.num == null, 357)
+        else if i % 4 == 2:
+            l2 = item.l2 else fatal("nested l2 2")
+
+            tx = l2.txt else fatal("nested txt")
+
+            need(l2.l1 == null and tx.begins("n#"), 358)
+        else:
+            pr = item.pair else fatal("nested pair")
+
+            need(
+                item.l2 == null
+                and pr.first == u64(i)
+                and pr.second.val == u64(i) + 1000,
+                359
+            )
 
     sum = new Sum
 

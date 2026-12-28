@@ -4189,6 +4189,101 @@ fn resultsAndErrs():
 
     need(resCode == 7 and resWhat.is("zero#7"), 3208)
 
+    // Nested unions sharing tag slot (misaligned payAt, 3-level, const,
+    // Result<T, Err>).
+    zMixed: FlatMixed
+
+    zs = zMixed.small else fatal("zero FlatMixed.small")
+
+    need(zs.a.orElse(99) == 0 and zs.b == null and zMixed.big == null, 3209)
+
+    fm1 = FlatMixed:
+        small = FlatSmall:
+            b = 42
+
+    fm2 = FlatMixed:
+        big = 0x1122_3344_5566_7788
+
+    s1 = fm1.small else fatal("fm1.small")
+
+    need(s1.b.orElse(0) == 42 and s1.a == null and fm1.big == null, 3210)
+    need(fm2.small == null and fm2.big.orElse(0) == 0x1122_3344_5566_7788, 3211)
+
+    cs = CONST_MIXED_A.small else fatal("const mixed small")
+
+    need(cs.b.orElse(0) == 77 and CONST_MIXED_A.big == null, 3212)
+
+    need(
+        CONST_MIXED_B.small == null and CONST_MIXED_B.big.orElse(0) == 999,
+        3213
+    )
+
+    flA = FlatL3:
+        l2 = FlatL2:
+            l1 = FlatL1:
+                y = 55
+
+    flB = FlatL3:
+        l2 = FlatL2:
+            z = 66
+
+    flC = FlatL3:
+        w = "deep"
+
+    l2a = flA.l2 else fatal("flA.l2")
+
+    l1a = l2a.l1 else fatal("flA.l1")
+
+    need(l1a.y.orElse(0) == 55 and l1a.x == null and flA.w == null, 3214)
+
+    l2b = flB.l2 else fatal("flB.l2")
+
+    need(l2b.l1 == null and l2b.z.orElse(0) == 66 and flB.w == null, 3215)
+    need(flC.l2 == null and flC.w.orElse("").is("deep"), 3216)
+
+    // Result<u32, Err> shares Err's tag slot on wasm and works with else e:.
+    rErr = resultErr<u32, Err>(Err("boom"))
+    rMsg = ""
+
+    rErr else e:
+        rMsg = e.what()
+
+    need(rMsg.is("boom"), 3217)
+
+
+union FlatSmall:
+    a: u8
+    b: u8
+
+
+union FlatMixed:
+    small: FlatSmall
+    big:   u64
+
+
+const CONST_MIXED_A = FlatMixed:
+    small = FlatSmall:
+        b = 77
+
+
+const CONST_MIXED_B = FlatMixed:
+    big = 999
+
+
+union FlatL1:
+    x: u32
+    y: u32
+
+
+union FlatL2:
+    l1: FlatL1
+    z:  u32
+
+
+union FlatL3:
+    l2: FlatL2
+    w:  Str
+
 
 // The case of that number, or all that comes out right.
 fn common(which: u32):

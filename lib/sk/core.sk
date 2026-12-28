@@ -88,15 +88,14 @@ fn error(r: *Result<T, E>) -> E:
 
 
 // What a function gives that throws: fn f() throws -> T is fn f() -> Error<T>
-// to who calls it, and Error<Unit> when it gives Unit. Flat 4-variant union
-// (one tag, 12B on wasm for T <= 8B): zero-alloc for Errno and Str literals,
-// and extensible via Fail.
+// to who calls it, and Error<Unit> when it gives Unit. On wasm, because variant
+// 0 is itself a union (Err), the compiler shares Err's tag slot so Error<T> is
+// a flat 12B union for T <= 8B (zero-alloc for Errno and Str literals, and
+// extensible via Fail).
 @intrinsic("error")
 union Error<T>:
-    code: Errno
-    msg:  Str
-    of:   Fail
-    got:  T
+    why: Err
+    got: T
 
 
 @intrinsic("error.ok")
@@ -109,20 +108,8 @@ fn errorOk(v: T) -> Error<T>:
 @intrinsic("error.why")
 @inline
 fn errorWhy<T>(why: Err) -> Error<T>:
-    if c_ = why.code:
-        return Error<T>:
-            code = c_
-
-    if m = why.msg:
-        return Error<T>:
-            msg = m
-
-    if f = why.of:
-        return Error<T>:
-            of = f
-
     return Error<T>:
-        code = 0
+        why = why
 
 
 // What there is; null when there is only why.
@@ -132,20 +119,7 @@ fn value(e: *Error<T>) -> ?T return e.got
 
 @inline
 fn error(e: *Error<T>) -> Err:
-    if c_ = e.code:
-        return Err:
-            code = c_
-
-    if m = e.msg:
-        return Err:
-            msg = m
-
-    if f = e.of:
-        return Err:
-            of = f
-
-    return Err:
-        code = 0
+    return e.why else fatal("error has no why")
 
 
 // The digits of a number, at the end of the room there is.

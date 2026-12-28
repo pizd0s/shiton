@@ -1590,9 +1590,13 @@ struct Lay:
     align: u32
     one:   bool // whether it is a number or a pointer itself
     of:    u32  // and which
-    // Of a union: how its tag is stored, and where its payload starts.
-    tagOf: u32
-    payAt: u32
+    // Of a union: how its tag is stored, where its payload starts, total tag
+    // count, and (when variant 0 is an inlined union sharing the tag byte) the
+    // number of tags owned by variant 0.
+    tagOf:     u32
+    payAt:     u32
+    tags:      u32
+    innerTags: u32
     // The parts of any other, but an array's, which are its items.
     at:    Vec<u32>
     types: Vec<*Type>
@@ -1721,36 +1725,91 @@ fn hasPointer(w: *mut Low, t: *Type) throws -> bool:
 
 
 fn unionParts(w: *mut Low, l: *mut Lay) throws:
-    t      = l.t
-    fields = w.p.fieldsOf(t)
-    count  = fields.types.size()
+    t         = l.t
+    fields    = w.p.fieldsOf(t)
+    count     = fields.types.size()
+    flat      = false
+    innerTags = u32(0)
+    innerSize = u32(0)
+    innerAl   = u32(1)
+    innerPay  = u32(0)
+    innerSpl  = false
+    totalTags = u32(count)
 
-    l.tagOf = either(count <= 256, IN_U8, IN_U16)
+    // When variant 0 is itself a union with a compatible tag width, inline it
+    // at offset 0 and share its tag slot: tags 0..innerTags-1 belong to
+    // variant 0, and outer variants 1..N-1 follow at innerTags..totalTags-1.
+    if count > 0 and fields.types[0].kind == IS_UNION:
+        il = w.lay(fields.types[0])
+
+        if il.tags > 0:
+            candTags  = il.tags + u32(count) - 1
+            candTagOf = either(candTags <= 256, IN_U8, IN_U16)
+
+            if il.tagOf == candTagOf:
+                flat      = true
+                innerTags = il.tags
+                innerSize = il.size
+                innerAl   = il.align
+                innerPay  = il.payAt
+                innerSpl  = il.split
+                totalTags = candTags
+
+    l.tagOf     = either(totalTags <= 256, IN_U8, IN_U16)
+    l.tags      = totalTags
+    l.innerTags = innerTags
 
     tagSize  = STORED[l.tagOf].size
     paySize  = u32(0)
     payAlign = u32(1)
+    start    = usize(block if flat break 1 else break 0)
 
-    for ft in fields.types:
-        fl = w.lay(ft)
+    for i in range(start, count):
+        fl = w.lay(fields.types[i])
 
         paySize  = max(paySize, fl.size)
         payAlign = max(payAlign, fl.align)
 
-    l.payAt = rounded(tagSize, payAlign)
-    l.align = max(tagSize, payAlign)
-    l.size  = rounded(l.payAt + paySize, l.align)
+    if flat:
+        l.payAt = block if paySize == 0:
+            break innerPay
+        else:
+            break rounded(tagSize, payAlign)
 
-    for ft in fields.types:
-        l.at.pushBack(l.payAt)
-        l.types.pushBack(ft)
+        l.align = max(innerAl, max(tagSize, payAlign))
+        l.size  = rounded(max(innerSize, l.payAt + paySize), l.align)
+
+        l.at.pushBack(0)
+        l.types.pushBack(fields.types[0])
+
+        for i in range(1, count):
+            l.at.pushBack(l.payAt)
+            l.types.pushBack(fields.types[i])
+    else:
+        l.payAt = rounded(tagSize, payAlign)
+        l.align = max(tagSize, payAlign)
+        l.size  = rounded(l.payAt + paySize, l.align)
+
+        for ft in fields.types:
+            l.at.pushBack(l.payAt)
+            l.types.pushBack(ft)
 
     // A union that may hold pointers stays in memory with a tagged GC map so
     // registers never mix pointers and integers across collections.
     if w.hasPointer(t):
         return
 
-    if paySize == 0:
+    effPaySize  = paySize
+    effPayAlign = payAlign
+
+    if flat and innerSize > tagSize:
+        if l.payAt != innerPay or not innerSpl:
+            return
+
+        effPaySize  = max(paySize, innerSize - innerPay)
+        effPayAlign = max(payAlign, innerAl)
+
+    if effPaySize == 0:
         l.every.pushBack(Leaf(0, l.tagOf))
 
         l.split = true
@@ -1760,21 +1819,25 @@ fn unionParts(w: *mut Low, l: *mut Lay) throws:
 
         return
 
-    if paySize == 1:
+    if effPaySize == 1:
         l.every.pushBack(Leaf(0, l.tagOf))
         l.every.pushBack(Leaf(l.payAt, IN_U8))
-    else if paySize == 2 and payAlign >= 2:
+    else if effPaySize == 2 and effPayAlign >= 2:
         l.every.pushBack(Leaf(0, l.tagOf))
         l.every.pushBack(Leaf(l.payAt, IN_U16))
-    else if payAlign == 8 and paySize % 8 == 0 and 1 + paySize / 8 <= MOST:
+    else if (
+        effPayAlign == 8 and effPaySize % 8 == 0 and 1 + effPaySize / 8 <= MOST
+    ):
         l.every.pushBack(Leaf(0, l.tagOf))
 
-        for i in range(paySize / 8):
+        for i in range(effPaySize / 8):
             l.every.pushBack(Leaf(l.payAt + i * 8, IN_U64))
-    else if payAlign >= 4 and paySize % 4 == 0 and 1 + paySize / 4 <= MOST:
+    else if (
+        effPayAlign >= 4 and effPaySize % 4 == 0 and 1 + effPaySize / 4 <= MOST
+    ):
         l.every.pushBack(Leaf(0, l.tagOf))
 
-        for i in range(paySize / 4):
+        for i in range(effPaySize / 4):
             l.every.pushBack(Leaf(l.payAt + i * 4, IN_U32))
     else:
         return
@@ -2173,24 +2236,51 @@ fn pointsOf(w: *mut Low, t: *Type) throws -> ?*Points:
     return all
 
 
+fn fillUnionTable(
+    w: *mut Low,
+    t: *Type,
+    tagBase: u32,
+    shifted: bool,
+    d: *mut Datum
+) throws:
+    of     = w.lay(t)
+    fields = w.p.fieldsOf(t)
+    count  = u32(fields.types.size())
+    start  = u32(0)
+    tagAt  = tagBase
+
+    if of.innerTags != 0:
+        w.fillUnionTable(fields.types[0], tagBase, true, d)
+
+        start = 1
+        tagAt = tagBase + of.innerTags
+
+    for i in range(start, count):
+        ft    = fields.types[i]
+        shift = block if shifted break of.payAt else break u32(0)
+        all   = new Points
+
+        w.points(ft, shift, all)
+
+        if all.of.size() or all.tags.size():
+            m_ = w.m.mapOf(shift + w.lay(ft).size, all)
+
+            d.link(tagAt * 4, false, m_)
+
+        tagAt += 1
+
+
 fn unionTable(w: *mut Low, t: *Type) throws -> u32:
     if known_ = w.unionTables[t]:
         return known_
 
-    fields = w.p.fieldsOf(t)
-    count  = u32(fields.types.size())
-    d      = w.m.datum("union", count * 4, 4)
+    of     = w.lay(t)
+    d      = w.m.datum("union", of.tags * 4, 4)
     which_ = w.m.data.size() - 1
 
     w.unionTables[t] = which_
 
-    for i in range(count):
-        ft = fields.types[i]
-
-        if sub = w.pointsOf(ft):
-            m_ = w.m.mapOf(w.lay(ft).size, sub)
-
-            d.link(i * 4, false, m_)
+    w.fillUnionTable(t, 0, of.innerTags != 0, d)
 
     return which_
 
@@ -2213,16 +2303,11 @@ fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
         if not any_:
             return
 
-        table = w.unionTable(t)
+        table  = w.unionTable(t)
+        payOff = block if of.innerTags != 0 break at else break at + of.payAt
 
         to_.tags.pushBack(
-            Tagged(
-                at,
-                of.tagOf == IN_U16,
-                at + of.payAt,
-                u32(of.types.size()),
-                table
-            )
+            Tagged(at, of.tagOf == IN_U16, payOff, of.tags, table)
         )
     else if t.kind == IS_STRUCT and not w.isPlain(t):
         // What is in one place with others, as in a union of C's, may be a
@@ -3481,13 +3566,25 @@ fn onUnit(_: *mut Low, _: *mut Value, _: u32) throws -> u32 return 0
 
 
 fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
-    of          = v.of[0]
-    ul          = w.lay(of.t)
-    ml          = w.lay(v.t)
-    tv          = v.t.to()
-    p           = w.where(of)
-    tag         = w.load(p, 0, ul.tagOf)
-    same        = w.pure(OP_EQ, W32, [tag, w.number(x)])
+    of      = v.of[0]
+    ul      = w.lay(of.t)
+    ml      = w.lay(v.t)
+    tv      = v.t.to()
+    p       = w.where(of)
+    tag     = w.load(p, 0, ul.tagOf)
+    isInner = ul.innerTags != 0 and x == 0
+
+    same = block if isInner:
+        break w.pure(OP_LT, W32, [tag, w.number(ul.innerTags)])
+    else:
+        want = block if ul.innerTags != 0:
+            break ul.innerTags + x - 1
+        else:
+            break x
+
+        break w.pure(OP_EQ, W32, [tag, w.number(want)])
+
+    valAt       = block if isInner break p else break w.past(p, ul.payAt)
     then, other = w.fork(same)
     out         = w.now.f.newBlock()
 
@@ -3496,7 +3593,7 @@ fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
 
         w.go(then)
 
-        val = w.read(w.past(p, ul.payAt), tv, 0)
+        val = w.read(valAt, tv, 0)
 
         w.jump(out, [w.kindred(val, ml.kind())])
         w.go(other)
@@ -3508,10 +3605,10 @@ fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
     w.go(then)
 
     if tv.isNullable():
-        w.move(to_, w.past(p, ul.payAt), tv)
+        w.move(to_, valAt, tv)
     else:
         if w.lay(tv).size:
-            w.move(w.past(to_, ml.at[1]), w.past(p, ul.payAt), tv)
+            w.move(w.past(to_, ml.at[1]), valAt, tv)
 
         w.store(to_, 0, IN_U8, w.number(1))
 
@@ -3801,8 +3898,18 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
     else if x = is_.vWhole:
         if v.t.kind == IS_UNION:
             if v.of.size():
-                d.put(at, STORED[of.tagOf].size, u64(x.which[0].index))
-                w.written(d, at + of.payAt, v.of[0])
+                idx = x.which[0].index
+
+                if of.innerTags != 0 and idx == 0:
+                    w.written(d, at, v.of[0])
+                else:
+                    tagVal = block if of.innerTags != 0:
+                        break of.innerTags + idx - 1
+                    else:
+                        break idx
+
+                    d.put(at, STORED[of.tagOf].size, u64(tagVal))
+                    w.written(d, at + of.payAt, v.of[0])
         else for i in range(v.of.size()):
             which_ = &x.which[i]
 
@@ -3895,8 +4002,18 @@ fn onWhole(w: *mut Low, x: *VWhole, v: *mut Value, to_: u32) throws -> u32:
 
     if v.t.kind == IS_UNION:
         if v.of.size():
-            w.store(to_, 0, of.tagOf, w.number(x.which[0].index))
-            w.into(v.of[0], w.past(to_, of.payAt))
+            idx = x.which[0].index
+
+            if of.innerTags != 0 and idx == 0:
+                w.into(v.of[0], to_)
+            else:
+                tagVal = block if of.innerTags != 0:
+                    break of.innerTags + idx - 1
+                else:
+                    break idx
+
+                w.store(to_, 0, of.tagOf, w.number(tagVal))
+                w.into(v.of[0], w.past(to_, of.payAt))
 
         return 0
 
@@ -4531,9 +4648,18 @@ fn settingAs(
 ) throws:
     if t.kind == IS_UNION:
         of_ = w.lay(t)
+        idx = which_.index
 
-        w.store(p, 0, of_.tagOf, w.number(which_.index))
-        w.putAs(w.past(p, of_.payAt), of, held)
+        if of_.innerTags != 0 and idx == 0:
+            w.putAs(p, of, held)
+        else:
+            tagVal = block if of_.innerTags != 0:
+                break of_.innerTags + idx - 1
+            else:
+                break idx
+
+            w.store(p, 0, of_.tagOf, w.number(tagVal))
+            w.putAs(w.past(p, of_.payAt), of, held)
     else if t.kind == IS_ARRAY:
         size = w.lay(t.to()).size
 
