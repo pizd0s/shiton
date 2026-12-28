@@ -66,7 +66,7 @@ fn readDir(path: Str) throws -> Vec<Str>:
     if false:
         throw 0
 
-    out: Vec<Str>
+    out = Vec<Str>()
 
     return out
 

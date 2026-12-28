@@ -5,7 +5,7 @@
 
 
 fn now() -> u64:
-    t: u64
+    t = u64()
 
     unsafe _ = c.clock_time_get(c.WASI_CLOCK_REALTIME, 1, &t)
 
@@ -13,7 +13,7 @@ fn now() -> u64:
 
 
 fn uptime() -> u64:
-    t: u64
+    t = u64()
 
     unsafe _ = c.clock_time_get(c.WASI_CLOCK_MONOTONIC, 1, &t)
 

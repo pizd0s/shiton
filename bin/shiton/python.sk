@@ -121,16 +121,17 @@ struct Py:
     cs:       HashMap<Str, bool>
     cStructs: HashMap<Str, bool>
     // Reached classes, functions, and globals.
-    classes:    HashMap<*Type, *mut PyClass>
-    classNames: HashMap<Str, bool>
-    classList:  Vec<*mut PyClass>
-    reached:    Vec<*mut Instance>
-    seenInst:   HashMap<u32, bool>
-    byInst:     HashMap<u32, *mut PyFn>
-    freeFns:    Vec<*mut PyFn>
-    globalList: Vec<*mut Global_>
-    seenGlobal: HashMap<Str, bool>
-    seenType:   HashMap<*Type, bool>
+    classes:     HashMap<*Type, *mut PyClass>
+    classNames:  HashMap<Str, bool>
+    classList:   Vec<*mut PyClass>
+    reached:     Vec<*mut Instance>
+    seenInst:    HashMap<u32, bool>
+    directCtors: HashSet<u32>
+    byInst:      HashMap<u32, *mut PyFn>
+    freeFns:     Vec<*mut PyFn>
+    globalList:  Vec<*mut Global_>
+    seenGlobal:  HashMap<Str, bool>
+    seenType:    HashMap<*Type, bool>
     // Current emission state.
     lines:     Vec<Str>
     globals:   Vec<Str>
@@ -294,7 +295,7 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
         return "[]"
 
     if kind == IS_TUPLE:
-        all: Vec<Str>
+        all = Vec<Str>()
 
         for x in t.of:
             all.pushBack(y.zero(x))
@@ -341,7 +342,7 @@ fn another(y: *mut Py, t: *Type, of: Str) throws -> Str:
         return filled("copy_(%, %)", [of, said(num(y.depth(t)))])
 
     if t.kind == IS_TUPLE:
-        all: Vec<Str>
+        all = Vec<Str>()
 
         for i in range(t.of.size()):
             all.pushBack(y.another(t.of[i], filled("%[%]", [of, said(num(i))])))
@@ -565,7 +566,19 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
         if x.fn_.foreign:
             for lt in x.letters.types if t = lt:
                 y.reachType(t)
+
+            if (
+                x.fn_.intrinsic == INT_VEC_RESIZE
+                or x.fn_.intrinsic == INT_VEC_ADDED
+            ):
+                elem = x.params[0].behind().to()
+
+                if ctor = y.p.defaultCtor(elem, v.at):
+                    y.reachInst(ctor)
         else:
+            if x.fn_.name.is("construct") and x.fn_.maker == MAKER_NONE:
+                y.directCtors.add(x.id)
+
             y.reachInst(x)
 
         y.at = was
@@ -792,8 +805,7 @@ fn sameSignature(y: *Py, a: *Instance, b: *Instance) -> bool:
 // Collects call-site signature key for checking if two generic instances call
 // the same method names / free functions.
 fn callsKey(y: *Py, all: []Act) -> ?Str:
-    b: Buffer
-
+    b = Buffer()
     o = Fmt(&b)
 
     ok = y.callsKey(all, &o) else fatal("shiton: callsKey failed")
@@ -972,8 +984,7 @@ fn nameGroup(
 
     // Check if every overload has a distinct record type at `argIdx`.
     distinct = group.size() > 1
-
-    seen: HashMap<Str, bool>
+    seen     = HashMap<Str, bool>()
 
     if distinct block done for f in group:
         if f.of.params.size() <= argIdx:
@@ -1024,7 +1035,7 @@ fn nameGroup(
 fn plan(y: *mut Py):
     // First pass: register all non-generic instances so their method names are
     // settled before we decide which generic instances can be merged.
-    generics: Vec<*mut Instance>
+    generics = Vec<*mut Instance>()
 
     for inst in y.reached:
         if inst.fn_.letters.size() > 0:
@@ -1033,12 +1044,12 @@ fn plan(y: *mut Py):
             y.registerOne(inst)
 
     // Name all non-generic methods on each class.
-    topUsed: HashMap<Str, bool>
+    topUsed = HashMap<Str, bool>()
 
     for cls in y.classList:
         topUsed[cls.name] = true
 
-    classUsed: Vec<HashMap<Str, bool>>
+    classUsed = Vec<HashMap<Str, bool>>()
 
     classUsed.resize(y.classList.size())
 
@@ -1055,8 +1066,8 @@ fn plan(y: *mut Py):
 
     // Second pass: group generic instances by their Fn and merge compatible
     // ones into a single polymorphic Python function.
-    byFn: HashMap<Str, *mut InstGroup>
-    fnKeys: Vec<Str>
+    byFn   = HashMap<Str, *mut InstGroup>()
+    fnKeys = Vec<Str>()
 
     for inst in generics:
         key = filled(
@@ -1077,16 +1088,21 @@ fn plan(y: *mut Py):
 
         grp.of.pushBack(inst)
 
-    freeStart = y.freeFns.size()
-
-    addedOnClass: HashMap<Str, bool>
+    freeStart    = y.freeFns.size()
+    addedOnClass = HashMap<Str, bool>()
 
     for key in fnKeys if grp = byFn[key]:
-        groups: Vec<*mut PyFn>
+        groups = Vec<*mut PyFn>()
 
         for inst in grp.of:
-            owner  = y.ownerOf(inst)
-            ctor   = owner != null and inst.fn_.name.is("construct")
+            owner = y.ownerOf(inst)
+
+            ctor = (
+                owner != null
+                and inst.fn_.name.is("construct")
+                and inst.fn_.maker == MAKER_NONE
+            )
+
             ck     = y.callsKey(inst.body.all())
             merged = false
 
@@ -1154,7 +1170,12 @@ fn plan(y: *mut Py):
 
 fn registerOne(y: *mut Py, inst: *mut Instance):
     owner = y.ownerOf(inst)
-    ctor  = owner != null and inst.fn_.name.is("construct")
+
+    ctor = (
+        owner != null
+        and inst.fn_.name.is("construct")
+        and inst.fn_.maker == MAKER_NONE
+    )
 
     pf = &PyFn:
         of    = inst
@@ -1177,7 +1198,7 @@ fn registerOne(y: *mut Py, inst: *mut Instance):
 
 fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
     // Constructors -> make, make_2, ...
-    unnamedCtors: Vec<*mut PyFn>
+    unnamedCtors = Vec<*mut PyFn>()
 
     for m in cls.ctors if m.name.all().size() == 0:
         unnamedCtors.pushBack(m)
@@ -1186,8 +1207,8 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
         y.nameGroup("make", unnamedCtors.all(), 1, used, true)
 
     // Methods grouped by base name.
-    groups: HashMap<Str, *mut PyGroup>
-    order: Vec<Str>
+    groups = HashMap<Str, *mut PyGroup>()
+    order  = Vec<Str>()
 
     for m in cls.methods if m.name.all().size() == 0:
         base = y.own(m.of.fn_.name)
@@ -1210,8 +1231,8 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
 
 
 fn nameFreeFns(y: *Py, used: *mut HashMap<Str, bool>, from: usize):
-    groups: HashMap<Str, *mut PyGroup>
-    order: Vec<Str>
+    groups = HashMap<Str, *mut PyGroup>()
+    order  = Vec<Str>()
 
     for i in range(from, y.freeFns.size()):
         f = y.freeFns[i]
@@ -1625,7 +1646,7 @@ fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
     made = &Texts()
 
     for i in range(values.size()):
-        was: Vec<Str>
+        was = Vec<Str>()
 
         swap(&was, &y.lines)
 
@@ -2197,7 +2218,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []Str) throws -> Str:
     if y.isVec(t) or y.isMap(t) or y.isSet(t) or y.isStr(t):
         return y.zero(t)
 
-    parts: Vec<Str>
+    parts = Vec<Str>()
 
     first = block if t.kind == IS_ARRAY:
         break y.zero(t)
@@ -2336,7 +2357,12 @@ fn callFn(
     if pf.owner != null:
         recv = y.paren(args[0], argVals[0], 100)
 
-        return filled("%.%(%)", [recv, pf.name, args.rest(1).listed()])
+        mname = block if pf.ctor:
+            break filled("_%", [pf.name])
+        else:
+            break pf.name
+
+        return filled("%.%(%)", [recv, mname, args.rest(1).listed()])
 
     return filled("%(%)", [pf.name, args.listed()])
 
@@ -2503,9 +2529,14 @@ fn foreignOf(
         if y.isBuffer(b0):
             return filled("resize_buf_(%, %)", [args[0], args[1]])
 
+        makeExpr = block if ctor = y.p.defaultCtor(elem, v.at):
+            break y.callCtor(ctor, [])
+        else:
+            break y.zero(elem)
+
         return filled(
             "resize_vec_(%, %, lambda: %)",
-            [args[0], args[1], y.zero(elem)]
+            [args[0], args[1], makeExpr]
         )
 
     if id == INT_VEC_ADDED:
@@ -2514,10 +2545,15 @@ fn foreignOf(
         if y.isBuffer(b0):
             return filled("added_buf_(%)", [args[0]])
 
-        if y.isThing(elem):
-            return filled("added_(%, %)", [args[0], y.zero(elem)])
+        makeExpr = block if ctor = y.p.defaultCtor(elem, v.at):
+            break y.callCtor(ctor, [])
+        else:
+            break y.zero(elem)
 
-        return filled("added_box_(%, %)", [args[0], y.zero(elem)])
+        if y.isThing(elem):
+            return filled("added_(%, %)", [args[0], makeExpr])
+
+        return filled("added_box_(%, %)", [args[0], makeExpr])
 
     if id == INT_VEC_ONLY:
         elem = b0.to()
@@ -2876,8 +2912,7 @@ fn made(
     frame: *Frame
 ) throws -> Str:
     name = y.named("fn")
-
-    was: Vec<Str>
+    was  = Vec<Str>()
 
     swap(&was, &y.lines)
 
@@ -2890,7 +2925,7 @@ fn made(
     heads_ = y.heads(vars, false)
 
     for cap in y.pyCaps if cap.frame == frame if cap.vars.size():
-        caps: Vec<Str>
+        caps = Vec<Str>()
 
         for cv in cap.vars:
             cname = cv.called.orElse(y.own(cv.name))
@@ -2918,7 +2953,7 @@ fn made(
 
 
 fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> Str:
-    names: Vec<Str>
+    names = Vec<Str>()
 
     for i in range(vars.size()):
         if i == 0 and isMethod:
@@ -2935,7 +2970,7 @@ fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> Str:
 
 
 fn framed(y: *mut Py):
-    lines: Vec<Str>
+    lines = Vec<Str>()
 
     swap(&lines, &y.lines)
 
@@ -2954,7 +2989,7 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
 
     v.notByHand()
 
-    vars: Vec<?*mut Var>
+    vars = Vec<?*mut Var>()
 
     for of in x.vars:
         vars.pushBack(of)
@@ -2980,8 +3015,8 @@ fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> Str:
         hasVal = true
 
     if hasVal:
-        binds: Vec<Str>
-        callArgs: Vec<Str>
+        binds    = Vec<Str>()
+        callArgs = Vec<Str>()
 
         for i in range(args.of.size()):
             pName = filled("_a%", [said(num(i))])
@@ -2998,7 +3033,7 @@ fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> Str:
             [binds.all().listed(), fnExpr, callArgs.all().listed()]
         )
 
-    all: Vec<Str>
+    all = Vec<Str>()
 
     all.pushBack(fnExpr)
     all.append(args.of.all())
@@ -3026,20 +3061,24 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     y.box(of.body.all())
 
-    vars: Vec<?*mut Var>
+    vars = Vec<?*mut Var>()
 
     for i in range(of.params.size()):
         vars.pushBack(of.given(i))
 
-    isMethod = pf.owner != null and not pf.ctor
+    isMethod   = pf.owner != null and not pf.ctor
+    directCtor = false
 
-    savedCalled: ?Str
+    if pf.ctor for inst in pf.insts if y.directCtors.has(inst.id):
+        directCtor = true
+
+    savedCalled = ?Str()
 
     if pf.owner != null if x0 = vars[0]:
         savedCalled = x0.called
         x0.called   = "self"
 
-    before: Vec<Str>
+    before = Vec<Str>()
 
     swap(&before, &y.lines)
 
@@ -3048,18 +3087,24 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
     y.frame = &PyFrame:
         yielding = f.yields
 
-    headStr = block if pf.ctor:
-        params: Vec<Str>
+    ctorParams = Vec<Str>()
 
-        params.pushBack("cls")
+    headStr = block if pf.ctor:
+        params = Vec<Str>()
+
+        params.pushBack(block if directCtor break "self" else break "cls")
 
         for i in range(1, vars.size()):
-            if x = vars[i]:
-                params.pushBack(y.target(x))
+            pName = block if x = vars[i]:
+                break y.target(x)
             else:
-                params.pushBack(y.named("u"))
+                break y.named("u")
 
-        y.say("self = cls()")
+            params.pushBack(pName)
+            ctorParams.pushBack(pName)
+
+        if not directCtor:
+            y.say("self = cls()")
 
         if x0 = vars[0]:
             y.homes[x0.id] = y.frame
@@ -3073,7 +3118,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     y.steps(of.body.all())
 
-    if pf.ctor:
+    if pf.ctor and not directCtor:
         y.say("return self")
 
     y.framed()
@@ -3081,18 +3126,38 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
     if pf.owner != null if x0 = vars[0]:
         x0.called = savedCalled
 
-    lines: Vec<Str>
+    lines = Vec<Str>()
 
     swap(&lines, &y.lines)
     swap(&y.lines, &before)
 
     y.deep = indent
 
-    if pf.ctor:
-        y.say("@classmethod")
+    if directCtor:
+        y.say("def _%(%):", [pf.name, headStr])
+        y.lines.append(lines.all())
+        y.say("")
 
-    y.say("def %(%):", [pf.name, headStr])
-    y.lines.append(lines.all())
+        clsParams = Vec<Str>()
+
+        clsParams.pushBack("cls")
+        clsParams.append(ctorParams.all())
+        y.say("@classmethod")
+        y.say("def %(%):", [pf.name, clsParams.all().listed()])
+
+        y.deep = indent + 1
+
+        y.say("self = cls()")
+        y.say("self._%(%)", [pf.name, ctorParams.all().listed()])
+        y.say("return self")
+
+        y.deep = indent
+    else:
+        if pf.ctor:
+            y.say("@classmethod")
+
+        y.say("def %(%):", [pf.name, headStr])
+        y.lines.append(lines.all())
 
 
 // ---- steps ------------------------------------------------------------------
@@ -3168,7 +3233,7 @@ fn steps(y: *mut Py, all: []Act) throws:
 
 
 fn deferred(y: *mut Py, d: *DoDefer, rest: []Act) throws:
-    flag: ?Str
+    flag = ?Str()
 
     if hasTail(rest):
         name = y.named("done")
@@ -3198,7 +3263,7 @@ fn deferred(y: *mut Py, d: *DoDefer, rest: []Act) throws:
 
     y.say("finally:")
 
-    saved: Vec<PyDefer>
+    saved = Vec<PyDefer>()
 
     swap(&saved, &y.frame.defers)
 
@@ -3230,7 +3295,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
     errVar = other.body.all().errorBind(loc.named)
 
     // Simple case 1: `x = f() else:` (local binding of VGot, not boxed).
-    directLocal: ?*mut Var
+    directLocal = ?*mut Var()
 
     if then = other.then if dl = then.is.doLocal if dv = dl.value:
         if dv.is.vGot != null and not dl.named.boxed:
@@ -3247,7 +3312,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
 
     y.deep += 1
 
-    gotName: ?Str
+    gotName = ?Str()
 
     if x = directLocal:
         rhs = y.given(call)
@@ -3454,8 +3519,7 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
 
 fn doNames(y: *mut Py, s: *DoNames) throws:
     value = y.given(s.value)
-
-    names: Vec<Str>
+    names = Vec<Str>()
 
     for x in s.named:
         names.pushBack(y.target(x))
@@ -3587,7 +3651,7 @@ fn level(
     level_ = &Level:
         label = label
 
-    was: Vec<Str>
+    was = Vec<Str>()
 
     swap(&was, &y.lines)
     y.say(head)
@@ -3641,7 +3705,7 @@ fn doEach(y: *mut Py, s: *DoEach) throws:
 
         break y.py(s.of)
 
-    names: Vec<Str>
+    names = Vec<Str>()
 
     for x in s.named:
         names.pushBack(y.target(x))
@@ -3652,9 +3716,8 @@ fn doEach(y: *mut Py, s: *DoEach) throws:
 
 
 fn doLoop(y: *mut Py, s: *DoLoop) throws:
-    head = "while True:"
-
-    first: ?*mut Value
+    head  = "while True:"
+    first = ?*mut Value()
 
     if test = s.test:
         if test.hasSteps():
@@ -3710,14 +3773,13 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
 
 fn doTail(y: *mut Py, s: *DoTail) throws:
     if y.frame.defers.size():
-        all = y.several(s.value.of.all())
-
-        args: Vec<Str>
+        all  = y.several(s.value.of.all())
+        args = Vec<Str>()
 
         for a in all.of:
             args.pushBack(y.kept(a, "arg"))
 
-        saved: Vec<PyDefer>
+        saved = Vec<PyDefer>()
 
         swap(&saved, &y.frame.defers)
 
@@ -3804,7 +3866,7 @@ fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
 
         y.say("_val0 = staticmethod(lambda: %)", z0)
 
-        vals: Vec<Str>
+        vals = Vec<Str>()
 
         for i in range(count) if y.hasThings(fields.types[i]):
             vals.pushBack(
@@ -3840,7 +3902,7 @@ fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
 
     y.deep = 1
 
-    vals: Vec<Str>
+    vals = Vec<Str>()
 
     for i in range(count):
         of    = fields.types[i]
@@ -3942,6 +4004,10 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     mainInst = p.wayIn(name)
 
     y.reachInst(mainInst)
+
+    if init = p.initFn:
+        y.reachInst(init)
+
     y.plan()
 
     mainPf = y.byInst[mainInst.id] else fatal("shiton: missing entry")
@@ -3977,6 +4043,11 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
         y.globals.append(y.lines.all())
 
     o.part(y.globals.all())
+
+    if init = p.initFn:
+        initPf = y.byInst[init.id] else fatal("shiton: missing init")
+
+        o.part([filled("%()", [initPf.name])])
 
     o.part(
         ["if __name__ == \"__main__\":", filled("    run_(%)", [mainPf.name])]

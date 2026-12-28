@@ -21,7 +21,7 @@ struct Heap:
 
 
 @intrinsic("gc.heap")
-var KEPT_HEAP: Heap
+var KEPT_HEAP = Heap()
 
 
 // Object header directly preceding every heap allocation.
@@ -159,7 +159,7 @@ fn resizedFam(
     return more
 
 
-var GC_MARK: usize
+var GC_MARK = usize()
 
 
 fn gcManual(on: bool) unsafe:

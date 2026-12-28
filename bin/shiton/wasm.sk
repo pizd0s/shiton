@@ -648,15 +648,15 @@ fn at(g: *Graph, b: *Basic) -> u32 return g.place[b.id] - 1
 
 // Each block after those it goes to, and that turned around.
 fn ordered(g: *mut Graph):
-    seen: Vec<bool>
+    seen = Vec<bool>()
 
     seen.resize(g.f.blocks.size())
 
-    stack: Vec<*mut Basic>
+    stack = Vec<*mut Basic>()
 
     // How many of the ways out of each of these were gone.
-    gone: Vec<u32>
-    last: Vec<*mut Basic>
+    gone = Vec<u32>()
+    last = Vec<*mut Basic>()
 
     stack.pushBack(g.f.blocks[0])
     gone.pushBack(0)
@@ -706,9 +706,8 @@ fn meet(g: *Graph, a: u32, b: u32) -> u32:
 
 
 fn overs(g: *mut Graph):
-    count = g.order.size()
-
-    known_: Vec<bool>
+    count  = g.order.size()
+    known_ = Vec<bool>()
 
     known_.resize(count)
 
@@ -723,7 +722,7 @@ fn overs(g: *mut Graph):
         more = false
 
         for i in range(1, count):
-            over: ?u32
+            over = ?u32()
 
             for j in g.from[i] if known_[j]:
                 over = block if o = over break g.meet(j, o) else break j
@@ -818,17 +817,16 @@ fn placed(g: *mut Graph) throws -> *mut Placed:
 // Of each block, how many loops it is in.
 fn loopsOf(g: *Graph) -> Vec<u32>:
     count = g.order.size()
-
-    out: Vec<u32>
+    out   = Vec<u32>()
 
     // By which loop a block was seen last, and 1.
-    seen: Vec<u32>
+    seen = Vec<u32>()
 
     out.resize(count)
     seen.resize(count)
 
     for i in range(count):
-        todo: Vec<u32>
+        todo = Vec<u32>()
 
         for j in g.from[i] if j >= i:
             todo.pushBack(j)
@@ -986,7 +984,7 @@ fn line(p: *mut Placed, at: u32):
     b = p.g.order[at]
 
     // How many there are of each spot, and then where these begin.
-    begins_: Vec<u32>
+    begins_ = Vec<u32>()
 
     begins_.resize(b.does.size() + 2)
 
@@ -996,7 +994,7 @@ fn line(p: *mut Placed, at: u32):
     for i in range(1, begins_.size()):
         begins_[i] += begins_[i - 1]
 
-    of: Vec<u32>
+    of = Vec<u32>()
 
     of.resize(p.free[at].size())
 
@@ -1313,7 +1311,7 @@ fn verify(m: *mut Module) throws:
 
 
 fn error(c_: *Verifier, what: Str, of: []Str) -> Wrong:
-    all: Vec<Str>
+    all = Vec<Str>()
 
     all.pushBack(c_.f.name)
     all.append(of)
@@ -1544,7 +1542,7 @@ fn ends(c_: *Verifier, b: *Basic) throws:
             throw c_.error("a tail call of another result", [])
 
     for e in b.to:
-        want: Buffer
+        want = Buffer()
 
         for v in e.to.params:
             want.pushBack(c_.f.vals[v].kind)
@@ -2032,8 +2030,7 @@ fn formOfC(
 fn sized(s: *mut Shape_, sizes: JsonValue):
     kinds = s.takes
     arr   = sizes.mustArr()
-
-    fresh: Vec<u8>
+    fresh = Vec<u8>()
 
     s.takes = fresh
 
@@ -2357,7 +2354,7 @@ fn pointAt(_: *Low, at: u32, count: u32) -> ?*Points:
 // next, and where the pointers of one are; those that may be to anywhere are
 // said a byte past. Bit 31 of count says tagged-union descriptors follow.
 fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
-    b: Buffer
+    b = Buffer()
 
     b.word(size)
 
@@ -2415,7 +2412,7 @@ fn mapAt(w: *mut Low, t: *Type) throws -> u32:
 
 // A 4-word FAM map descriptor: [tailOff, 0x4000_0000, headMap, tailMap].
 fn famMapOf(m: *mut Module, tailOff: u32, headMap: ?u32, tailMap: ?u32) -> u32:
-    b: Buffer
+    b = Buffer()
 
     b.word(tailOff)
     b.word(0x4000_0000)
@@ -2471,7 +2468,7 @@ fn move(w: *mut Low, to_: u32, from: u32, t: *Type) throws:
     of = w.lay(t)
 
     if of.split:
-        got: Vec<u32>
+        got = Vec<u32>()
 
         for leaf in of.every:
             got.pushBack(w.load(from, leaf.at, leaf.of))
@@ -2806,9 +2803,8 @@ fn over(w: *mut Low, t: *mut Turn) throws:
     w.leave(t.ret)
     w.go(t.ret.to)
 
-    gives: Vec<u32>
-
-    of = w.lay(t.result)
+    gives = Vec<u32>()
+    of    = w.lay(t.result)
 
     for leaf in of.leaves:
         gives.pushBack(w.load(t.into.v, leaf.at, leaf.of))
@@ -3030,6 +3026,9 @@ fn starts(w: *mut Low, of: *mut Instance) throws:
 
     w.now = made(out, null)
 
+    if init = w.p.initFn:
+        w.op(OP_CALL, 0, NOTHING, [], u64(w.function(init).id))
+
     startFn = w.ofHook(INT_HOOK_RT_STARTED, "rt.started").id
     items_  = w.op(OP_CALL, 0, PTR, [], u64(startFn))
     count   = w.now.f.pure(OP_MORE, W32, [items_], 1)
@@ -3172,6 +3171,9 @@ fn item(w: *mut Low, v: *mut Value) throws -> u32:
 
         w.op(OP_BOUND, 0, NOTHING, [i, w.number(u32(of.t.count))], 0)
 
+        if not size:
+            return p
+
         return w.now.f.pure(OP_ITEM, PTR, [p, i], u64(size))
 
     items = w.load(p, 0, IN_PTR)
@@ -3179,6 +3181,9 @@ fn item(w: *mut Low, v: *mut Value) throws -> u32:
     i     = w.index(v.of[1])
 
     w.op(OP_BOUND, 0, NOTHING, [i, count], 0)
+
+    if not size:
+        return items
 
     return w.now.f.pure(OP_ITEM, PTR, [items, i], u64(size))
 
@@ -4107,9 +4112,8 @@ fn thunkOf(w: *mut Low, of: *mut Func, through: bool) -> *mut Func:
 
     w.now = made(f, null)
 
-    k = w.now
-
-    args: Vec<u32>
+    k    = w.now
+    args = Vec<u32>()
 
     args.append(k.entry.params.all().rest(1))
 
@@ -4307,11 +4311,9 @@ fn onCall(w: *mut Low, x: *mut Instance, v: *mut Value, to_: u32) throws -> u32:
     if x.fn_.foreign:
         return w.foreign(x, v, to_)
 
-    f = w.function(x)
-
-    args: Vec<u32>
-
-    p = w.away(&args, v.t, to_)
+    f    = w.function(x)
+    args = Vec<u32>()
+    p    = w.away(&args, v.t, to_)
 
     for of in v.of:
         w.give(&args, of)
@@ -4323,8 +4325,7 @@ fn onThrough(w: *mut Low, _: Str, v: *mut Value, to_: u32) throws -> u32:
     first_  = v.of[0]
     t       = first_.t
     closes_ = w.p.closes(t)
-
-    args: Vec<u32>
+    args    = Vec<u32>()
 
     if closes_:
         p = w.where(first_)
@@ -4375,16 +4376,14 @@ fn through(
 fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
     f     = w.functionOfC(x.name, x.of, v.at)
     count = x.of.takesOfC().of.size()
-
-    args: Vec<u32>
+    args  = Vec<u32>()
 
     for i in range(min(count, v.of.size())):
         args.pushBack(w.value(v.of[i]))
 
     if x.of.has("variadic"):
-        more: Vec<u32>
-
-        at = u32(0)
+        more = Vec<u32>()
+        at   = u32(0)
 
         for of in v.of.all().rest(count):
             more.pushBack(w.value(of))
@@ -4414,11 +4413,9 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
         throw v.at.error("the wasm has no c.%", x.name)
 
     if sizes = x.of["import"]:
-        arr = sizes.mustArr()
-
-        given_: Vec<u32>
-
-        k = u32(0)
+        arr    = sizes.mustArr()
+        given_ = Vec<u32>()
+        k      = u32(0)
 
         for i in range(args.size() + 1):
             while k < arr.size() and arr[k].mustArr()[0].count() == i:
@@ -4479,7 +4476,7 @@ fn onNew(w: *mut Low, x: *VNew, v: *mut Value, _: u32) throws -> u32:
 
         return w.kindred(p, w.lay(v.t).kind())
 
-    held: Vec<u32>
+    held = Vec<u32>()
 
     for of in v.of:
         held.pushBack(w.hold(of))
@@ -4558,11 +4555,17 @@ fn onConstruct(
     if x.fn_.foreign:
         return w.foreign(x, v, to_)
 
+    if to_ and not v.of.size():
+        w.zero(to_, w.lay(v.t).size)
+        w.called(w.function(x), [to_], nothing(), 0)
+
+        return 0
+
     p = w.room(v.t, "made")
 
     w.zero(p, w.lay(v.t).size)
 
-    args: Vec<u32>
+    args = Vec<u32>()
 
     args.pushBack(p)
 
@@ -4597,14 +4600,13 @@ fn onNewConstruct(
 
         return w.kindred(p, w.lay(v.t).kind())
 
-    more: Vec<u32>
+    more = Vec<u32>()
 
     for of in v.of:
         w.give(&more, of)
 
-    p = w.fresh(t)
-
-    args: Vec<u32>
+    p    = w.fresh(t)
+    args = Vec<u32>()
 
     args.pushBack(w.kindred(p, w.lay(x.params[0]).kind()))
     args.append(more.all())
@@ -4622,7 +4624,7 @@ fn foreign(
     v: *mut Value,
     to_: u32
 ) throws -> u32:
-    args: Vec<u32>
+    args = Vec<u32>()
 
     for x in v.of:
         args.pushBack(w.hold(x))
@@ -4678,13 +4680,12 @@ fn foreignWith(
 
     if id == INT_PTR_OFFSET:
         size = w.lay(v.t.to()).size
+        base = w.asPointer(args[0])
 
-        return w.now.f.pure(
-            OP_ITEM,
-            PTR,
-            [w.asPointer(args[0]), args[1]],
-            u64(size)
-        )
+        if not size:
+            return base
+
+        return w.now.f.pure(OP_ITEM, PTR, [base, args[1]], u64(size))
 
     if (
         id == INT_MATH_WRAP_ADD
@@ -4752,8 +4753,7 @@ fn foreignWasm(
         tailOff = rounded(w.lay(h).size, w.lay(t).align)
         size    = w.number(w.lay(t).size)
         lib     = w.ofHook(INT_HOOK_GC_RESIZED_FAM, "gc.resizedFam")
-
-        given_: Vec<u32>
+        given_  = Vec<u32>()
 
         given_.pushBack(w.load(args[0], 0, IN_REF))
         given_.pushBack(args[1])
@@ -4893,7 +4893,7 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
 
     of = call.is.vCall else fatal("shiton: a call for later of nothing")
 
-    held: Vec<*mut Spot>
+    held = Vec<*mut Spot>()
 
     for arg in call.of:
         p = block if v.escapes:
@@ -4910,7 +4910,7 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
         break nothing()
 
     w.giving(call.t, result, to_, v.escapes) fn():
-        args: Vec<u32>
+        args = Vec<u32>()
 
         into = block if w.lay(result).size != 0:
             break w.reach(w.turn.into)
@@ -5289,7 +5289,7 @@ fn do_(w: *mut Low, s: *DoTail) throws:
     t = w.turn
 
     if w.canTail(v):
-        args: Vec<u32>
+        args = Vec<u32>()
 
         if x = v.is.vCall:
             f = w.function(x)
@@ -5341,7 +5341,7 @@ fn do_(w: *mut Low, s: *DoTail) throws:
 
         if x = v.is.vCall:
             if x.fn_.foreign:
-                args: Vec<u32>
+                args = Vec<u32>()
 
                 for of in v.of:
                     args.pushBack(w.hold(of))
@@ -5357,11 +5357,9 @@ fn do_(w: *mut Low, s: *DoTail) throws:
 
                 return
 
-            f = w.function(x)
-
-            args: Vec<u32>
-
-            p = w.away(&args, v.t, to_)
+            f    = w.function(x)
+            args = Vec<u32>()
+            p    = w.away(&args, v.t, to_)
 
             for of in v.of:
                 w.give(&args, of)
@@ -5381,8 +5379,7 @@ fn do_(w: *mut Low, s: *DoTail) throws:
             first_  = v.of[0]
             ft      = first_.t
             closes_ = w.p.closes(ft)
-
-            args: Vec<u32>
+            args    = Vec<u32>()
 
             if closes_:
                 p = w.where(first_)
@@ -5506,10 +5503,9 @@ fn do_(w: *mut Low, s: *DoEach) throws:
 
 // The steps of what yields, here.
 fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
-    v = s.of
-    f = w.now.f
-
-    held: Vec<u32>
+    v    = s.of
+    f    = w.now.f
+    held = Vec<u32>()
 
     for of in v.of:
         held.pushBack(w.hold(of))
@@ -5591,8 +5587,7 @@ fn do_(w: *mut Low, s: *DoYield) throws:
 
     p    = w.reach(put_)
     putT = iterOf(s.value.t).takes()[0]
-
-    args: Vec<u32>
+    args = Vec<u32>()
 
     w.giveFrom(&args, p, w.lay(putT))
     w.give(&args, s.value)
@@ -5630,15 +5625,12 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     else:
         break u32(0)
 
-    args: Vec<u32>
-
+    args  = Vec<u32>()
     from  = u32(0)
     away_ = u32(0)
     maker = w.now
-
-    outs: Vec<*mut Exit>
-
-    x = v.is.vCall
+    outs  = Vec<*mut Exit>()
+    x     = v.is.vCall
 
     if given_:
         from = w.where(v)
@@ -5667,7 +5659,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
         fatal("shiton: a body of another")
 
     if given_:
-        all: Vec<u32>
+        all = Vec<u32>()
 
         w.giveFrom(&all, from, w.lay(v.t))
 
@@ -5923,6 +5915,9 @@ fn less(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
         b = args[1]
 
         if op == OP_ITEM:
+            if not n:
+                return a
+
             if i = f.constOf(b):
                 return f.past(a, wrap<u32>(i * n))
 
@@ -6329,9 +6324,8 @@ fn waysTo(g: *Graph, i: u32) -> *Edge:
 
 // What is asked for by something that is done, or by where to go.
 fn lives(k: *mut Maker):
-    f = k.old.f
-
-    todo: Vec<u32>
+    f    = k.old.f
+    todo = Vec<u32>()
 
     k.live.resize(f.vals.size())
 
@@ -6549,12 +6543,11 @@ fn regAt(k: *Maker, v: u32, more: u64) -> u32:
 fn places(k: *mut Maker):
     g     = k.g
     count = g.order.size()
-
-    puts_: Vec<Vec<u32>>
-    needs: Vec<Vec<u32>>
+    puts_ = Vec<Vec<u32>>()
+    needs = Vec<Vec<u32>>()
 
     // By which block it was put last, and 1.
-    last: Vec<u32>
+    last = Vec<u32>()
 
     last.resize(k.regs.size())
 
@@ -6592,16 +6585,16 @@ fn places(k: *mut Maker):
     edges_ = g.edges()
 
     // Of a block, which reg it was seen for last, and 1.
-    putsIn: Vec<u32>
-    read: Vec<u32>
-    is_: Vec<u32>
+    putsIn = Vec<u32>()
+    read   = Vec<u32>()
+    is_    = Vec<u32>()
 
     putsIn.resize(count)
     read.resize(count)
     is_.resize(count)
 
     for r in range(k.regs.size()) if needs[r].size():
-        todo: Vec<u32>
+        todo = Vec<u32>()
 
         for i in puts_[r]:
             putsIn[i] = r + 1
@@ -6652,7 +6645,7 @@ fn zeroed(k: *Maker, v: u32) -> u32:
 // Of each block, those that others come to as well, right after it or after
 // those it is over.
 fn edges(g: *Graph) -> Vec<Vec<u32>>:
-    out: Vec<Vec<u32>>
+    out = Vec<Vec<u32>>()
 
     for _ in g.order:
         _ = out.added()
@@ -6736,7 +6729,7 @@ const KEEP_NONE = [
 // or may give to another: a part of the frame that is none of these is changed
 // by nobody who is not given it.
 fn leaks(m: *Module, f: *Func, g: *Graph) -> Vec<bool>:
-    out: Vec<bool>
+    out = Vec<bool>()
 
     out.resize(f.vals.size())
 
@@ -6985,8 +6978,8 @@ fn knows(k: *mut Maker, w: Where_, size: u32, of: u32, value: u32):
 
 // The blocks there may be on the way to one from the one that is over it.
 fn between(k: *mut Maker, i: u32) -> Vec<u32>:
-    out: Vec<u32>
-    seen: Vec<bool>
+    out  = Vec<u32>()
+    seen = Vec<bool>()
 
     seen.resize(k.g.order.size())
 
@@ -7026,12 +7019,10 @@ fn recalls(k: *mut Maker, i: u32):
 
 // Reads before a loop what is the same in all of it.
 fn readsFirst(k: *mut Maker, i: u32) throws:
-    f   = k.old.f
-    all = k.between(i)
-
-    writing: Vec<u32>
-
-    many = u32(0)
+    f       = k.old.f
+    all     = k.between(i)
+    writing = Vec<u32>()
+    many    = u32(0)
 
     for j in all for v in k.g.order[j].does if writes(u32(f.vals[v].op)):
         writing.pushBack(v)
@@ -7077,7 +7068,7 @@ fn readsFirst(
     if not isThere:
         return false
 
-    one: Vec<Cell>
+    one = Vec<Cell>()
 
     one.pushBack(Cell(w, STORED[of].size, of, 0))
 
@@ -7423,6 +7414,15 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
 
         k.goes(b.to[0])
     else if b.end == BRANCHES:
+        if exitEdge = k.deadLoop(k.at):
+            k.b.end = JUMPS
+
+            k.goes(exitEdge)
+
+            k.more += 1
+
+            return null
+
         test = k.value(k.old, b.test)
 
         if is_ = k.tells(test):
@@ -7462,6 +7462,179 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
 
             for v in b.gives.all().rest(1):
                 k.b.gives.pushBack(k.value(k.old, v))
+
+    return null
+
+
+// Detects a side-effect-free, single-exit finite counting loop whose values
+// never escape, returning its exit edge so the loop can be eliminated.
+fn deadLoop(k: *Maker, i: u32) -> ?*Edge:
+    f = k.old.f
+    b = k.g.order[i]
+
+    if b.does.size() or b.end != BRANCHES:
+        return null
+
+    for stay in range(u32(2)) block next:
+        stayEdge  = b.to[stay]
+        exitEdge  = b.to[1 - stay]
+        bodyIdx   = k.g.at(stayEdge.to)
+        exitIdx   = k.g.at(exitEdge.to)
+        latchEdge = stayEdge
+
+        if exitIdx == i or exitIdx == bodyIdx:
+            break next
+
+        if bodyIdx != i:
+            body = k.g.order[bodyIdx]
+
+            if (
+                k.g.from[bodyIdx].size() != 1
+                or body.does.size() != 0
+                or body.end != JUMPS
+                or k.g.at(body.to[0].to) != i
+            ):
+                break next
+
+            latchEdge = body.to[0]
+
+        // Mark every value depending on the loop's block parameters.
+        inLoop = Vec<bool>()
+
+        inLoop.resize(f.vals.size())
+
+        for p in b.params:
+            inLoop[p] = true
+
+        if bodyIdx != i for p in k.g.order[bodyIdx].params:
+            inLoop[p] = true
+
+        changed = true
+
+        while changed:
+            changed = false
+
+            for v in range(f.vals.size()):
+                if not inLoop[v] and f.vals[v].op != OP_PARAM:
+                    for a in f.argsOf(v) if inLoop[a]:
+                        inLoop[v] = true
+                        changed   = true
+
+        // Reject if any loop-dependent value escapes on exit or into another
+        // block.
+        for v in exitEdge.gives if inLoop[v]:
+            break next
+
+        for bi in range(k.g.order.size()) if bi != i and bi != bodyIdx:
+            ob = k.g.order[bi]
+
+            for v in ob.does if inLoop[v]:
+                break next
+
+            if ob.end == BRANCHES and inLoop[ob.test]:
+                break next
+
+            for v in ob.gives if inLoop[v]:
+                break next
+
+            for e in ob.to for v in e.gives if inLoop[v]:
+                break next
+
+        // Verify guaranteed termination via an integer induction variable in
+        // b.test.
+        tx = f.vals[b.test]
+        op = u32(tx.op)
+
+        if (
+            op != OP_LT
+            and op != OP_LTS
+            and op != OP_LE
+            and op != OP_LES
+            and op != OP_NE
+            and op != OP_EQ
+        ):
+            break next
+
+        a0      = k.sameAs(tx.args[0])
+        a1      = k.sameAs(tx.args[1])
+        paramI  = usize(b.params.size())
+        swapped = false
+
+        for pi in range(b.params.size()):
+            p = b.params[pi]
+
+            if a0 == p and not inLoop[a1]:
+                paramI  = pi
+                swapped = false
+            else if a1 == p and not inLoop[a0]:
+                paramI  = pi
+                swapped = true
+
+        if paramI >= b.params.size():
+            break next
+
+        iv   = b.params[paramI]
+        kind = u32(f.vals[iv].kind)
+
+        if kind != W32 and kind != W64:
+            break next
+
+        rawNext = k.sameAs(latchEdge.gives[paramI])
+
+        if bodyIdx != i and f.vals[rawNext].op == OP_PARAM:
+            if k.g.at(f.blocks[f.vals[rawNext].place]) == bodyIdx:
+                rawNext = k.sameAs(stayEdge.gives[u32(f.vals[rawNext].n)])
+
+        nx  = f.vals[rawNext]
+        nop = u32(nx.op)
+
+        allOne = block if kind == W64:
+            break u64(0xffff_ffff_ffff_ffff)
+        else:
+            break u64(0xffff_ffff)
+
+        delta = i32(0)
+
+        if nop == OP_ADD:
+            na0 = k.sameAs(nx.args[0])
+            na1 = k.sameAs(nx.args[1])
+
+            if na0 == iv:
+                if c_ = f.constOf(na1):
+                    if c_ == 1:
+                        delta = 1
+                    else if (c_ & allOne) == allOne:
+                        delta = -1
+            else if na1 == iv if c_ = f.constOf(na0):
+                if c_ == 1:
+                    delta = 1
+                else if (c_ & allOne) == allOne:
+                    delta = -1
+        else if nop == OP_SUB if k.sameAs(nx.args[0]) == iv:
+            if c_ = f.constOf(k.sameAs(nx.args[1])) if c_ == 1:
+                delta = -1
+
+        if not delta:
+            break next
+
+        stayTrue = stay == 0
+        finite   = false
+
+        if op == OP_NE and stayTrue or op == OP_EQ and not stayTrue:
+            finite = true
+        else if op == OP_LT or op == OP_LTS:
+            if stayTrue and not swapped and delta == 1:
+                finite = true
+            else if stayTrue and swapped and delta == -1:
+                finite = true
+        else if op == OP_LE or op == OP_LES:
+            if not stayTrue and not swapped and delta == -1:
+                finite = true
+            else if not stayTrue and swapped and delta == 1:
+                finite = true
+
+        if finite:
+            return exitEdge
 
     return null
 
@@ -7599,9 +7772,8 @@ fn value(k: *mut Maker, o: *mut Old, v: u32) throws -> u32:
     if x.place != NOWHERE:
         fatal("shiton: a value that is not made yet")
 
-    n = x.n
-
-    args: Vec<u32>
+    n    = x.n
+    args = Vec<u32>()
 
     if x.op == OP_MORE if all = o.gives[x.args[0]]:
         return all.of[u32(n)]
@@ -7677,8 +7849,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
     of   = u32(x.of)
     kind = u32(x.kind)
     own  = o == k.old
-
-    args: Vec<u32>
+    args = Vec<u32>()
 
     if op == OP_LOAD and own:
         if not k.live[v]:
@@ -7987,15 +8158,23 @@ fn checked(k: *mut Maker, x: Val, args: []u32) -> u32:
 
     if op == OP_SURE:
         if k.tells(args[0]).orElse(false):
+            k.more += 1
+
             return 0
     else if op == OP_BOUND:
         if k.isLess(args[0], args[1]):
+            k.more += 1
+
             return 0
     else if op == OP_FIT:
         if got = k.fitted(args[0], u32(x.n), of):
+            k.more += 1
+
             return got
     else if op >= OP_DIV and op <= OP_REMS:
         if got = f.divided(op, kind, args[0], args[1]):
+            k.more += 1
+
             return got
     else:
         a = args[0]
@@ -8005,8 +8184,12 @@ fn checked(k: *mut Maker, x: Val, args: []u32) -> u32:
             a = args[1]
             b = args[0]
 
-        return k.fitting(op, of, kind, a, b) else:
-            return k.puts(op, of, kind, [a, b], x.n, x.line)
+        if got = k.fitting(op, of, kind, a, b):
+            k.more += 1
+
+            return got
+
+        return k.puts(op, of, kind, [a, b], x.n, x.line)
 
     return k.puts(op, of, kind, args, x.n, x.line)
 
@@ -8213,14 +8396,13 @@ fn within(
     for n in range(args.size()):
         in_.map[g.order[0].params[n]] = args[n]
 
-    to_: Vec<*mut Basic>
-
+    to_     = Vec<*mut Basic>()
     wasCold = k.b.cold
     after   = k.f.newBlock()
 
     after.cold = wasCold
 
-    all: Vec<u32>
+    all = Vec<u32>()
 
     for kind in f.shape.gives:
         all.pushBack(k.f.param(after, u32(kind)))
@@ -8281,7 +8463,7 @@ fn within(
             else:
                 break u32(0)
 
-            callArgs: Vec<u32>
+            callArgs = Vec<u32>()
 
             for x in was.gives:
                 callArgs.pushBack(k.value(in_, x))
@@ -8595,8 +8777,9 @@ fn finds(k: *mut Saver):
     count = k.g.order.size()
     f     = k.f
 
-    asks: Map<u32, *mut Pointers> // of a pointer, the blocks it is needed in
-    ends: Vec<Vec<u32>>           // of a block, the pointers needed after it
+    // of a pointer, the blocks it is needed in
+    asks = Map<u32, *mut Pointers>()
+    ends = Vec<Vec<u32>>() // of a block, the pointers needed after it
 
     for i in range(count):
         _ = ends.added()
@@ -8614,14 +8797,13 @@ fn finds(k: *mut Saver):
         for e in b.to for v in e.gives:
             k.asksOf(&asks, v, i)
 
-    seen: Vec<u32>
+    seen = Vec<u32>()
 
     seen.resize(count)
 
     for p, who in asks if p:
         home = k.homeOf(p)
-
-        todo: Vec<u32>
+        todo = Vec<u32>()
 
         todo.append(who.of.all())
 
@@ -8673,9 +8855,8 @@ fn asksOf(k: *mut Saver, asks: *mut Map<u32, *mut Pointers>, v: u32, i: u32):
 
 // From the end of a block to its start: what is needed after each call there.
 fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
-    f = k.f
-
-    live: Map<u32, bool>
+    f    = k.f
+    live = Map<u32, bool>()
 
     for p in *ends:
         live[p] = true
@@ -8810,7 +8991,7 @@ fn value(k: *mut Saver, v: u32) -> u32:
     if not isMoved:
         return v
 
-    args: Vec<u32>
+    args = Vec<u32>()
 
     for i in range(u32(x.count)):
         args.pushBack(k.value(f.argsOf(v)[i]))
@@ -8888,11 +9069,11 @@ fn chooseWrapAt(k: *mut Saver):
     if count < 2:
         return
 
-    need: Vec<bool>
+    need = Vec<bool>()
 
     need.resize(count)
 
-    common: ?u32
+    common = ?u32()
 
     for i in range(count) if k.blockNeedsGcFrame(g.order[i]):
         need[i] = true
@@ -8913,11 +9094,11 @@ fn chooseWrapAt(k: *mut Saver):
     if at == 0:
         return
 
-    reach: Vec<bool>
+    reach = Vec<bool>()
 
     reach.resize(count)
 
-    work: Vec<u32>
+    work = Vec<u32>()
 
     reach[at] = true
 
@@ -8975,7 +9156,7 @@ fn rewrites(k: *mut Saver):
     for v in range(1, k.at.size()) if k.at[v]:
         k.var_[v] = f.slot("moved", 4, 4)
 
-    more: HashMap<u32, *mut Pointers> // of a call, what of it is kept
+    more = HashMap<u32, *mut Pointers>() // of a call, what of it is kept
 
     for v in range(1, k.at.size()) if k.at[v] and f.vals[v].op == OP_MORE:
         call = f.vals[v].args[0]
@@ -8994,9 +9175,8 @@ fn rewrites(k: *mut Saver):
 
         k.now.clear()
 
-        old_ = b.does
-
-        fresh: Vec<u32>
+        old_  = b.does
+        fresh = Vec<u32>()
 
         b.does = fresh
 
@@ -9072,7 +9252,7 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
 
     if k.framed:
         // Where each of them is, in order.
-        of: Vec<u32>
+        of = Vec<u32>()
 
         of.resize(k.size / 4)
 
@@ -9192,11 +9372,10 @@ fn enters(k: *mut Saver):
 
     on = k.on else fatal("shiton: a frame with no start")
 
-    f = k.f
-    b = k.g.order[k.wrapAt]
-
-    noGives: Vec<u32>
-    noTo: Vec<*mut Edge>
+    f       = k.f
+    b       = k.g.order[k.wrapAt]
+    noGives = Vec<u32>()
+    noTo    = Vec<*mut Edge>()
 
     on.cold  = b.cold
     on.does  = b.does
@@ -9677,7 +9856,7 @@ fn delays(w: *mut WasmWriter, i: u32):
     all = &w.p.of[i]
 
     // The number of what was read last, by what was written before it.
-    open: Vec<u32>
+    open = Vec<u32>()
 
     for j in range(all.size() + 1):
         ends_ = j == all.size()
@@ -9800,8 +9979,8 @@ fn shareLocals(w: *mut WasmWriter):
     if nb <= 1 or nvals == 0:
         return
 
-    lo: Vec<u32>
-    hi: Vec<u32>
+    lo = Vec<u32>()
+    hi = Vec<u32>()
 
     lo.resize(nvals)
     hi.resize(nvals)
@@ -9850,8 +10029,8 @@ fn shareLocals(w: *mut WasmWriter):
             w.markFarUse(v, i, &lo, &hi)
 
     // Extend any value live across a loop header to cover the entire loop.
-    loopEnd: Vec<u32>
-    loopHeads: Vec<u32>
+    loopEnd   = Vec<u32>()
+    loopHeads = Vec<u32>()
 
     loopEnd.resize(nb)
 
@@ -9871,15 +10050,14 @@ fn shareLocals(w: *mut WasmWriter):
 
     // Bucket far values by start block `lo[v]` (counting sort in O(nb +
     // nvals)).
-    head: Vec<u32>
-    next: Vec<u32>
+    head = Vec<u32>()
+    next = Vec<u32>()
 
     head.resize(nb)
     next.resize(nvals)
 
-    farList: Vec<u32>
-
-    nLoops = loopHeads.size()
+    farList = Vec<u32>()
+    nLoops  = loopHeads.size()
 
     for v in range(1, nvals) if w.far[v] and w.local[v] == 0 and lo[v] < nb:
         for li in range(nLoops):
@@ -9899,8 +10077,8 @@ fn shareLocals(w: *mut WasmWriter):
         next[v]  = head[b0]
         head[b0] = v
 
-    poolLoc: [4]Vec<u32>
-    poolEnd: [4]Vec<u32>
+    poolLoc = [4]Vec<u32>()
+    poolEnd = [4]Vec<u32>()
 
     for b0 in range(nb):
         v = head[b0]
@@ -10131,6 +10309,10 @@ fn made(w: *mut WasmWriter, v: u32):
 
     if op == OP_ITEM:
         w.arg(args[0])
+
+        if not x.n:
+            return
+
         w.arg(args[1])
 
         if x.n & x.n - 1:
@@ -10763,7 +10945,7 @@ fn shaped(w: *mut WasmWriter):
 // Each block there is a way from to the end of a loop is in it. The loops in it
 // were looked at before.
 fn looped(w: *mut WasmWriter, head: u32, from: u32):
-    todo: Vec<u32>
+    todo = Vec<u32>()
 
     todo.pushBack(from)
 
@@ -10803,9 +10985,8 @@ fn isWithin(w: *WasmWriter, i: u32, head: u32) -> bool:
 
 // A block, and those it is over.
 fn tree(w: *mut WasmWriter, i: u32):
-    out: Vec<u32>
-    in_: Vec<u32>
-
+    out  = Vec<u32>()
+    in_  = Vec<u32>()
     head = w.isLoop(i)
 
     for j in range(i + 1, w.g.order.size()) if w.g.over[j] == i and w.merges[j]:
@@ -11207,11 +11388,10 @@ fn written(o: *mut Wasm, f: *mut Func) throws:
     w.byte(WASM_END)
 
     // The locals: so many of a type, one after another.
-    kinds: Buffer
-
-    many = u32(0)
-    from = f.shape.takes.size()
-    i    = from
+    kinds = Buffer()
+    many  = u32(0)
+    from  = f.shape.takes.size()
+    i     = from
 
     while i < w.kinds.size():
         j = i
@@ -11224,7 +11404,7 @@ fn written(o: *mut Wasm, f: *mut Func) throws:
         many += 1
         i     = j
 
-    head: Buffer
+    head = Buffer()
 
     head.leb(many)
     head.append(kinds.all())
@@ -11272,7 +11452,7 @@ fn part(_: *mut Wasm, to_: *mut Buffer, kind: u32, of: *Buffer):
 
 
 fn part(o: *mut Wasm, to_: *mut Buffer, name: Str, of: *Buffer):
-    b: Buffer
+    b = Buffer()
 
     b.named(name.all())
     b.append(of.all())
@@ -11293,8 +11473,7 @@ fn kindsTo(b: *mut Buffer, kinds: *Buffer):
 
 // What is not here: imported host/WASI functions.
 fn imported(o: *Wasm) -> Buffer:
-    b: Buffer
-
+    b     = Buffer()
     count = u32(0)
 
     for f in o.m.funcs if not f.known and o.isThere(f):
@@ -11317,7 +11496,7 @@ fn formOf(m: *mut Module, f: *Func) -> u32:
 
 // The functions whose numbers are asked for, from 1: none is 0.
 fn codesTo(o: *Wasm) -> Buffer:
-    b: Buffer
+    b = Buffer()
 
     b.leb(u32(1))
     b.bytes([0, WASM_CONST, 1, WASM_END])
@@ -11330,7 +11509,7 @@ fn codesTo(o: *Wasm) -> Buffer:
 
 
 fn formsTo(m: *Module) -> Buffer:
-    b: Buffer
+    b = Buffer()
 
     b.leb(m.shapes.size())
 
@@ -11356,8 +11535,7 @@ fn isThere(o: *Wasm, f: *Func) -> bool return o.funcs[f.id]
 
 // What a program comes to, from what the kernel may call.
 fn finds(o: *mut Wasm):
-    todo: Vec<u32> // functions, and data after all of those
-
+    todo  = Vec<u32>() // functions, and data after all of those
     count = o.m.funcs.size()
 
     for f in o.m.funcs if f.known and f.given:
@@ -11429,8 +11607,7 @@ fn isEmpty(d: *Datum) -> bool return not d.bytes.size() and not d.links.size()
 
 // The bytes of what is in memory from the start, with the addresses in it.
 fn dataTo(o: *mut Wasm) -> Buffer:
-    b: Buffer
-
+    b    = Buffer()
     many = u32(0)
 
     for i in range(o.data.size()) if o.data[i] and not isEmpty(o.m.data[i]):
@@ -11466,9 +11643,8 @@ fn dataTo(o: *mut Wasm) -> Buffer:
 
 // The names of the functions, for who looks where a program ended.
 fn wordsTo(o: *Wasm) -> Buffer:
-    names: Buffer
-
-    many = u32(0)
+    names = Buffer()
+    many  = u32(0)
 
     for f in o.m.funcs if o.isThere(f):
         many += 1
@@ -11480,7 +11656,7 @@ fn wordsTo(o: *Wasm) -> Buffer:
             names.leb(o.which[f.id])
             names.named(f.name.all())
 
-    b: Buffer
+    b = Buffer()
 
     b.pushBack(1)
     b.leb(names.size())
@@ -11491,26 +11667,24 @@ fn wordsTo(o: *Wasm) -> Buffer:
 
 // The file of a whole program, whose functions are written.
 fn finished(o: *mut Wasm, known_: *Buffer) -> Str:
-    m     = o.m
-    data  = o.dataTo()
-    codes = o.codesTo()
-    forms = m.formsTo()
-    from_ = o.imported()
-
-    table_: Buffer
+    m      = o.m
+    data   = o.dataTo()
+    codes  = o.codesTo()
+    forms  = m.formsTo()
+    from_  = o.imported()
+    table_ = Buffer()
 
     table_.bytes([1, 0x70, 0])
     table_.leb(o.codes.size() + 1)
 
     pages = (m.heap + 65535) / 65536
-
-    room_: Buffer
+    room_ = Buffer()
 
     room_.bytes([1, 1])
     room_.leb(pages)
     room_.leb(u32(MOST_PAGES))
 
-    globals_: Buffer
+    globals_ = Buffer()
 
     globals_.bytes([2, WASM_I32, 1, WASM_CONST])
     globals_.signedLeb(u64(DATA_FROM))
@@ -11518,9 +11692,8 @@ fn finished(o: *mut Wasm, known_: *Buffer) -> Str:
     globals_.signedLeb(u64(m.heap))
     globals_.pushBack(WASM_END)
 
-    given_: Buffer
-
-    many = u32(3)
+    given_ = Buffer()
+    many   = u32(3)
 
     for f in m.funcs if f.known and f.given:
         many += 1
@@ -11538,7 +11711,7 @@ fn finished(o: *mut Wasm, known_: *Buffer) -> Str:
         given_.pushBack(0)
         given_.leb(o.which[f.id])
 
-    b: Buffer
+    b = Buffer()
 
     b.bytes([0, 'a', 's', 'm', 1, 0, 0, 0])
     o.part(&b, PART_FORMS, &forms)
@@ -11585,9 +11758,8 @@ fn binary(m: *mut Module) throws -> Str:
 
             _ = m.formOf(f)
 
-    known_: Buffer
-
-    many = u32(0)
+    known_ = Buffer()
+    many   = u32(0)
 
     for f in m.funcs if f.known and o.isThere(f):
         many += 1

@@ -330,7 +330,7 @@ fn kBlock(of: *mut DoBlock) -> Kind:
         vBlock = of
 
 
-var NEXT_GOT_ID: u32
+var NEXT_GOT_ID = u32()
 
 
 fn kGot() -> Kind:

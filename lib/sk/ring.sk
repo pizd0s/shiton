@@ -62,9 +62,8 @@ fn pop(r: *mut Ring<T>) -> ?T:
     if not d.count:
         return null
 
-    x = d.items[d.from]
-
-    zero: T
+    x    = d.items[d.from]
+    zero = T()
 
     d.items[d.from]  = zero
     d.from           = ringPlace(d, 1)
@@ -84,7 +83,7 @@ fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
     to.copy(d.items.part(d.from, head))
     to.rest(head).copy(d.items.part(0, count - head))
 
-    zero: T
+    zero = T()
 
     for i in range(count):
         d.items[ringPlace(d, i)] = zero
@@ -117,7 +116,7 @@ fn clear(r: *mut Ring<T>):
     d = r.data else:
         return
 
-    zero: T
+    zero = T()
 
     for i in range(d.count):
         d.items[ringPlace(d, i)] = zero

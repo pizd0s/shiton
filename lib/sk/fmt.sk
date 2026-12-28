@@ -34,8 +34,7 @@ fn construct(f: *mut Fmt, target: *mut T) f.w = bufferedTarget(target)
 // Formats into a fresh Str via an in-memory Buffer (for non-throwing callers
 // like what() -> Str where Buffer writes cannot fail).
 fn fmtStr(build: fn(f: *mut Fmt) throws) -> Str:
-    b: Buffer
-
+    b = Buffer()
     f = Fmt(&b)
 
     build(&f) else fatal("sk: fmtStr failed on Buffer")
@@ -119,8 +118,7 @@ fn fmtU64Base(
     width: usize,
     fill: u8
 ) throws:
-    tmp: [64]u8
-
+    tmp  = [64]u8()
     at   = tmp.size()
     left = v
     hexA = block if upper break u8('A') else break u8('a')

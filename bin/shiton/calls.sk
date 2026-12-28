@@ -53,9 +53,8 @@ fn newWhole(k: *mut Checker, e: *Whole, at: *Token) throws -> *mut Value:
 
     k.p.sound(t, at, false)
 
-    of = &VNew()
-
-    parts: Vec<*mut Value>
+    of    = &VNew()
+    parts = Vec<*mut Value>()
 
     k.partsOf(e.parts, t, at, &of.which, &parts)
 
@@ -136,10 +135,9 @@ fn valued(
     at: *Token,
     _: ?*Type
 ) throws -> *mut Value:
-    t  = k.p.typeOf(&e.of, k.letters)
-    of = &VWhole()
-
-    parts: Vec<*mut Value>
+    t     = k.p.typeOf(&e.of, k.letters)
+    of    = &VWhole()
+    parts = Vec<*mut Value>()
 
     k.partsOf(e.parts, t, at, &of.which, &parts)
 
@@ -296,27 +294,16 @@ fn madeOf(
     if t = target:
         k.p.sound(t, at)
 
-    given_: Vec<*mut Value>
+    given_ = Vec<*mut Value>()
 
     given_.pushBack(
-        asValue(kMade(said_), pointer(said_.orElse(plain_), true), at)
+        asValue(kMade(target), pointer(target.orElse(plain_), true), at)
     )
 
     for i in range(args.of.size()):
         given_.pushBack(k.value(&args.of[i]).some())
 
-    closed = k.p.isClosed(plain_, at)
-    makers = k.p.makersOf(name)
-    fns    = &Fns()
-
-    for f in makers.of:
-        ok = f.maker != MAKER_FIELDS or not closed
-
-        if ok and f.maker == MAKER_ZERO if t = target:
-            ok = k.p.lacks(t) == null
-
-        if ok:
-            fns.of.pushBack(f)
+    fns = k.p.constructOverloads(name, at)
 
     if not fns.of.size():
         throw at.error(
@@ -327,11 +314,13 @@ fn madeOf(
     one_    = k.choice(name, at, fns, given_.all(), null, [])
     f       = one_.f
     letters = one_.letters
-    made    = said_.orElse(f.params[0].to().replaced(letters))
+    made    = target.orElse(f.params[0].to().replaced(letters))
 
     k.p.sound(made, at)
 
     if f.maker == MAKER_ZERO:
+        k.p.zeroed(made, at, name)
+
         return k.zeroValue(made, at)
 
     if f.maker == MAKER_COPY:
@@ -364,8 +353,7 @@ fn valued(
 ) throws -> *mut Value:
     name = e.name
     p    = k.p
-
-    on: ?*mut Value
+    on   = ?*mut Value()
 
     if of = e.on:
         v = k.value(&of).some()
@@ -382,7 +370,13 @@ fn valued(
     else if name.all().begins("c."):
         return k.callIn(e, at)
     else:
-        if k.find(name) or p.globals.has(name):
+        if k.find(name):
+            return k.through(k.nameOf(name, at), e, at)
+
+        if k.letters[name] != null:
+            return k.makeOfType(k.saidIn(e, at), e.args, at)
+
+        if p.globals.has(name):
             return k.through(k.nameOf(name, at), e, at)
 
         if isOfLanguage(name):
@@ -411,12 +405,12 @@ fn valued(
     if not p.functions.has(name):
         throw at.error("no function is named %", name)
 
-    types: Vec<*Type>
+    types = Vec<*Type>()
 
     for i in range(e.types.size()):
         types.pushBack(p.typeOf(&e.types[i], k.letters))
 
-    args: Vec<*mut Value>
+    args = Vec<*mut Value>()
 
     for i in range(e.args.of.size()):
         args.pushBack(k.value(&e.args.of[i]).some())
@@ -466,7 +460,7 @@ fn atNamed(at: *Token, name: Str) -> *Token:
 
 // The type a call is of by its name.
 fn saidIn(k: *mut Checker, e: *Call, at: *Token) throws -> *Type:
-    args: Vec<Shape>
+    args = Vec<Shape>()
 
     args.append(e.types.all())
 
@@ -488,7 +482,7 @@ fn callIn(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         if v.is.vOfC == null:
             return k.through(v, e, at)
 
-        args: Vec<*mut Value>
+        args = Vec<*mut Value>()
 
         for i in range(e.args.of.size()):
             args.pushBack(k.value(&e.args.of[i]).some())
@@ -683,8 +677,7 @@ fn isNamedSo(
         if t.kind != IS_NUMBER:
             known_[letters.names[i]] = t
 
-    fits_: ?*Letters
-
+    fits_ = ?*Letters()
     count = 0
     fns   = k.p.functions[name].orElse(&Fns())
 
@@ -800,7 +793,7 @@ fn materialized(k: *mut Checker, on: *mut Value, kind_: u32) -> *mut Value:
 
     label.gives.pushBack(brk)
 
-    body: Vec<Act>
+    body = Vec<Act>()
 
     body.pushBack(asAct(DoLocal(tmp, on), on.at))
     body.pushBack(asAct(brk, on.at))
@@ -877,6 +870,29 @@ fn chosen(
     on: ?*mut Value,
     types: []*Type
 ) throws -> *mut Value:
+    if name.is("construct"):
+        recName = ?Str()
+
+        first = block if v = on:
+            break v
+        else if args.size():
+            break args[0]
+        else:
+            break ?*mut Value()
+
+        if v = first:
+            target = block if v.t.kind == IS_POINTER:
+                break v.t.to()
+            else:
+                break v.t
+
+            if target.isRecord():
+                recName = target.name
+
+        fns = k.p.constructOverloads(recName, at)
+
+        return k.chosenFrom(name, at, fns, args, on, types)
+
     fns = k.p.functions[name].orElse(&Fns())
 
     return k.chosenFrom(name, at, fns, args, on, types)
@@ -895,6 +911,12 @@ fn chosenFrom(
     f    = one_.f
 
     k.sure(f, one_.letters, at)
+
+    if f.maker == MAKER_ZERO:
+        selfT = one_.values[0].t.to()
+
+        k.p.sound(selfT, at)
+        k.p.zeroed(selfT, at, name)
 
     instance = k.p.instance(f, one_.letters, at)
     result   = instance.result
@@ -974,14 +996,14 @@ fn choice(
     on: ?*mut Value,
     types: []*Type
 ) throws -> *mut Choice:
-    all: Vec<*mut Value>
+    all = Vec<*mut Value>()
 
     if first = on:
         all.pushBack(first)
 
     all.append(args)
 
-    fit: Vec<*mut Choice>
+    fit = Vec<*mut Choice>()
 
     k.fitting(fns, all.all(), types, on != null, &fit)
 
@@ -991,15 +1013,14 @@ fn choice(
         for one_ in fit:
             bestRank = min(bestRank, choiceRank(one_))
 
-        kept: Vec<*mut Choice>
+        kept = Vec<*mut Choice>()
 
         for one_ in fit if choiceRank(one_) == bestRank:
             kept.pushBack(one_)
 
         swap(&fit, &kept)
 
-    best: ?*mut Choice
-
+    best  = ?*mut Choice()
     count = 0
 
     for one_ in fit:
@@ -1035,7 +1056,7 @@ fn choice(
     if got.materialize != MAT_NONE:
         got.values[0] = k.materialized(got.values[0].of[0], got.materialize)
 
-    given_: Vec<*mut Value>
+    given_ = Vec<*mut Value>()
 
     for i in range(got.values.size()):
         v = got.values[i]
@@ -1071,7 +1092,7 @@ fn fits(
     types: []*Type,
     on: bool
 ) throws -> ?*mut Choice:
-    values: Vec<*mut Value>
+    values = Vec<*mut Value>()
 
     values.append(args)
 
@@ -1092,8 +1113,7 @@ fn fits(
             break u32(0)
 
     letters = &Letters()
-
-    names: Vec<Str>
+    names   = Vec<Str>()
 
     for i in range(types.size()):
         letters[f.letters[i]] = types[i]
@@ -1156,7 +1176,8 @@ fn sure(k: *mut Checker, f: *Fn, letters: *Letters, at: *Token) throws:
         return
 
     for i in range(letters.names.size()) if t = letters.types[i]:
-        k.p.zeroed(t, at, filled("% makes zeros", f.name.all()))
+        if k.p.lacks(t) != null if k.p.defaultCtor(t, at) == null:
+            k.p.zeroed(t, at, filled("% makes zeros", f.name.all()))
 
 
 fn unchosen(
@@ -1169,7 +1190,7 @@ fn unchosen(
     fit: *Vec<*mut Choice>,
     all: *Fns
 ) throws:
-    fns: Vec<*mut Fn>
+    fns = Vec<*mut Fn>()
 
     for one_ in *fit:
         fns.pushBack(one_.f)
@@ -1339,7 +1360,7 @@ fn compilesOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
         return GO
 
-    snaps: Vec<VarSnap>
+    snaps = Vec<VarSnap>()
 
     for sc in k.scopes for v in sc.of:
         snaps.pushBack(VarSnap(v, v.changed, v.shared))

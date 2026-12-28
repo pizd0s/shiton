@@ -6,8 +6,8 @@
 
 var WASI_CWD_FD  = i32(-1)
 var WASI_ROOT_FD = i32(-1)
-var WASI_CWD: Str
-var WASI_INIT: bool
+var WASI_CWD     = Str()
+var WASI_INIT    = bool()
 
 // Baseline WASI file rights (read, seek, tell, write, filestat, sync, etc.).
 const WASI_RIGHTS_READ  = u64(0x26_0026)
@@ -24,15 +24,14 @@ fn wasiInitPaths():
     fd = i32(3)
 
     block done loop:
-        ps: c.wasi_prestat
-
+        ps  = c.wasi_prestat()
         err = block unsafe break c.fd_prestat_get(fd, &ps)
 
         if err != 0:
             break done
 
         if ps.tag == 0:
-            name: Buffer
+            name = Buffer()
 
             name.resize(ps.name_len)
 
@@ -62,16 +61,15 @@ fn wasiInitPaths():
         return
 
     when sk.wasm:
-        count: u32
-        bufSize: u32
-
-        err = block unsafe break c.environ_sizes_get(&count, &bufSize)
+        count   = u32()
+        bufSize = u32()
+        err     = block unsafe break c.environ_sizes_get(&count, &bufSize)
 
         if err != 0 or not count or not bufSize:
             return
 
-        ptrs: Vec<u32>
-        buf: Buffer
+        ptrs = Vec<u32>()
+        buf  = Buffer()
 
         ptrs.resize(count)
         buf.resize(bufSize)
@@ -110,7 +108,7 @@ fn wasiStderr(bytes: []u8):
         buf     = bytes.items()
         buf_len = bytes.size()
 
-    written: u32
+    written = u32()
 
     unsafe _ = c.fd_write(c.STDERR_FILENO, &iov, 1, &written)
 
@@ -122,7 +120,7 @@ fn said(what: Str, text: Str):
 
 
 fn saidOf(n: u32):
-    room: [10]u8
+    room = [10]u8()
 
     wasiStderr(n.digitsIn(room.all()))
 
@@ -220,10 +218,9 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
 
     wasiInitPaths()
 
-    dirfd = i32(3)
-    rel   = s
-
-    joined: Buffer
+    dirfd  = i32(3)
+    rel    = s
+    joined = Buffer()
 
     if s[0] == '/':
         dirfd = block if WASI_ROOT_FD >= 0 break WASI_ROOT_FD else break i32(3)
@@ -273,7 +270,7 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
     else:
         break WASI_RIGHTS_READ
 
-    fd: i32
+    fd = i32()
 
     err = block unsafe:
         break c.path_open(
@@ -299,16 +296,15 @@ fn started() -> []Str:
     when sk.wasm:
         unsafe moreRoom(0)
 
-        argc: u32
-        bufSize: u32
-
-        err = block unsafe break c.args_sizes_get(&argc, &bufSize)
+        argc    = u32()
+        bufSize = u32()
+        err     = block unsafe break c.args_sizes_get(&argc, &bufSize)
 
         if err != 0 or not argc:
             return []
 
-        ptrs: Vec<u32>
-        buf: Buffer
+        ptrs = Vec<u32>()
+        buf  = Buffer()
 
         ptrs.resize(argc)
         buf.resize(bufSize)
@@ -324,7 +320,7 @@ fn started() -> []Str:
             for i in range(argc):
                 ptrs[i] -= u32(base)
 
-        out: Vec<Str>
+        out = Vec<Str>()
 
         for i in range(argc):
             off = usize(ptrs[i])

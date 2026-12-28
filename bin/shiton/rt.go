@@ -300,6 +300,23 @@ func added__[T any](v *[]T) *T {
 	return &(*v)[len(*v)-1]
 }
 
+func addedInit__[T any](v *[]T, init func(*T) struct{}) *T {
+	var zero T
+	*v = append(*v, zero)
+	p := &(*v)[len(*v)-1]
+	init(p)
+	return p
+}
+
+func resizeVecInit__[T any](v *[]T, count uint32, init func(*T) struct{}) struct{} {
+	old := len(*v)
+	resizeVec__(v, count)
+	for i := old; i < len(*v); i++ {
+		init(&(*v)[i])
+	}
+	return struct{}{}
+}
+
 func copy__[T any](to, of []T) struct{} {
 	if len(of) > len(to) {
 		outside__(len(of), len(to))

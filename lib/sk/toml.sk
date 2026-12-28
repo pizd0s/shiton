@@ -601,7 +601,7 @@ fn parseToml(text: []u8, sink: TomlSink) throws:
         s = s.rest(3)
 
     // Append synthetic trailing newline unless input already ends in LF or CR.
-    input: Buffer
+    input = Buffer()
 
     input.append(s)
 

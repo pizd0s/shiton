@@ -66,7 +66,7 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
         of      = x
         letters = x.letters
 
-    want: ?*Type
+    want = ?*Type()
 
     if not f.inferred:
         want = x.result
@@ -168,8 +168,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 
     name   = first.text
     fields = k.p.fieldsOf(t)
-
-    left: Vec<Str>
+    left   = Vec<Str>()
 
     if t.kind == IS_UNION:
         if fields.names.size():
@@ -197,6 +196,46 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
                             left.clear()
 
                             break next
+
+            if say = s.is.say_ if call = say.value.is.call:
+                if call.name.is("construct"):
+                    target = ?Expr()
+                    start  = usize(0)
+
+                    if onExpr = call.on:
+                        target = onExpr
+                    else if call.args.of.size():
+                        firstArg = &call.args.of[0]
+
+                        if u = firstArg.is.unary:
+                            if u.op.is("&"):
+                                target = u.of
+                            else:
+                                target = *firstArg
+                        else:
+                            target = *firstArg
+
+                        start = 1
+
+                    if tgt = target:
+                        clean = true
+
+                        for j in range(start, call.args.of.size()):
+                            if call.args.of[j].mentions(name):
+                                clean = false
+
+                        if clean:
+                            if field = tgt.is.field:
+                                if to_ = field.of.is.name:
+                                    if to_.name.same(name):
+                                        left.only fn(y):
+                                            return not same(*y, field.name)
+
+                                        break next
+                            else if to_ = tgt.is.name if to_.name.same(name):
+                                left.clear()
+
+                                break next
 
             if s.mentions(name) or s.mentions(null):
                 throw s.first.error(
@@ -232,7 +271,7 @@ fn find(k: *Checker, name: Str) -> ?*mut Var:
 fn frame(k: *Checker) -> *mut Frame return k.frames[k.frames.size() - 1]
 fn depth(k: *Checker) -> u32 return k.scopes.size()
 
-var NEXT_VAR_ID: u32
+var NEXT_VAR_ID = u32()
 
 
 fn variable(name: Str, t: *Type, at: *Token, depth_: u32) -> *mut Var:
@@ -745,8 +784,7 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
 
 // A function of no name as it says itself.
 fn saidOf(k: *mut Checker, of: *Lambda) throws -> Str:
-    b: Buffer
-
+    b = Buffer()
     f = Fmt(&b)
     _ = f.out("fn(")
 
@@ -831,8 +869,8 @@ fn ways(v: *Value) -> *mut Value:
 
 // The least of those that are none of a type; the least of all when all are.
 fn leastOut(all: *Vec_, t: *Type) -> Num:
-    found: ?Num
-    any_: ?Num
+    found = ?Num()
+    any_  = ?Num()
 
     for n in all.of:
         any_ = lesser(any_, n)
@@ -1159,7 +1197,7 @@ fn callOfC(
             ]
         )
 
-    given_: Vec<*mut Value>
+    given_ = Vec<*mut Value>()
 
     for i in range(args.size()):
         v = args[i]
@@ -1226,8 +1264,8 @@ fn valued(
     at: *Token,
     want: ?*Type
 ) throws -> *mut Value:
-    types: Vec<*Type>
-    items: Vec<*mut Value>
+    types = Vec<*Type>()
+    items = Vec<*mut Value>()
 
     of = block if t = want:
         u = t.there()
@@ -1282,7 +1320,7 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     if not v.of.size():
         throw v.at.error("an empty list has no type here")
 
-    types: Vec<*Type>
+    types = Vec<*Type>()
 
     for item in v.of:
         there_ = false
@@ -1301,7 +1339,7 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
         return k.given(v, array(first.t, v.of.size()), v.at)
 
-    ways_: Vec<*Type>
+    ways_ = Vec<*Type>()
 
     for t in types:
         if (
@@ -1346,7 +1384,7 @@ fn valued(
     at: *Token,
     want: ?*Type
 ) throws -> *mut Value:
-    item: ?*Type
+    item = ?*Type()
 
     if t = want if t.kind == IS_ARRAY:
         item = t.to()
@@ -1374,9 +1412,8 @@ fn valued(
 
     k.frames.pushBack(frame)
 
-    steps: Vec<Act>
-
-    body = &Body()
+    steps = Vec<Act>()
+    body  = &Body()
 
     body.steps.pushBack(e.heads[0])
     k.block_(body, &steps)
@@ -1406,9 +1443,8 @@ fn valued(
 // The types one says of itself: its result, which is none when it says none,
 // and those of what it is given.
 fn saysOf(k: *mut Checker, e: *Lambda) throws -> *mut Letters:
-    all = &Letters()
-
-    result: ?*Type
+    all    = &Letters()
+    result = ?*Type()
 
     if shape = e.head.result:
         result = k.p.typeOf(&shape, k.letters)
@@ -1416,7 +1452,7 @@ fn saysOf(k: *mut Checker, e: *Lambda) throws -> *mut Letters:
     all.types.pushBack(result)
 
     for param in e.head.params:
-        t: ?*Type
+        t = ?*Type()
 
         if shape = param.of:
             t = k.p.typeOf(&shape, k.letters)
@@ -1428,9 +1464,8 @@ fn saysOf(k: *mut Checker, e: *Lambda) throws -> *mut Letters:
 
 // One whose place says nothing of its type.
 fn unplaced(k: *mut Checker, v: *mut Value, e: *Lambda) throws -> *mut Value:
-    says_ = k.saysOf(e)
-
-    params: Vec<*Type>
+    says_  = k.saysOf(e)
+    params = Vec<*Type>()
 
     for i in range(e.head.params.size()) if name = e.head.params[i].name:
         t = says_.types[i + 1] else:
@@ -1461,7 +1496,7 @@ fn lambda(
 
     k.frames.pushBack(frame)
 
-    labels: Vec<Labelled>
+    labels = Vec<Labelled>()
 
     swap(&labels, &k.labels)
     k.enter()
@@ -1551,7 +1586,7 @@ fn takes(
         if t = letters[of.name] if t.kind != IS_NUMBER:
             return k.takes(v, e, t, letters)
 
-        all: Vec<*Type>
+        all = Vec<*Type>()
 
         for x in says_.types if t = x:
             all.pushBack(t)
@@ -1590,7 +1625,7 @@ fn inferred(
         of = f.params[i].there()
 
         if of.kind == IS_FUNCTION:
-            params: Vec<*Type>
+            params = Vec<*Type>()
 
             for t in of.takes():
                 params.pushBack(t.replaced(letters))
@@ -1889,7 +1924,7 @@ fn valued(
             return k.newCall(cal, at)
 
         if of.is.listed != null or of.is.several != null:
-            inner: ?*Type
+            inner = ?*Type()
 
             if w = want:
                 base = w.there()

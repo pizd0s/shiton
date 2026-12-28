@@ -45,11 +45,10 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     if s.word.is("when"):
         return k.choice(s, at)
 
-    named_: ?*mut Var
-    then: Vec<Act>
-    other: Vec<Act>
-
-    test = k.value(&s.test)
+    named_ = ?*mut Var()
+    then   = Vec<Act>()
+    other  = Vec<Act>()
+    test   = k.value(&s.test)
 
     leaves = block if name = s.name:
         v = test.some()
@@ -104,8 +103,7 @@ fn isWhenOpen(s: *Step) -> bool:
 
 // Of the ways of a when one is in the program.
 fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
-    body: Vec<Act>
-
+    body  = Vec<Act>()
     right = k.knows(&s.test)
 
     leaves = block if right:
@@ -136,7 +134,7 @@ fn pass(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws:
 
 
 fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
-    unread: Vec<*mut Var>
+    unread = Vec<*mut Var>()
 
     walk(step_) fn(s, e):
         if of = e if name = of.is.name if x = k.find(name.name):
@@ -214,8 +212,7 @@ fn typeSaid(k: *mut Checker, e: *Expr, who: Str) throws -> *Type:
     of = e.is.name else:
         throw e.at.error("% asks of a type that has a name", who)
 
-    none: Vec<Shape>
-
+    none   = Vec<Shape>()
     named_ = asShape(&Named(of.name, none), e.at)
 
     return k.p.typeOf(&named_, k.letters)
@@ -229,7 +226,7 @@ fn asserted(k: *mut Checker, e: *Call, at: *Token) throws:
             "assert takes a condition, and an optional message string"
         )
 
-    msg: ?Str
+    msg = ?Str()
 
     if args.size() == 2:
         if not args[1].isString():
@@ -254,8 +251,8 @@ fn step_(k: *mut Checker, s: *For, at: *Token) throws -> Done:
 // A block, and what is done once its end is come to: what leaves it does none
 // of that.
 fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
-    body: Vec<Act>
-    steps: Vec<Act>
+    body  = Vec<Act>()
+    steps = Vec<Act>()
 
     if k.block_(s.body, &body):
         throw at.error(
@@ -277,7 +274,7 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
 
         steps.pushBack(done.act)
 
-    changed: Vec<StepTarget>
+    changed = Vec<StepTarget>()
 
     collectStepMut(steps.all(), &changed)
 
@@ -469,9 +466,8 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     if of.throws_ or of.t.iterated() != null and of.t.throws_:
         k.passes(of)
 
-    item = of.t.iterated().orElse(of.t)
-
-    types: Vec<*Type>
+    item  = of.t.iterated().orElse(of.t)
+    types = Vec<*Type>()
 
     if s.names.size() == 1:
         types.pushBack(item)
@@ -553,20 +549,19 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
 
 fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
-    test: ?*mut Value
+    test = ?*mut Value()
 
     if e = s.test:
         test = k.value(&e).truth()
 
-    body: Vec<Act>
-
-    _ = k.block_(s.body, &body)
+    body = Vec<Act>()
+    _    = k.block_(s.body, &body)
 
     return Done(asAct(&DoLoop(test, body), at), test == null)
 
 
 fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
-    body: Vec<Act>
+    body = Vec<Act>()
 
     // One of no name is left by nothing: it is what says where it begins.
     if s.name.is("_") or not s.name.all().size():
@@ -592,17 +587,15 @@ fn step_(k: *mut Checker, s: *Deferred, at: *Token) throws -> Done:
     frame       = k.frame()
     wasDeferred = frame.deferred
     wasThrows   = frame.throws_
-
-    labels: Vec<Labelled>
+    labels      = Vec<Labelled>()
 
     swap(&labels, &k.labels)
 
     frame.deferred = true
     frame.throws_  = false
 
-    body: Vec<Act>
-
-    _ = k.block_(s.body, &body)
+    body = Vec<Act>()
+    _    = k.block_(s.body, &body)
 
     frame.deferred = wasDeferred
     frame.throws_  = wasThrows
@@ -618,8 +611,7 @@ fn step_(k: *mut Checker, s: *Unsafe, at: *Token) throws -> Done:
 
     frame.inUnsafe = true
 
-    body: Vec<Act>
-
+    body   = Vec<Act>()
     leaves = k.block_(s.body, &body)
 
     frame.inUnsafe = wasUnsafe
@@ -680,10 +672,8 @@ fn valued(
 
         want_ = t_
 
-    label = newLabel(false, want_)
-
-    body: Vec<Act>
-
+    label  = newLabel(false, want_)
+    body   = Vec<Act>()
     leaves = k.labelled(e.name, e.body, at, label, &body)
 
     if not label.gives.size():
@@ -749,7 +739,7 @@ fn agreedValues(
     mixHint: Str,
     deferNull: bool
 ) throws -> *Type:
-    types: Vec<*Type>
+    types = Vec<*Type>()
 
     for v in values:
         there_ = false
@@ -763,7 +753,7 @@ fn agreedValues(
     if types.size() == 1 and types[0].kind == IS_NUMBER:
         return types[0]
 
-    ways_: Vec<*Type>
+    ways_ = Vec<*Type>()
 
     for t in types if t.kind != IS_NUMBER and t.kind != IS_NULL:
         ways_.pushBack(t)
@@ -788,7 +778,7 @@ fn agreedValues(
 
         throw at.error(nullHint)
 
-    b: Buffer
+    b = Buffer()
 
     for i in range(types.size()):
         if i:
@@ -814,7 +804,7 @@ fn agreedReady(at: *Token, values: []*mut Value) throws -> *Type:
 
 
 fn agreed(at: *Token, label: *Label) throws -> *Type:
-    values: Vec<*mut Value>
+    values = Vec<*mut Value>()
 
     for x in label.gives if v = x.value:
         values.pushBack(v)
@@ -843,7 +833,7 @@ fn finishFrame(
                 [frame.name, frame.name]
             )
 
-        values: Vec<*mut Value>
+        values = Vec<*mut Value>()
 
         for y in frame.yields:
             values.pushBack(y.value)
@@ -879,7 +869,7 @@ fn finishFrame(
 
         return nothing()
 
-    values: Vec<*mut Value>
+    values = Vec<*mut Value>()
 
     for r in frame.returns if v = r.value:
         values.pushBack(v)
@@ -1026,7 +1016,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
             if not frame.bare:
                 frame.bare = at
 
-            steps: Vec<Act>
+            steps = Vec<Act>()
 
             steps.pushBack(asAct(DoSay(v), at))
             steps.pushBack(asAct(&DoReturn(null), at))
@@ -1108,7 +1098,7 @@ fn toThrown(
         return got
 
     if want.isRecord():
-        makers = k.p.makersOf(want.name)
+        makers = k.p.constructOverloads(want.name, at)
         fns    = &Fns()
 
         for f in makers.of if f.maker == MAKER_NONE and not f.throws_:
@@ -1206,7 +1196,7 @@ fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:
 
     k.scopes[k.scopes.size() - 1].of.pushBack(made)
 
-    body: Vec<Act>
+    body = Vec<Act>()
 
     return Done(asAct(&DoBlock("_", null, body), at), false)
 
@@ -1327,7 +1317,7 @@ fn assign(
         t    = v.t
 
         if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
-            atFit: Vec<*mut Choice>
+            atFit = Vec<*mut Choice>()
 
             if ats = k.p.functions["indexAt"]:
                 k.fitting(ats, [v, i], [], true, &atFit)
@@ -1354,13 +1344,13 @@ fn assign(
                 else:
                     fatal("shiton: an assign of nothing")
 
-                putFit: Vec<*mut Choice>
+                putFit = Vec<*mut Choice>()
 
                 if puts = k.p.functions["indexPut"]:
                     k.fitting(puts, [v, i, val], [], true, &putFit)
 
                 if putFit.size():
-                    both: Vec<*mut Choice>
+                    both = Vec<*mut Choice>()
 
                     both.append(atFit.all())
                     both.append(putFit.all())
@@ -1389,7 +1379,7 @@ fn assign(
             else:
                 fatal("shiton: an assign of nothing")
 
-            putFit: Vec<*mut Choice>
+            putFit = Vec<*mut Choice>()
 
             if puts = k.p.functions["indexPut"]:
                 k.fitting(puts, [v, i, val], [], true, &putFit)
@@ -1421,7 +1411,7 @@ fn assign(
             if not all.of.size():
                 throw to_.at.error("a % has no index", said(t))
 
-            none: Vec<*mut Choice>
+            none = Vec<*mut Choice>()
 
             k.unchosen("index", at, [v, i, val], true, false, &none, all)
 
@@ -1524,22 +1514,21 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
         t    = v.t
 
         if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
-            atFit: Vec<*mut Choice>
+            atFit = Vec<*mut Choice>()
 
             if ats = k.p.functions["indexAt"]:
                 k.fitting(ats, [v, i], [], true, &atFit)
 
-            getFit: Vec<*mut Choice>
+            getFit = Vec<*mut Choice>()
 
             if not atFit.size() if gets = k.p.functions["indexGet"]:
                 k.fitting(gets, [v, i], [], true, &getFit)
 
             if not atFit.size() and getFit.size():
-                ahead: Vec<Act>
-
-                base = k.aside(v, &ahead)
-                key  = k.hoistVal(i, &ahead)
-                got  = k.chosen("indexGet", s.to.at, [key], base, [])
+                ahead = Vec<Act>()
+                base  = k.aside(v, &ahead)
+                key   = k.hoistVal(i, &ahead)
+                got   = k.chosen("indexGet", s.to.at, [key], base, [])
 
                 k.resolved(got)
 
@@ -1565,8 +1554,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
                 op     = Str(s.op.all().part(0, s.op.all().size() - 1))
                 shifts = op.is("<<") or op.is(">>")
-
-                want: ?*Type
+                want   = ?*Type()
 
                 if not shifts:
                     want = got.t
@@ -1629,7 +1617,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
             s.to.at
         )
 
-        want: ?*Type
+        want = ?*Type()
 
         if not s.op.is("<<=") and not s.op.is(">>="):
             want = place.t
@@ -1638,8 +1626,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
     place = k.target(&s.to)
     t     = place.t
-
-    want: ?*Type
+    want  = ?*Type()
 
     if not s.op.is("<<=") and not s.op.is(">>="):
         want = t
@@ -1727,7 +1714,7 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
     if call = e.is.call if call.name.is("assert"):
         k.asserted(call, e.at)
 
-        empty: Vec<Act>
+        empty = Vec<Act>()
 
         return done(asAct(&DoBlock("_", null, empty), at))
 
@@ -1757,12 +1744,10 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
     v       = k.value(&e, null, TAKEN)
     throws_ = v.throws_
     may     = not throws_ and v.t.kind == IS_MAYBE
-
-    ahead: Vec<Act>
-
-    asked = block if may break v.some() else break k.aside(v, &ahead)
-    test  = block if may break asked else break k.valueOf(asked, e.at)
-    t     = block if throws_ break v.t else break test.t.there()
+    ahead   = Vec<Act>()
+    asked   = block if may break v.some() else break k.aside(v, &ahead)
+    test    = block if may break asked else break k.valueOf(asked, e.at)
+    t       = block if throws_ break v.t else break test.t.there()
 
     made = &DoOtherwise:
         value = test

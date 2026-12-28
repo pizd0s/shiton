@@ -210,7 +210,7 @@ fn onObjectEnd(s: *mut JsonDomSink) -> bool:
 
 
 fn parseJson(text: []u8) throws -> JsonValue:
-    dom: JsonDomSink
+    dom = JsonDomSink()
 
     parseJson(text, JsonSink(&dom))
 

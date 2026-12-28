@@ -69,11 +69,10 @@ fn commonDir(paths: []Str) -> usize:
 // Computes deterministic archive member names from input file paths. Unique
 // basenames are stored flat so archives never leak build-directory prefixes.
 fn archiveNames(rawPaths: []Str) -> Vec<Str>:
-    norms: Vec<Str>
-    baseCounts: HashMap<Str, u32>
-    seenNorm: HashSet<Str>
-
-    allAbs = rawPaths.size() > 0
+    norms      = Vec<Str>()
+    baseCounts = HashMap<Str, u32>()
+    seenNorm   = HashSet<Str>()
+    allAbs     = rawPaths.size() > 0
 
     for p in rawPaths:
         n = pathClean(p)
@@ -90,8 +89,7 @@ fn archiveNames(rawPaths: []Str) -> Vec<Str>:
 
             baseCounts[base] = baseCounts[base].orElse(0) + 1
 
-    out: Vec<Str>
-
+    out  = Vec<Str>()
     drop = block if allAbs break commonDir(norms.all()) else break usize(0)
 
     for n in norms:
@@ -132,7 +130,7 @@ fn packArchive(entries: []ArEntry) -> Buffer:
     for e in entries:
         indexSize += 16 + u32(e.name.size())
 
-    b: Buffer
+    b = Buffer()
 
     b.append(AR_MAGIC)
     b.pushU32Le(AR_VERSION)
@@ -167,10 +165,9 @@ fn readArchive(path: Str, raw: []u8) throws -> Vec<ArEntry>:
     if ver != AR_VERSION:
         throw badArchive(path, "unsupported shiton archive version")
 
-    count = usize(getU32Le(raw, 8))
-    pos   = usize(12)
-
-    entries: Vec<ArEntry>
+    count   = usize(getU32Le(raw, 8))
+    pos     = usize(12)
+    entries = Vec<ArEntry>()
 
     for _ in range(count):
         if pos > raw.size() or raw.size() - pos < 16:
@@ -222,12 +219,11 @@ fn listArchive(path: Str) throws:
 
 
 fn buildArchive(args: []Str) throws:
-    outPath: ?Str
-    listPath: ?Str
-    rawPaths: Vec<Str>
-    kinds: Vec<u32>
-
-    i = usize(0)
+    outPath  = ?Str()
+    listPath = ?Str()
+    rawPaths = Vec<Str>()
+    kinds    = Vec<u32>()
+    i        = usize(0)
 
     while i < args.size():
         arg = args[i].all()
@@ -275,9 +271,8 @@ fn buildArchive(args: []Str) throws:
 
         throw e
 
-    names = archiveNames(rawPaths.all())
-
-    entries: Vec<ArEntry>
+    names   = archiveNames(rawPaths.all())
+    entries = Vec<ArEntry>()
 
     for j in range(rawPaths.size()):
         rawPath = rawPaths[j]

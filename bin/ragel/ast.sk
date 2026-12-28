@@ -7,7 +7,7 @@ struct ByteSet:
 
 
 fn byteSetEmpty() -> ByteSet:
-    s: ByteSet
+    s = ByteSet()
 
     return s
 
@@ -24,7 +24,7 @@ fn byteSetAll() -> ByteSet:
 
 
 fn byteSetSingle(b: u8) -> ByteSet:
-    s: ByteSet
+    s = ByteSet()
 
     s.add(b)
 
@@ -32,7 +32,7 @@ fn byteSetSingle(b: u8) -> ByteSet:
 
 
 fn byteSetRange(lo: u8, hi: u8) -> ByteSet:
-    s: ByteSet
+    s = ByteSet()
 
     if lo > hi:
         return s
@@ -305,7 +305,7 @@ fn newMachineSpec() -> *mut MachineSpec:
 
 
 fn upperSnake(s: Str) -> Str:
-    b: Buffer
+    b = Buffer()
 
     for ch in s.all():
         if ch >= 'a' and ch <= 'z':

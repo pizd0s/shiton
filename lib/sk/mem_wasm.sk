@@ -56,14 +56,22 @@ fn minRoom<T>() -> usize:
     return max(16 / size, 4)
 
 
+struct ZeroCheck<T>:
+    x: T
+
+
+@inline
+fn initFreshSlice(dst: []mut T):
+    when not compiles(ZeroCheck<T>()) for i in range(dst.size()):
+        dst[i] = T()
+
+
 @inline
 fn zeroSlice(dst: []mut T):
-    if false:
-        zero: T
-
-        _ = &zero
-
-    clearSlice(dst)
+    when compiles(ZeroCheck<T>()):
+        clearSlice(dst)
+    else for i in range(dst.size()):
+        dst[i] = T()
 
 
 @inline

@@ -26,7 +26,7 @@ fn any(s: []bool) -> bool:
 
 
 fn sum(items: Iter<T>) -> T:
-    total: T
+    total = T()
 
     for x in items:
         total += x
@@ -44,7 +44,7 @@ fn sum(items: Iter<T>, start: T) -> T:
 
 
 fn sum(s: []T) -> T:
-    total: T
+    total = T()
 
     for x in s:
         total += x
@@ -62,7 +62,7 @@ fn sum(s: []T, start: T) -> T:
 
 
 fn min(items: Iter<T>) -> ?T:
-    found: ?T
+    found = ?T()
 
     for x in items:
         found = block if y = found break min(y, x) else break x
@@ -83,7 +83,7 @@ fn min(s: []T) -> ?T:
 
 
 fn max(items: Iter<T>) -> ?T:
-    found: ?T
+    found = ?T()
 
     for x in items:
         found = block if y = found break max(y, x) else break x
@@ -136,7 +136,7 @@ fn first(s: []T) -> ?T:
 
 
 fn last(items: Iter<T>) -> ?T:
-    found: ?T
+    found = ?T()
 
     for x in items:
         found = x

@@ -22,20 +22,6 @@ struct HashMap<K, V>:
     data: ?*mut HashMapData<K, V>
 
 
-fn construct(m: *mut HashMap<K, V>) m.data = &HashMapData<K, V>()
-
-
-fn ensure(m: *mut HashMap<K, V>) -> *mut HashMapData<K, V>:
-    if d = m.data:
-        return d
-
-    d = &HashMapData<K, V>()
-
-    m.data = d
-
-    return d
-
-
 fn ctrlSlice(d: *HashMapData<K, V>) -> []u8:
     h = d.ctrl.head() else:
         return []
@@ -46,7 +32,7 @@ fn ctrlSlice(d: *HashMapData<K, V>) -> []u8:
 
 fn ctrlMut(d: *mut HashMapData<K, V>) -> []mut u8:
     h = d.ctrl.head() else:
-        empty: []mut u8
+        empty = []mut u8()
 
         return empty
 
@@ -64,7 +50,7 @@ fn slotsSlice(d: *HashMapData<K, V>) -> []HashSlot<K, V>:
 
 fn slotsMut(d: *mut HashMapData<K, V>) -> []mut HashSlot<K, V>:
     h = d.slots.head() else:
-        empty: []mut HashSlot<K, V>
+        empty = []mut HashSlot<K, V>()
 
         return empty
 
@@ -132,8 +118,8 @@ fn get(m: *HashMap<K, V>, key: Q) -> ?V return m.indexGet(key)
 
 
 fn rehash(d: *mut HashMapData<K, V>, cap: usize):
-    newCtrl: Fam<Unit, u8>
-    newSlots: Fam<Unit, HashSlot<K, V>>
+    newCtrl  = Fam<Unit, u8>()
+    newSlots = Fam<Unit, HashSlot<K, V>>()
 
     unsafe:
         newCtrl.resizeRaw(0, cap)
@@ -179,7 +165,14 @@ fn grow(d: *mut HashMapData<K, V>):
 
 
 fn indexPut(m: *mut HashMap<K, V>, key: K, value: V):
-    d = m.ensure()
+    d = block if existing = m.data:
+        break existing
+    else:
+        made = &HashMapData<K, V>()
+
+        m.data = made
+
+        break made
 
     if (d.used + 1) * 4 > d.cap * 3:
         d.grow()
@@ -190,8 +183,7 @@ fn indexPut(m: *mut HashMap<K, V>, key: K, value: V):
     slots = d.slotsMut()
     mask  = d.cap - 1
     at    = h & mask
-
-    tomb: ?usize
+    tomb  = ?usize()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
         if ctrl[at] == tag and same(slots[at].key, key):

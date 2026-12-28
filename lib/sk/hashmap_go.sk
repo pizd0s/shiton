@@ -6,10 +6,6 @@
 struct HashMap<K, V>
 
 
-@intrinsic("map.new")
-fn construct(m: *mut HashMap<K, V>)
-
-
 @intrinsic("map.size")
 fn size(m: *HashMap<K, V>) -> usize
 

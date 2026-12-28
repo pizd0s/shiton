@@ -13,9 +13,6 @@ struct Vec<T>:
     data: Fam<VecHead, T>
 
 
-fn construct(v: *mut Vec<T>) _ = v
-
-
 fn size(v: *Vec<T>) -> usize:
     if h = v.data.head():
         return h.count
@@ -27,7 +24,7 @@ fn all(v: *Vec<T>) -> []T:
     if h = v.data.head() unsafe:
         return v.data.items(h, h.count)
 
-    empty: []T
+    empty = []T()
 
     return empty
 
@@ -36,7 +33,7 @@ fn all(v: *mut Vec<T>) -> []mut T:
     if h = v.data.head() unsafe:
         return v.data.items(h, h.count)
 
-    empty: []mut T
+    empty = []mut T()
 
     return empty
 
@@ -90,12 +87,18 @@ fn resize(v: *mut Vec<T>, count: usize):
         if count:
             h = v.growTo(0, max(count, minRoom<T>()))
 
+            unsafe initFreshSlice(v.data.items(h, count))
+
             h.count = count
 
         return
 
     if count > h.cap:
+        old = h.count
+
         h = v.grow(count)
+
+        unsafe initFreshSlice(v.data.items(h, h.cap).part(old, count - old))
     else if count > h.count:
         unsafe zeroSlice(v.data.items(h, h.cap).part(h.count, count - h.count))
     else if count < h.count unsafe:
@@ -270,7 +273,7 @@ fn next(b: *mut Buffer, need: usize) -> []mut u8:
     b.reserve(want)
 
     h = b.data.head() else:
-        empty: []mut u8
+        empty = []mut u8()
 
         return empty
 

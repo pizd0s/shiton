@@ -6,10 +6,6 @@
 struct Map<K, V>
 
 
-@intrinsic("map.new")
-fn construct(m: *mut Map<K, V>)
-
-
 @intrinsic("map.size")
 fn size(m: *Map<K, V>) -> usize
 

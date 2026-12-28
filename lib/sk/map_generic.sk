@@ -20,20 +20,6 @@ struct Map<K, V>:
     data: ?*mut MapData<K, V>
 
 
-fn construct(m: *mut Map<K, V>) m.data = &MapData<K, V>()
-
-
-fn ensure(m: *mut Map<K, V>) -> *mut MapData<K, V>:
-    if d = m.data:
-        return d
-
-    d = &MapData<K, V>()
-
-    m.data = d
-
-    return d
-
-
 fn size(m: *Map<K, V>) -> usize:
     if d = m.data:
         return d.entries.size()
@@ -147,7 +133,14 @@ fn add(d: *mut MapData<K, V>, e: Keyed<K, V>):
 
 
 fn indexPut(m: *mut Map<K, V>, key: K, value: V):
-    d = m.ensure()
+    d = block if existing = m.data:
+        break existing
+    else:
+        made = &MapData<K, V>()
+
+        m.data = made
+
+        break made
 
     if i = d.which(key):
         d.entries[i].value = value

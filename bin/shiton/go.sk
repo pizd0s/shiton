@@ -173,8 +173,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
         return filled("[%]%", [said(num(t.count)), g.goType(t.to())])
 
     if kind == IS_TUPLE:
-        b: Buffer
-
+        b = Buffer()
         o = Fmt(&b)
         _ = o.out("struct{")
 
@@ -198,8 +197,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
 
             return filled("func(func(%) bool)", [g.goType(item)])
 
-        b: Buffer
-
+        b      = Buffer()
         o      = Fmt(&b)
         _      = o.out("func(")
         takes_ = t.takes()
@@ -449,7 +447,7 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
 
         return made
 
-    pieces: Vec<*mut GoPiece>
+    pieces = Vec<*mut GoPiece>()
 
     for v in values:
         pieces.pushBack(g.piece(v))
@@ -464,7 +462,7 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
         acts -= 1
 
     // One that is on a line before this one's has what was before it there too.
-    before: Vec<bool>
+    before = Vec<bool>()
 
     before.resize(values.size())
 
@@ -656,9 +654,7 @@ fn onGlobal(g: *mut Go, x: *mut Global_, _: *mut Value) throws -> Str:
     of.called = name
 
     t = g.p.knownGlobal(of)
-
-    b: Buffer
-
+    b = Buffer()
     o = Fmt(&b)
     _ = o.out("var ").out(name).outChar(' ').out(g.goType(t))
 
@@ -1004,8 +1000,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
         if ti == INT_T_STR:
             return "\"\""
 
-    b: Buffer
-
+    b = Buffer()
     o = Fmt(&b)
     _ = o.out(g.goType(t)).outChar('{')
 
@@ -1170,7 +1165,7 @@ fn constructed(
     args: []Str,
     form: Str
 ) throws -> Str:
-    all: Vec<Str>
+    all = Vec<Str>()
 
     all.pushBack("x__")
     all.append(args)
@@ -1296,7 +1291,23 @@ fn foreign(
         return filled("at__(*%, %)", [args[0], args[1]])
 
     if id == INT_VEC_RESIZE:
+        elem = of.params[0].behind().to()
+
+        if ctor = g.p.defaultCtor(elem, v.at):
+            return filled(
+                "resizeVecInit__(%, %, %)",
+                [args[0], args[1], g.function(ctor)]
+            )
+
         return filled("resizeVec__(%, %)", [args[0], args[1]])
+
+    if id == INT_VEC_ADDED:
+        elem = of.params[0].behind().to()
+
+        if ctor = g.p.defaultCtor(elem, v.at):
+            return filled("addedInit__(%, %)", [args[0], g.function(ctor)])
+
+        return filled("added__(%)", [args[0]])
 
     if id == INT_VEC_NEXT:
         return filled("bufNext__(%, %)", [args[0], args[1]])
@@ -1355,9 +1366,6 @@ fn foreign(
         if id == INT_VEC_CLEAR:
             break "clear"
 
-        if id == INT_VEC_ADDED:
-            break "added"
-
         if id == INT_PROC_RUN:
             break "procRun"
 
@@ -1395,8 +1403,8 @@ fn foreign(
 
 // A function made here: its lines are in the piece it is.
 fn made(g: *mut Go, head: Str, steps: []Act, t: *Type) throws -> Str:
-    was: Vec<Str>
-    defers: Vec<GoDefer>
+    was    = Vec<Str>()
+    defers = Vec<GoDefer>()
 
     swap(&was, &g.lines)
     swap(&defers, &g.defers)
@@ -1442,8 +1450,7 @@ fn lastly(g: *mut Go, t: *Type):
 
 // The names and types of what a function is given: _ is of what nobody reads.
 fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> Str:
-    b: Buffer
-
+    b = Buffer()
     o = Fmt(&b)
 
     for i in range(types.size()):
@@ -1499,8 +1506,7 @@ fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> Str:
 
     t      = v.t.there()
     result = x.result.orElse(nothing())
-
-    vars: Vec<?*mut Var>
+    vars   = Vec<?*mut Var>()
 
     for of in x.vars:
         vars.pushBack(of)
@@ -1551,8 +1557,8 @@ fn body(g: *mut Go, of: *mut Instance, name: Str) throws:
 
     g.at = f.at
 
-    vars: Vec<?*mut Var>
-    named_: Vec<*mut Var>
+    vars   = Vec<?*mut Var>()
+    named_ = Vec<*mut Var>()
 
     for i in range(of.params.size()):
         x = of.given(i)
@@ -1676,8 +1682,7 @@ fn inlineHasTail(e: ?*GoEach) -> bool:
 
 fn deferred(g: *mut Go, d: *DoDefer, rest: []Act) throws:
     needFlag = hasTail(rest) or inlineHasTail(g.inlineEach)
-
-    flag: ?Str
+    flag     = ?Str()
 
     if needFlag:
         name = g.named("done")
@@ -1688,7 +1693,7 @@ fn deferred(g: *mut Go, d: *DoDefer, rest: []Act) throws:
 
     g.say("for range ending__(func() {")
 
-    saved: Vec<GoDefer>
+    saved = Vec<GoDefer>()
 
     swap(&saved, &g.defers)
 
@@ -1941,19 +1946,19 @@ fn inlineFor(
     hasRet: bool,
     locals: []*mut Var
 ) throws:
-    args: Vec<Str>
+    args = Vec<Str>()
 
     if s.of.of.size():
         got = g.several(s.of.of.all())
 
         args.append(got.of.all())
 
-    allVars: Vec<*mut Var>
+    allVars = Vec<*mut Var>()
 
     allVars.append(x.vars.all())
     allVars.append(locals)
 
-    saved: Vec<?Str>
+    saved = Vec<?Str>()
 
     for v in allVars:
         saved.pushBack(v.called)
@@ -1961,7 +1966,7 @@ fn inlineFor(
         if not v.name.is("_"):
             v.called = g.namedText(v.name)
 
-    outLabel: ?Str
+    outLabel = ?Str()
 
     if hasRet:
         lbl = g.named("out")
@@ -2221,14 +2226,13 @@ fn does(g: *mut Go, s: *DoReturn) throws:
 
 fn does(g: *mut Go, s: *DoTail) throws:
     expr = block if g.defers.size():
-        all = g.several(s.value.of.all())
-
-        args: Vec<Str>
+        all  = g.several(s.value.of.all())
+        args = Vec<Str>()
 
         for a in all.of:
             args.pushBack(g.kept(a))
 
-        saved: Vec<GoDefer>
+        saved = Vec<GoDefer>()
 
         swap(&saved, &g.defers)
 
@@ -2293,6 +2297,11 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
         else if of = line.after("type c__"):
             g.cStructs[Str(of.upTo(' '))] = true
 
+    initName: ?Str
+
+    if init = p.initFn:
+        initName = g.function(init)
+
     g.say("// ---- % ----", name)
     g.say("")
     g.say("func main() { run__(%) }", g.function(p.wayIn(name)))
@@ -2308,6 +2317,9 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
             g.body(x, of.name)
         else if t = of.struct_:
             g.structOf(t, of.name)
+
+    if name_ = initName:
+        g.inits.pushBack(filled("\t%()", [name_]))
 
     return fmtStr fn(o):
         _ = o.out(GO_RUNTIME).nl()

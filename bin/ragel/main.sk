@@ -59,13 +59,12 @@ fn printStats(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables) throws:
 
 
 fn runRagel(args: []Str) throws:
-    outPath: ?Str
-    inPath: ?Str
-    incDirs: Vec<Str>
-
-    mode  = u32(0) // 0 = auto, 1 = flat, 2 = comb
-    stats = false
-    i     = usize(1)
+    outPath = ?Str()
+    inPath  = ?Str()
+    incDirs = Vec<Str>()
+    mode    = u32(0) // 0 = auto, 1 = flat, 2 = comb
+    stats   = false
+    i       = usize(1)
 
     while i < args.size():
         arg = args[i]

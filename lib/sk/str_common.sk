@@ -9,7 +9,7 @@ fn at(s: Str, i: usize) -> *u8 return s.indexAt(i)
 
 // A null-terminated copy for C calls that expect const char*.
 fn cBytes(s: []u8) -> Buffer:
-    b: Buffer
+    b = Buffer()
 
     b.reserve(s.size() + 1)
     b.append(s)

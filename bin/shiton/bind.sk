@@ -266,7 +266,7 @@ fn bindCleanTarPath(raw: Str) throws -> Str:
     while s.size() and s[0] == '/':
         s = s.rest(1)
 
-    out: Buffer
+    out = Buffer()
 
     for seg in s.split('/') if seg.size() and not seg.is("."):
         if seg.is(".."):
@@ -281,13 +281,12 @@ fn bindCleanTarPath(raw: Str) throws -> Str:
 
 
 fn bindExtractTar(tarPath: Str, dest: Str) throws:
-    raw  = readFile(tarPath)
-    data = raw.all()
-    off  = usize(0)
-
-    paxPath: ?Str
-    paxSize: ?u64
-    gnuName: ?Str
+    raw     = readFile(tarPath)
+    data    = raw.all()
+    off     = usize(0)
+    paxPath = ?Str()
+    paxSize = ?u64()
+    gnuName = ?Str()
 
     while off + 512 <= data.size():
         hdr = data.part(off, 512)
@@ -630,10 +629,8 @@ fn bindMakeSpelled(
 
     // Replace NAMELESS matches with "<tag> nameless<k>".
     raw = text.all()
-
-    sub: Buffer
-
-    i = usize(0)
+    sub = Buffer()
+    i   = usize(0)
 
     block subLoop loop:
         if hit = bindFindNameless(raw, i):
@@ -654,10 +651,8 @@ fn bindMakeSpelled(
             break subLoop
 
     // Strip BIND_NEVER_ATTR.
-    mid = sub.all()
-
-    clean: Buffer
-
+    mid   = sub.all()
+    clean = Buffer()
     never = BIND_NEVER_ATTR.all()
     j     = usize(0)
 
@@ -725,7 +720,7 @@ fn qualifiers(s: *mut BindSpelled) -> bool:
 
 
 fn joinWords(words: []Str) -> Str:
-    b: Buffer
+    b = Buffer()
 
     for i in range(words.size()):
         if i:
@@ -824,7 +819,7 @@ fn declared(
         base    = bindPtr(isConst, elem)
         isConst = s.qualifiers()
 
-    inner: ?usize
+    inner = ?usize()
 
     if (
         s.sees("(")
@@ -850,7 +845,7 @@ fn declared(
             if deep == 0 or s.at >= s.words.size():
                 break matchParen
 
-    counts: Vec<BindDim>
+    counts = Vec<BindDim>()
 
     while s.takes("["):
         if s.sees("]"):
@@ -892,8 +887,7 @@ fn declared(
 
 
 fn parseFn(s: *mut BindSpelled, result: BindType) throws -> BindType:
-    params: Vec<BindType>
-
+    params   = Vec<BindType>()
     variadic = false
 
     while not s.takes(")") and s.at < s.words.size():
@@ -1142,7 +1136,7 @@ struct BindParsedLayout:
 
 
 fn bindParseLayouts(text: Str) -> Vec<BindParsedLayout>:
-    lines: Vec<[]u8>
+    lines = Vec<[]u8>()
 
     for line in text.all().split('\n'):
         s = line
@@ -1152,10 +1146,9 @@ fn bindParseLayouts(text: Str) -> Vec<BindParsedLayout>:
 
         lines.pushBack(s)
 
-    out: Vec<BindParsedLayout>
-
-    n = lines.size()
-    i = usize(0)
+    out = Vec<BindParsedLayout>()
+    n   = lines.size()
+    i   = usize(0)
 
     while i < n block nextLine:
         if not lines[i].begins("Type: ".all()):
@@ -1194,8 +1187,7 @@ fn bindParseLayouts(text: Str) -> Vec<BindParsedLayout>:
                                 )
                                 == null
                             ):
-                                bits: Vec<u64>
-
+                                bits   = Vec<u64>()
                                 inside = restOff.part(0, close)
                                 p      = usize(0)
 
@@ -1249,9 +1241,8 @@ fn bindLaid(h: *mut BindHeaders, nodes: []JsonValue) throws:
         false
     )
 
-    saidL = bindParseLayouts(text)
-
-    records: Vec<JsonValue>
+    saidL   = bindParseLayouts(text)
+    records = Vec<JsonValue>()
 
     for node in nodes:
         bindComplete(node, &records)
@@ -1316,9 +1307,8 @@ fn bindFields(
     base: u64,
     fields: *mut Vec<BindField>
 ) throws:
-    last: ?JsonValue
-
-    id = bindJStr(node, "id").orElse("")
+    last = ?JsonValue()
+    id   = bindJStr(node, "id").orElse("")
 
     lay = h.layouts[id] else fatal("shiton bind: missing field layout")
 
@@ -1397,10 +1387,8 @@ fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
 
         break bindPrim("void")
 
-    inner = bindJInner(node)
-
-    params: Vec<BindParam>
-
+    inner       = bindJInner(node)
+    params      = Vec<BindParam>()
     hasNoReturn = bindFindBytes(qtype.all(), BIND_NEVER_ATTR.all(), 0) != null
     hasInline   = false
     hasTwice    = false
@@ -1470,7 +1458,7 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
         return
 
     if kind.is("EnumDecl"):
-        vals: Vec<BindInt>
+        vals = Vec<BindInt>()
 
         for item in bindJInner(node):
             if bindJStr(item, "kind").orElse("").is("EnumConstantDecl"):
@@ -1717,9 +1705,8 @@ fn bindDefined(h: *mut BindHeaders) throws:
 
 
 fn bindUnescapeC(s: []u8) -> Vec<u32>:
-    out: Vec<u32>
-
-    i = usize(0)
+    out = Vec<u32>()
+    i   = usize(0)
 
     while i < s.size() block nextCp:
         if s[i] == '\\' and i + 1 < s.size():
@@ -2046,11 +2033,10 @@ fn bindAsk(h: *mut BindHeaders) throws:
                 .out(name)
                 .out(") };\n")
 
-    types: HashMap<usize, Str>
-    values: HashMap<usize, JsonValue>
-    numbers: HashMap<Str, BindInt>
-
-    nodes = h.bindTree(src, true)
+    types   = HashMap<usize, Str>()
+    values  = HashMap<usize, JsonValue>()
+    numbers = HashMap<Str, BindInt>()
+    nodes   = h.bindTree(src, true)
 
     for node in nodes:
         kind = bindJStr(node, "kind").orElse("")
@@ -2082,8 +2068,8 @@ fn bindAsk(h: *mut BindHeaders) throws:
     // Remember absent entries recorded during read()/macros; ask() entries go
     // first and savedAbsent wins at the end (matching c.py's
     // out["absent"].update).
-    savedKeys: Vec<Str>
-    savedVals: Vec<Str>
+    savedKeys = Vec<Str>()
+    savedVals = Vec<Str>()
 
     for k, v in h.absent:
         savedKeys.pushBack(k)
@@ -2265,7 +2251,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
         _ = o.out("{\n\"consts\": {\n")
 
         // 1. consts
-        ckeys: Vec<Str>
+        ckeys = Vec<Str>()
 
         for k, _ in h.consts:
             ckeys.pushBack(k)
@@ -2299,7 +2285,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
         _ = o.out("\n},\n\"values\": {\n")
 
         // 2. values
-        vkeys: Vec<Str>
+        vkeys = Vec<Str>()
 
         for k, _ in h.values:
             vkeys.pushBack(k)
@@ -2328,7 +2314,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
         _ = o.out("\n},\n\"functions\": {\n")
 
         // 3. functions
-        fkeys: Vec<Str>
+        fkeys = Vec<Str>()
 
         for k, _ in h.functions:
             fkeys.pushBack(k)
@@ -2386,7 +2372,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
         _ = o.out("\n},\n\"vars\": {\n")
 
         // 4. vars
-        varkeys: Vec<Str>
+        varkeys = Vec<Str>()
 
         for k, _ in h.vars:
             varkeys.pushBack(k)
@@ -2409,8 +2395,8 @@ fn bindWritten(h: *BindHeaders) -> Str:
         _ = o.out("\n},\n")
 
         // 5. structs & 6. opaque
-        skeys: Vec<Str>
-        okeys: Vec<Str>
+        skeys = Vec<Str>()
+        okeys = Vec<Str>()
 
         for k, entry in h.structs if entry.own:
             if entry.def != null:
@@ -2471,7 +2457,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
         _ = o.out("\n],\n\"types\": {\n")
 
         // 7. types
-        tkeys: Vec<Str>
+        tkeys = Vec<Str>()
 
         for k, _ in h.owned:
             tkeys.pushBack(k)
@@ -2494,7 +2480,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
         _ = o.out("\n},\n\"absent\": {\n")
 
         // 8. absent
-        akeys: Vec<Str>
+        akeys = Vec<Str>()
 
         for k, _ in h.absent:
             akeys.pushBack(k)
@@ -2528,9 +2514,8 @@ fn runBind(args: []Str) throws:
     output  = args[1]
     include = args[2]
     i       = usize(3)
-
-    ownIdx: ?usize
-    tars: Vec<Str>
+    ownIdx  = ?usize()
+    tars    = Vec<Str>()
 
     while i + 1 < args.size() and (args[i].is("--of") or args[i].is("--with")):
         if args[i].is("--of"):
@@ -2545,8 +2530,8 @@ fn runBind(args: []Str) throws:
 
     defer bindCleanupDir(work)
 
-    roots: Vec<Str>
-    incRoots: Vec<Str>
+    roots    = Vec<Str>()
+    incRoots = Vec<Str>()
 
     for idx in range(tars.size()):
         tar = tars[idx]

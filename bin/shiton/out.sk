@@ -80,7 +80,7 @@ fn areIdle(vs: []*mut Value) -> bool return all(v.isIdle() for v in vs)
 // A file's name with no directory: what is made is the same wherever it is
 // made.
 fn fileOf(path: Str) -> Str:
-    name: []u8
+    name = []u8()
 
     for part_ in path.all().split('/'):
         name = part_
@@ -127,7 +127,7 @@ fn isNullable(t: *Type) -> bool:
 fn given(of: *Instance, i: usize) -> ?*mut Var:
     names = &of.fn_.names
 
-    if not names.size():
+    if not names.size() or of.fn_.isSynthMaker():
         return of.vars[i]
 
     if at = names[i] for x in of.vars if x.name.same(at.text):

@@ -102,7 +102,7 @@ block stands.
 
 ```sk
 fn leaves():
-    grid: [3][4]u32
+    grid = [3][4]u32()
 
     grid[1][2] = 7
 
@@ -144,7 +144,7 @@ colon between them. The same loops again:
 
 ```sk
 fn leavesToo():
-    grid: [3][4]u32
+    grid = [3][4]u32()
 
     grid[1][2] = 7
 
@@ -343,7 +343,7 @@ fn deeper(depth: *mut u32, what: fn()):
 
 
 fn tried(times: u32, what: fn(turn: u32) throws -> u32) throws -> u32:
-    why: Err
+    why = Err()
 
     for turn in range(times) block next:
         got = what(turn) else e:
@@ -418,7 +418,7 @@ fn mixed(hits: []Hit):
     need(h.failed())
 
     // Each turn: the body, then its defers, then the step.
-    said: Buffer
+    said = Buffer()
 
     for x in halves(20) if x % 2 == 0 step said.append(x) defer:
         said.pushBack(' ')
@@ -570,8 +570,7 @@ passes the error on, or takes it with an `else`:
 
 ```sk
 fn parsed(line: []u8) throws -> Hit:
-    words: [4][]u8
-
+    words = [4][]u8()
     count = u32(0)
 
     for word in line.split(' ') if count < 4 step count += 1:
@@ -641,7 +640,7 @@ fn put(to: *mut Buffer, items: []T):
 
 
 fn puts():
-    text: Buffer
+    text = Buffer()
 
     hits = [2]Hit:
         [0] = Hit("GET".all(), "/a".all(), 200, 1)
@@ -813,7 +812,7 @@ fn makes():
 
     need(three.size() == 3)
 
-    ages: Map<Str, u32>
+    ages = Map<Str, u32>()
 
     ages["ada"] = 36 // ages.indexPut("ada", 36)
 
@@ -948,10 +947,11 @@ fn makeCounter(start: u32) -> fn() -> u32:
         return n
 ```
 
-`Vec<T>`, `Map<K, V>`, and `HashMap<K, V>` are reference-header handles: copying
-a constructed container shares its backing header (and `clear()` clears in
-place), while a zero-initialized container allocates lazily on first write.
-`Str` is an immutable byte string.
+`Vec<T>`, `Map<K, V>`, `HashMap<K, V>`, `Set<T>`, and `HashSet<T>` are
+zero-initialized reference-header handles: a freshly created empty container
+allocates lazily on first write, and copying a non-empty container shares its
+backing header (and `clear()` clears in place). `Str` is an immutable byte
+string.
 
 ```sk
 struct Page:
@@ -960,7 +960,7 @@ struct Page:
     last: ?*Page
 
 
-var NEWEST: ?*Page
+var NEWEST = ?*Page()
 
 
 fn seen(pages: *mut Map<Str, *mut Page>, path: []u8):
@@ -979,9 +979,12 @@ fn seen(pages: *mut Map<Str, *mut Page>, path: []u8):
 
 fn collected():
     pages = Map<Str, *mut Page>()
+
+    pages.seen("/a".all())
+
     alias = pages
 
-    for h in hitsOf("GET /a 200 1\nGET /b 200 1\nGET /a 200 1".all()):
+    for h in hitsOf("GET /b 200 1\nGET /a 200 1".all()):
         alias.seen(h.path)
 
     a = pages.get("/a".all()) else:
@@ -1105,15 +1108,14 @@ fn streamed():
 
     need(out.all().is("hello") and src.closed)
 
-    dst: Buffer
-
+    dst  = Buffer()
     src2 = BytesReader("world".all())
 
     n = copy(Writer(&dst), Reader(&src2)) else fatal("copy")
 
     need(n == 5 and dst.all().is("world"))
 
-    maybeR: ?Reader
+    maybeR = ?Reader()
 
     need(maybeR == null)
 
@@ -1131,7 +1133,7 @@ fn badMut(s: *PrefixReader) -> Reader:
 ```sk wrong
 // no Reader of zeros
 fn badZero():
-    r: Reader
+    r = Reader()
 
     _ = r
 ```
@@ -1149,7 +1151,7 @@ fn badZero():
   automatically.
 - Embedded interfaces (including diamond embeddings) narrow by value with zero
   allocation (`Reader(rc)`, `Closer(rc)`).
-- Interfaces have no zero value (`r: Reader` without initialization is an error)
+- Interfaces have no zero value (`r = Reader()` is an error)
   and no `==` between values (only `== null` / `!= null` on `?I`). Because
   interface methods are normal functions, they can also be passed as function
   values (e.g. passing `read` where `fn(Reader, []mut u8) throws -> usize` is
@@ -1179,8 +1181,7 @@ fn ofC():
 
     need(why.errno() == c.ENOENT)
 
-    t: u64
-
+    t   = u64()
     err = block unsafe break c.clock_time_get(c.WASI_CLOCK_REALTIME, 1, &t)
 
     need(err == 0 and t > 0)
@@ -1189,7 +1190,7 @@ fn ofC():
         buf     = "".all().items()
         buf_len = 0
 
-    written: u32
+    written = u32()
 
     unsafe _ = c.fd_write(c.STDOUT_FILENO, &iov, 1, &written)
 
@@ -1212,7 +1213,7 @@ struct Count:
 
 
 fn counted(items: Iter<u32>) -> Vec<Count>:
-    all: Map<u32, u32>
+    all = Map<u32, u32>()
 
     for x in items:
         if n = all.find(x):
@@ -1255,7 +1256,7 @@ fn main(args: []Str) -> i32:
     leaves()
     leavesToo()
 
-    marks: Buffer
+    marks = Buffer()
 
     folded(hits.all(), &marks)
     need(marks.all().is("!.......>)]"))

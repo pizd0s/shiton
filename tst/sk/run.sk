@@ -25,8 +25,8 @@ struct Counting:
     leaves: u32
 
 
-var NEWEST: ?*Node
-var BY_NAME: Map<Str, *Node>
+var NEWEST  = ?*Node()
+var BY_NAME = Map<Str, *Node>()
 
 
 fn node(name: Str) -> *mut Node:
@@ -53,7 +53,7 @@ fn each(l: ?*List<T>) -> *List<T>:
 
 
 fn listed(count: u32) -> ?*List<u32>:
-    all: ?*List<u32>
+    all = ?*List<u32>()
 
     for i in range(count):
         all = &List<u32>(i, all)
@@ -100,7 +100,7 @@ fn pointers():
 
 
 fn vectors():
-    v: Vec<u32>
+    v = Vec<u32>()
 
     for i in irange(1000):
         v.pushBack(i * i)
@@ -120,7 +120,7 @@ fn vectors():
     need(v.pop() == null and v.size() == 0, 15)
 
     // Of reference-header containers.
-    rows: Vec<Buffer>
+    rows = Vec<Buffer>()
 
     for i in irange(20):
         rows.added().append("some words".all().part(0, i % 10))
@@ -140,8 +140,8 @@ fn turned(n: u32) -> u32 return hash(n) % 700
 
 
 fn maps():
-    m: Map<u32, u32>
-    flat: Vec<u32>
+    m    = Map<u32, u32>()
+    flat = Vec<u32>()
 
     flat.resize(700)
 
@@ -163,7 +163,7 @@ fn maps():
     need(count == m.size() and count > 600, 23)
 
     // In the order they came: what is put again stays where it was.
-    seen: Vec<bool>
+    seen = Vec<bool>()
 
     seen.resize(700)
 
@@ -177,7 +177,7 @@ fn maps():
 
         seen[key] = true
 
-    words: Map<Str, u32>
+    words = Map<Str, u32>()
 
     for word in "a bb a ccc bb a".all().split(' '):
         if n = words.find(word):
@@ -192,7 +192,7 @@ fn maps():
     need(a == 3 and bb == 2 and words.size() == 3, 26)
     need(words.has("ccc".all()) and not words.has("cc".all()), 27)
 
-    wide: Map<u64, u64>
+    wide = Map<u64, u64>()
 
     wide[u64(1) << 32] = 1
     wide[u64(2) << 32] = 2
@@ -203,7 +203,7 @@ fn maps():
     need(x == 2 and wide.size() == 3, 28)
 
     // Map.remove preserves insertion order and Map.clear empties it.
-    ord: Map<Str, u32>
+    ord = Map<Str, u32>()
 
     ord["first"]  = 1
     ord["second"] = 2
@@ -212,7 +212,7 @@ fn maps():
     need(ord.remove("second".all()) and not ord.remove("second".all()), 29)
     need(ord.size() == 2 and ord["second".all()] == null, 30)
 
-    joined: Buffer
+    joined = Buffer()
 
     for k, _ in ord:
         joined.append(k)
@@ -229,12 +229,12 @@ fn strings():
     when sk.wasm:
         need(sizeof(Str) == 4, 290)
 
-    empty: Str
+    empty = Str()
 
     need(empty.size() == 0 and empty.all().size() == 0 and empty.is(""), 291)
     need(empty.same("") and empty.hash() == hash("".all()), 292)
 
-    buf: Buffer
+    buf = Buffer()
 
     buf.append("hello world")
 
@@ -247,7 +247,7 @@ fn strings():
     need(s1.same(s2) and s1.same("hello world".all()), 294)
     need(not s1.is("Xello world") and not s1.same(buf.all()), 295)
 
-    opt: ?Str
+    opt = ?Str()
 
     need(opt == null and not opt, 296)
 
@@ -260,14 +260,14 @@ fn strings():
     else:
         fatal("empty ?Str was null")
 
-    out: Buffer
+    out = Buffer()
 
     out.append(s1)
     out.pushBack('!')
     out.append(" ok")
     need(out.all().is("hello world! ok"), 299)
 
-    counts: Map<Str, u32>
+    counts = Map<Str, u32>()
 
     for word in "one two one three two one".all().split(' '):
         if p = counts.find(word):
@@ -283,11 +283,11 @@ fn strings():
     need(counts.has("three".all()) and not counts.has("four".all()), 307)
 
     // Exercise GC allocation & interior-pointer slice copy into Str.
-    src: Buffer
+    src = Buffer()
 
     src.append("0123456789abcdef0123456789abcdef")
 
-    kept: Vec<Str>
+    kept = Vec<Str>()
 
     for i in irange(4000):
         off = i % 16
@@ -305,8 +305,7 @@ fn strings():
 
 fn hashMapsGC():
     // Non-zeroable *Node values + Str keys + heterogeneous []u8 lookups.
-    hm: HashMap<Str, *Node>
-
+    hm = HashMap<Str, *Node>()
     n1 = node("hm_one")
     n2 = node("hm_two")
     n3 = node("hm_three")
@@ -327,7 +326,7 @@ fn hashMapsGC():
     need(hm.size() == 2 and hm["hm_two".all()] == null, 314)
 
     // Nullable pointer value (?*Node): distinguish absent vs mapped to null.
-    opt: HashMap<Str, ?*Node>
+    opt = HashMap<Str, ?*Node>()
 
     opt["nil"] = null
     opt["one"] = n1
@@ -346,10 +345,10 @@ fn hashMapsGC():
     need(opt.remove("nil".all()) and opt.size() == 1, 318)
 
     // Churn HashMap<Str, *Node> across GC collections.
-    churn: HashMap<Str, *Node>
+    churn = HashMap<Str, *Node>()
 
     for i in irange(600):
-        b: Buffer
+        b = Buffer()
 
         b.append("k")
         b.append(i)
@@ -362,7 +361,7 @@ fn hashMapsGC():
         churn[k] = made
 
         if i >= 200:
-            old: Buffer
+            old = Buffer()
 
             old.append("k")
             old.append(i - 200)
@@ -404,8 +403,8 @@ union NestedPtrL3:
     pair: NestedPair
 
 
-var KEPT_TREE: Tree
-var KEPT_NESTED: NestedPtrL3
+var KEPT_TREE   = Tree()
+var KEPT_NESTED = NestedPtrL3()
 
 
 fn unions() throws:
@@ -428,7 +427,7 @@ fn unions() throws:
     KEPT_NESTED = NestedPtrL3:
         pair = NestedPair(u64(999), &NestedBox(777))
 
-    nested: Vec<NestedPtrL3>
+    nested = Vec<NestedPtrL3>()
 
     for i in range(u32(0), 60):
         if i % 4 == 0:
@@ -444,7 +443,7 @@ fn unions() throws:
                         l1 = NestedPtrL1:
                             box = &NestedBox(u64(i) * 10)
         else if i % 4 == 2:
-            b: Buffer
+            b = Buffer()
 
             b.append("n#")
             b.append(toStr(i))
@@ -522,7 +521,7 @@ fn unions() throws:
             of = Tree:
                 sum = sum
 
-    all: Counting
+    all = Counting()
 
     need(all.count(&tree, 1) == 52 and all.leaves == 5, 31)
     need(tree.leaf == null and tree.sum == null, 32)
@@ -540,14 +539,14 @@ fn unions() throws:
     need(all.count(&tree, 1) == 246, 34)
 
     // Zero-initialized union is variant 0 (nothing: Unit).
-    none: Tree
+    none = Tree()
 
     need(none.leaf == null and none.nothing != null, 35)
 
     // Global and stack unions holding pointers survive GC collections.
     KEPT_TREE = tree
 
-    forest: Vec<Tree>
+    forest = Vec<Tree>()
 
     for i in range(u32(0), 200):
         if i % 3 == 0:
@@ -592,7 +591,7 @@ fn unions() throws:
     KEPT_TREE = Tree:
         nothing = Unit()
 
-    marks: Vec<Mark>
+    marks = Vec<Mark>()
 
     marks.pushBack:
         Mark(1, "four"):
@@ -604,7 +603,7 @@ fn unions() throws:
             MarkIs:
                 end = Unit()
 
-    to: Buffer
+    to = Buffer()
 
     for i in irange(2):
         marks[i].say(&to)
@@ -641,7 +640,7 @@ struct Chain:
     words: Vec<u64>
 
 
-var NEAR_ALL: u64 // no pointer: what is there stays there
+var NEAR_ALL = u64() // no pointer: what is there stays there
 
 
 fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
@@ -659,8 +658,7 @@ fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
 // through a function; and much is made meanwhile that nobody needs after.
 fn held(deep: u64, before: []u64) -> u64:
     mine = chain(deep, null)
-
-    room: [3]u64
+    room = [3]u64()
 
     room[1] = deep
 
@@ -695,7 +693,7 @@ fn held(deep: u64, before: []u64) -> u64:
 
 
 fn collected():
-    first: [1]u64
+    first = [1]u64()
 
     first[0] = 1000
 
@@ -717,7 +715,7 @@ struct Few:
 // So deep that no one piece of memory is ready for it; each has a part of what
 // is of the first, and of who called.
 fn deeper(n: u64, first: []u64) -> u64:
-    own: [2]u64
+    own = [2]u64()
 
     own[1] = first[0]
 
@@ -736,11 +734,11 @@ fn deeper(n: u64, first: []u64) -> u64:
 
 // What was made long ago is changed: what is new is only there.
 fn changed():
-    all: Vec<?*mut Few>
+    all = Vec<?*mut Few>()
 
     all.resize(3000)
 
-    other: Vec<?*mut Few>
+    other = Vec<?*mut Few>()
 
     other.resize(3000)
 
@@ -784,7 +782,7 @@ struct Crowd:
     n:    u64
 
 
-var EARLIER: ?*List<u32>
+var EARLIER = ?*List<u32>()
 
 
 // What was there before all the frames is dropped by the last who is called, so
@@ -797,7 +795,7 @@ fn dropped(n: u64) -> u64:
 
         // So much is old at once, so all is collected.
         for _ in irange(8):
-            much: Buffer
+            much = Buffer()
 
             much.resize(1 << 20)
             need(much[1000] == 0, 54)
@@ -811,15 +809,15 @@ fn dropped(n: u64) -> u64:
 // is of so many things that who looks for them cannot have them all in mind,
 // and some are as deep as they are many.
 fn crowded():
-    all: Vec<?*mut Crowd>
+    all = Vec<?*mut Crowd>()
 
     all.resize(150_000)
 
-    trees: Vec<Tree>
+    trees = Vec<Tree>()
 
     trees.resize(10_000)
 
-    first: ?*mut Crowd
+    first = ?*mut Crowd()
 
     for i in range(u32(0), trees.all().size()):
         if i % 2 == 0:
@@ -840,7 +838,7 @@ fn crowded():
                     first = all[i]
 
         // The frames are in more than one piece in the middle of it.
-        own: [2]u64
+        own = [2]u64()
 
         own[1] = 1000
 
@@ -851,7 +849,7 @@ fn crowded():
 
             need(x.few.n == x.n + i, 52)
 
-    tcount: Counting
+    tcount = Counting()
 
     for i in range(u32(0), trees.all().size()):
         want = block if i % 2 == 0 break i * 2 else break i
@@ -884,7 +882,7 @@ struct OldHolder:
     it: ?Iter<u32>
 
 
-var OLD_HOLDER: ?*mut OldHolder
+var OLD_HOLDER = ?*mut OldHolder()
 
 
 fn makeShared(start: u32) -> (*mut u32, fn() -> u32):
@@ -1033,7 +1031,7 @@ fn famGC():
     when sk.wasm unsafe:
         // 1. Pointer in header + align-8 u64 tail (4B header -> 8B tailOff
         // pad).
-        f1: Fam<FamPtrHead, u64>
+        f1 = Fam<FamPtrHead, u64>()
 
         f1.resizeRaw(0, 6)
 
@@ -1061,7 +1059,7 @@ fn famGC():
         // 2. Pointers in both header and tail, spanning multiple 4 KiB
         //    pages so old-to-young write barriers trigger m.part() on FAM
         //    maps.
-        f2: Fam<FamPtrHead, ?*mut Few>
+        f2 = Fam<FamPtrHead, ?*mut Few>()
 
         f2.resizeRaw(0, 2000)
 
@@ -1113,7 +1111,7 @@ fn famGC():
         )
 
         // 3. Tagged unions in both header and tail under GC churn.
-        f3: Fam<FamUnionHead, Tree>
+        f3 = Fam<FamUnionHead, Tree>()
 
         f3.resizeRaw(0, 8)
 
@@ -1141,8 +1139,7 @@ fn famGC():
         h3c = f3.head() else fatal("f3c head null")
 
         t3c = f3.items(h3c, 16)
-
-        tc: Counting
+        tc  = Counting()
 
         need(
             h3c.n == 55
@@ -1152,7 +1149,7 @@ fn famGC():
         )
 
     // 4. Large Vec<?*mut Few> crossing pages with write barriers and resize.
-    big: Vec<?*mut Few>
+    big = Vec<?*mut Few>()
 
     for i in irange(2500):
         big.pushBack(&Few(u64(i) + 10))
@@ -1200,12 +1197,12 @@ fn interfacesGC():
     u = GcIfaceUnion:
         rd = r
 
-    rs: Vec<Reader>
+    rs = Vec<Reader>()
 
     rs.pushBack(r)
     churn(8000)
 
-    head: [3]u8
+    head = [3]u8()
 
     n1 = r.read(head.all()) else fatal("iface gc r")
 

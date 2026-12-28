@@ -178,7 +178,7 @@ fn copy(dst: Writer, src: Reader) throws -> usize:
 
         total += n
 
-    buf: [IO_BUF_SIZE]u8
+    buf = [IO_BUF_SIZE]u8()
 
     loop:
         n = src.read(buf.all())
@@ -193,8 +193,7 @@ fn copy(dst: Writer, src: Reader) throws -> usize:
 
 // Reads all bytes from src until EOF.
 fn readAll(src: Reader) throws -> Buffer:
-    got: Buffer
-
-    _ = copy(Writer(&got), src)
+    got = Buffer()
+    _   = copy(Writer(&got), src)
 
     return got

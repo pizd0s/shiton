@@ -57,6 +57,8 @@ struct Said:
     cold:       bool
     inline:     bool
     opaque:     bool
+    zero:       bool
+    nozero:     bool
     entry:      bool
     unsafe_:    bool
     intrinsic:  ?Str
@@ -281,7 +283,7 @@ fn shape(p: *mut Parser) throws -> Shape:
         return asShape(&PointerTo(changes, p.shape()), at)
 
     if p.takes("("):
-        items: Vec<Shape>
+        items = Vec<Shape>()
 
         items.pushBack(p.shape())
 
@@ -310,7 +312,7 @@ fn shape(p: *mut Parser) throws -> Shape:
     if p.takes("fn"):
         return asShape(FnOf(p.head(false, true)), at)
 
-    args: Vec<Shape>
+    args = Vec<Shape>()
 
     if p.sees("c"):
         name = p.ofC()
@@ -331,7 +333,7 @@ fn shape(p: *mut Parser) throws -> Shape:
 
 // The types of a type or of a call, to the > after them.
 fn shapes(p: *mut Parser) throws -> Vec<Shape>:
-    all: Vec<Shape>
+    all = Vec<Shape>()
 
     all.pushBack(p.shape())
 
@@ -367,7 +369,7 @@ fn head(p: *mut Parser, named: bool, typed: bool) throws -> *Head:
     p.need("(")
 
     while not p.takes(")"):
-        param: Param
+        param = Param()
 
         if named or p.ahead(1).says(":"):
             param.name = p.name()
@@ -476,7 +478,22 @@ fn primary(p: *mut Parser) throws -> Expr:
 
         return asExpr(SizeOf(of), at)
 
-    if p.takes("("):
+    if p.sees("("):
+        of = ?Shape()
+
+        right = p.tried fn():
+            of = p.shape()
+
+            if sh = of:
+                return sh.is.tupleOf != null and p.sees("(")
+
+            return false
+
+        if shape = of if right:
+            return asExpr(&Make(shape, p.args()), at)
+
+        p.need("(")
+
         first = p.argument()
 
         if p.sees("for"):
@@ -501,7 +518,7 @@ fn primary(p: *mut Parser) throws -> Expr:
         return asExpr(several, at)
 
     if p.sees("["):
-        of: ?Shape
+        of = ?Shape()
 
         right = p.tried fn():
             of = p.shape()
@@ -555,8 +572,7 @@ fn gathered(p: *mut Parser, item: Expr) throws -> Expr:
         item = item
 
     token = p.now()
-
-    under: ?*mut Body
+    under = ?*mut Body()
 
     while not p.sees(")"):
         head = p.now()
@@ -595,9 +611,8 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
         at = p.now()
 
         if p.takes("."):
-            name = p.member()
-
-            types: Vec<Shape>
+            name  = p.member()
+            types = Vec<Shape>()
 
             if p.explicit(&types) or p.sees("("):
                 left = p.called(left, name.text, types, name)
@@ -610,7 +625,7 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
 
             left = asExpr(&Index(left, index), at)
         else if name = left.is.name:
-            types: Vec<Shape>
+            types = Vec<Shape>()
 
             if not p.explicit(&types) and not p.sees("("):
                 return left
@@ -734,8 +749,7 @@ fn value(p: *mut Parser) throws -> Expr:
     i       = p.i
     addr    = p.takes("&")
     shapeAt = p.now()
-
-    of: ?Shape
+    of      = ?Shape()
 
     right = p.tried fn():
         of = p.shape()
@@ -787,9 +801,8 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
     if not chains and not p.sees(":"):
         return call
 
-    made = call
-
-    types: Vec<Shape>
+    made  = call
+    types = Vec<Shape>()
 
     args = block if name = call.is.name:
         args = &Args()
@@ -840,7 +853,7 @@ fn giving(p: *mut Parser, at: *Token) throws -> Expr:
     else:
         break p.name().text
 
-    of: ?Shape
+    of = ?Shape()
 
     if p.takes("->"):
         of = p.shape()
@@ -900,8 +913,7 @@ fn parts(p: *mut Parser) throws -> *Parts:
     while not p.takes(DEDENT):
         first = p.now()
         name  = ""
-
-        index: ?Expr
+        index = ?Expr()
 
         if p.takes("["):
             index = p.expression()
@@ -1007,7 +1019,7 @@ const ASSIGNS = "= += -= *= /= %= <<= >>= &= |= ^="
 
 // What a step says: what is given a value, or a call, one after another.
 fn stepping(p: *mut Parser) throws -> Vec<Step>:
-    steps: Vec<Step>
+    steps = Vec<Step>()
 
     while not steps.size() or p.takes(","):
         first = p.now()
@@ -1087,7 +1099,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return p.otherwise(asStep(Yield(p.apart(at)), at, at), true)
 
     if p.takes("return"):
-        of: ?Expr
+        of = ?Expr()
 
         if not p.over():
             of = p.apart(at)
@@ -1159,14 +1171,14 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
 // a, b = value
 fn names(p: *mut Parser, left: Expr, at: *Token) throws -> Step:
-    all: Vec<Expr>
+    all = Vec<Expr>()
 
     all.pushBack(left)
 
     while p.takes(","):
         all.pushBack(p.expression())
 
-    names: Vec<*Token>
+    names = Vec<*Token>()
 
     for e in all:
         if e.is.name == null:
@@ -1228,9 +1240,8 @@ fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
 
         return of
 
-    error: ?*Token
-
-    then = p.ahead(1)
+    error = ?*Token()
+    then  = p.ahead(1)
 
     if (
         p.now().kind == IDENT
@@ -1246,9 +1257,8 @@ fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
 
 // What a for goes through: what is given one after another.
 fn through(p: *mut Parser, body: *Body) throws -> Step:
-    at = p.tokens[p.i - 1]
-
-    names: Vec<*Token>
+    at    = p.tokens[p.i - 1]
+    names = Vec<*Token>()
 
     names.pushBack(p.name())
 
@@ -1264,9 +1274,8 @@ fn through(p: *mut Parser, body: *Body) throws -> Step:
 
 // What an if asks, and the name of what is there then.
 fn tested(p: *mut Parser, body: *Body) throws -> Step:
-    at = p.tokens[p.i - 1]
-
-    name: ?*Token
+    at   = p.tokens[p.i - 1]
+    name = ?*Token()
 
     if p.now().kind == IDENT and p.ahead(1).says("="):
         name = p.name()
@@ -1329,7 +1338,7 @@ fn hasBody(s: *Step) -> bool:
 
 
 fn file(p: *mut Parser) throws -> Vec<Item>:
-    items: Vec<Item>
+    items = Vec<Item>()
 
     while p.now().kind != END:
         items.pushBack(p.item())
@@ -1339,7 +1348,7 @@ fn file(p: *mut Parser) throws -> Vec<Item>:
 
 // What is said of a function, struct, union, or var on lines above it.
 fn attributes(p: *mut Parser) throws -> Said:
-    noted: Said
+    noted = Said()
 
     while p.takes("@"):
         what = p.member()
@@ -1349,6 +1358,8 @@ fn attributes(p: *mut Parser) throws -> Said:
             name.is("cold") and noted.cold
             or name.is("inline") and noted.inline
             or name.is("opaque") and noted.opaque
+            or name.is("zero") and noted.zero
+            or name.is("nozero") and noted.nozero
             or name.is("entry") and noted.entry
             or name.is("unsafe") and noted.unsafe_
             or name.is("intrinsic") and noted.intrinsic != null
@@ -1362,6 +1373,10 @@ fn attributes(p: *mut Parser) throws -> Said:
             noted.inline = true
         else if name.is("opaque"):
             noted.opaque = true
+        else if name.is("zero"):
+            noted.zero = true
+        else if name.is("nozero"):
+            noted.nozero = true
         else if name.is("entry"):
             noted.entry = true
         else if name.is("unsafe"):
@@ -1412,6 +1427,12 @@ fn typeAttr(s: Said) -> ?Str:
     if s.opaque:
         return "opaque"
 
+    if s.zero:
+        return "zero"
+
+    if s.nozero:
+        return "nozero"
+
     return null
 
 
@@ -1454,7 +1475,7 @@ fn item(p: *mut Parser) throws -> Item:
                 "@inline puts it there"
             )
 
-        body: ?*Body
+        body = ?*Body()
 
         if foreign:
             p.ends()
@@ -1490,8 +1511,8 @@ fn item(p: *mut Parser) throws -> Item:
         if noted.unsafe_:
             throw at.error("@unsafe is of a function")
 
-        if noted.opaque:
-            throw at.error("@opaque is of a struct")
+        if word = typeAttr(noted):
+            throw at.error("@% is of a struct", word.all())
 
         if noted.intrinsic != null:
             throw at.error("@intrinsic is not of an interface")
@@ -1517,15 +1538,14 @@ fn item(p: *mut Parser) throws -> Item:
         if noted.errorName != null:
             throw at.error("@error is of a struct, union or type")
 
-        members: Vec<Member>
+        members = Vec<Member>()
 
         p.need(":")
         p.begins()
 
         while not p.takes(DEDENT):
-            name = p.name()
-
-            value: ?Expr
+            name  = p.name()
+            value = ?Expr()
 
             if p.takes("="):
                 value = p.expression()
@@ -1609,16 +1629,17 @@ fn struct_(
     isUnion: bool,
     noted: Said
 ) throws -> Item:
-    name  = p.name()
-    types = p.letters()
-
-    fields: Vec<Slot>
-
+    name    = p.name()
+    types   = p.letters()
+    fields  = Vec<Slot>()
     foreign = not isUnion and noted.intrinsic != null and not p.sees(":")
 
     if foreign:
         if noted.opaque:
             throw at.error("@opaque is of a struct that is written here")
+
+        if noted.nozero:
+            throw at.error("@nozero is of a struct that is written here")
 
         p.ends()
     else if not p.sees(":"):
@@ -1628,8 +1649,14 @@ fn struct_(
         if noted.opaque:
             throw at.error("@opaque is of a struct that is written here")
 
+        if noted.zero:
+            throw at.error("@zero is of an @intrinsic struct without fields")
+
         p.ends()
     else:
+        if noted.zero:
+            throw at.error("@zero is of an @intrinsic struct without fields")
+
         p.need(":")
         p.begins()
 
@@ -1646,11 +1673,10 @@ fn struct_(
 
 
 fn iface_(p: *mut Parser, first: *Token, _: *Token, noted: Said) throws -> Item:
-    name  = p.name()
-    types = p.letters()
-
-    embeds: Vec<Shape>
-    methods: Vec<IfaceMethod>
+    name    = p.name()
+    types   = p.letters()
+    embeds  = Vec<Shape>()
+    methods = Vec<IfaceMethod>()
 
     p.need(":")
     p.begins()
@@ -1671,7 +1697,7 @@ fn iface_(p: *mut Parser, first: *Token, _: *Token, noted: Said) throws -> Item:
 
 // The types a function or a struct is of: a letter each.
 fn letters(p: *mut Parser) throws -> Vec<Str>:
-    types: Vec<Str>
+    types = Vec<Str>()
 
     if not p.takes("<"):
         return types

@@ -9,6 +9,6 @@ fn at(v: *mut Vec<T>, i: usize) -> *mut T return v.indexAt(i)
 
 // The digits of a number.
 fn append(b: *mut Buffer, n: u32):
-    room: [10]u8
+    room = [10]u8()
 
     b.append(n.digitsIn(room.all()))

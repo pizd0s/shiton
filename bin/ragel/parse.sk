@@ -158,7 +158,7 @@ fn appendHostChunk(spec: *mut MachineSpec, buf: *mut Buffer):
 
 
 fn parseHost(p: *mut RagelParser, emitHost: bool) throws:
-    host: Buffer
+    host = Buffer()
 
     while p.at < p.src.size():
         lineStart = p.at
@@ -491,8 +491,7 @@ fn readUntilSemi(p: *mut RagelParser) throws -> Str:
 
 fn readRawQuoted(p: *mut RagelParser) throws -> Str:
     q = p.bump()
-
-    b: Buffer
+    b = Buffer()
 
     while p.at < p.src.size():
         ch = p.bump()
@@ -607,7 +606,7 @@ fn parseExpr(p: *mut RagelParser) throws -> *Expr:
 fn parseScanner(p: *mut RagelParser) throws -> *Expr:
     p.at += 2
 
-    rules: Vec<ScannerRule>
+    rules = Vec<ScannerRule>()
 
     loop:
         p.skipWs()
@@ -624,7 +623,7 @@ fn parseScanner(p: *mut RagelParser) throws -> *Expr:
 
         p.skipWs()
 
-        act: ?u32
+        act = ?u32()
 
         if p.startsAt("=>"):
             p.at += 2
@@ -988,9 +987,8 @@ fn decodeEscape(p: *mut RagelParser) throws -> u8:
 
 
 fn readStringBytes(p: *mut RagelParser) throws -> (Buffer, bool):
-    q = p.bump()
-
-    out: Buffer
+    q   = p.bump()
+    out = Buffer()
 
     while p.at < p.src.size():
         ch = p.bump()
@@ -1173,9 +1171,8 @@ fn readClassChar(p: *mut RagelParser) throws -> u8:
 
 
 fn parseRegexLiteral(p: *mut RagelParser) throws -> *Expr:
-    _ = p.bump() // '/'
-
-    raw: Buffer
+    _   = p.bump() // '/'
+    raw = Buffer()
 
     while p.at < p.src.size():
         ch = p.bump()
@@ -1234,7 +1231,7 @@ fn reUnion(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
 
 
 fn reConcat(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
-    res: ?*Expr
+    res = ?*Expr()
 
     while r.at < r.src.size() and r.src[r.at] != '|' and r.src[r.at] != ')':
         item = r.reRepeat(p)

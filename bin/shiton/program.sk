@@ -74,7 +74,7 @@ struct Label:
     t:      ?*Type
 
 
-var NEXT_LABEL_ID: u32
+var NEXT_LABEL_ID = u32()
 
 
 fn newLabel(used_: bool, want_: ?*Type) -> *mut Label:
@@ -159,6 +159,7 @@ struct Global_:
     t:         ?*Type
     value:     ?*mut Value
     open:      bool
+    initDone:  bool
     intrinsic: u32
     called:    ?Str
 
@@ -209,6 +210,14 @@ struct Fn:
     inferred:   bool
     intrinsic:  u32
     instances:  Vec<*mut Instance>
+
+
+fn isSynthMaker(f: *Fn) -> bool:
+    return (
+        f.maker == MAKER_FIELDS
+        or f.maker == MAKER_ZERO
+        or f.maker == MAKER_COPY
+    )
 
 
 // Overload quality rank (lower is better): user-written functions and
@@ -272,18 +281,8 @@ fn said(f: *Fn) -> Str:
     return fmtStr fn(o):
         _ = o.out(f.name).outChar('(')
 
-        start = block:
-            if (
-                f.maker == MAKER_FIELDS
-                or f.maker == MAKER_ZERO
-                or f.maker == MAKER_COPY
-            ):
-                break usize(1)
-            else:
-                break usize(0)
-
-        for i in range(start, f.params.size()):
-            if i > start:
+        for i in range(f.params.size()):
+            if i:
                 _ = o.out(", ")
 
             if name = f.names[i]:
@@ -343,7 +342,6 @@ struct Program:
     // What is known of types.
     fielded: HashMap<*Type, *Fields>
     zeros:   HashMap<*Type, ?Str>
-    makes:   HashMap<Str, *Fns>
     known:   HashMap<*Type, bool>
     behind:  HashMap<*Type, bool>
     within:  Vec<*Type>
@@ -353,6 +351,9 @@ struct Program:
     intRecord: HashMap<u32, *mut Record>
     intGlobal: HashMap<u32, *mut Global_>
     entry:     ?*mut Fn
+    initActs:  Vec<Act>
+    initVars:  Vec<*mut Var>
+    initFn:    ?*mut Instance
     all:       Vec<*mut Instance>
     waiting:   Vec<*mut Waiting>
     pending:   Vec<PendingCall>
@@ -450,12 +451,17 @@ fn checked(
         p.aliased(alias, letters.types.all(), alias.at)
 
     p.synthesizeErr(items)
+    p.checkZeroConstructs()
+    p.synthesizeConstructs()
 
     for _, g in p.globals:
         p.knownGlobal(g)
 
+    if p.initActs.size():
+        p.makeInitFn()
+
     for _, fns in p.functions for f in fns.of:
-        if not f.letters.size() and not f.foreign:
+        if not f.letters.size() and not f.foreign and not f.isSynthMaker():
             p.instance(f, &Letters(), null)
 
     for _, record in p.records if not record.types.size():
@@ -563,7 +569,7 @@ fn patchCalls(p: *mut Program) throws:
     if not p.pending.size():
         return
 
-    kept: Vec<PendingCall>
+    kept = Vec<PendingCall>()
 
     for call in p.pending:
         if call.target.state == INST_DONE:
@@ -581,7 +587,7 @@ fn drainWaiting(p: *mut Program) throws:
     if not p.waiting.size():
         return
 
-    blocked: Vec<bool>
+    blocked = Vec<bool>()
 
     for i in range(p.waiting.size()):
         w  = p.waiting[i]
@@ -617,8 +623,8 @@ fn drainWaiting(p: *mut Program) throws:
                         blocked[i] = true
                         more       = true
 
-    ready: Vec<*mut Waiting>
-    kept: Vec<*mut Waiting>
+    ready = Vec<*mut Waiting>()
+    kept  = Vec<*mut Waiting>()
 
     for i in range(p.waiting.size()):
         if blocked[i]:
@@ -641,7 +647,7 @@ fn propagateReady(ready: []*mut Waiting) throws:
         more = false
 
         for w in ready:
-            values: Vec<*mut Value>
+            values = Vec<*mut Value>()
 
             for r in w.first.returns if v = r.value:
                 if of = pendingOf(v):
@@ -739,9 +745,8 @@ fn checkConst(p: *mut Program, body: *Body) throws:
 
     k.frames.pushBack(first)
 
-    acts: Vec<Act>
-
-    _ = k.block_(body, &acts)
+    acts = Vec<Act>()
+    _    = k.block_(body, &acts)
 
 
 // The steps of all the functions there are, of those they call, and of what
@@ -891,6 +896,8 @@ fn named(p: *mut Program, item: *Item) throws:
             foreign   = of.foreign
             isUnion   = of.isUnion
             opaque    = of.said.opaque or of.foreign
+            zero      = of.said.zero
+            nozero    = of.said.nozero
             intrinsic = intId
             errorName = of.said.errorName
             errorAt   = of.said.errorAt
@@ -927,7 +934,7 @@ fn named(p: *mut Program, item: *Item) throws:
         p.records[at.text] = record
 
     if of = item.is.alias:
-        types: Vec<Str>
+        types = Vec<Str>()
 
         types.append(of.types.all())
 
@@ -972,7 +979,7 @@ fn lessStr(a: Str, b: Str) -> bool:
 // variants of @intrinsic("err") union Err in a deterministic order with a
 // zeroable variant at tag 0.
 fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
-    found: Vec<ErrorVariant>
+    found = Vec<ErrorVariant>()
 
     for item in *items:
         if item.is.struct_ != null:
@@ -1013,8 +1020,7 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
 
                 atNamed(eat, ename).isNamed()
 
-                none: Vec<*Type>
-
+                none = Vec<*Type>()
                 srcT = p.aliased(alias, none.all(), eat)
 
                 if srcT == nothing() or srcT.kind == IS_NEVER:
@@ -1171,8 +1177,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     head    = of.head
     letters = of.types.asLetters()
-
-    auto: Vec<Str>
+    auto    = Vec<Str>()
 
     auto.append(of.types.all())
 
@@ -1352,6 +1357,9 @@ fn instance(
 
     if not f.foreign:
         p.all.pushBack(made)
+
+        if f.isSynthMaker():
+            p.fillAutoInstance(made)
 
     return made
 
@@ -1534,7 +1542,7 @@ fn typeOf(
     letters: *Letters,
     auto: ?*mut Vec<Str>
 ) throws -> *Type:
-    of: Vec<*Type>
+    of = Vec<*Type>()
 
     for x in s.items:
         of.pushBack(p.typeOf(&x, letters, auto))
@@ -1554,7 +1562,7 @@ fn typeOf(
     else:
         break nothing()
 
-    takes_: Vec<*Type>
+    takes_ = Vec<*Type>()
 
     for param in s.head.params if shape = param.of:
         takes_.pushBack(p.typeOf(&shape, letters, auto))
@@ -1583,7 +1591,7 @@ fn typeOf(
 
         return named(IS_LETTER, name)
 
-    args: Vec<*Type>
+    args = Vec<*Type>()
 
     for x in s.args:
         args.pushBack(p.typeOf(&x, letters, auto))
@@ -1663,7 +1671,7 @@ fn aliased(
     args: []*Type,
     at: *Token
 ) throws -> *Type:
-    all: Vec<?*Type>
+    all = Vec<?*Type>()
 
     for t in args:
         all.pushBack(t)
@@ -1754,6 +1762,13 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
 
     p.zeros[t] = null
 
+    if p.record(t.name).nozero:
+        why = filled("% is @nozero", [t.name])
+
+        p.zeros[t] = why
+
+        return why
+
     fields = p.fieldsOf(t)
 
     count = block if t.kind == IS_UNION:
@@ -1783,99 +1798,293 @@ fn zeroed(p: *mut Program, t: *Type, at: *Token, what: Str) throws:
         throw at.error("%: there is no % of zeros, %", [what, said(t), why])
 
 
-fn addAutoMaker(p: *Program, of: *mut Fns, cand: *mut Fn):
-    for f in of.of if f.maker == MAKER_NONE:
+// True when t is non-zeroable or contains a type letter in a by-value position
+// that may be instantiated with a non-zeroable type.
+fn mayLack(p: *mut Program, t: *Type, seen: *mut HashSet<*Type>) throws -> bool:
+    if (
+        t.kind == IS_LETTER
+        or t.kind == IS_NEVER
+        or t.kind == IS_POINTER
+        or t.kind == IS_FUNCTION
+    ):
+        return true
+
+    if t.kind == IS_ARRAY or t.kind == IS_TUPLE for x in t.of:
+        if p.mayLack(x, seen):
+            return true
+
+    if not t.isRecord():
+        return false
+
+    if seen.has(t):
+        return false
+
+    seen.add(t)
+
+    if p.record(t.name).nozero:
+        return true
+
+    fields = p.fieldsOf(t)
+
+    count = block if t.kind == IS_UNION:
+        break min(fields.names.size(), u32(1))
+    else:
+        break fields.names.size()
+
+    for i in range(count) if p.mayLack(fields.types[i], seen):
+        return true
+
+    return false
+
+
+// Forbids 0-argument user/intrinsic construct(x: *mut T) on zeroable types:
+// zero-init is already valid for them; types with a non-zero default must be
+// marked @nozero (or hold a non-zeroable field).
+fn checkZeroConstructs(p: *mut Program) throws:
+    fns = p.functions["construct"] else:
+        return
+
+    for f in fns.of if f.params.size() == 1 and f.maker == MAKER_NONE:
+        selfT = f.params[0].to()
+        seen  = HashSet<*Type>()
+
+        if not p.mayLack(selfT, &seen):
+            throw f.at.error(
+                "construct(x: *mut %) needs @nozero or a non-zeroable field",
+                said(selfT)
+            )
+
+
+// Finds and instantiates a non-throwing, non-unsafe 0-arg construct(x: *mut T)
+// for a @nozero / non-zeroable record type T, if one exists.
+fn defaultCtor(p: *mut Program, t: *Type, at: ?*Token) throws -> ?*mut Instance:
+    if not t.isRecord():
+        return null
+
+    fns = p.functions["construct"] else:
+        return null
+
+    for f in fns.of:
+        if (
+            f.params.size() == 1
+            and f.maker == MAKER_NONE
+            and not f.throws_
+            and not f.unsafe_
+            and not f.foreign
+            and f.params[0].to().name.same(t.name)
+        ):
+            letters = &Letters()
+
+            if t.unified(f.params[0].to(), letters):
+                return p.instance(f, letters, at)
+
+    return null
+
+
+fn makeInitFn(p: *mut Program):
+    at = nowhere("__init_globals")
+
+    f = &Fn:
+        name   = "__init_globals"
+        at     = at
+        result = nothing()
+
+    p.count += 1
+
+    inst = &Instance:
+        fn_     = f
+        letters = &Letters()
+        result  = nothing()
+        id      = p.count
+        state   = INST_DONE
+
+    inst.vars.append(p.initVars.all())
+    inst.body.append(p.initActs.all())
+    f.instances.pushBack(inst)
+    p.all.pushBack(inst)
+
+    p.initFn = inst
+
+
+fn constructFns(p: *mut Program) -> *mut Fns:
+    if fns = p.functions["construct"]:
+        return fns
+
+    fns = &Fns()
+
+    p.functions["construct"] = fns
+
+    return fns
+
+
+fn addAutoConstruct(p: *mut Program, cand: *mut Fn):
+    fns = p.constructFns()
+
+    for f in fns.of if f.maker == MAKER_NONE:
         if p.takesAll(cand, f) and p.takesAll(f, cand):
             return
 
-    of.of.pushBack(cand)
+    fns.of.pushBack(cand)
 
 
-// What makes a T of T(...): user construct(...) overloads, plus auto
-// constructors (fieldwise, default zero when zero-initializable, and copy).
-fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
-    if known_ = p.makes[name]:
-        return known_
+fn addRecordConstructs(p: *mut Program, record: *mut Record) throws:
+    if record.madeAuto:
+        return
 
-    record  = p.record(name)
+    record.madeAuto = true
+
+    if layout = record.layout if layout.opaque:
+        return
+
     letters = record.types.asLetters()
-    of      = &Fns()
-
-    if fns = p.functions["construct"] for f in fns.of:
-        if f.params[0].to().name.same(name):
-            of.of.pushBack(f)
-
-    types: Vec<*Type>
+    types   = Vec<*Type>()
 
     for x in letters.types if t = x:
         types.pushBack(t)
 
     kind_ = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
-    selfT = compound(kind_, name, types.all())
+    selfT = compound(kind_, record.name, types.all())
     selfP = pointer(selfT, true)
 
-    opaqueC = block if layout = record.layout:
-        break layout.opaque
-    else:
-        break false
+    right = (
+        not record.foreign and not record.isUnion and record.fields.size() > 0
+    )
 
-    if not opaqueC:
-        right = (
-            not record.foreign
-            and not record.isUnion
-            and record.fields.size() > 0
-        )
+    if layout = record.layout:
+        right = layout.plain and record.fields.size() > 0
 
-        if layout = record.layout:
-            right = layout.plain and record.fields.size() > 0
-
-        if right:
-            fields = &Fn:
-                name   = name
-                at     = record.at
-                result = nothing()
-                maker  = MAKER_FIELDS
-
-            fields.letters.append(record.types.all())
-            fields.names.pushBack(null)
-            fields.params.pushBack(selfP)
-
-            for i in range(record.fields.size()):
-                field = &record.fields[i]
-
-                fields.names.pushBack(field.name)
-                fields.params.pushBack(p.typeOf(field, letters))
-
-            p.addAutoMaker(of, fields)
-
-        if p.lacks(selfT) == null:
-            zero = &Fn:
-                name   = name
-                at     = record.at
-                result = nothing()
-                maker  = MAKER_ZERO
-
-            zero.letters.append(record.types.all())
-            zero.names.pushBack(null)
-            zero.params.pushBack(selfP)
-            p.addAutoMaker(of, zero)
-
-        copy_ = &Fn:
-            name   = name
+    if right:
+        fields = &Fn:
+            name   = "construct"
             at     = record.at
             result = nothing()
-            maker  = MAKER_COPY
+            maker  = MAKER_FIELDS
 
-        copy_.letters.append(record.types.all())
-        copy_.names.pushBack(null)
-        copy_.names.pushBack(null)
-        copy_.params.pushBack(selfP)
-        copy_.params.pushBack(selfT)
-        p.addAutoMaker(of, copy_)
+        fields.letters.append(record.types.all())
+        fields.names.pushBack(null)
+        fields.params.pushBack(selfP)
 
-    p.makes[name] = of
+        for i in range(record.fields.size()):
+            field = &record.fields[i]
+
+            fields.names.pushBack(field.name)
+            fields.params.pushBack(p.typeOf(field, letters))
+
+        p.addAutoConstruct(fields)
+
+    copy_ = &Fn:
+        name   = "construct"
+        at     = record.at
+        result = nothing()
+        maker  = MAKER_COPY
+
+    copy_.letters.append(record.types.all())
+    copy_.names.pushBack(null)
+    copy_.names.pushBack(null)
+    copy_.params.pushBack(selfP)
+    copy_.params.pushBack(selfT)
+    p.addAutoConstruct(copy_)
+
+
+// Registers compiler-synthesized auto constructors directly as normal
+// `construct` overloads: a generic empty 0-arg constructor `construct(*mut T)`
+// for all types plus fieldwise and copy constructors for each record.
+fn synthesizeConstructs(p: *mut Program) throws:
+    fns    = p.constructFns()
+    tNames = Vec<Str>()
+
+    tNames.pushBack("T")
+
+    tLetters = tNames.asLetters()
+
+    tType = tLetters["T"] else fatal("shiton: missing T letter")
+
+    zero = &Fn:
+        name   = "construct"
+        at     = nowhere("construct")
+        result = nothing()
+        maker  = MAKER_ZERO
+
+    zero.letters.pushBack("T")
+    zero.names.pushBack(null)
+    zero.params.pushBack(pointer(tType, true))
+    fns.of.pushBack(zero)
+
+    for _, record in p.records:
+        p.addRecordConstructs(record)
+
+
+// Returns the `construct` overloads applicable to `recName` (or to non-record
+// types when `recName` is null), filtering out private fieldwise constructors
+// for @opaque records outside their defining file.
+fn constructOverloads(
+    p: *mut Program,
+    recName: ?Str,
+    at: *Token
+) throws -> *Fns:
+    closed = false
+
+    if name = recName:
+        rec = p.record(name)
+
+        p.addRecordConstructs(rec)
+
+        kind_ = u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
+
+        closed = p.isClosed(compound(kind_, name, []), at)
+
+    of  = &Fns()
+    all = p.constructFns()
+
+    for f in all.of:
+        selfT = f.params[0].to()
+
+        if selfT.kind == IS_LETTER:
+            of.of.pushBack(f)
+        else if name = recName if selfT.name.same(name):
+            if f.maker != MAKER_FIELDS or not closed:
+                of.of.pushBack(f)
 
     return of
+
+
+// Fills the body of a synthesized auto constructor instance when called
+// directly via `construct(&x, ...)`.
+fn fillAutoInstance(p: *mut Program, made: *mut Instance):
+    _  = p
+    f  = made.fn_
+    at = made.at.orElse(f.at)
+
+    for i in range(made.params.size()):
+        vName = block if n = f.names[i]:
+            break n.text
+        else:
+            break filled("p_%", [said(num(i))])
+
+        vr = variable(vName, made.params[i], at, 0)
+
+        vr.param = true
+
+        made.vars.pushBack(vr)
+
+    selfT   = made.params[0].to()
+    selfRef = asValue(kLocal(made.vars[0]), made.params[0], at)
+
+    if f.maker == MAKER_COPY:
+        lhs = asValue(kDeref(), selfT, at).with(selfRef)
+        rhs = asValue(kLocal(made.vars[1]), made.params[1], at)
+
+        made.body.pushBack(asAct(DoAssign(lhs, rhs), at))
+    else if f.maker == MAKER_FIELDS:
+        lhs = asValue(kDeref(), selfT, at).with(selfRef)
+        rhs = asValue(kMake(), selfT, at)
+
+        for i in range(1, made.vars.size()):
+            rhs.of.pushBack(asValue(kLocal(made.vars[i]), made.params[i], at))
+
+        made.body.pushBack(asAct(DoAssign(lhs, rhs), at))
+
+    made.state = INST_DONE
 
 
 fn sound(p: *mut Program, t: *Type, at: *Token) throws p.sound(t, at, false)
@@ -1936,7 +2145,7 @@ fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
         return
 
     // What is behind a pointer is in nothing that has that.
-    around: Vec<*Type>
+    around = Vec<*Type>()
 
     swap(&around, &p.within)
 
@@ -1948,7 +2157,7 @@ fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     // like `struct Node: kids: Vec<Node>` are finite, while Never and opaque C
     // types still cannot be stored by value.
     if p.record(t.name).foreign and not t.isSlice() and t.of.size():
-        saved: Vec<*Type>
+        saved = Vec<*Type>()
 
         swap(&saved, &p.within)
 
@@ -1989,7 +2198,7 @@ fn isClosed(p: *mut Program, t: *Type, at: *Token) -> bool:
 
 // A global with its type, and its value when it is given one.
 fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
-    if t = g.t if g.value or not g.given:
+    if t = g.t if g.value != null or g.initDone or not g.given:
         return t
 
     if g.open:
@@ -2005,6 +2214,8 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         g.t = p.typeOf(&shape, &Letters())
 
     if value = g.given:
+        checker.enter()
+
         got = checker.value(&value, g.t)
 
         if (
@@ -2020,11 +2231,33 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         t = g.t.orElse(got.t)
         v = checker.given(got, t, value.at)
 
-        g.value = v
-        g.t     = t
+        checker.leave()
 
-        if not v.isConstant():
-            throw value.at.error("a global's value is one the compiler knows")
+        g.t = t
+
+        if v.isConstant():
+            g.value = v
+        else:
+            if g.fixed:
+                throw value.at.error(
+                    "a global's value is one the compiler knows"
+                )
+
+            if g.intrinsic != INT_NONE:
+                throw value.at.error(
+                    "a global's value is one the compiler knows"
+                )
+
+            g.value    = null
+            g.initDone = true
+
+            loc = asValue(kGlobal(g), t, g.at)
+
+            loc.place   = true
+            loc.changes = true
+
+            p.initActs.pushBack(asAct(DoAssign(loc, v), g.at))
+            p.initVars.append(checker.frames[0].vars.all())
     else if g.fixed:
         throw g.at.error("a const is given its value")
 

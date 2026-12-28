@@ -63,7 +63,7 @@ fn pickImplLetter(used: []Str) -> Str:
 
 
 fn namedShape(name: Str, args: []Shape, at: *Token) -> Shape:
-    xs: Vec<Shape>
+    xs = Vec<Shape>()
 
     xs.append(args)
 
@@ -71,7 +71,7 @@ fn namedShape(name: Str, args: []Shape, at: *Token) -> Shape:
 
 
 fn simpleShape(name: Str, at: *Token) -> Shape:
-    none: Vec<Shape>
+    none = Vec<Shape>()
 
     return asShape(&Named(name, none), at)
 
@@ -192,7 +192,7 @@ fn shapeSubst(s: *Shape, params: []Str, args: []Shape) -> Shape:
         return asShape(&ArrayOf(x.count, shapeSubst(&x.of, params, args)), s.at)
 
     if x = s.is.tupleOf:
-        items: Vec<Shape>
+        items = Vec<Shape>()
 
         for i in range(x.items.size()):
             items.pushBack(shapeSubst(&x.items[i], params, args))
@@ -200,19 +200,18 @@ fn shapeSubst(s: *Shape, params: []Str, args: []Shape) -> Shape:
         return asShape(&TupleOf(items), s.at)
 
     if x = s.is.fnOf:
-        h = x.head
-
-        ps: Vec<Param>
+        h  = x.head
+        ps = Vec<Param>()
 
         for i in range(h.params.size()):
-            of: ?Shape
+            of = ?Shape()
 
             if sh = h.params[i].of:
                 of = shapeSubst(&sh, params, args)
 
             ps.pushBack(Param(h.params[i].name, of))
 
-        res: ?Shape
+        res = ?Shape()
 
         if r = h.result:
             res = shapeSubst(&r, params, args)
@@ -224,7 +223,7 @@ fn shapeSubst(s: *Shape, params: []Str, args: []Shape) -> Shape:
             if x.name.same(params[i]):
                 return args[i]
 
-        xs: Vec<Shape>
+        xs = Vec<Shape>()
 
         for i in range(x.args.size()):
             xs.pushBack(shapeSubst(&x.args[i], params, args))
@@ -235,7 +234,7 @@ fn shapeSubst(s: *Shape, params: []Str, args: []Shape) -> Shape:
 
 
 fn ifaceSelfArgs(types: []Str, at: *Token) -> Vec<Shape>:
-    out: Vec<Shape>
+    out = Vec<Shape>()
 
     for t in types:
         out.pushBack(simpleShape(t, at))
@@ -244,7 +243,7 @@ fn ifaceSelfArgs(types: []Str, at: *Token) -> Vec<Shape>:
 
 
 fn unsafeCastExpr(target: Shape, inner: Expr, at: *Token) -> Expr:
-    castTypes: Vec<Shape>
+    castTypes = Vec<Shape>()
 
     castTypes.pushBack(target)
 
@@ -316,12 +315,11 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
             info.isMut = true
 
         fname = filled("e%_", [said(num(i))])
-
-        dPath: Vec<Str>
+        dPath = Vec<Str>()
 
         dPath.pushBack(fname)
 
-        dArgs: Vec<Shape>
+        dArgs = Vec<Shape>()
 
         dArgs.append(embNamed.args.all())
 
@@ -340,8 +338,8 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                 hasDirect = true
 
         if not hasDirect:
-            eArgs: Vec<Shape>
-            ePath: Vec<Str>
+            eArgs = Vec<Shape>()
+            ePath = Vec<Str>()
 
             eArgs.append(embNamed.args.all())
             ePath.pushBack(fname)
@@ -351,7 +349,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
             )
 
         for te in sub.allEmbeds:
-            tArgs: Vec<Shape>
+            tArgs = Vec<Shape>()
 
             for j in range(te.targetArgs.size()):
                 tArgs.pushBack(
@@ -372,7 +370,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                     hasTrans = true
 
             if not hasTrans:
-                tPath: Vec<Str>
+                tPath = Vec<Str>()
 
                 tPath.pushBack(fname)
                 tPath.append(te.path.all())
@@ -383,7 +381,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
         // Inherit slots from sub, deduplicating identical diamond origins.
         for sl in sub.slots:
-            oArgs: Vec<Shape>
+            oArgs = Vec<Shape>()
 
             for j in range(sl.originArgs.size()):
                 oArgs.pushBack(
@@ -409,7 +407,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                     )
 
             if not dupSame:
-                sParams: Vec<Shape>
+                sParams = Vec<Shape>()
 
                 for j in range(sl.params.size()):
                     sParams.pushBack(
@@ -420,11 +418,11 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                         )
                     )
 
-                sNames: Vec<?*Token>
+                sNames = Vec<?*Token>()
 
                 sNames.append(sl.paramNames.all())
 
-                sRes: ?Shape
+                sRes = ?Shape()
 
                 if r = sl.result:
                     sRes = shapeSubst(
@@ -433,7 +431,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                         embNamed.args.all()
                     )
 
-                sPath: Vec<Str>
+                sPath = Vec<Str>()
 
                 sPath.pushBack(fname)
                 sPath.append(sl.path.all())
@@ -486,8 +484,8 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
         if recMut:
             info.isMut = true
 
-        sParams: Vec<Shape>
-        sNames: Vec<?*Token>
+        sParams = Vec<Shape>()
+        sNames  = Vec<?*Token>()
 
         sNames.pushBack(m.head.params[0].name)
 
@@ -497,9 +495,8 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
             sParams.pushBack(shi)
             sNames.pushBack(m.head.params[i].name)
 
-        oArgs = ifaceSelfArgs(info.ast.types.all(), m.name)
-
-        emptyPath: Vec<Str>
+        oArgs     = ifaceSelfArgs(info.ast.types.all(), m.name)
+        emptyPath = Vec<Str>()
 
         mi = IfaceMethodInfo(
             m.name.text,
@@ -516,11 +513,10 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
         info.ownMethods.pushBack(mi)
 
-        oArgs2 = ifaceSelfArgs(info.ast.types.all(), m.name)
-
-        sParams2: Vec<Shape>
-        sNames2: Vec<?*Token>
-        emptyPath2: Vec<Str>
+        oArgs2     = ifaceSelfArgs(info.ast.types.all(), m.name)
+        sParams2   = Vec<Shape>()
+        sNames2    = Vec<?*Token>()
+        emptyPath2 = Vec<Str>()
 
         sParams2.append(sParams.all())
         sNames2.append(sNames.all())
@@ -558,7 +554,7 @@ fn buildVTableExpr(
 
         sub = (*infos)[emb.targetName] else fatal("shiton: missing sub iface")
 
-        subArgs: Vec<Shape>
+        subArgs = Vec<Shape>()
 
         for j in range(emb.targetArgs.size()):
             subArgs.pushBack(
@@ -574,8 +570,7 @@ fn buildVTableExpr(
     for m in info.ownMethods:
         mat      = m.at
         objParam = ptrShape(m.recMut, objType, mat)
-
-        lParams: Vec<Param>
+        lParams  = Vec<Param>()
 
         lParams.pushBack(Param(atNamed(mat, "obj_"), objParam))
 
@@ -588,7 +583,7 @@ fn buildVTableExpr(
             lParams.pushBack(Param(atNamed(mat, pn), pt))
             callArgs.of.pushBack(asExpr(Name(pn), mat))
 
-        lRes: ?Shape
+        lRes = ?Shape()
 
         if r = m.result:
             lRes = shapeSubst(&r, info.ast.types.all(), typeArgs)
@@ -609,7 +604,7 @@ fn buildVTableExpr(
         )
 
         // [return] p_.method(a0_, ...)
-        callTypes: Vec<Shape>
+        callTypes = Vec<Shape>()
 
         mCall = asExpr(
             &Call(asExpr(Name("p_"), mat), m.name, callTypes, callArgs),
@@ -642,8 +637,8 @@ fn emitIfaceItems(
     vtName  = ifaceVtName(info.name)
 
     // 1. struct Name_Obj: tag_: u8
-    objTypes: Vec<Str>
-    objFields: Vec<Slot>
+    objTypes  = Vec<Str>()
+    objFields = Vec<Slot>()
 
     objFields.pushBack(Slot(atNamed(at, "tag_"), simpleShape("u8", at)))
 
@@ -652,11 +647,11 @@ fn emitIfaceItems(
     out.pushBack(asItem(objStruct, atNamed(at, objName), first))
 
     // 2. struct Name_VTable<T...>: (direct embed sub-vtables + own fn pointers)
-    vtTypes: Vec<Str>
+    vtTypes = Vec<Str>()
 
     vtTypes.append(info.ast.types.all())
 
-    vtFields: Vec<Slot>
+    vtFields = Vec<Slot>()
 
     for emb in info.directEmbeds:
         subVt = namedShape(
@@ -670,7 +665,7 @@ fn emitIfaceItems(
     objSh = simpleShape(objName, at)
 
     for m in info.ownMethods:
-        fnParams: Vec<Param>
+        fnParams = Vec<Param>()
 
         fnParams.pushBack(Param(null, ptrShape(m.recMut, objSh, m.at)))
 
@@ -689,15 +684,14 @@ fn emitIfaceItems(
     out.pushBack(asItem(vtStruct, atNamed(at, vtName), first))
 
     // 3. struct Name<T...>: tbl_: *Name_VTable<T...>; obj_: *[mut] Name_Obj
-    selfArgs = ifaceSelfArgs(info.ast.types.all(), at)
-    selfSh   = namedShape(info.name, selfArgs.all(), at)
-    vtSelfSh = namedShape(vtName, selfArgs.all(), at)
-
-    ifaceTypes: Vec<Str>
+    selfArgs   = ifaceSelfArgs(info.ast.types.all(), at)
+    selfSh     = namedShape(info.name, selfArgs.all(), at)
+    vtSelfSh   = namedShape(vtName, selfArgs.all(), at)
+    ifaceTypes = Vec<Str>()
 
     ifaceTypes.append(info.ast.types.all())
 
-    ifaceFields: Vec<Slot>
+    ifaceFields = Vec<Slot>()
 
     ifaceFields.pushBack(
         Slot(atNamed(at, "tbl_"), ptrShape(false, vtSelfSh, at))
@@ -723,11 +717,11 @@ fn emitIfaceItems(
         else:
             break "self_"
 
-        wParams: Vec<Param>
+        wParams = Vec<Param>()
 
         wParams.pushBack(Param(atNamed(sat, p0Name), selfSh))
 
-        argNames: Vec<Str>
+        argNames = Vec<Str>()
 
         for j in range(sl.params.size()):
             an = block if tok = sl.paramNames[j + 1]:
@@ -778,13 +772,12 @@ fn emitIfaceItems(
         for an in argNames:
             wArgs.of.pushBack(asExpr(Name(an), sat))
 
-        wCallTypes: Vec<Shape>
-
-        wCall = asExpr(&Call(tblExpr, sl.name, wCallTypes, wArgs), sat)
+        wCallTypes = Vec<Shape>()
+        wCall      = asExpr(&Call(tblExpr, sl.name, wCallTypes, wArgs), sat)
 
         wBody.steps.pushBack(asStep(Tail(wCall), sat, sat))
 
-        wTypes: Vec<Str>
+        wTypes = Vec<Str>()
 
         wTypes.append(info.ast.types.all())
 
@@ -798,13 +791,12 @@ fn emitIfaceItems(
     // 5. Generic duck-typing constructor:
     //    fn construct(self_: *mut Name<T...>, val_: *[mut] Impl)
     implLetter = pickImplLetter(info.ast.types.all())
-
-    cTypes: Vec<Str>
+    cTypes     = Vec<Str>()
 
     cTypes.append(info.ast.types.all())
     cTypes.pushBack(implLetter)
 
-    cParams: Vec<Param>
+    cParams = Vec<Param>()
 
     cParams.pushBack(Param(atNamed(at, "self_"), ptrShape(true, selfSh, at)))
 
@@ -869,11 +861,11 @@ fn emitIfaceItems(
             at
         )
 
-        nTypes: Vec<Str>
+        nTypes = Vec<Str>()
 
         nTypes.append(info.ast.types.all())
 
-        nParams: Vec<Param>
+        nParams = Vec<Param>()
 
         nParams.pushBack(
             Param(atNamed(at, "self_"), ptrShape(true, targetSh, at))
@@ -927,8 +919,8 @@ fn emitIfaceItems(
 
 
 fn desugarIfaces(items: *Vec<Item>) throws -> Vec<Item>:
-    infos: Map<Str, *mut IfaceInfo>
-    order: Vec<*mut IfaceInfo>
+    infos = Map<Str, *mut IfaceInfo>()
+    order = Vec<*mut IfaceInfo>()
 
     for i in range(items.size()):
         item = &(*items)[i]
@@ -951,7 +943,7 @@ fn desugarIfaces(items: *Vec<Item>) throws -> Vec<Item>:
 
             order.pushBack(info)
 
-    out: Vec<Item>
+    out = Vec<Item>()
 
     if not order.size():
         out.append(items.all())

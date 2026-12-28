@@ -11,7 +11,7 @@ struct Line:
     at:    usize
 
 
-var GONE: u32
+var GONE = u32()
 
 
 const PRIMES = [4]u32:
@@ -111,7 +111,7 @@ fn defers():
 
     need(GONE == 10312, 28)
 
-    text: Buffer
+    text = Buffer()
 
     text.append("abc")
 
@@ -126,8 +126,7 @@ fn defers():
 
 fn containers():
     // Zero-initialized Vec allocates lazily.
-    z1: Vec<u32>
-
+    z1 = Vec<u32>()
     z2 = z1
 
     z2.pushBack(9)
@@ -159,9 +158,8 @@ fn containers():
     need(v.size() == 1 and v[0] == 7 and saved.size() == 3, 2508)
 
     // ?Vec<T> distinguishes null from a present zero-initialized Vec<T>.
-    emptyVec: Vec<u32>
-
-    optV = ?Vec<u32>(emptyVec)
+    emptyVec = Vec<u32>()
+    optV     = ?Vec<u32>(emptyVec)
 
     if gotV = optV:
         need(gotV.size() == 0, 2509)
@@ -178,22 +176,24 @@ fn containers():
     need(b.all().is("ok"), 2511)
 
     // Map<K, V> reference-header semantics.
-    mz1: Map<u32, u32>
-
+    mz1 = Map<u32, u32>()
     mz2 = mz1
 
     mz2[1] = 10
 
     need(mz1.size() == 0 and mz2.size() == 1, 2512)
 
-    m  = Map<u32, u32>()
+    m = Map<u32, u32>()
+
+    m[0] = 1
+
     m2 = m
 
     m2[1] = 100
 
     mv1 = m[1] else fatal("no mv1")
 
-    need(m.size() == 1 and mv1 == 100, 2513)
+    need(m.size() == 2 and mv1 == 100, 2513)
     m2.clear()
     need(m.size() == 0, 2514)
 
@@ -203,32 +203,33 @@ fn containers():
 
     need(m.size() == 1 and mv2 == 200, 2515)
 
-    emptyMap: Map<u32, u32>
-
-    optM = ?Map<u32, u32>(emptyMap)
+    emptyMap = Map<u32, u32>()
+    optM     = ?Map<u32, u32>(emptyMap)
 
     if gotM = optM:
         need(gotM.size() == 0, 2516)
     else:
         fatal("empty ?Map was null")
 
-    // HashMap<K, V> reference-header semantics.
-    hz1: HashMap<u32, u32>
-
+    // HashMap<K, V> zero-init + shared header once populated.
+    hz1 = HashMap<u32, u32>()
     hz2 = hz1
 
     hz2[1] = 10
 
     need(hz1.size() == 0 and hz2.size() == 1, 2517)
 
-    hm  = HashMap<u32, u32>()
+    hm = HashMap<u32, u32>()
+
+    hm[0] = 1
+
     hm2 = hm
 
     hm2[1] = 100
 
     hv1 = hm[1] else fatal("no hv1")
 
-    need(hm.size() == 1 and hv1 == 100, 2518)
+    need(hm.size() == 2 and hv1 == 100, 2518)
     hm2.clear()
     need(hm.size() == 0, 2519)
 
@@ -239,7 +240,7 @@ fn containers():
     need(hm.size() == 1 and hv2 == 200, 2520)
 
     // Nested Vec<Vec<u32>> with resize() and lazy inner init.
-    grid: Vec<Vec<u32>>
+    grid = Vec<Vec<u32>>()
 
     grid.resize(3)
     grid[1].pushBack(5)
@@ -340,9 +341,8 @@ fn loops():
     need(line.word().size() == 5 and line.word().is(""), 61)
     need(gcd(48, 36) == 12, 62)
 
-    grid: [3][4]u32
-
-    n = u32(0)
+    grid = [3][4]u32()
+    n    = u32(0)
 
     block FOUND for i in irange(3) for j in irange(4):
         grid[i][j]  = n
@@ -353,7 +353,7 @@ fn loops():
 
     need(grid[1][2] == 6 and grid[1][3] == 0 and grid[2][0] == 0, 63)
 
-    many: Vec<u32>
+    many = Vec<u32>()
 
     for i in irange(100):
         many.pushBack(u32(i) * 3)
@@ -403,7 +403,7 @@ fn halves(n: u32) throws -> u32:
 
 fn texts(n: u32) -> Buffer:
     for i in upto(n):
-        text: Buffer
+        text = Buffer()
 
         text.resize(i)
 
@@ -491,7 +491,7 @@ fn yields():
 
     need(three == 103 and why == 33, 85)
 
-    held: Vec<u8>
+    held = Vec<u8>()
 
     for text in texts(4) if text.size() == 3:
         held = text
@@ -728,7 +728,7 @@ fn loudly(items: TryIter<u32>) throws -> u32:
 
 fn louder(row: []u32) throws -> u32 return loudly(half(x) for x in row)
 
-var STILL: u32
+var STILL = u32()
 
 
 fn oneLess() -> ?u32:
@@ -744,7 +744,7 @@ fn wordOf(n: u32) -> ?Buffer:
     if n == 0:
         return null
 
-    text: Buffer
+    text = Buffer()
 
     text.resize(n)
 
@@ -958,7 +958,7 @@ fn deferTail(n: u32, log: *mut Vec<u32>) -> u32:
 
 
 fn deferMore():
-    log: Vec<u32>
+    log = Vec<u32>()
 
     // Return value evaluated before defer runs; defer can mutate outer local.
     v = deferValue(&log)
@@ -1167,7 +1167,7 @@ fn unnamed():
 
     need(add(4, 3) == 7 and apart(3, 5) == 2 and OPS[1] == null, 172)
 
-    log: Vec<u32>
+    log = Vec<u32>()
 
     deferred(&log, false)
     deferred(&log, true)
@@ -1260,7 +1260,7 @@ fn deepIn(v: []u32) -> u32:
 
 fn named(n: u32) throws -> Buffer:
     got = block:
-        text: Buffer
+        text = Buffer()
 
         text.append("of ")
 
@@ -1474,8 +1474,8 @@ struct Square:
     name:   ?u32
 
 
-var SQUARES: [2]Square
-var FOUND: ?Pair<u32>
+var SQUARES = [2]Square()
+var FOUND   = ?Pair<u32>()
 
 
 fn corners(s: *mut Square) -> (*mut Pair<u32>, *mut u32):
@@ -1494,7 +1494,7 @@ fn pairOf(n: u32) -> ??u32:
     if n == 0:
         return null
 
-    none: ?u32
+    none = ?u32()
 
     if n == 1:
         return none
@@ -1510,8 +1510,7 @@ fn turned(p: *mut u32, by: u32) -> u32:
 
 // What is given is another: a change of one is not of both, but by a pointer.
 fn places():
-    s: Square
-
+    s            = Square()
     corner, side = corners(&s)
 
     corner.first = 1
@@ -1760,7 +1759,7 @@ fn orders():
     need(p.first == 6 and p.moved(1) == 7 and p.first == 7, 294)
 
     // What a place is given is first, and then where that is.
-    v: Vec<u32>
+    v = Vec<u32>()
 
     v.pushBack(1)
 
@@ -1810,7 +1809,7 @@ fn embeds():
 
     need(again.same(TOLD) and again.rest(7).is("%"), 312)
 
-    text: Buffer
+    text = Buffer()
 
     text.append(TOLD)
     need(text.all().same(TOLD) and embed("told.bin").part(1, 2).is("\"\\"), 313)
@@ -1824,7 +1823,7 @@ struct Far:
     last: u64
 
 
-var FAR_ONE: Far
+var FAR_ONE = Far()
 
 fn add(f: *mut Far, by: u32) f.last += by
 
@@ -2287,8 +2286,8 @@ fn tailCalls():
 
 // What the language ends a program for: n is 5, and the compiler knows not.
 fn ended_by(n: u32, which: u32):
-    three: [3]u32
-    four: Vec<u8>
+    three = [3]u32()
+    four  = Vec<u8>()
 
     four.resize(3)
 
@@ -2370,7 +2369,7 @@ fn ranges():
 
 
 fn hashMaps():
-    m: HashMap<u32, u32>
+    m = HashMap<u32, u32>()
 
     need(m.size() == 0 and not m.has(u32(1)) and m[1] == null, 141)
     need(not m.remove(u32(1)), 142)
@@ -2432,7 +2431,7 @@ fn hashMaps():
     need(m.size() == 1 and v7 == 77, 157)
 
     // Double-maybe value (?u32) distinguishes absent vs present null.
-    opt: HashMap<u32, ?u32>
+    opt = HashMap<u32, ?u32>()
 
     opt[1] = null
     opt[2] = 42
@@ -2454,7 +2453,7 @@ fn hashMaps():
     need(opt[3] == null, 161)
     need(opt.remove(u32(1)) and not opt.has(u32(1)) and opt.size() == 1, 162)
 
-    wide: HashMap<u64, u64>
+    wide = HashMap<u64, u64>()
 
     wide[u64(1) << 40] = 11
     wide[u64(2) << 40] = 22
@@ -2464,7 +2463,7 @@ fn hashMaps():
     need(w2 == 22 and wide.remove(u64(1) << 40) and wide.size() == 1, 163)
 
     // swap(&a, &b) on HashMap.
-    moved: HashMap<u64, u64>
+    moved = HashMap<u64, u64>()
 
     swap(&wide, &moved)
 
@@ -2499,15 +2498,17 @@ struct TreeNode:
     kids: Vec<TreeNode>
 
 
-var SAVED_SLICE: []u32
-var SAVED_FN: ?fn() -> u32
+var SAVED_SLICE = []u32()
+var SAVED_FN    = ?fn() -> u32()
 
 
+@nozero
 struct AutoBox<T>:
     val: T
 
 
 fn construct(b: *mut AutoBox<u32>) b.val = 42
+fn construct(b: *mut AutoBox<T>) b.val = T()
 
 
 struct AutoPref:
@@ -2835,8 +2836,8 @@ fn unified():
     need(tailLocal(9) == 27, 186)
 
     // Loop per-iteration escaping locals (Vec and outer local).
-    ptrs: Vec<*mut u32>
-    savedPtr: ?*mut u32
+    ptrs     = Vec<*mut u32>()
+    savedPtr = ?*mut u32()
 
     for i in irange(4):
         x = i * 10 + 1
@@ -2868,8 +2869,8 @@ fn unified():
 
     need(SAVED_SLICE.size() == 3 and SAVED_SLICE[2] == 300, 191)
 
-    slices: Vec<[]u32>
-    outerSl: []u32
+    slices  = Vec<[]u32>()
+    outerSl = []u32()
 
     for i in irange(3):
         a = [i, i + 10]
@@ -2913,8 +2914,8 @@ fn unified():
 
     need(sf() == 51 and sf() == 52, 198)
 
-    fns: Vec<fn() -> u32>
-    arrFns: [3]?fn() -> u32
+    fns    = Vec<fn() -> u32>()
+    arrFns = [3]?fn() -> u32()
 
     for i in irange(3):
         base = i * 10
@@ -3116,7 +3117,7 @@ fn auditFixes():
     )
 
     // Tuple want propagation, union value read, (gen()), (rec()).
-    tup: (u8, ?u32)
+    tup = (u8, ?u32)()
 
     tup = (5, null)
 
@@ -3139,9 +3140,8 @@ fn auditFixes():
     need(ps == 7 and parensRec(3) == 10, 211)
 
     // Wide-struct tail call with defer must run defer BEFORE callee.
-    tlog: Vec<u32>
-
-    w = WideRec(1, 2, 3, 4, 5, 6, 7, 8)
+    tlog = Vec<u32>()
+    w    = WideRec(1, 2, 3, 4, 5, 6, 7, 8)
 
     need(
         wideTailCaller(w, &tlog) == 36
@@ -3152,21 +3152,20 @@ fn auditFixes():
     )
 
     // Zero-sized Vec elements (Unit, EmptyRec) and Vec.fill on non-zeroable *T.
-    vu: Vec<Unit>
+    vu = Vec<Unit>()
 
     vu.pushBack(Unit())
     vu.resize(5)
     need(vu.size() == 5 and vu.pop() != null and vu.size() == 4, 213)
 
-    ve: Vec<EmptyRec>
+    ve = Vec<EmptyRec>()
 
     ve.pushBack(EmptyRec(Unit()))
     ve.resize(3)
     need(ve.size() == 3, 214)
 
     target = u32(99)
-
-    vp: Vec<*u32>
+    vp     = Vec<*u32>()
 
     vp.fill(4, &target)
     need(vp.size() == 4 and *vp[0] == 99 and *vp[3] == 99, 215)
@@ -3239,7 +3238,7 @@ fn auditFixes():
     need(&arr[1] == &arr[1] and &arr[0] != &arr[1], 228)
 
     // Buffer byte-slice hash matches Str hash.
-    hb: Buffer
+    hb = Buffer()
 
     hb.append("hello")
     need(hash(hb.all()) == hash("hello"), 229)
@@ -3270,7 +3269,7 @@ fn auditFixes():
     need(s1 == 23 and s2 == 23, 231)
 
     // Union keys in Map.
-    um: Map<KeyUnion, u32>
+    um = Map<KeyUnion, u32>()
 
     ku1 = KeyUnion:
         k1 = 5
@@ -3288,7 +3287,7 @@ fn auditFixes():
     need(um.size() == 2 and uv1 == 100 and uv2 == 200, 232)
 
     // Generic struct with custom same() as Map key (ignores .tag).
-    gm: Map<GenKey<u32>, u32>
+    gm = Map<GenKey<u32>, u32>()
 
     gm[GenKey<u32>(7, 1)] = 55
 
@@ -3379,7 +3378,7 @@ fn setFallible(s: *mut FallibleStore, key: u32, value: u32) throws:
 
 fn mapIndexing():
     // Map<Str, u32>: put via m[k] = v, get via m[k], including []u8 lookup.
-    m: Map<Str, u32>
+    m = Map<Str, u32>()
 
     m["one"] = 1
     m["two"] = 2
@@ -3403,8 +3402,7 @@ fn mapIndexing():
 
     // Non-nullable pointer values + untyped numeric keys.
     x = u32(123)
-
-    p: Map<u32, *u32>
+    p = Map<u32, *u32>()
 
     p[1] = &x
 
@@ -3413,7 +3411,7 @@ fn mapIndexing():
     need(*got == 123 and p[2] == null, 237)
 
     // HashMap<u64, u64>: untyped literal and 64-bit keys.
-    hm: HashMap<u64, u64>
+    hm = HashMap<u64, u64>()
 
     hm[1]            = 10
     hm[u64(1) << 40] = 20
@@ -3425,7 +3423,7 @@ fn mapIndexing():
     need(h1 == 10 and h2 == 20 and hm[999] == null, 238)
 
     // Nested Vec<Map<Str, u32>>.
-    vm: Vec<Map<Str, u32>>
+    vm = Vec<Map<Str, u32>>()
 
     vm.pushBack(Map<Str, u32>())
 
@@ -3436,7 +3434,7 @@ fn mapIndexing():
     need(vk == 9, 239)
 
     // Custom @map struct with get/put.
-    ps: PairStore
+    ps = PairStore()
 
     ps["a"] = 11
     ps["b"] = 22
@@ -3448,7 +3446,7 @@ fn mapIndexing():
     need(pa == 11 and pb == 22 and ps["c"] == null, 240)
 
     // Custom struct with throwing get/put.
-    fs: FallibleStore
+    fs = FallibleStore()
 
     setFallible(&fs, 1, 55) else fatal("setFallible ok")
 
@@ -3683,8 +3681,7 @@ fn interfaces():
     need(got.all().is("abcdef"), 244)
 
     br2 = BytesReader("0123456789".all())
-
-    dst: Buffer
+    dst = Buffer()
 
     copied = copy(Writer(&dst), Reader(&br2)) else fatal("iface copy")
 
@@ -3724,10 +3721,9 @@ fn interfaces():
     need(readConst(&mem) == 8, 249)
 
     // Generic interfaces with multiple instantiations on the same struct.
-    dual: IfaceDualSink
-
-    su = IfaceSink<u32>(&dual)
-    ss = IfaceSink<Str>(&dual)
+    dual = IfaceDualSink()
+    su   = IfaceSink<u32>(&dual)
+    ss   = IfaceSink<Str>(&dual)
 
     su.pushTo(11)
     su.pushTo(22)
@@ -3744,7 +3740,7 @@ fn interfaces():
     )
 
     // Nullable ?I and ??I.
-    mr: ?Reader
+    mr = ?Reader()
 
     need(mr == null, 251)
 
@@ -3759,7 +3755,7 @@ fn interfaces():
 
         need(b.all().is("ok"), 253)
 
-    mmr: ??Reader
+    mmr = ??Reader()
 
     need(mmr == null, 254)
 
@@ -3780,8 +3776,7 @@ fn interfaces():
 
     // Tail call & tail call with defer through interface.
     br4 = BytesReader("tail".all())
-
-    tb: [4]u8
+    tb  = [4]u8()
 
     n1 = readAllTail(Reader(&br4), tb.part(0, 2)) else fatal("iface tail")
 
@@ -3794,8 +3789,7 @@ fn interfaces():
 
     // Non-struct types adapted to interfaces (u32, ?*u32, Buffer).
     num_ = u32(123)
-
-    optP: ?*u32
+    optP = ?*u32()
 
     optP = &num_
 
@@ -3811,8 +3805,7 @@ fn interfaces():
 
     need(iv[0] == 10 and iv[1] == 99 and v[1] == 99, 261)
 
-    mp: Map<Str, u32>
-
+    mp = Map<Str, u32>()
     im = IfaceMap(&mp)
 
     im["k"] = 77
@@ -3889,8 +3882,7 @@ fn interfaces():
     // Heap-allocated interface pointer (new I(&x)) and escaping local.
     br5 = BytesReader("heap".all())
     pr  = &Reader(&br5)
-
-    hb: [4]u8
+    hb  = [4]u8()
 
     hn = pr.read(hb.all()) else fatal("iface heap ptr")
 
@@ -3930,8 +3922,7 @@ fn interfaces():
 
     // Function pointer to an interface method.
     br6 = BytesReader("fn".all())
-
-    fb: [2]u8
+    fb  = [2]u8()
 
     fnN = callReadFn(read, Reader(&br6), fb.all()) else fatal("iface fn ptr")
 
@@ -4078,7 +4069,7 @@ fn pythonic():
 
     need(s1.size() == 8 and s1[0] == 1 and s1[1] == 1 and s1[7] == 9, 3035)
 
-    big: Vec<u32>
+    big = Vec<u32>()
 
     for i in range(u32(0), 64):
         big.pushBack((i * 37 + 13) % 64)
@@ -4212,7 +4203,7 @@ fn famConstSum(f: *Fam<FamHeadTest, FamItemTest>, n: usize) -> i64:
 
 // Portable Fam<S, T> across wasm, Go, and Python.
 fn fams():
-    f: Fam<FamHeadTest, FamItemTest>
+    f = Fam<FamHeadTest, FamItemTest>()
 
     need(f.head() == null and famConstSum(&f, 0) == -1, 3070)
 
@@ -4260,7 +4251,7 @@ fn fams():
     need(f.head() == null and famConstSum(&snap, 4) == 410, 3077)
 
     // Unit header + byte tail.
-    u: Fam<Unit, u8>
+    u = Fam<Unit, u8>()
 
     need(u.head() == null, 3078)
 
@@ -4337,13 +4328,16 @@ fn stdlibExtras():
     s.clear()
     need(s.size() == 0 and not s.has("b"), 3091)
 
-    // Shared header + slice/Iter constructors + untyped int lookup.
+    // Zero-init + shared header once populated + slice/Iter constructors.
     s1 = Set<u32>()
+
+    s1.add(1)
+
     s2 = s1
 
     s2.add(7)
-    need(s1.size() == 1 and s1.has(7), 3092)
-    need(s1.remove(7) and s1.size() == 0, 3092)
+    need(s1.size() == 2 and s1.has(7), 3092)
+    need(s1.remove(7) and s1.size() == 1, 3092)
 
     s3 = Set<u32>([u32(3), 1, 3, 2].all())
 
@@ -4354,7 +4348,7 @@ fn stdlibExtras():
     need(s4.size() == 3 and s4.has(2) and s4.has(4) and s4.has(6), 3093)
 
     // HashSet<T> (unordered)
-    hs: HashSet<Str>
+    hs = HashSet<Str>()
 
     hs.add("x")
     hs.add("y")
@@ -4365,11 +4359,14 @@ fn stdlibExtras():
     need(hs.size() == 0, 3096)
 
     hs1 = HashSet<u32>()
+
+    hs1.add(1)
+
     hs2 = hs1
 
     hs2.add(42)
-    need(hs1.size() == 1 and hs1.has(42), 3097)
-    need(hs1.remove(42) and hs1.size() == 0, 3097)
+    need(hs1.size() == 2 and hs1.has(42), 3097)
+    need(hs1.remove(42) and hs1.size() == 1, 3097)
 
     hs3 = HashSet<u32>([u32(9), 5, 9].all())
     hs4 = HashSet<u32>(x + 10 for x in range(u32(3)))
@@ -4440,7 +4437,7 @@ struct CustomFail:
 
 
 fn what(f: *CustomFail) -> Str:
-    b: Buffer
+    b = Buffer()
 
     b.append(f.note)
     b.append("#")
@@ -4589,7 +4586,7 @@ fn resultsAndErrs():
     need(resCode == 7 and resWhat.is("zero#7"), 3208)
 
     // Union visit with stateful closure + disambiguating duplicate field types
-    h: EvHandler
+    h = EvHandler()
 
     evR = VisitEv:
         read = 3
@@ -4623,7 +4620,7 @@ fn resultsAndErrs():
 
     // Nested unions sharing tag slot (misaligned payAt, 3-level, const,
     // Result<T, Err>).
-    zMixed: FlatMixed
+    zMixed = FlatMixed()
 
     zs = zMixed.small else fatal("zero FlatMixed.small")
 
@@ -4738,7 +4735,7 @@ fn done(b: *RvalBuilder) -> u32 return b.total
 
 
 fn makeRvalVec(a: u32, b: u32, d: u32) -> Vec<u32>:
-    v: Vec<u32>
+    v = Vec<u32>()
 
     v.pushBack(a)
     v.pushBack(b)
@@ -4876,9 +4873,8 @@ fn output(f: *mut Fmt, q: FmtQuoted) throws:
 
 fn runFmtTests() throws:
     // 1. Buffer.next / Buffer.commit directly
-    rawBuf: Buffer
-
-    s0 = rawBuf.next(5)
+    rawBuf = Buffer()
+    s0     = rawBuf.next(5)
 
     need(s0.size() >= 5, 4601)
 
@@ -4899,7 +4895,7 @@ fn runFmtTests() throws:
     need(rawBuf.all().is("hello!"), 4602)
 
     // 2. Writer.asBuffered() promotion vs fallback
-    sink: CountingSink
+    sink = CountingSink()
 
     need(Writer(&sink).asBuffered() == null, 4603)
     need(Writer(&rawBuf).asBuffered() != null, 4604)
@@ -4942,16 +4938,14 @@ fn runFmtTests() throws:
     )
 
     // 4. io.copy zero-copy path into Buffer
-    src = BytesReader("zero-copy stream".all())
-
-    dstBuf: Buffer
-
+    src    = BytesReader("zero-copy stream".all())
+    dstBuf = Buffer()
     copied = copy(Writer(&dstBuf), Reader(&src))
 
     need(copied == 16 and dstBuf.all().is("zero-copy stream"), 4611)
 
     // 5. Fmt chaining on rvalue over plain Writer (auto-creates BufWriter)
-    plain: CountingSink
+    plain = CountingSink()
 
     Fmt(&plain)
         .out("x=")
@@ -4978,9 +4972,8 @@ fn runFmtTests() throws:
 
     // 6. Fmt over Buffer (promotes directly, no adapter) +
     // signed/bool/Err/custom
-    buf: Buffer
-
-    pt = FmtPoint(-3, 7)
+    buf = Buffer()
+    pt  = FmtPoint(-3, 7)
 
     Fmt(&buf)
         .out(i64(-9223372036854775807 - 1))
@@ -5097,13 +5090,13 @@ fn cleanupsRun() throws:
 
     need(pickSliceOver(arr) == 4, 4622)
 
-    s: []u32
+    s = []u32()
 
     s = arr
 
     need(pickSliceOver(s) == 103, 4623)
 
-    ms: []mut u32
+    ms = []mut u32()
 
     ms    = arr
     ms[1] = 40
@@ -5125,13 +5118,121 @@ fn cleanupsRun() throws:
 
     // Custom BufferedWriter auto-promotes via compiles(...) in Fmt &
     // asBuffered.
-    mb: MiniBuf
-
-    w = Writer(&mb)
+    mb = MiniBuf()
+    w  = Writer(&mb)
 
     need(w.asBuffered() != null, 4626)
     Fmt(&mb).out("ok=").out(u32(99)).flush()
     need(mb.raw.all().is("ok=99"), 4628)
+
+
+@nozero
+struct InitCounter:
+    val:   u32
+    extra: u32
+
+
+fn construct(me: *mut InitCounter) me.val = 7
+
+
+struct InitOuter:
+    cnt: InitCounter
+    tag: u32
+
+
+fn construct(o: *mut InitOuter):
+    construct(&o.cnt)
+
+    o.tag = 3
+
+
+struct InitWrap<T>:
+    item: T
+
+
+fn construct(w: *mut InitWrap<T>) construct(&w.item)
+fn makeInitBase() -> u32 return 30
+
+var RT_SUM  = RT_BASE + 12
+var RT_BASE = makeInitBase()
+var RT_CTR  = InitCounter()
+
+
+fn initModelTests():
+    // Runtime global initializers (including reverse order & @nozero ctor).
+    need(RT_BASE == 30 and RT_SUM == 42 and RT_CTR.val == 7, 4701)
+
+    // @nozero struct, outer wrapper using construct(&o.cnt), generic wrapper.
+    c0 = InitCounter()
+    o0 = InitOuter()
+    wU = InitWrap<u32>()
+    wC = InitWrap<InitCounter>()
+
+    need(
+        c0.val == 7
+        and c0.extra == 0
+        and o0.cnt.val == 7
+        and o0.tag == 3
+        and wU.item == 0
+        and wC.item.val == 7,
+        4702
+    )
+
+    // Direct construct(&x, ...) across primitives, zeroable, fieldwise, copy,
+    // and @nozero.
+    num_ = u32(5)
+
+    construct(&num_)
+    need(num_ == 5, 4703)
+
+    d = Dual()
+
+    construct(&d)
+    need(d.a == 0 and d.b == 0, 4704)
+    construct(&d, u32(3), u32(4))
+    need(d.a == 3 and d.b == 4, 4705)
+
+    d2 = Dual()
+
+    construct(&d2, d)
+    need(d2.a == 3 and d2.b == 4, 4706)
+
+    c1 = InitCounter(99, 55)
+
+    construct(&c1)
+    need(c1.val == 7 and c1.extra == 55, 4707)
+
+    // Vec<InitCounter> resize & added invoke 0-arg construct on all backends.
+    vc = Vec<InitCounter>()
+
+    vc.resize(3)
+
+    need(
+        vc.size() == 3 and vc[0].val == 7 and vc[1].val == 7 and vc[2].val == 7,
+        4708
+    )
+
+    vc[1].val = 20
+
+    vc.resize(5)
+
+    need(
+        vc.size() == 5
+        and vc[1].val == 20
+        and vc[3].val == 7
+        and vc[4].val == 7,
+        4709
+    )
+
+    slot = vc.added()
+
+    need(vc.size() == 6 and slot.val == 7 and vc[5].val == 7, 4710)
+
+    // Tuple Make syntax.
+    tp     = (u8, ?u32)()
+    ta, tb = tp
+
+    need(ta == 0 and tb == null, 4711)
 
 
 fn bufferedAndFmt():
@@ -5140,6 +5241,8 @@ fn bufferedAndFmt():
 
     cleanupsRun() else:
         need(false, 4700)
+
+    initModelTests()
 
 
 // The case of that number, or all that comes out right.

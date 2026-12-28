@@ -434,9 +434,8 @@ fn evalCall(
     if calleeInst.fn_.foreign:
         return e.evalForeign(g, calleeInst, args, v)
 
-    callee = e.fnOf(calleeInst)
-
-    argNodes: Vec<u32>
+    callee   = e.fnOf(calleeInst)
+    argNodes = Vec<u32>()
 
     if hasSelf:
         argNodes.pushBack(NODE_NONE)
@@ -659,7 +658,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         or is_.vTuple != null
         or is_.vList != null
     ):
-        parts: Vec<u32>
+        parts = Vec<u32>()
 
         for arg in v.of:
             parts.pushBack(e.eval(g, arg))
@@ -696,7 +695,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         return res
 
     if is_.vCallOfC != null:
-        parts: Vec<u32>
+        parts = Vec<u32>()
 
         for arg in v.of:
             parts.pushBack(e.eval(g, arg))
@@ -744,9 +743,8 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
     if call = is_.vLater:
         calleeInst = call.is.vCall else fatal("shiton: escape later of no call")
 
-        callee = e.fnOf(calleeInst)
-
-        argNodes: Vec<u32>
+        callee   = e.fnOf(calleeInst)
+        argNodes = Vec<u32>()
 
         for arg in call.of:
             argNodes.pushBack(e.eval(g, arg))

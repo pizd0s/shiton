@@ -6,10 +6,6 @@
 struct HashSet<T>
 
 
-@intrinsic("set.new")
-fn construct(s: *mut HashSet<T>)
-
-
 @intrinsic("set.fromSlice")
 fn construct(s: *mut HashSet<T>, items: []T)
 

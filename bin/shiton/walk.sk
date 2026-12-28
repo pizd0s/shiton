@@ -147,7 +147,7 @@ fn inner(s: *Otherwise, look: Look) -> bool:
 // The first yield there is in a function: one of a function that is made there
 // is of that.
 fn yielding(b: *Body) -> ?*Token:
-    found: ?*Token
+    found = ?*Token()
 
     b.walk fn(s, e):
         if step_ = s if step_.is.yield_ != null:

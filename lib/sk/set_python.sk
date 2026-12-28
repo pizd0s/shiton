@@ -6,10 +6,6 @@
 struct Set<T>
 
 
-@intrinsic("set.new")
-fn construct(s: *mut Set<T>)
-
-
 @intrinsic("set.fromSlice")
 fn construct(s: *mut Set<T>, items: []T)
 

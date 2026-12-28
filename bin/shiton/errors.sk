@@ -289,9 +289,7 @@ fn raised(
     e.parts(v)
 
     says_ = v.t
-
-    made: ?*mut Var
-
+    made  = ?*mut Var()
     tried = v
 
     // What a construct makes is there before it, and is no more if it throws.
@@ -437,7 +435,7 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
 
 
 fn steps(e: *mut Errors, all: *mut Vec<Act>) throws:
-    was: Vec<Act>
+    was = Vec<Act>()
 
     swap(&was, all)
 
@@ -447,7 +445,7 @@ fn steps(e: *mut Errors, all: *mut Vec<Act>) throws:
 
 // One step, where there is to be one.
 fn alone(e: *mut Errors, s: *mut Act) throws -> Act:
-    all: Vec<Act>
+    all = Vec<Act>()
 
     e.step_(s, s.at, &all)
 
@@ -469,8 +467,7 @@ fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:
 fn step_(e: *mut Errors, s: *mut DoEach, at: *Token, to_: *mut Vec<Act>) throws:
     iterated_ = s.of.t.iterated() != null
     throws_   = s.of.throws_ or iterated_ and s.of.t.throws_
-
-    err: ?*mut Var
+    err       = ?*mut Var()
 
     if throws_:
         x = e.local("tried", e.p.errorOf(nothing()), at)

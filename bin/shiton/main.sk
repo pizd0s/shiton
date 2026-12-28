@@ -236,7 +236,7 @@ fn program(args: []Str, emit: bool) throws:
 
         throw e
 
-    seenAr: HashSet<Str>
+    seenAr = HashSet<Str>()
 
     for i in o.files:
         path = args[i]

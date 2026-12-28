@@ -18,7 +18,7 @@ fn range(low: T, high: T) -> T:
 
 // Integers from 0 up to (not including) high.
 fn range(high: T) -> T:
-    i: T
+    i = T()
 
     while i < high:
         yield i

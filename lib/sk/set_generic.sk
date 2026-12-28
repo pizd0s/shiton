@@ -19,20 +19,6 @@ struct Set<T>:
     data: ?*mut SetData<T>
 
 
-fn construct(s: *mut Set<T>) s.data = &SetData<T>()
-
-
-fn ensure(s: *mut Set<T>) -> *mut SetData<T>:
-    if d = s.data:
-        return d
-
-    d = &SetData<T>()
-
-    s.data = d
-
-    return d
-
-
 fn size(s: *Set<T>) -> usize:
     if d = s.data:
         return d.entries.size()
@@ -90,7 +76,14 @@ fn slot(d: *mut SetData<T>, hash: u32, i: usize):
 
 
 fn add(s: *mut Set<T>, key: T):
-    d = s.ensure()
+    d = block if existing = s.data:
+        break existing
+    else:
+        made = &SetData<T>()
+
+        s.data = made
+
+        break made
 
     if d.which(key) != null:
         return

@@ -271,7 +271,7 @@ fn testJsonContainersAndRoundtrip():
     need(formatJson(again).is(printed), "json roundtrip")
 
     // Deep nesting (200 levels, well within 512 limit).
-    deep: Buffer
+    deep = Buffer()
 
     for _ in range(u32(200)):
         deep.pushBack('[')
@@ -292,7 +292,7 @@ fn testJsonContainersAndRoundtrip():
 
 
 fn testJsonSax():
-    sink: JsonTraceSink
+    sink = JsonTraceSink()
 
     parseJson("{\"x\":[1,false,null,\"hi\"]}", JsonSink(&sink)) else:
         fatal("json sax ok")
@@ -600,7 +600,7 @@ fn testTomlCore():
 
 
 fn testTomlSax():
-    sink: TomlTraceSink
+    sink = TomlTraceSink()
 
     parseToml(
         "[t]\na.b = [1, {c = true}]\n[[arr]]\nx = \"hi\"",

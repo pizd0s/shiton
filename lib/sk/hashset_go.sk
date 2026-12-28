@@ -6,10 +6,6 @@
 struct HashSet<T>
 
 
-@intrinsic("set.new")
-fn construct(s: *mut HashSet<T>)
-
-
 @intrinsic("set.size")
 fn size(s: *HashSet<T>) -> usize
 

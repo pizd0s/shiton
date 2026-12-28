@@ -75,7 +75,7 @@ fn same(a: Form, b: Form) -> bool:
     return true
 
 
-var FORMED: Map<Form, *Type>
+var FORMED = Map<Form, *Type>()
 
 
 fn theOne(made: *mut Type) -> *Type:
@@ -103,13 +103,13 @@ enum:
 
 
 // By which it is, those of no parts and no name of a program's.
-var BASICS: Vec<*Type>
-var INTS: Vec<*Type>
+var BASICS = Vec<*Type>()
+var INTS   = Vec<*Type>()
 
 // By name: a size is a u32, by another one, as there is one target, wasm32.
-var PLAIN: HashMap<Str, *Type>
-var SPAN_NAME: Str
-var MUT_SPAN_NAME: Str
+var PLAIN         = HashMap<Str, *Type>()
+var SPAN_NAME     = Str()
+var MUT_SPAN_NAME = Str()
 
 fn basic(kind: u32) -> *Type return BASICS[kind]
 fn int(which: u32) -> *Type return INTS[which]

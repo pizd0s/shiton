@@ -93,9 +93,8 @@ fn removeAll(path: Str) throws:
 
 
 fn readDir(path: Str) throws -> Vec<Str>:
-    out: Vec<Str>
-
-    e = fsReadDirRaw(path, &out)
+    out = Vec<Str>()
+    e   = fsReadDirRaw(path, &out)
 
     if e != 0:
         throw e

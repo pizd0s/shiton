@@ -6,10 +6,6 @@
 struct Vec<T>
 
 
-@intrinsic("vec.new")
-fn construct(v: *mut Vec<T>)
-
-
 @intrinsic("vec.size")
 fn size(v: *Vec<T>) -> usize
 

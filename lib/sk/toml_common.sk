@@ -159,7 +159,7 @@ fn freezeToml(b: TomlBuild) -> TomlValue:
         return s
 
     if a = b.arr:
-        out: Vec<TomlValue>
+        out = Vec<TomlValue>()
 
         for x in a.items:
             out.pushBack(freezeToml(x))
@@ -169,7 +169,7 @@ fn freezeToml(b: TomlBuild) -> TomlValue:
 
     t = b.tbl else fatal("parse: empty TOML builder node")
 
-    out: Map<Str, TomlValue>
+    out = Map<Str, TomlValue>()
 
     for k, v in t.fields:
         out[k] = freezeToml(v)

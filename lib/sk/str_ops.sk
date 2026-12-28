@@ -61,7 +61,7 @@ fn strip(s: Str, chars: Str) -> Str return Str(s.all().strip(chars))
 
 
 fn join(sep: Str, items: []Str) -> Str:
-    b: Buffer
+    b = Buffer()
 
     for i in range(items.size()):
         if i:
@@ -73,8 +73,7 @@ fn join(sep: Str, items: []Str) -> Str:
 
 
 fn join(sep: Str, items: Iter<Str>) -> Str:
-    b: Buffer
-
+    b      = Buffer()
     first_ = true
 
     for item in items:
@@ -152,8 +151,7 @@ fn replace(s: Str, old: Str, by: Str) -> Str:
     if not pat.size() or pat.size() > src.size():
         return s
 
-    b: Buffer
-
+    b  = Buffer()
     at = usize(0)
 
     while at + pat.size() <= src.size():
@@ -216,19 +214,19 @@ fn digitsIn(n: u64, room: []mut u8) -> []u8:
 
 
 fn toStr(n: u32) -> Str:
-    room: [10]u8
+    room = [10]u8()
 
     return Str(n.digitsIn(room.all()))
 
 
 fn toStr(n: u64) -> Str:
-    room: [20]u8
+    room = [20]u8()
 
     return Str(n.digitsIn(room.all()))
 
 
 fn toStr(n: i32) -> Str:
-    room: [12]u8
+    room = [12]u8()
 
     if n < 0:
         digits = wrap<u32>(wrapSub(0, n)).digitsIn(room.all())
@@ -242,7 +240,7 @@ fn toStr(n: i32) -> Str:
 
 
 fn toStr(n: i64) -> Str:
-    room: [21]u8
+    room = [21]u8()
 
     if n < 0:
         digits = wrap<u64>(wrapSub(0, n)).digitsIn(room.all())

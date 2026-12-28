@@ -222,11 +222,9 @@ const ESCAPES = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
 
 // The bytes of a string or a character.
 fn literal(at: *Token) throws -> Str:
-    s = at.text.all().part(1, at.text.all().size() - 2)
-
-    made: Buffer
-
-    i = usize(0)
+    s    = at.text.all().part(1, at.text.all().size() - 2)
+    made = Buffer()
+    i    = usize(0)
 
     while i < s.size():
         if s[i] != '\\':

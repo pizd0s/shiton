@@ -46,16 +46,14 @@ fn emitUnionVisit(
     first: *Token
 ) -> Item:
     visLetter = pickVisitorLetter(types)
-
-    fnTypes: Vec<Str>
+    fnTypes   = Vec<Str>()
 
     fnTypes.append(types)
     fnTypes.pushBack(visLetter)
 
     selfArgs = ifaceSelfArgs(types, at)
     selfSh   = namedShape(name, selfArgs.all(), at)
-
-    params: Vec<Param>
+    params   = Vec<Param>()
 
     params.pushBack(Param(atNamed(at, "u_"), ptrShape(false, selfSh, at)))
     params.pushBack(Param(atNamed(at, "vis_"), simpleShape(visLetter, at)))
@@ -74,8 +72,7 @@ fn emitUnionVisit(
         callArgs.of.pushBack(strLitExpr(fname, fat))
         callArgs.of.pushBack(vExpr)
 
-        callTypes: Vec<Shape>
-
+        callTypes = Vec<Shape>()
         call = asExpr(&Call(visExpr, "visitValue", callTypes, callArgs), fat)
         thenBody = &Body()
 
@@ -105,7 +102,7 @@ fn emitUnionVisit(
 
 
 fn desugarUnions(items: *Vec<Item>) -> Vec<Item>:
-    out: Vec<Item>
+    out = Vec<Item>()
 
     for i in range(items.size()):
         item = &(*items)[i]
@@ -113,8 +110,8 @@ fn desugarUnions(items: *Vec<Item>) -> Vec<Item>:
         out.pushBack(*item)
 
         if st = item.is.struct_ if st.isUnion and st.fields.size():
-            fnames: Vec<Str>
-            fats: Vec<*Token>
+            fnames = Vec<Str>()
+            fats   = Vec<*Token>()
 
             for j in range(st.fields.size()):
                 fnames.pushBack(st.fields[j].name.text)
@@ -142,7 +139,7 @@ fn typeToShape(t: *Type, at: *Token) -> Shape:
         return asShape(&MaybeOf(typeToShape(t.to(), at)), at)
 
     if t.kind == IS_TUPLE:
-        xs: Vec<Shape>
+        xs = Vec<Shape>()
 
         for x in t.of:
             xs.pushBack(typeToShape(x, at))
@@ -166,19 +163,19 @@ fn typeToShape(t: *Type, at: *Token) -> Shape:
         )
 
     if t.kind == IS_FUNCTION:
-        ps: Vec<Param>
+        ps = Vec<Param>()
 
         for x in t.takes():
             ps.pushBack(Param(null, typeToShape(x, at)))
 
-        res: ?Shape
+        res = ?Shape()
 
         if t.to() != nothing():
             res = typeToShape(t.to(), at)
 
         return asShape(FnOf(&Head(ps, t.throws_, res)), at)
 
-    args: Vec<Shape>
+    args = Vec<Shape>()
 
     for x in t.of:
         args.pushBack(typeToShape(x, at))
@@ -195,8 +192,7 @@ fn errConstructFn(
 ) -> *mut Function:
     errSh   = simpleShape(errName, at)
     paramSh = typeToShape(paramT, at)
-
-    params: Vec<Param>
+    params  = Vec<Param>()
 
     params.pushBack(Param(atNamed(at, "e_"), ptrShape(true, errSh, at)))
     params.pushBack(Param(atNamed(at, "x_"), paramSh))
@@ -218,7 +214,7 @@ fn errConstructFn(
 
     body.steps.pushBack(asStep(&Assign("=", lhs, whole), at, at))
 
-    types: Vec<Str>
+    types = Vec<Str>()
 
     said = Said:
         inline = true
@@ -227,8 +223,8 @@ fn errConstructFn(
 
 
 fn emitErrFns(p: *mut Program, errRec: *Record) throws:
-    fnames: Vec<Str>
-    fats: Vec<*Token>
+    fnames = Vec<Str>()
+    fats   = Vec<*Token>()
 
     for v in p.errVariants:
         fnames.pushBack(v.name)
@@ -243,7 +239,7 @@ fn emitErrFns(p: *mut Program, errRec: *Record) throws:
 
             p.function(atNamed(v.at, "construct"), f2)
 
-    none: Vec<Str>
+    none = Vec<Str>()
 
     visitItem = emitUnionVisit(
         errRec.name,

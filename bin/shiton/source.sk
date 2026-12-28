@@ -204,7 +204,7 @@ fn width(s: []u8) -> usize:
 
 // How each binds that is an operator, as in Python: of bits before a
 // comparison; 0 of any other.
-var KNOWN: HashMap<Str, u32>
+var KNOWN = HashMap<Str, u32>()
 
 const NOT      = 3
 const COMPARES = 4

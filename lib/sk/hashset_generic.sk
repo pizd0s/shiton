@@ -17,20 +17,6 @@ struct HashSet<T>:
     data: ?*mut HashSetData<T>
 
 
-fn construct(s: *mut HashSet<T>) s.data = &HashSetData<T>()
-
-
-fn ensure(s: *mut HashSet<T>) -> *mut HashSetData<T>:
-    if d = s.data:
-        return d
-
-    d = &HashSetData<T>()
-
-    s.data = d
-
-    return d
-
-
 fn ctrlSlice(d: *HashSetData<T>) -> []u8:
     h = d.ctrl.head() else:
         return []
@@ -41,7 +27,7 @@ fn ctrlSlice(d: *HashSetData<T>) -> []u8:
 
 fn ctrlMut(d: *mut HashSetData<T>) -> []mut u8:
     h = d.ctrl.head() else:
-        empty: []mut u8
+        empty = []mut u8()
 
         return empty
 
@@ -59,7 +45,7 @@ fn keysSlice(d: *HashSetData<T>) -> []T:
 
 fn keysMut(d: *mut HashSetData<T>) -> []mut T:
     h = d.keys.head() else:
-        empty: []mut T
+        empty = []mut T()
 
         return empty
 
@@ -104,8 +90,8 @@ fn has(s: *HashSet<T>, key: Q) -> bool return s.hasBy(key)
 
 
 fn rehash(d: *mut HashSetData<T>, cap: usize):
-    newCtrl: Fam<Unit, u8>
-    newKeys: Fam<Unit, T>
+    newCtrl = Fam<Unit, u8>()
+    newKeys = Fam<Unit, T>()
 
     unsafe:
         newCtrl.resizeRaw(0, cap)
@@ -151,7 +137,14 @@ fn grow(d: *mut HashSetData<T>):
 
 
 fn add(s: *mut HashSet<T>, key: T):
-    d = s.ensure()
+    d = block if existing = s.data:
+        break existing
+    else:
+        made = &HashSetData<T>()
+
+        s.data = made
+
+        break made
 
     if (d.used + 1) * 4 > d.cap * 3:
         d.grow()
@@ -162,8 +155,7 @@ fn add(s: *mut HashSet<T>, key: T):
     keys = d.keysMut()
     mask = d.cap - 1
     at   = h & mask
-
-    tomb: ?usize
+    tomb = ?usize()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
         if ctrl[at] == tag and same(keys[at], key):

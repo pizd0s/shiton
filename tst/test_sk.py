@@ -177,7 +177,7 @@ WRONG = {
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
     "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": None,
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:100:16",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: *Node() is given no value: there is no *Node of zeros, *Node is one\n    in initFreshSlice of T = *Node, mem_generic.sk:25:18\n    in resize of T = *Node, vec_generic.sk:90:20",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
     "@unsafe\nfn f(n: *Node) -> usize:\n    return cast<usize>(n)": None,
@@ -192,7 +192,7 @@ WRONG = {
     "fn f(a: *T, b: T):\n    return\n\nfn f(a: T, b: *T):\n    return\n\nfn g(a: *u32):\n    f(a, a)": "8:5: none of these takes (*u32, *u32)\n    f(a: *T, b: T)\n    f(a: T, b: *T)",
     "fn f():\n    node(1, 2)": "2:5: node takes 1, not 2: node(number: u64) -> *mut Node",
     "fn f():\n    node(1).nothing()": "2:13: no function is named nothing",
-    "fn f():\n    view = View(node(1))\n    node(view.of.number)": "2:12: none of these takes (*mut Node)\n    View(of: *Node, name: []u8)\n    View(View)",
+    "fn f():\n    view = View(node(1))\n    node(view.of.number)": "2:12: none of these takes (*mut Node)\n    construct(*mut T)\n    construct(*mut View, of: *Node, name: []u8)\n    construct(*mut View, View)",
     "fn f(n: *Node) -> u32:\n    return n.nothing": "2:14: a Node has no nothing",
     # What a function yields.
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f() -> u32:\n    return g(1)": "5:12: this is an Iter<u32>, and a u32 is needed",
@@ -251,16 +251,16 @@ WRONG = {
     "fn f(it: Iter<u32>) -> Iter<u32>:\n    return it": None,
     "fn f(p: *u32) -> *u32:\n    y = u32(1)\n    for x in (q for i in irange(3) if i if q = find2(&y)):\n        return x\n    return p\n\nfn find2(p: *u32) -> ?*u32:\n    return p": None,
     "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1, 2)": None,
-    "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1)": "6:12: none of these takes (a number)\n    Box(n: u32, m: u32)\n    Box()\n    Box(Box)",
+    "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1)": "6:12: none of these takes (a number)\n    construct(*mut T)\n    construct(*mut Box, n: u32, m: u32)\n    construct(*mut Box, Box)",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1)\n    d = Box(1, 2)\n    return b.n + d.m": None,
-    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1, 2, 3)\n    return b.n": "10:9: none of these takes (a number, a number, a number)\n    construct(b: *mut Box, n: u32)\n    Box(n: u32, m: u32)\n    Box()\n    Box(Box)",
+    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1, 2, 3)\n    return b.n": "10:9: none of these takes (a number, a number, a number)\n    construct(b: *mut Box, n: u32)\n    construct(*mut T)\n    construct(*mut Box, n: u32, m: u32)\n    construct(*mut Box, Box)",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n\nfn f() -> u32:\n    b: Box\n    b = 1\n    return b.n": "10:9: this is a number, and a Box is needed",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) -> u32:\n    return n": "5:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *Box, n: u32):\n    node(n)": "5:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "fn construct(b: *mut u32, n: u32):\n    *b = n": "1:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() -> Box:\n    return Box(1)": "9:12: Box throws, and f does not say so: an else takes the error",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() throws -> *mut Box:\n    return &Box(1)": None,
-    "fn f() -> u32:\n    v = Vec(u32(1), u32(2))\n    return v[0]": "2:9: none of these takes (u32, u32)\n    construct(v: *mut Vec<T>)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws\n    Vec(Vec<T>)",
+    "fn f() -> u32:\n    v = Vec(u32(1), u32(2))\n    return v[0]": "2:9: none of these takes (u32, u32)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws\n    construct(*mut T)\n    construct(*mut Vec<T>, Vec<T>)",
     "fn f() -> u32:\n    v = Vec([1, 2, u32(3)])\n    return v[0]": None,
     "fn f() -> usize:\n    v = Vec([1, 2, 3])\n    return v.size()": None,
     "struct Seen:\n    of: *u32\n\nfn construct(s: *mut Seen, p: *u32):\n    s.of = p\n\nfn f(p: *u32) -> Seen:\n    return Seen(p)": None,
@@ -287,7 +287,7 @@ WRONG = {
     "fn f(n: u32) -> Iter<u32>:\n    yield (i for i in range(n))": None,
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f(n: u32) -> u32:\n    if n == 0:\n        return 0\n    tail total(i for i in range(n))": None,
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn f() -> u32:\n    d = Late((i for i in irange(9)), 1)\n    return d.n": None,
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn f() throws -> u32:\n    d = Late((fails(i) for i in irange(9)), 1)\n    return d.n": "6:9: none of these takes (TryIter<u32>, a number)\n    Late(it: Iter<u32>, n: u32)\n    Late(Late)",
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn f() throws -> u32:\n    d = Late((fails(i) for i in irange(9)), 1)\n    return d.n": "6:9: none of these takes (TryIter<u32>, a number)\n    construct(*mut T)\n    construct(*mut Late, it: Iter<u32>, n: u32)\n    construct(*mut Late, Late)",
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn f() throws -> u32:\n    d = Late((i for i in irange(9)), 1)\n    d.it = (fails(i) for i in irange(9))\n    return d.n": "7:22: this is a TryIter<u32>, and an Iter<u32> is needed",
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn f(it: Iter<u32>) -> u32:\n    d = Late(it, 1)\n    return d.n": None,
     "fn f(it: TryIter<u32>) -> u32:\n    n = u32(0)\n    for x in it:\n        n += x\n    return n": "3:14: it throws, and f does not say so: an else takes the error",
@@ -299,7 +299,7 @@ WRONG = {
     "type Aa<T> = (T, Aa<T>)": "1:18: Aa is of itself",
     "type Aa<T> = (T, U)": "1:18: no type is named U",
     "fn f(x: *?Buffer) -> ?Buffer:\n    return *x": None,
-    "fn f(b: *mut Node) -> *mut Node:\n    return &Node(1)": "2:12: none of these takes (a number)\n    Node(number: u64, text: Vec<u8>, next: ?*Node, of: Vec<*Node>)\n    Node()\n    Node(Node)",
+    "fn f(b: *mut Node) -> *mut Node:\n    return &Node(1)": "2:12: none of these takes (a number)\n    construct(*mut T)\n    construct(*mut Node, number: u64, text: Vec<u8>, next: ?*Node, of: Vec<*Node>)\n    construct(*mut Node, Node)",
     "struct Held:\n    by: u32\n\nfn f():\n    h = Held(1)": "5:5: h is never read",
     "struct Held:\n    by: u32\n\nfn f():\n    _ = Held(1)\n    _ = Held(2)": None,
     "struct Held:\n    by: u32\n\nfn f() -> u32:\n    _ = Held(1)\n    return _.by": "6:12: nothing is named _",
@@ -479,7 +479,7 @@ WRONG = {
     "fn f(h: *mut c.HEADER) -> *u32:\n    return &h.qr": "2:12: qr is some bits: no pointer is to them",
     "fn f(h: *mut c.HEADER):\n    h.qr += 1": "2:10: qr is some bits: it is given what it is by =",
     "fn f(h: *c.HEADER):\n    h.qr = 1": "2:7: what is behind a *T, with no mut, is not to be changed",
-    "fn f():\n    x = c.epoll_data(1, 2)": "2:9: none of these takes (a number, a number)\n    c.epoll_data()\n    c.epoll_data(c.epoll_data)",
+    "fn f():\n    x = c.epoll_data(1, 2)": "2:9: none of these takes (a number, a number)\n    construct(*mut T)\n    construct(*mut c.epoll_data, c.epoll_data)",
     "fn f() -> c.timespec:\n    return c.timespec(1, 2)": None,
     "fn construct(x: *mut c.timespec, ms: u32):\n    x.tv_sec = ms / 1000\n    x.tv_nsec = i32(ms % 1000) * 1000000\n\nfn f() -> c.timespec:\n    return c.timespec(u32(1500))": None,
     "var A: c.iovec": None,
@@ -517,7 +517,7 @@ WRONG = {
     "struct On:\n    f: fn()\n\nfn keep(v: *mut Vec<T>, x: T, o: *mut On, g: fn()):\n    v.pushBack(x)\n    o.f = g\n\nfn f(v: *mut Vec<u32>, o: *mut On):\n    v.keep(u32(1), o, fn() return)": None,
     "fn f(v: *Buffer) -> bool:\n    return v.data != null": "2:14: data is what a Vec<u8> knows of its memory: only its file uses it",
     "fn f(v: *mut Buffer):\n    v.data = null": "2:7: data is what a Vec<u8> knows of its memory: only its file uses it",
-    "fn f(n: *mut Node):\n    n.text = Buffer(0, 0, 0)": "2:14: none of these takes (a number, a number, a number)\n    construct(v: *mut Vec<T>)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws\n    Vec(Vec<T>)",
+    "fn f(n: *mut Node):\n    n.text = Buffer(0, 0, 0)": "2:14: none of these takes (a number, a number, a number)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws\n    construct(*mut T)\n    construct(*mut Vec<T>, Vec<T>)",
     "fn f() -> Buffer:\n    v = Buffer:\n        data = null\n    return v": "2:9: a Vec<u8> is what its file makes: nobody else knows of its memory",
 
     # What is said above a function.
@@ -630,10 +630,11 @@ WRONG = {
     "fn f() -> *[4]u8:\n    return &[4]u8()": None,
     "fn f() -> Node:\n    return Node()": None,
     "type Ptr = *u32\n\nfn f() -> *mut Ptr:\n    return &Ptr()": "4:12: *u32() is given no value: there is no *u32 of zeros, *u32 is one",
-    "fn f() -> View:\n    return View()": "2:12: none of these takes ()\n    View(of: *Node, name: []u8)\n    View(View)",
-    "fn f() -> *mut View:\n    return &View()": "2:12: none of these takes ()\n    View(of: *Node, name: []u8)\n    View(View)",
-    "struct Box<T>:\n    val: T\n\nfn construct(b: *mut Box<u32>):\n    b.val = 42\n\nfn f() -> Box<*u32>:\n    return Box<*u32>()": "8:12: none of these takes ()\n    construct(b: *mut Box<u32>)\n    Box(val: T)\n    Box(Box<T>)",
-    "struct Box<T>:\n    val: T\n\nfn construct(b: *mut Box<u32>):\n    b.val = 42\n\nfn f() -> (u32, i64):\n    return (Box<u32>().val, Box<i64>().val)": None,
+    "fn f() -> View:\n    return View()": "2:12: View: there is no View of zeros, View.of is *Node",
+    "fn f() -> *mut View:\n    return &View()": "2:12: View: there is no View of zeros, View.of is *Node",
+    "@nozero\nstruct Box<T>:\n    val: T\n\nfn construct(b: *mut Box<u32>):\n    b.val = 42\n\nfn f() -> Box<*u32>:\n    return Box<*u32>()": "9:12: Box: there is no Box<*u32> of zeros, Box is @nozero",
+    "@nozero\nstruct Box<T>:\n    val: T\n\nfn construct(b: *mut Box<u32>):\n    b.val = 42\n\nfn construct(b: *mut Box<T>):\n    construct(&b.val)\n\nfn f() -> (u32, i64):\n    return (Box<u32>().val, Box<i64>().val)": None,
+    "struct Box<T>:\n    val: T\n\nfn construct(b: *mut Box<u32>):\n    b.val = 42": "4:4: construct(x: *mut Box<u32>) needs @nozero or a non-zeroable field",
     "struct HasPtr:\n    p: *Node\n\nfn construct(h: *mut HasPtr):\n    h.p = node(1)\n\nfn f() -> HasPtr:\n    return HasPtr()": None,
     "fn f():\n    _ = &Never()": "2:9: nothing is a Never",
     "fn f():\n    _ = Never()": "2:9: nothing is a Never",
@@ -657,7 +658,7 @@ WRONG = {
     "fn f(n: u32) -> u32:\n    return select(n, 1, 2)": "2:12: no function is named select",
     "fn f(n: u32) -> u32 if n == 0 return 1 else if n == 1 return 2 else return 3": None,
     "fn f(n: u32) -> *Node:\n    return wrap<*Node>(n)": "2:12: wrap<T>(x) is the bits of a number that a T has",
-    "fn f(n: *u8) -> []u8:\n    return Span(n)": "2:12: none of these takes (*u8)\n    construct(s: *mut []T, items: ?*T, count: u32)\n    Span()\n    Span([]T)",
+    "fn f(n: *u8) -> []u8:\n    return Span(n)": "2:12: none of these takes (*u8)\n    construct(s: *mut []T, items: ?*T, count: u32)\n    construct(*mut T)\n    construct(*mut []T, []T)",
     "fn f(n: u32) -> u32:\n    return wrapAdd(n)": "2:12: wrapAdd takes 2, not 1: wrapAdd(a: T, b: T) -> T",
     "fn f() -> Str:\n    return wrapAdd(\"a\", \"b\")": "2:12: wrapAdd takes integers, not Str",
     "const WRAP_C = wrapAdd(u32(0xffff_ffff), 5)\n\nconst:\n    assert(WRAP_C == 4)\n    assert(wrapSub(u32(0), 1) == 0xffff_ffff)\n    assert(wrapMul(u8(200), 2) == 144)": None,
@@ -846,19 +847,19 @@ WRONG = {
     "struct NoMethod:\n    n: u32\n\nfn f():\n    x = NoMethod(1)\n    _ = Reader(&x)": "6:9: none of these takes (*mut NoMethod, []mut u8)\n    read(f: *mut File, buf: []mut u8) throws -> u32\n    read(r: Reader, buf: []mut u8) throws -> u32\n    read(r: ReadCloser, buf: []mut u8) throws -> u32\n    read(r: ReadWriteCloser, buf: []mut u8) throws -> u32\n    read(r: *mut BytesReader, buf: []mut u8) -> u32\n    in construct of I = NoMethod, io.sk:5:8",
     "struct BadRet:\n    n: u32\n\nfn read(b: *mut BadRet, buf: []mut u8) -> bool:\n    _ = buf\n    return b.n != 0\n\nfn f():\n    x = BadRet(1)\n    _ = Reader(&x)": "10:9: this is a bool, and a u32 is needed\n    in construct of I = BadRet, io.sk:5:8",
     "interface NoThrow:\n    fn ping(p: *mut NoThrow)\n\nstruct Throwing:\n    n: u32\n\nfn ping(t: *mut Throwing) throws:\n    if t.n == 0:\n        throw 1\n\nfn f():\n    x = Throwing(1)\n    _ = NoThrow(&x)": "2:8: ping throws, and this function does not say so: an else takes the error\n    in construct of I = Throwing, text:13:9",
-    "fn f(x: *File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (*File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    Reader(tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    Reader(Reader)",
-    "fn f(x: File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    Reader(tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    Reader(Reader)",
+    "fn f(x: *File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (*File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Reader, tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    construct(*mut Reader, Reader)",
+    "fn f(x: File) -> Reader:\n    return Reader(x)": "2:12: none of these takes (File)\n    construct(self_: *mut Reader, val_: *mut I)\n    construct(self_: *mut Reader, src_: ReadCloser)\n    construct(self_: *mut Reader, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Reader, tbl_: *Reader_VTable, obj_: *mut Reader_Obj)\n    construct(*mut Reader, Reader)",
     "fn f():\n    r: Reader\n    _ = r": "2:5: r is given no value: there is no Reader of zeros, Reader.tbl_ is *Reader_VTable",
     "fn f(a: Reader, b: Reader) -> bool:\n    return a == b": "2:14: no == of a Reader and a Reader",
     "interface CycA:\n    CycB\n\ninterface CycB:\n    CycA": "1:11: interface CycA embeds itself",
     "interface DupA:\n    fn m(a: *DupA)\n\ninterface DupB:\n    DupA\n    fn m(b: *DupB)": "6:8: method m is declared twice in interface DupB",
-    "fn f(r: Reader) -> Closer:\n    return Closer(r)": "2:12: none of these takes (Reader)\n    construct(self_: *mut Closer, val_: *mut I)\n    construct(self_: *mut Closer, src_: ReadCloser)\n    construct(self_: *mut Closer, src_: WriteCloser)\n    construct(self_: *mut Closer, src_: ReadWriteCloser)\n    Closer(tbl_: *Closer_VTable, obj_: *mut Closer_Obj)\n    Closer(Closer)",
+    "fn f(r: Reader) -> Closer:\n    return Closer(r)": "2:12: none of these takes (Reader)\n    construct(self_: *mut Closer, val_: *mut I)\n    construct(self_: *mut Closer, src_: ReadCloser)\n    construct(self_: *mut Closer, src_: WriteCloser)\n    construct(self_: *mut Closer, src_: ReadWriteCloser)\n    construct(*mut T)\n    construct(*mut Closer, tbl_: *Closer_VTable, obj_: *mut Closer_Obj)\n    construct(*mut Closer, Closer)",
     "interface BadFirst:\n    fn m(x: u32)": "2:13: first parameter of m in interface BadFirst is BadFirst, *BadFirst or *mut BadFirst",
     "fn f() -> fn(r: Reader, buf: []mut u8) throws -> usize:\n    return read": None,
     "@opaque\ninterface BadAttr:\n    fn m(x: *BadAttr)": "2:1: @opaque is of a struct",
     "@unsafe\ninterface BadUnsafe:\n    fn m(x: *BadUnsafe)": "2:1: @unsafe is of a function",
     "interface ReadOnly:\n    fn ro(x: *ReadOnly) -> usize\n\nstruct MutOnly:\n    n: u32\n\nfn ro(m: *mut MutOnly) -> usize return m.n\n\nfn f():\n    x = MutOnly(1)\n    _ = ReadOnly(&x)": "2:8: none of these takes (*MutOnly)\n    ro(x: ReadOnly) -> u32\n    ro(m: *mut MutOnly) -> u32\n    in construct of I = MutOnly, text:11:9",
-    "interface GenI<T>:\n    fn put(g: *mut GenI<T>, v: T)\n\nfn f():\n    x = u32(1)\n    _ = GenI(&x)": "6:9: none of these takes (*mut u32)\n    construct(self_: *mut GenI<T>, val_: *mut I)\n    GenI(tbl_: *GenI_VTable<T>, obj_: *mut GenI_Obj)\n    GenI(GenI<T>)",
+    "interface GenI<T>:\n    fn put(g: *mut GenI<T>, v: T)\n\nfn f():\n    x = u32(1)\n    _ = GenI(&x)": "6:9: none of these takes (*mut u32)\n    construct(self_: *mut GenI<T>, val_: *mut I)\n    construct(*mut T)\n    construct(*mut GenI<T>, tbl_: *GenI_VTable<T>, obj_: *mut GenI_Obj)\n    construct(*mut GenI<T>, GenI<T>)",
     # Function-local const and diamond interface embedding.
     "fn f(x: u32) -> u32:\n    const bad = x\n    return bad": "2:17: a const's value is one the compiler knows",
     "fn f() -> u32:\n    const tbl = [u32(1), 2, 3]\n    tbl[0] = 9\n    return tbl[0]": "3:8: what is behind a *T, with no mut, is not to be changed",
@@ -878,6 +879,21 @@ WRONG = {
     # Custom visit override, void visit, [N]T -> []T coercion, compound indexGet+indexPut.
     "union MyU:\n    a: u32\n    b: Str\n\nfn visit(u: *MyU, k: u32) -> u32 return u.a.orElse(0) + k\n\nfn f(u: MyU) -> u32 return u.visit(7)": None,
     "union MyVoidU:\n    a: u32\n    b: u64\n\nstruct VoidSink:\n    total: *mut u64\n\nfn visitValue(s: VoidSink, _: Str, x: u32) *s.total += x\nfn visitValue(s: VoidSink, _: Str, x: u64) *s.total += x\n\nfn f(u: MyVoidU) -> u64:\n    tot = u64(0)\n    u.visit(VoidSink(&tot))\n    return tot": None,
+    # @nozero, @zero, unified construct(&x), runtime var init, tuple Make.
+    "@nozero\nstruct Handle:\n    fd: i32\n\nfn f() -> Handle:\n    return Handle()": "6:12: Handle: there is no Handle of zeros, Handle is @nozero",
+    "@nozero\nstruct Handle:\n    fd: i32\n\nstruct Holder:\n    h: Handle\n    n: u32\n\nfn f() -> Holder:\n    return Holder:\n        n = 1": "10:12: h is not said: there is no Handle of zeros, Handle is @nozero",
+    "@nozero\nstruct Handle:\n    fd: i32\n\nfn f(v: *mut Vec<Handle>):\n    v.resize(4)": "6:7: Handle: there is no Handle of zeros, Handle is @nozero\n    in initFreshSlice of T = Handle, mem_generic.sk:25:18\n    in resize of T = Handle, vec_generic.sk:90:20",
+    "@nozero\nstruct Counter:\n    val: u32\n\nfn construct(me: *mut Counter) me.val = 1\n\nstruct Outer:\n    cnt: Counter\n\nfn f() -> Outer:\n    return Outer()": "11:12: Outer: there is no Outer of zeros, Counter is @nozero",
+    "@nozero\nstruct Counter:\n    val: u32\n\nfn construct(me: *mut Counter) me.val = 1\n\nstruct Outer:\n    cnt: Counter\n\nfn construct(o: *mut Outer) construct(&o.cnt)\n\nfn f() -> u32:\n    o = Outer()\n    return o.cnt.val": None,
+    "struct ZeroOnly:\n    n: u32\n\nfn construct(z: *mut ZeroOnly) z.n = 1": "4:4: construct(x: *mut ZeroOnly) needs @nozero or a non-zeroable field",
+    "struct GenSlice<T>:\n    s: []T\n\nfn construct(g: *mut GenSlice<T>) _ = g": "4:4: construct(x: *mut GenSlice<T>) needs @nozero or a non-zeroable field",
+    "struct GenWrap<T>:\n    val: T\n\nfn construct(g: *mut GenWrap<T>) construct(&g.val)\n\nfn f() -> u32:\n    a = GenWrap<u32>()\n    return a.val": None,
+    "@zero\nstruct BadZero:\n    n: u32": "2:1: @zero is of an @intrinsic struct without fields",
+    "@nozero\n@intrinsic(\"vec\")\nstruct BadNoZero<T>": "3:1: @nozero is of a struct that is written here",
+    "fn f():\n    x = u32(1)\n    construct(&x)\n    p = &x\n    construct(&p)": "5:5: construct: there is no *mut u32 of zeros, *mut u32 is one",
+    "fn f() -> (u8, ?u32):\n    return (u8, ?u32)()": None,
+    "fn makeG() -> u32 return 7\nvar RT_G = makeG()\n\nfn f() -> u32 return RT_G": None,
+    "fn makeG() -> u32 return 7\nconst BAD_G = makeG()": "2:15: a global's value is one the compiler knows",
     "fn sumSlice(s: []u32) -> u32:\n    t = u32(0)\n    for x in s:\n        t += x\n    return t\n\nfn bumpSlice(s: []mut u32) s[0] += 1\n\nfn f() -> u32:\n    a = [u32(1), 2, 3]\n    bumpSlice(a)\n    return sumSlice(a)": None,
     "fn bumpSlice(s: []mut u32) s[0] += 1\n\nconst RO_A = [u32(1), 2]\n\nfn f():\n    bumpSlice(RO_A)": "6:15: this is a [2]u32, and a []mut u32 is needed, by bumpSlice(s: []mut u32)",
     "struct GridBox:\n    cells: [4]u32\n\nfn indexGet(g: *GridBox, i: usize) -> u32 return g.cells[i]\nfn indexPut(g: *mut GridBox, i: usize, v: u32) g.cells[i] = v\n\nfn f(g: *GridBox):\n    g[0] += 1": "8:10: none of these takes (*GridBox, a number, u32)\n    indexPut(m: *mut HashMap<K, V>, key: K, value: V)\n    indexPut(m: *mut Map<K, V>, key: K, value: V)\n    indexPut(g: *mut GridBox, i: u32, v: u32)",
@@ -1810,6 +1826,109 @@ def runs(skrun, program):
     return ["%s: %s" % (name, said) for (name, case), end in zip(want, ends, strict=True) if (said := unlike(*case, *end))]
 
 
+def ir_checks(shiton, json_scan, toml_scan):
+    """Optimizer eliminates empty loops (including auto construct loops) while keeping non-empty and infinite ones."""
+    src = """
+struct Pt:
+    x: u32
+    y: u32
+
+
+@nozero
+struct Ctr:
+    val: u32
+
+
+fn construct(me: *mut Ctr) me.val = 1
+
+
+fn initSlice(dst: []mut T):
+    for i in range(dst.size()):
+        construct(&dst[i])
+
+
+fn emptyRange(n: usize):
+    for i in range(n):
+        _ = i
+
+
+fn emptyDown(n: u32):
+    i = n
+
+    while i > 0:
+        i -= 1
+
+
+fn spinForever():
+    loop:
+        _ = 0
+
+
+@entry
+fn main(args: []Str) -> i32:
+    v1 = Vec<u32>()
+    v2 = Vec<Pt>()
+    v3 = Vec<Ctr>()
+
+    v1.resize(args.size())
+    v2.resize(args.size())
+    v3.resize(args.size())
+    initSlice(v1.all())
+    initSlice(v2.all())
+    initSlice(v3.all())
+    emptyRange(args.size())
+    emptyDown(u32(args.size()))
+
+    if args.size() > 999999:
+        spinForever()
+
+    return i32(v1.size() + v2.size() + v3.size())
+"""
+    with tempfile.TemporaryDirectory() as where:
+        src_path = Path(where, "ir_opt.sk")
+        ir_path = Path(where, "ir_opt.ir")
+        src_path.write_text(src.lstrip("\n"))
+        got = subprocess.run(
+            [shiton, "cc", "-o", str(ir_path), *(str(p) for p in sorted(LIBRARY.glob("*.sk"))), json_scan, toml_scan, str(src_path)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        )
+        if got.returncode:
+            return ["ir_checks compile failed:\n" + got.stdout + got.stderr]
+
+        ir = ir_path.read_text()
+        fns = {}
+        cur = None
+        for line in ir.splitlines():
+            if line.startswith("fn "):
+                cur = line.split("(", 1)[0][3:]
+                fns[cur] = []
+            elif cur is not None:
+                if not line:
+                    cur = None
+                else:
+                    fns[cur].append(line)
+
+        wrong = []
+        for name in ("initSlice", "initSlice.1", "emptyRange", "emptyDown"):
+            body = fns.get(name)
+            if body is None:
+                wrong.append(f"ir_checks: missing function {name}")
+                continue
+            text = "\n".join(body)
+            if "jump " in text or "if " in text:
+                wrong.append(f"ir_checks: {name} still has a loop:\n{text}")
+
+        ctr_body = "\n".join(fns.get("initSlice.2", []))
+        if "store.u32" not in ctr_body or "jump " not in ctr_body or "call " in ctr_body:
+            wrong.append(f"ir_checks: initSlice.2 (Ctr) unexpected IR:\n{ctr_body}")
+
+        spin_body = "\n".join(fns.get("spinForever", []))
+        if "jump " not in spin_body:
+            wrong.append(f"ir_checks: spinForever lost its infinite loop:\n{spin_body}")
+
+        return wrong
+
+
 def header(got):
     """The names of tst/sk/c/include/odd.h are those of tst/sk/c/names.json."""
     want = ROOT / "tst" / "sk" / "c" / "names.json"
@@ -1828,6 +1947,7 @@ def main():
             pool.submit(rejections, shiton, wasi, mock, odd, (json_scan, toml_scan)),
             pool.submit(unlike_styles, shiton),
             pool.submit(runs, skrun, program),
+            pool.submit(ir_checks, shiton, json_scan, toml_scan),
             pool.submit(header, odd),
         ]
         failed = [said for part in parts for said in part.result()]

@@ -119,8 +119,8 @@ fn rewrapArray(d: ConstDecl) -> ConstDecl:
 
 
 fn emitAllConsts(o: *mut Fmt, decls: []ConstDecl) throws:
-    small: Vec<ConstDecl>
-    large: Vec<ConstDecl>
+    small = Vec<ConstDecl>()
+    large = Vec<ConstDecl>()
 
     for d in decls:
         if d.large:
@@ -134,7 +134,7 @@ fn emitAllConsts(o: *mut Fmt, decls: []ConstDecl) throws:
         for it in small:
             width = max(width, it.name.size())
 
-        kept: Vec<ConstDecl>
+        kept = Vec<ConstDecl>()
 
         for it in small:
             if 6 + width + 3 + it.rhs.size() > 80 and it.rhs.all().begins("["):
@@ -183,7 +183,7 @@ fn emitData(
     d: *Dfa,
     tbl: *CompressedTables
 ) throws:
-    decls: Vec<ConstDecl>
+    decls = Vec<ConstDecl>()
 
     decls.pushBack(
         ConstDecl(
@@ -220,7 +220,7 @@ fn emitData(
             )
         )
 
-    clsVals: Vec<u32>
+    clsVals = Vec<u32>()
 
     clsVals.resize(256)
 
@@ -254,7 +254,7 @@ fn emitData(
     if d.isScanner:
         decls.pushBack(formatArrayDecl(pfx(spec, "ACCEPT"), d.acceptRule.all()))
     else:
-        finVals: Vec<u32>
+        finVals = Vec<u32>()
 
         for f in d.isFinal:
             finVals.pushBack(block if f break u32(1) else break u32(0))
@@ -275,7 +275,7 @@ fn emitData(
 
 
 fn scanActionFlags(spec: *MachineSpec, d: *Dfa) -> ActionFlags:
-    fl: ActionFlags
+    fl = ActionFlags()
 
     for act in spec.actions:
         scanBodyFlags(act.body.all(), &fl)
@@ -388,7 +388,7 @@ fn emitExpandedBody(
 ) throws:
     // Split body into lines, compute minimum non-empty indentation, expand
     // macros.
-    rawLines: Vec<[]u8>
+    rawLines = Vec<[]u8>()
 
     for line in body.all().splitLines():
         rawLines.pushBack(line)
@@ -484,8 +484,7 @@ fn emitExpandedLine(
 
 
 fn splitTopSemi(src: []u8) -> Vec<[]u8>:
-    parts: Vec<[]u8>
-
+    parts = Vec<[]u8>()
     start = usize(0)
     at    = usize(0)
     depth = u32(0)
@@ -1205,8 +1204,7 @@ fn emitActSeqDispatch(
 ) throws:
     ind1 = indentMore(indent)
     ind2 = indentMore(ind1)
-
-    used: HashMap<u32, bool>
+    used = HashMap<u32, bool>()
 
     for x in usedTable if x != 0:
         used[x] = true

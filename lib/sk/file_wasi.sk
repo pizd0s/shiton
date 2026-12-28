@@ -22,8 +22,7 @@ fn read(f: *mut File, buf: []mut u8) throws -> usize:
         buf     = buf.items()
         buf_len = buf.size()
 
-    n: u32
-
+    n   = u32()
     err = block unsafe break c.fd_read(f.fd, &iov, 1, &n)
 
     if err != 0:
@@ -40,8 +39,7 @@ fn write(f: *mut File, bytes: []u8) throws -> usize:
         buf     = bytes.items()
         buf_len = bytes.size()
 
-    n: u32
-
+    n   = u32()
     err = block unsafe break c.fd_write(f.fd, &iov, 1, &n)
 
     if err != 0:

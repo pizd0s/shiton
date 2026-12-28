@@ -43,7 +43,7 @@ fn all(s: Str) -> []u8:
     if h = s.data.head() unsafe:
         return s.data.items(h, h.count)
 
-    empty: []u8
+    empty = []u8()
 
     return empty
 
