@@ -1500,12 +1500,6 @@ fn precOf(y: *Py, v: *Value) -> u32:
 
         return binPrec(op)
 
-    if is_.vWraps:
-        if v.t.isSigned():
-            return u32(100)
-        else:
-            return u32(55)
-
     if is_.vWrap:
         if v.of[0].t == boolean() or v.t.isSigned():
             return 100
@@ -1935,21 +1929,6 @@ fn aroundExpr(y: *Py, t: *Type, of: Str, v: *Value) -> Str:
     most = u64(0xffff_ffff_ffff_ffff) >> 64 - t.count
 
     return filled("% & %", [y.paren(of, v, 55), said(num(most))])
-
-
-fn onWraps(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
-    two  = y.several(v.of.all())
-    p    = binPrec(x)
-    sa   = y.paren(two.of[0], v.of[0], p)
-    sb   = y.paren(two.of[1], v.of[1], p + 1)
-    expr = filled("% % %", [sa, x, sb])
-
-    if v.t.isSigned():
-        return filled("signed_(%, %)", [expr, said(num(v.t.count))])
-
-    most = u64(0xffff_ffff_ffff_ffff) >> 64 - v.t.count
-
-    return filled("(%) & %", [expr, said(num(most))])
 
 
 fn onFlip(y: *mut Py, v: *mut Value) throws -> Str:

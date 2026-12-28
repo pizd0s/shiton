@@ -658,7 +658,9 @@ WRONG = {
     "fn f(n: u32) -> u32 if n == 0 return 1 else if n == 1 return 2 else return 3": None,
     "fn f(n: u32) -> *Node:\n    return wrap<*Node>(n)": "2:12: wrap<T>(x) is the bits of a number that a T has",
     "fn f(n: *u8) -> []u8:\n    return Span(n)": "2:12: none of these takes (*u8)\n    construct(s: *mut []T, items: ?*T, count: u32)\n    Span()\n    Span([]T)",
-    "fn f(n: u32) -> u32:\n    return wrapAdd(n)": "2:12: wrapAdd takes two numbers",
+    "fn f(n: u32) -> u32:\n    return wrapAdd(n)": "2:12: wrapAdd takes 2, not 1: wrapAdd(a: T, b: T) -> T",
+    "fn f() -> Str:\n    return wrapAdd(\"a\", \"b\")": "2:12: wrapAdd takes integers, not Str",
+    "const WRAP_C = wrapAdd(u32(0xffff_ffff), 5)\n\nconst:\n    assert(WRAP_C == 4)\n    assert(wrapSub(u32(0), 1) == 0xffff_ffff)\n    assert(wrapMul(u8(200), 2) == 144)": None,
     "fn f() -> []u8:\n    return embed()": "2:12: embed takes a file's name, a string",
     "fn f() -> []u8:\n    return embed(\"a\", \"b\")": "2:12: embed takes a file's name, a string",
     "fn f(name: Str) -> []u8:\n    return embed(name)": "2:12: embed takes a file's name, a string",
@@ -866,7 +868,7 @@ WRONG = {
     "@error(\"my\")\nstruct MyFail:\n    n: u32\n\nfn what(m: *MyFail) -> Str return \"my\"\n\nfn f() throws:\n    throw MyFail(1)\n\nfn g() -> u32:\n    f() else e:\n        if m = e.my:\n            return m.n\n        return 0\n    return 0": None,
     "fn f() throws:\n    throw true": "2:11: none of these takes (bool)\n    construct(e_: *mut Err, x_: i32)\n    construct(e_: *mut Err, x_: Str)\n    construct(e_: *mut Err, x_: ParseError)\n    construct(e_: *mut Err, x_: *ParseError)",
     "struct Plain:\n    n: u32\n\nfn f() throws:\n    throw Plain(1)": "5:11: none of these takes (Plain)\n    construct(e_: *mut Err, x_: i32)\n    construct(e_: *mut Err, x_: Str)\n    construct(e_: *mut Err, x_: ParseError)\n    construct(e_: *mut Err, x_: *ParseError)",
-    "@error(\"noWhat\")\nstruct MissingWhat:\n    n: u32": "1:8: none of these takes (*MissingWhat)\n    what(e: i32) -> Str\n    what(s: Str) -> Str\n    what(e: Err) -> Str\n    what(e: *ParseError) -> Str\n    in visitValue of T = *MissingWhat, core.sk:23:54",
+    "@error(\"noWhat\")\nstruct MissingWhat:\n    n: u32": "1:8: none of these takes (*MissingWhat)\n    what(e: i32) -> Str\n    what(s: Str) -> Str\n    what(e: Err) -> Str\n    what(e: *ParseError) -> Str\n    in visitValue of T = *MissingWhat, core.sk:35:54",
     "@error(\"code\")\nstruct DupName:\n    n: u32": "1:8: error variant \"code\" is declared twice",
     "@error(\"dupInt\")\ntype DupInt = i32": "1:8: error type i32 is already registered as @error(\"code\")",
     "@error(\"gen\")\nstruct GenErr<T>:\n    v: T": "1:8: @error is not of a generic type",
@@ -1492,11 +1494,13 @@ TIGHT = "12M"
 ALONE = {
     "": None,
     """
-struct Span<T>:
+@intrinsic("span")
+struct Slice<T>:
     ptr: ?*T
     len: usize
 
-struct MutSpan<T>:
+@intrinsic("mutSpan")
+struct MutSlice<T>:
     ptr: ?*mut T
     len: usize
 
@@ -1512,7 +1516,7 @@ struct Vec<A>:
 fn construct(v: *mut Vec<A>, items: Each<A>):
     for x in items if v.n < 8:
         v.n += 1
-        MutSpan(&v.items[0], v.n)[v.n - 1] = x
+        MutSlice(&v.items[0], v.n)[v.n - 1] = x
 
 fn range(high: u32) -> u32:
     i = u32(0)
@@ -1524,7 +1528,7 @@ fn range(high: u32) -> u32:
 
 fn each(v: *Vec<A>) -> A:
     for i in range(v.n):
-        yield Span(&v.items[0], v.n)[i]
+        yield Slice(&v.items[0], v.n)[i]
 
 fn sum(n: u32) -> u32:
     v = Vec(x * x for x in range(n))
@@ -1535,8 +1539,9 @@ fn sum(n: u32) -> u32:
 
     return all
 """: None,
-    "fn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "3:14: none of these takes ([]u8)",
-    "struct Span<T>:\n    items: u32\n    count: usize\n\nfn f(a: []u8) -> usize return a.count": "1:8: Span has fields of ?*T and usize",
+    "fn f(a: []u8) return": "1:9: a slice needs @intrinsic(\"span\")",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\nfn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "8:14: none of these takes ([]u8)",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    items: u32\n    count: usize\n\nfn f(a: []u8) -> usize return a.count": "2:8: Span has fields of ?*T and usize",
     "fn f(a: *mut u32) -> u32:\n    return take(a)": "2:12: no function is named take",
     "fn f(a: Vec<u32>):\n    return": "1:9: no type is named Vec",
     """
@@ -1573,13 +1578,13 @@ fn safe(a: u32, b: u32) -> u32:
     return div(a, b) else e:
         return u32(e)
 """: None,
-    "@entry\nfn run(args: []Str) return 0": None,
-    "@entry\nfn badArgs() -> i32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
-    "@entry\nfn badRet(args: []Str) -> u32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
-    "@entry\nfn badInferred(args: []Str):\n    _ = args": "2:4: @entry is fn(args: []Str) -> i32",
-    "@entry\nfn badThrows(args: []Str) throws -> i32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
-    "@entry\nfn badGeneric<T>(args: []Str) -> i32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
-    "@entry\nfn first(args: []Str) -> i32 return 0\n\n@entry\nfn second(args: []Str) -> i32 return 0": "5:4: @entry is already defined",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn run(args: []Str) return 0": None,
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badArgs() -> i32 return 0": "7:4: @entry is fn(args: []Str) -> i32",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badRet(args: []Str) -> u32 return 0": "7:4: @entry is fn(args: []Str) -> i32",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badInferred(args: []Str):\n    _ = args": "7:4: @entry is fn(args: []Str) -> i32",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badThrows(args: []Str) throws -> i32 return 0": "7:4: @entry is fn(args: []Str) -> i32",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badGeneric<T>(args: []Str) -> i32 return 0": "7:4: @entry is fn(args: []Str) -> i32",
+    "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn first(args: []Str) -> i32 return 0\n\n@entry\nfn second(args: []Str) -> i32 return 0": "10:4: @entry is already defined",
 }
 
 # What a when leaves of a program, and which files a program is of. None is right,

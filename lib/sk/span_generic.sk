@@ -14,12 +14,14 @@ fn offset(p: *mut T, i: usize) -> *mut T
 
 // A view of count items starting at items: []T is Span<T> and []mut T is
 // MutSpan<T>.
+@intrinsic("span")
 @opaque
 struct Span<T>:
     ptr: ?*T
     len: usize
 
 
+@intrinsic("mutSpan")
 @opaque
 struct MutSpan<T>:
     ptr: ?*mut T

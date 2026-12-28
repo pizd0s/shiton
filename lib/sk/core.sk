@@ -6,6 +6,18 @@
 type Buffer = Vec<u8>
 
 
+@intrinsic("math.wrapAdd")
+fn wrapAdd(a: T, b: T) -> T
+
+
+@intrinsic("math.wrapSub")
+fn wrapSub(a: T, b: T) -> T
+
+
+@intrinsic("math.wrapMul")
+fn wrapMul(a: T, b: T) -> T
+
+
 // Why there is no value: raw OS/kernel errno code.
 @error("code")
 type Errno = i32

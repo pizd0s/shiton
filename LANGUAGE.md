@@ -1320,10 +1320,11 @@ fn main(args: []Str) -> i32:
   `@unsafe`; an `@unsafe` function cannot be taken directly as a `fn(...)`
   value (wrap it in a lambda with `unsafe`).
 - Above a `struct` or `union`: `@opaque` limits all field access and struct
-  literals to its own file. Indexing (`x[i]` and `x[k] = v`) works on any type
-  (including `interface`s and aliases) via duck-typed overload resolution on
-  `indexAt(x, i) -> *T / *mut T` (lvalue place) or `indexGet(x, k)` /
-  `indexPut(x, k, v)`.
+  literals to its own file. Indexing (`x[i]`, `x[k] = v`, and compound
+  `x[k] += v`) works on any type (including `interface`s and aliases) via
+  duck-typed overload resolution on `indexAt(x, i) -> *T / *mut T` (lvalue
+  place) or `indexGet(x, k)` / `indexPut(x, k, v)`. Addressable `[N]T` arrays
+  coerce directly to `[]T` (and mutable `[N]T` to `[]mut T`).
 - A program's entry point is any function marked `@entry` with signature
   `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its
@@ -1344,9 +1345,10 @@ fn main(args: []Str) -> i32:
   `core.sk` — works directly with `else e:`, binding `e` with type `E`. A
   throwing yielding function or comprehension produces
   `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
-- Every `union` supports `u.visit(visitor)` (or `visit(u, visitor)`), which
-  dispatches over every variant and calls `visitor.visitValue("field", val)`
-  with inferred return type and automatic `throws` propagation.
+- Every `union` gets a desugared `visit(u: *U, visitor: V)` overload (which
+  user-defined `visit` overloads can override), dispatching over every variant
+  to `visitor.visitValue("field", val)` with inferred return type (including
+  `Unit`) and automatic `throws` propagation.
 
 ### Blocks and `defer`
 
@@ -1478,8 +1480,10 @@ and Python.
 ### What the compiler asks of a library
 
 It adds nothing to a program: `lib/sk` is given to it as any file, and another
-may be in its place. It looks for `construct`, `at`, `each`, `Error<T>`, and a
-type `fn(put: fn(x: T) -> bool)` where the form that needs one is used. `lib/sk`
+may be in its place. It looks for `construct`, `indexAt` / `indexGet` /
+`indexPut`, `each`, `@intrinsic("span")` / `@intrinsic("mutSpan")`,
+`@intrinsic("str")`, `@intrinsic("err")` / `@intrinsic("error")`, and a type
+`fn(put: fn(x: T) -> bool)` where the form that needs one is used. `lib/sk`
 is layered by target using `// sk:build`:
 
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.

@@ -418,8 +418,8 @@ fn checked(
         names  = names
         assets = assets
 
-    SPAN_NAME     = "Span"
-    MUT_SPAN_NAME = "MutSpan"
+    SPAN_NAME     = ""
+    MUT_SPAN_NAME = ""
 
     for item in *items:
         if item.is.function:
@@ -1163,20 +1163,6 @@ fn isOfLanguage(name: Str) -> bool:
     )
 
 
-// What is done by one of those that go around.
-fn wrapping(name: Str) -> ?Str:
-    if name.is("wrapAdd"):
-        return "+"
-
-    if name.is("wrapSub"):
-        return "-"
-
-    if name.is("wrapMul"):
-        return "*"
-
-    return null
-
-
 fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     name = at.text
 
@@ -1232,7 +1218,10 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
             throw at.error("@entry is already defined")
 
         strArg = block if r = p.intRecord[INT_T_STR]:
-            break slice_(compound(IS_STRUCT, r.name, []), false)
+            if p.intRecord.has(u32(INT_T_SPAN)):
+                break slice_(compound(IS_STRUCT, r.name, []), false)
+
+            break nothing()
         else:
             break nothing()
 
@@ -1428,43 +1417,20 @@ fn typeOf(
     return pointer(p.typeOf(&s.of, letters, auto), s.changes)
 
 
-fn defaultSpan(p: *mut Program, name: Str, changes: bool):
-    letter = "T"
-
-    r = &Record:
-        name   = name
-        at     = nowhere(name)
-        opaque = true
-
-    r.types.pushBack(letter)
-
-    r.fields.pushBack(
-        Column(
-            nowhere("ptr"),
-            null,
-            maybe(pointer(named(IS_LETTER, letter), changes))
-        )
-    )
-
-    r.fields.pushBack(Column(nowhere("len"), null, int(U32)))
-
-    p.records[name] = r
-
-
-fn spanOf(p: *mut Program, of: *Type, changes: bool, _: *Token) throws -> *Type:
+fn spanOf(
+    p: *mut Program,
+    of: *Type,
+    changes: bool,
+    at: *Token
+) throws -> *Type:
     key = block if changes break u32(INT_T_MUT_SPAN) else break u32(INT_T_SPAN)
     ok  = block if changes break p.mspanOk else break p.spanOk
 
     if not ok:
-        record = block if r = p.intRecord[key]:
-            break r
-        else:
-            name = block if changes break MUT_SPAN_NAME else break SPAN_NAME
+        record = p.intRecord[key] else:
+            hook = block if changes break "mutSpan" else break "span"
 
-            if not p.records.has(name):
-                p.defaultSpan(name, changes)
-
-            break p.record(name)
+            throw at.error("a slice needs @intrinsic(\"%\")", hook)
 
         name = record.name
 

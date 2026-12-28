@@ -839,12 +839,6 @@ fn worked(
     return filled(form, [name, a, b])
 
 
-fn onWraps(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
-    two = g.several(v.of.all())
-
-    return filled("(% % %)", [two.of[0], x, two.of[1]])
-
-
 fn onFlip(g: *mut Go, v: *mut Value) throws -> Str:
     return filled("(^%)", [g.go(v.of[0])])
 

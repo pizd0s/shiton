@@ -141,8 +141,6 @@ fn knowTypes():
     PLAIN["bool"]  = boolean()
     PLAIN["Unit"]  = nothing()
     PLAIN["Never"] = basic(IS_NEVER)
-    SPAN_NAME      = "Span"
-    MUT_SPAN_NAME  = "MutSpan"
 
 
 // ---- one of others ----------------------------------------------------------

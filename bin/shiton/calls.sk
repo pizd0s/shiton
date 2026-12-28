@@ -409,9 +409,6 @@ fn valued(
             return k.makeOfType(k.saidIn(e, at), e.args, at)
 
     if not p.functions.has(name):
-        if on == null and wrapping(name) != null:
-            return k.wrapsOf(e, at)
-
         throw at.error("no function is named %", name)
 
     types: Vec<*Type>
@@ -1288,10 +1285,7 @@ fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.name.is("assert"):
         throw at.error("assert is a statement, not a value")
 
-    if e.name.is("compiles"):
-        return k.compilesOf(e, at)
-
-    return k.wrapsOf(e, at)
+    return k.compilesOf(e, at)
 
 
 struct VarSnap:
@@ -1475,21 +1469,6 @@ fn embedded(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
 fn isString(e: *Expr) -> bool:
     return e.is.literal != null and e.at.kind == STRING
-
-
-fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
-    if e.args.of.size() != 2 or e.types.size():
-        throw at.error("% takes two numbers", e.name)
-
-    op  = wrapping(e.name).orElse("+")
-    two = k.peers(k.value(&e.args.of[0]), k.value(&e.args.of[1]), at)
-    a   = k.concrete(two.a)
-    b   = k.concrete(two.b)
-
-    if x = a.known if y = b.known:
-        return constant(a.t.wrapped(folded(op, x, y, at, null)), a.t, at)
-
-    return asValue(kWraps(op), a.t, at).with(a).with(b)
 
 
 // u32(x): the number x is, or the end of the program.

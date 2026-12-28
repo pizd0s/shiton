@@ -61,7 +61,6 @@ union Kind:
     vLogic:        Str
     vCompare:      Str
     vBinary:       Str
-    vWraps:        Str
     vFlip:         Unit
     vField:        Str
     vVariant:      u32
@@ -224,11 +223,6 @@ fn kCompare(op: Str) -> Kind:
 fn kBinary(op: Str) -> Kind:
     return Kind:
         vBinary = op
-
-
-fn kWraps(op: Str) -> Kind:
-    return Kind:
-        vWraps = op
 
 
 fn kFlip() -> Kind:
@@ -432,9 +426,6 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if y = x.vBinary:
         return o.onBinary(y, v)
 
-    if y = x.vWraps:
-        return o.onWraps(y, v)
-
     if x.vFlip:
         return o.onFlip(v)
 
@@ -588,9 +579,6 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
 
     if y = x.vBinary:
         return o.onBinary(y, v, to)
-
-    if y = x.vWraps:
-        return o.onWraps(y, v, to)
 
     if x.vFlip:
         return o.onFlip(v, to)

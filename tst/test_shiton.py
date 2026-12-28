@@ -389,7 +389,10 @@ def made(program, paths, parse_scans):
     common = test_sk.COMMON[:test_sk.COMMON.index("@entry")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
     others = [*test_sk.CORE, *((Path(p).name, Path(p).read_text()) for p in parse_scans), ("common", common)]
-    ((wasm_str, _),) = test_sk.styled([program], [test_sk.MAIN])
+    ((wasm_str, _),) = test_sk.styled(
+        [program],
+        [test_sk.MAIN + "\n@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n"],
+    )
     failed = []
 
     for of, flags, c_paths, first, output in (
@@ -440,8 +443,8 @@ def fewer(compiled, seed, parse_scans):
             ends = slow.result(), fast.result()
 
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
-        Path(where, "str_host").write_text("// sk:build go or python\n@intrinsic(\"str\")\nstruct Str\n")
-        Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n")
+        Path(where, "str_host").write_text("// sk:build go or python\n@intrinsic(\"str\")\nstruct Str\n@intrinsic(\"span\")\nstruct Span<T>\n")
+        Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n")
         Path(where, "loose").write_text("@entry\nfn startApp(args:[]Str)->i32 return 0\n")
         want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
         failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "cc", "--name", "it", "-o", output, "str_host", "str_wasm", "loose")) != end]

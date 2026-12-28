@@ -1271,7 +1271,7 @@ class Reader(Struct_):
     @classmethod
     def make(cls, val_):
         self = cls()
-        self.tbl_ = G.c1929__tbl_
+        self.tbl_ = G.c1930__tbl_
         while True:
             _gives_12 = val_
             break
@@ -1325,7 +1325,7 @@ class Writer(Struct_):
     @classmethod
     def make_2(cls, val_):
         self = cls()
-        self.tbl_ = G.c1946__tbl_
+        self.tbl_ = G.c1947__tbl_
         while True:
             _gives_16 = val_
             break
@@ -1336,7 +1336,7 @@ class Writer(Struct_):
     @classmethod
     def make_3(cls, val_):
         self = cls()
-        self.tbl_ = G.c1933__tbl_
+        self.tbl_ = G.c1934__tbl_
         while True:
             _gives_17 = val_
             break
@@ -1447,7 +1447,7 @@ class BufferedWriter(Struct_):
     @classmethod
     def make(cls, val_):
         self = cls()
-        self.tbl_ = G.c1973__tbl_
+        self.tbl_ = G.c1974__tbl_
         while True:
             _gives_26 = val_
             break
@@ -1458,7 +1458,7 @@ class BufferedWriter(Struct_):
     @classmethod
     def make_2(cls, val_):
         self = cls()
-        self.tbl_ = G.c1941__tbl_
+        self.tbl_ = G.c1942__tbl_
         while True:
             _gives_27 = val_
             break
@@ -4783,17 +4783,13 @@ class Program(Struct_):
     def typeOf_6(self, s, at, letters, auto):
         return self.spanOf(self.typeOf_4(s.of, letters, auto), s.changes, at)
 
-    def spanOf(self, of, changes, _u_115):
+    def spanOf(self, of, changes, at):
         key = 4 if changes else 3
         ok = self.mspanOk if changes else self.spanOk
         if not ok:
-            if (r := get_map_(Field_(self, 'intRecord'), key)) is not None:
-                record = r
-            else:
-                name = G.MUT_SPAN_NAME if changes else G.SPAN_NAME
-                if not has_map_(Field_(self, 'records'), name):
-                    self.defaultSpan(name, changes)
-                record = self.record(name)
+            if (record := get_map_(Field_(self, 'intRecord'), key)) is None:
+                hook = b'mutSpan' if changes else b'span'
+                raise Thrown_(Err.make_2(at.error_2(b'a slice needs @intrinsic("%")', hook)))
             name = record.name
             if record.isUnion or len_vec_(Field_(record, 'types')) != 1:
                 raise Thrown_(Err.make_2(record.at.error_7(b'% is struct %<T>', [name, name])))
@@ -4812,21 +4808,6 @@ class Program(Struct_):
             else:
                 self.spanOk = True
         return of.slice_(changes)
-
-    def defaultSpan(self, name, changes):
-        letter = b'T'
-        r = Record(name=name, at=nowhere(name), opaque=True)
-        push_vec_(Field_(r, 'types'), letter)
-        push_vec_(Field_(r, 'fields'), Column(nowhere(b'ptr'), None, named(11, letter).pointer(changes).maybe()))
-        push_vec_(Field_(r, 'fields'), Column(nowhere(b'len'), None, int_(6)))
-        put_map_(Field_(self, 'records'), name, r)
-
-    def record(self, name):
-        if (record := get_map_(Field_(self, 'records'), name)) is not None:
-            return record
-        made = self.names.record(name)
-        put_map_(Field_(self, 'records'), name, made)
-        return made
 
     def fieldsOf(self, t):
         if (known_ := get_map_(Field_(self, 'fielded'), t)) is not None:
@@ -4848,6 +4829,13 @@ class Program(Struct_):
         put_map_(Field_(self, 'fielded'), t, found)
         return found
 
+    def record(self, name):
+        if (record := get_map_(Field_(self, 'records'), name)) is not None:
+            return record
+        made = self.names.record(name)
+        put_map_(Field_(self, 'records'), name, made)
+        return made
+
     def typeOf_7(self, field, letters):
         if (t := field.of) is not None:
             return t.replaced(letters)
@@ -4864,13 +4852,13 @@ class Program(Struct_):
                     return of.array(n.size & 4294967295)
         raise Thrown_(Err.make_2(at.error(b'an array is of a number the compiler knows')))
 
-    def typeOf_9(self, s, _u_116, letters, auto):
+    def typeOf_9(self, s, _u_115, letters, auto):
         of = Box_(None)
         for x in (Field_(s, 'items').v or ()):
             push_vec_(of, self.typeOf_4(x, letters, auto))
         return compound(9, b'', vec_all_(of))
 
-    def typeOf_10(self, s, _u_117, letters, auto):
+    def typeOf_10(self, s, _u_116, letters, auto):
         if (shape := None if s.head.result is None else s.head.result.copy()) is not None:
             result = self.typeOf_4(shape, letters, auto)
         else:
@@ -4939,8 +4927,8 @@ class Program(Struct_):
         x.state = 1
         try:
             w = self.runBody(x)
-        except Thrown_ as _err_118:
-            e = _err_118.why.copy()
+        except Thrown_ as _err_117:
+            e = _err_117.why.copy()
             x.state = 0
             raise Thrown_(x.blamed(e.copy()))
         if (waiting := w) is None:
@@ -4953,8 +4941,8 @@ class Program(Struct_):
         else:
             try:
                 waiting.finishOne()
-            except Thrown_ as _err_119:
-                e = _err_119.why.copy()
+            except Thrown_ as _err_118:
+                e = _err_118.why.copy()
                 x.state = 0
                 raise Thrown_(x.blamed(e.copy()))
         self.drainWaiting()
@@ -5007,9 +4995,9 @@ class Program(Struct_):
         put_map_(known_, t, True)
         try:
             self.soundBody(t, at, behind)
-        except Thrown_ as _err_120:
-            e = _err_120.why.copy()
-            _u_121 = remove_map_(known_, t)
+        except Thrown_ as _err_119:
+            e = _err_119.why.copy()
+            _u_120 = remove_map_(known_, t)
             raise Thrown_(e.copy())
 
     def soundBody(self, t, at, behind):
@@ -5067,9 +5055,9 @@ class Program(Struct_):
                     return why
         if not t.isRecord():
             return None
-        _got_122 = get_double_(Field_(self, 'zeros'), t)
-        if _got_122 is not None:
-            known_ = _got_122[0]
+        _got_121 = get_double_(Field_(self, 'zeros'), t)
+        if _got_121 is not None:
+            known_ = _got_121[0]
             return known_
         put_map_(Field_(self, 'zeros'), t, None)
         fields = self.fieldsOf(t)
@@ -5263,7 +5251,7 @@ class Program(Struct_):
 
     def resolveReady(self, ready):
         for w in ready:
-            _u_123 = self.patchFrame(w)
+            _u_122 = self.patchFrame(w)
         propagateReady(ready)
         seeded = False
         for w in ready:
@@ -5289,11 +5277,11 @@ class Program(Struct_):
             if len_vec_(Field_(w.x.fn_, 'letters')) == 0:
                 w.x.fn_.result = t
         for w in ready:
-            _u_124 = self.patchFrame(w)
+            _u_123 = self.patchFrame(w)
             try:
                 w.finishOne()
-            except Thrown_ as _err_125:
-                e = _err_125.why.copy()
+            except Thrown_ as _err_124:
+                e = _err_124.why.copy()
                 raise Thrown_(w.x.blamed(e.copy()))
 
     def patchCalls(self):
@@ -5323,20 +5311,20 @@ class Program(Struct_):
                 fields = self.fieldsOf(t)
                 while True:
                     if len_vec_(Field_(fields, 'types')) != 1:
-                        _gives_126 = False
+                        _gives_125 = False
                         break
                     famT = Field_(fields, 'types').v[0]
                     if self.typeIntrinsic(famT) != 2 or len_vec_(Field_(famT, 'of')) != 2:
-                        _gives_126 = False
+                        _gives_125 = False
                         break
                     if Field_(famT, 'of').v[1] is not int_(4) or not Field_(famT, 'of').v[0].isRecord():
-                        _gives_126 = False
+                        _gives_125 = False
                         break
                     hf = self.fieldsOf(Field_(famT, 'of').v[0])
-                    _gives_126 = len_vec_(Field_(hf, 'types')) == 1 and Field_(hf, 'types').v[0] is int_(6)
+                    _gives_125 = len_vec_(Field_(hf, 'types')) == 1 and Field_(hf, 'types').v[0] is int_(6)
                     break
                     break
-                ok = _gives_126
+                ok = _gives_125
                 if not ok:
                     raise Thrown_(Err.make_2(r.at.error(b'@intrinsic("str") has one field of Fam<H, u8> with H = usize')))
             self.strOk = True
@@ -5395,11 +5383,11 @@ class Program(Struct_):
         i = len_vec_(Field_(pr, 'instFns'))
         while i != 0:
             i -= 1
-            _u_127 = pop_vec_(Field_(Field_(pr, 'instFns').v[i], 'instances'))
+            _u_126 = pop_vec_(Field_(Field_(pr, 'instFns').v[i], 'instances'))
         for key in (Field_(pr, 'globalKeys').v or ()):
-            _u_128 = remove_map_(Field_(self, 'globals_'), key)
+            _u_127 = remove_map_(Field_(self, 'globals_'), key)
         for t in (Field_(pr, 'closureKeys').v or ()):
-            _u_129 = remove_map_(Field_(self, 'closures'), t)
+            _u_128 = remove_map_(Field_(self, 'closures'), t)
         cut_vec_(Field_(self, 'all_'), pr.allLen)
         clear_vec_(Field_(self, 'waiting'))
         extend_vec_(Field_(self, 'waiting'), vec_all_(Field_(pr, 'waiting')))
@@ -5445,10 +5433,18 @@ class Program(Struct_):
         if of.said.entry:
             if self.entry is not None:
                 raise Thrown_(Err.make_2(at.error(b'@entry is already defined')))
-            if (r := get_map_(Field_(self, 'intRecord'), 1)) is not None:
-                strArg = compound(4, r.name, []).slice_(False)
-            else:
-                strArg = nothing()
+            while True:
+                if (r := get_map_(Field_(self, 'intRecord'), 1)) is not None:
+                    if has_map_(Field_(self, 'intRecord'), 3):
+                        _gives_129 = compound(4, r.name, []).slice_(False)
+                        break
+                    _gives_129 = nothing()
+                    break
+                else:
+                    _gives_129 = nothing()
+                    break
+                break
+            strArg = _gives_129
             if len_vec_(Field_(f, 'letters')) > 0 or len_vec_(Field_(f, 'params')) != 1 or Field_(f, 'params').v[0] is not strArg or not f.inferred and f.result is not int_(2) or f.throws_ or f.yields:
                 raise Thrown_(Err.make_2(at.error(b'@entry is fn(args: []Str) -> i32')))
             self.entry = f
@@ -9148,8 +9144,6 @@ class Checker(Struct_):
                         return self.madeOf(name, None, e.args, at)
                 return self.makeOfType(self.saidIn(e, at), e.args, at)
         if not has_map_(Field_(p, 'functions'), name):
-            if on is None and wrapping(name) is not None:
-                return self.wrapsOf(e, at)
             raise Thrown_(Err.make_2(at.error_2(b'no function is named %', name)))
         types = Box_(None)
         for i in range(len_vec_(Field_(e, 'types'))):
@@ -9427,9 +9421,7 @@ class Checker(Struct_):
             return self.embedded(e, at)
         if e.name == b'assert':
             raise Thrown_(Err.make_2(at.error(b'assert is a statement, not a value')))
-        if e.name == b'compiles':
-            return self.compilesOf(e, at)
-        return self.wrapsOf(e, at)
+        return self.compilesOf(e, at)
 
     def wrapOf(self, e, at):
         t = self.typeIn(e)
@@ -9548,18 +9540,6 @@ class Checker(Struct_):
             cf = Frame(name=f.name, result=f.result, throws_=f.throws_, deferred=f.deferred, inUnsafe=f.inUnsafe, gather=f.gather, constBlock=f.constBlock, depth=f.depth, named=f.named)
             push_vec_(Field_(sub, 'frames'), cf)
         return sub
-
-    def wrapsOf(self, e, at):
-        if len_vec_(Field_(e.args, 'of')) != 2 or len_vec_(Field_(e, 'types')) != 0:
-            raise Thrown_(Err.make_2(at.error_2(b'% takes two numbers', e.name)))
-        op = orElse(wrapping(e.name), b'+')
-        two = self.peers(self.value(Field_(e.args, 'of').v[0]), self.value(Field_(e.args, 'of').v[1]), at)
-        a = self.concrete(two.a)
-        b = self.concrete(two.b)
-        if (x := None if a.known is None else a.known.copy()) is not None:
-            if (y := None if b.known is None else b.known.copy()) is not None:
-                return a.t.wrapped(folded(op, x.copy(), y.copy(), at, None)).constant(a.t, at)
-        return kWraps(op).asValue(a.t, at).with_(a).with_(b)
 
     def valued_Within(self, e, _u_211, want):
         return self.valued_Expr(e.of, e.of.at, want)
@@ -10038,7 +10018,7 @@ class JsonSink(Struct_):
     @classmethod
     def make(cls, val_):
         self = cls()
-        self.tbl_ = G.c1956__tbl_
+        self.tbl_ = G.c1957__tbl_
         while True:
             _gives_232 = val_
             break
@@ -11207,10 +11187,6 @@ class Go(Struct_):
             name = b'rest'
         form = b'%__(%, %)' if t.isSigned() else b'%U__(%, %)'
         return filled_5(form, [name, a, b])
-
-    def onWraps(self, x, v):
-        two = self.several(vec_all_(Field_(v, 'of')))
-        return filled_5(b'(% % %)', [Field_(two, 'of').v[0], x, Field_(two, 'of').v[1]])
 
     def onFlip(self, v):
         return filled_5(b'(^%)', [self.go(Field_(v, 'of').v[0])])
@@ -13284,11 +13260,6 @@ class Py(Struct_):
             if (op == b'/' or op == b'%') and v.t.isSigned():
                 return 100
             return binPrec(op)
-        if is_.tag == 'vWraps':
-            if v.t.isSigned():
-                return 100
-            else:
-                return 55
         if is_.tag == 'vWrap':
             if Field_(v, 'of').v[0].t is boolean() or v.t.isSigned():
                 return 100
@@ -13421,17 +13392,6 @@ class Py(Struct_):
                 return filled_5(b'rem_(%, %)', [a, b])
             return filled_5(b'% % %', [sa, b'%', sb])
         return filled_5(b'% % %', [sa, op, sb])
-
-    def onWraps(self, x, v):
-        two = self.several(vec_all_(Field_(v, 'of')))
-        p = binPrec(x)
-        sa = self.paren(Field_(two, 'of').v[0], Field_(v, 'of').v[0], p)
-        sb = self.paren(Field_(two, 'of').v[1], Field_(v, 'of').v[1], p + 1)
-        expr = filled_5(b'% % %', [sa, x, sb])
-        if v.t.isSigned():
-            return filled_5(b'signed_(%, %)', [expr, num_1(v.t.count).said()])
-        most = 18446744073709551615 >> 64 - v.t.count
-        return filled_5(b'(%) & %', [expr, num_3(most).said()])
 
     def onFlip(self, v):
         of = self.py(Field_(v, 'of').v[0])
@@ -14929,8 +14889,6 @@ def knowTypes():
     put_map_(Field_(G, 'PLAIN'), b'bool', boolean())
     put_map_(Field_(G, 'PLAIN'), b'Unit', nothing())
     put_map_(Field_(G, 'PLAIN'), b'Never', basic(17))
-    G.SPAN_NAME = b'Span'
-    G.MUT_SPAN_NAME = b'MutSpan'
 
 
 def named(kind, name):
@@ -15232,8 +15190,8 @@ def checked(rawItems, names, assets):
     flat = Box_(desugarUnions(flatIfaces))
     items = flat
     p = Program(names=names, assets=assets)
-    G.SPAN_NAME = b'Span'
-    G.MUT_SPAN_NAME = b'MutSpan'
+    G.SPAN_NAME = b''
+    G.MUT_SPAN_NAME = b''
     for item in (items.v or ()):
         if item.is_.tag == 'function':
             item.at.isNamed()
@@ -15835,6 +15793,12 @@ def one(kind, of, changes):
     return t.theOne()
 
 
+def compound(kind, name, of):
+    t = Type(kind=kind, name=name)
+    extend_vec_(Field_(t, 'of'), of)
+    return t.theOne()
+
+
 def nowhere(name):
     return Token(kind=1, text=name, path=b'<none>', line=1, column=1)
 
@@ -15910,12 +15874,6 @@ def get(v, key):
 
 def structOfC(name):
     return compound(4, filled_2(b'c.%', name), [])
-
-
-def compound(kind, name, of):
-    t = Type(kind=kind, name=name)
-    extend_vec_(Field_(t, 'of'), of)
-    return t.theOne()
 
 
 def says(all_, name):
@@ -16300,20 +16258,6 @@ def pathJoin(a, b):
 
 def kEmbed(bytes_):
     return Kind('vEmbed', bytes_)
-
-
-def wrapping(name):
-    if name == b'wrapAdd':
-        return b'+'
-    if name == b'wrapSub':
-        return b'-'
-    if name == b'wrapMul':
-        return b'*'
-    return None
-
-
-def kWraps(op):
-    return Kind('vWraps', op)
 
 
 def kNot():
@@ -17084,8 +17028,6 @@ def written(o, x, v):
         return o.onCompare(y, v)
     if (y := x.get('vBinary')) is not None:
         return o.onBinary(y, v)
-    if (y := x.get('vWraps')) is not None:
-        return o.onWraps(y, v)
     if x.tag == 'vFlip':
         return o.onFlip(v)
     if (y := x.get('vField')) is not None:
@@ -17176,19 +17118,17 @@ G.WASI_INIT = False
 G.WASI_CWD_FD = -1
 G.WASI_ROOT_FD = -1
 G.WASI_CWD = b''
-G.c1929__tbl_ = Reader_VTable(read=Reader_Obj.unnamed)
-G.c1973__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_3, asBuffered=Writer_Obj.unnamed_4), next_=BufferedWriter_Obj.unnamed, commit=BufferedWriter_Obj.unnamed_2, flush=BufferedWriter_Obj.unnamed_3)
-G.c1946__tbl_ = Writer_VTable(write=Writer_Obj.unnamed, asBuffered=Writer_Obj.unnamed_2)
+G.c1930__tbl_ = Reader_VTable(read=Reader_Obj.unnamed)
+G.c1974__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_3, asBuffered=Writer_Obj.unnamed_4), next_=BufferedWriter_Obj.unnamed, commit=BufferedWriter_Obj.unnamed_2, flush=BufferedWriter_Obj.unnamed_3)
+G.c1947__tbl_ = Writer_VTable(write=Writer_Obj.unnamed, asBuffered=Writer_Obj.unnamed_2)
 G.AR_MAGIC = b'SKAR'
-G.c1933__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_5, asBuffered=Writer_Obj.unnamed_6)
-G.c1941__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_7, asBuffered=Writer_Obj.unnamed_8), next_=BufferedWriter_Obj.unnamed_4, commit=BufferedWriter_Obj.unnamed_5, flush=BufferedWriter_Obj.unnamed_6)
+G.c1934__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_5, asBuffered=Writer_Obj.unnamed_6)
+G.c1942__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_7, asBuffered=Writer_Obj.unnamed_8), next_=BufferedWriter_Obj.unnamed_4, commit=BufferedWriter_Obj.unnamed_5, flush=BufferedWriter_Obj.unnamed_6)
 G.KINDS = b'||bool|Unit|||||||||a number|null|a list|||Never|pending'
 G.BASICS = None
 G.FORMED = None
 G.INTS = None
 G.PLAIN = None
-G.SPAN_NAME = b''
-G.MUT_SPAN_NAME = b''
 G.C_GROUP_NAMES = b'functions consts values vars types structs opaque absent'
 G.KNOWN = None
 G.FLAGS_UP = HashSet()
@@ -17200,7 +17140,9 @@ G.ASSIGNS = b'= += -= *= /= %= <<= >>= &= |= ^='
 G.FLAGS_ASKED = HashSet()
 G.ESCAPES = b'a\x07b\x08f\x0cn\nr\rt\tv\x0b\\\\\'\'""'
 G.WASI_NAMES = b'{\n"consts": {\n"EACCES": ["i32", 2],\n"EAGAIN": ["i32", 6],\n"EBADF": ["i32", 8],\n"EEXIST": ["i32", 20],\n"EFAULT": ["i32", 21],\n"EINTR": ["i32", 27],\n"EINVAL": ["i32", 28],\n"EIO": ["i32", 29],\n"EISDIR": ["i32", 31],\n"ENAMETOOLONG": ["i32", 37],\n"ENOENT": ["i32", 44],\n"ENOMEM": ["i32", 48],\n"ENOTDIR": ["i32", 54],\n"EPERM": ["i32", 63],\n"ERANGE": ["i32", 68],\n"O_APPEND": ["i32", 1024],\n"O_CLOEXEC": ["i32", 524288],\n"O_CREAT": ["i32", 64],\n"O_RDONLY": ["i32", 0],\n"O_RDWR": ["i32", 2],\n"O_TRUNC": ["i32", 512],\n"O_WRONLY": ["i32", 1],\n"STDERR_FILENO": ["i32", 2],\n"STDIN_FILENO": ["i32", 0],\n"STDOUT_FILENO": ["i32", 1],\n"WASI_CLOCK_MONOTONIC": ["u32", 1],\n"WASI_CLOCK_REALTIME": ["u32", 0],\n"WASI_FD_APPEND": ["u32", 1],\n"WASI_LOOKUP_SYMLINK_FOLLOW": ["u32", 1],\n"WASI_O_CREAT": ["u32", 1],\n"WASI_O_DIRECTORY": ["u32", 2],\n"WASI_O_EXCL": ["u32", 4],\n"WASI_O_TRUNC": ["u32", 8]\n},\n"values": {\n\n},\n"functions": {\n"args_get": {"params": [["argv", ["*mut", "u32"]], ["argv_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"args_sizes_get": {"params": [["argc", ["*mut", "u32"]], ["argv_buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"clock_time_get": {"params": [["id", "u32"], ["precision", "u64"], ["time", ["*mut", "u64"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_get": {"params": [["environ", ["*mut", "u32"]], ["environ_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_sizes_get": {"params": [["count", ["*mut", "u32"]], ["buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_close": {"params": [["fd", "i32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_dir_name": {"params": [["fd", "i32"], ["path", ["*mut", "u8"]], ["path_len", "u32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_get": {"params": [["fd", "i32"], ["buf", ["*mut", ["struct", "wasi_prestat"]]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_read": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_iovec"]]], ["iovs_len", "u32"], ["nread", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_write": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_ciovec"]]], ["iovs_len", "u32"], ["nwritten", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"gc_collect": {"params": [["full", "u32"]], "result": "void", "module": "shiton_gc", "collects": true},\n"gc_manual": {"params": [["on", "u32"]], "result": "void", "module": "shiton_gc"},\n"gc_new": {"params": [["size", "u32"], ["map", ["*", "u8"]]], "result": ["*mut", "u8"], "module": "shiton_gc", "collects": true},\n"gc_room": {"params": [["heap", ["*mut", "u8"]], ["size", "u32"]], "result": "void", "module": "shiton_gc"},\n"path_open": {"params": [["dirfd", "i32"], ["dirflags", "u32"], ["path", ["*", "u8"]], ["path_len", "u32"], ["oflags", "u32"], ["fs_rights_base", "u64"], ["fs_rights_inheriting", "u64"], ["fdflags", "u32"], ["opened_fd", ["*mut", "i32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"proc_exit": {"params": [["rval", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1"}\n},\n"vars": {\n\n},\n"structs": {\n"wasi_ciovec": {"size": 8, "align": 4, "fields": [["buf", ["*", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_iovec": {"size": 8, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_prestat": {"size": 8, "align": 4, "fields": [["tag", "u8", 0], ["name_len", "u32", 4]]}\n},\n"opaque": [\n\n],\n"types": {\n\n},\n"absent": {\n\n}\n}\n'
-G.c1956__tbl_ = JsonSink_VTable(onNull=JsonSink_Obj.unnamed, onBool=JsonSink_Obj.unnamed_2, onNumber=JsonSink_Obj.unnamed_3, onString=JsonSink_Obj.unnamed_4, onKey=JsonSink_Obj.unnamed_5, onArrayBegin=JsonSink_Obj.unnamed_6, onArrayEnd=JsonSink_Obj.unnamed_7, onObjectBegin=JsonSink_Obj.unnamed_8, onObjectEnd=JsonSink_Obj.unnamed_9)
+G.SPAN_NAME = b''
+G.MUT_SPAN_NAME = b''
+G.c1957__tbl_ = JsonSink_VTable(onNull=JsonSink_Obj.unnamed, onBool=JsonSink_Obj.unnamed_2, onNumber=JsonSink_Obj.unnamed_3, onString=JsonSink_Obj.unnamed_4, onKey=JsonSink_Obj.unnamed_5, onArrayBegin=JsonSink_Obj.unnamed_6, onArrayEnd=JsonSink_Obj.unnamed_7, onObjectBegin=JsonSink_Obj.unnamed_8, onObjectEnd=JsonSink_Obj.unnamed_9)
 G.NEXT_VAR_ID = 0
 G.NEXT_LABEL_ID = 0
 G.NEXT_GOT_ID = 0

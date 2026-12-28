@@ -3298,18 +3298,6 @@ fn onBinary(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     return w.worked(x, a, b, v.t, v.of[1])
 
 
-fn onWraps(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
-    a = w.value(v.of[0])
-    b = w.value(v.of[1])
-
-    how = block if x.is("+"):
-        break OP_ADD
-    else:
-        break either(x.is("-"), OP_SUB, OP_MUL)
-
-    return w.narrowed(w.pure(how, w.lay(v.t).kind(), [a, b]), v.t)
-
-
 fn onFlip(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     a = w.value(v.of[0])
 
