@@ -23,8 +23,8 @@ def run(cmd, **kw):
     return r
 
 
-def test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, tmp):
-    """bin/ragel Go and Wasm produce bit-identical output, pass shiton fmt,
+def test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, tmp, scans):
+    """bin/ragel Python, Go and Wasm produce bit-identical output, pass shiton fmt,
     and achieve real Hopcroft + equivalence-class + comb compression."""
     for name in ("json", "toml"):
         rl = ROOT / "lib" / "sk" / f"{name}.rl"
@@ -35,6 +35,7 @@ def test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, tmp):
         r_go = run([ragel, "--stats", "-o", str(out_go), str(rl)])
         r_wasm = run([skrun, ragel_wasm, "--stats", "-o", str(out_wasm), str(rl)])
         assert out_go.read_bytes() == out_wasm.read_bytes(), f"{name}: Go vs Wasm ragel output diverged"
+        assert out_go.read_bytes() == Path(scans[name]).read_bytes(), f"{name}: Go vs Python ragel output diverged"
         assert r_go.stderr == r_wasm.stderr, f"{name}: Go vs Wasm stats diverged"
 
         # Verify real optimizer reductions from --stats output.
@@ -368,8 +369,8 @@ def main():
         run([shiton, "cc", "-o", str(parse_py), libsk, str(ROOT / "tst/parse/run.sk")])
         run([sys.executable, str(parse_py)])
 
-        # 2. Verify bin/ragel Go vs Wasm parity, optimizer stats, flat vs comb.
-        test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, tmp)
+        # 2. Verify bin/ragel Python vs Go vs Wasm parity, optimizer stats, flat vs comb.
+        test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, tmp, {"json": json_scan, "toml": toml_scan})
 
         # 3. Verify general Ragel FSM features & Hopcroft optimality.
         test_ragel_general_fsm_features(skrun, ragel, shiton, libsk, tmp)

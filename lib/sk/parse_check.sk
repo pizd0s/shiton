@@ -1,0 +1,18 @@
+// sk:build not wasm and not go and not python
+
+
+// Signatures for target-less `shiton check` without generated Ragel scanners.
+
+
+fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
+    _ = text
+    _ = sink
+
+    return null
+
+
+fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
+    _ = text
+    _ = sink
+
+    return null

@@ -339,7 +339,7 @@ def ours(compiled, parse_scans=()):
     tests = ROOT / "tst" / "sk"
 
     yield "run.sk", ("wasi",), [*full_core, tests / "common.sk", tests / "run.sk", tests / "shapes.sk"], []
-    yield "ragel", ("wasi", "no_json"), [*core, *sorted((ROOT / "bin" / "ragel").glob("*.sk"))], []
+    yield "ragel", ("wasi",), [*full_core, *sorted((ROOT / "bin" / "ragel").glob("*.sk"))], []
     here = ROOT / "bin" / "shiton"
     yield "shiton", (*CAN, "wasi"), [*full_core, *sorted(here.glob("*.sk"))], []
 
@@ -356,7 +356,7 @@ def programs(compiled, parse_scans=()):
             yield flags, True, wrong, "%s, %s" % (name, what), False
 
     for wrong, flags, with_wasi, library, common in (
-        (test_sk.WRONG, ("wasi", "no_json"), True, test_sk.CORE, test_sk.COMMON),
+        (test_sk.WRONG, ("wasi",), True, test_sk.CORE, test_sk.COMMON),
         (test_sk.ALONE, (), False, [], test_sk.MAIN),
     ):
         others = [*library, ("common", common)]
@@ -388,20 +388,20 @@ def of_c():
     return failed
 
 
-def made(program, paths):
+def made(program, paths, parse_scans):
     """How what the Go, the Python and the wasm have not is not what they are to
     have not. A f() is called by the main of these, or a wasm is of its own."""
     common = test_sk.COMMON[:test_sk.COMMON.index("@entry")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
-    others = [*test_sk.CORE, ("common", common)]
+    others = [*test_sk.CORE, *((Path(p).name, Path(p).read_text()) for p in parse_scans), ("common", common)]
     ((wasm_str, _),) = test_sk.styled([program], [test_sk.MAIN])
     failed = []
 
     for of, flags, c_paths, first, output in (
-        (WRONG_GO, ("wasi", "no_json"), paths, others, "it.go"),
-        (WRONG_PYTHON, ("wasi", "no_json"), paths, others, "it.py"),
+        (WRONG_GO, ("wasi",), paths, others, "it.go"),
+        (WRONG_PYTHON, ("wasi",), paths, others, "it.py"),
         (WRONG_WASM, (), paths[1:], [("common", wasm_str)], "it.wasm"),
-        (WRONG_WASM_IN, ("wasi", "no_json"), paths, others, "it.wasm"),
+        (WRONG_WASM_IN, ("wasi",), paths, others, "it.wasm"),
     ):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
@@ -607,7 +607,7 @@ def main():
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths, parse_scans), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans)]
         failed += [said for case, end in zip(test_sk.RUNS.values(), test_sk.here(test_sk.RUNS, run)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]

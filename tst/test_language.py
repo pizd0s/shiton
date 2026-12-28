@@ -47,7 +47,7 @@ def rejected(shiton, codes):
 
             wrong.write_text(code)
             got = subprocess.run(
-                [shiton, "check", "--flag", "no_json", *library, str(right), str(wrong)],
+                [shiton, "check", *library, str(right), str(wrong)],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,

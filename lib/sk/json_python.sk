@@ -1,0 +1,50 @@
+// sk:build python
+
+
+// Native Python json.loads-backed JSON parser (via @intrinsic("json.parse")).
+
+
+@intrinsic("json.parse")
+fn pyParseJson(
+    text: []u8,
+    emit: fn(tag: u8, flag: bool, data: []u8) -> bool,
+    line: *mut u32,
+    col: *mut u32
+) -> ?Str
+
+
+fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
+    line = u32(1)
+    col  = u32(1)
+
+    emit = fn(tag: u8, flag: bool, data: []u8) -> bool:
+        if tag == 0:
+            return sink.onNull()
+
+        if tag == 1:
+            return sink.onBool(flag)
+
+        if tag == 2:
+            return sink.onNumber(data)
+
+        if tag == 3:
+            return sink.onString(data)
+
+        if tag == 4:
+            return sink.onKey(data)
+
+        if tag == 5:
+            return sink.onArrayBegin()
+
+        if tag == 6:
+            return sink.onArrayEnd()
+
+        if tag == 7:
+            return sink.onObjectBegin()
+
+        return sink.onObjectEnd()
+
+    if err = pyParseJson(text, emit, &line, &col):
+        return ParseError(line, col, err)
+
+    return null

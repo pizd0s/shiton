@@ -1,0 +1,39 @@
+// sk:build python
+
+
+// Native Python tomllib.loads-backed TOML parser (via
+// @intrinsic("toml.parse")).
+
+
+@intrinsic("toml.parse")
+fn pyParseToml(
+    text: []u8,
+    emit: fn(ev: u8, kind: u8, data: []u8) -> bool
+) -> ?Str
+
+
+fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
+    msg = pyParseToml(text) fn(ev, kind, data):
+        if ev == 0:
+            seg = [Str(data)]
+
+            return sink.onKey(seg.all())
+
+        if ev == 1:
+            return sink.onScalar(kind, data)
+
+        if ev == 2:
+            return sink.onArrayBegin()
+
+        if ev == 3:
+            return sink.onArrayEnd()
+
+        if ev == 4:
+            return sink.onInlineBegin()
+
+        return sink.onInlineEnd()
+
+    if err = msg:
+        return ParseError(1, 1, err)
+
+    return null

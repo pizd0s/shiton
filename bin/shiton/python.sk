@@ -2689,6 +2689,15 @@ fn foreignOf(
     if id == INT_STR_HASH:
         return filled("(hash(%) & 0xffffffff)", [args[0]])
 
+    if id == INT_JSON_PARSE:
+        return filled(
+            "py_parse_json_(%, %, %, %)",
+            [args[0], args[1], args[2], args[3]]
+        )
+
+    if id == INT_TOML_PARSE:
+        return filled("py_parse_toml_(%, %)", [args[0], args[1]])
+
     if id == INT_SPAN_NEW:
         st = v.t.behind()
 

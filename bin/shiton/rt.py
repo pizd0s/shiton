@@ -1,11 +1,15 @@
 # Runtime for Shiton compiled to Python (bin/shiton/python.sk), aimed at
 # readable, idiomatic bootstrap code.
 from dataclasses import dataclass, field as _field, fields as _fields
+import datetime
 import errno
+import json
+import math
 import os
 import sys
 import threading
 import time
+import tomllib
 
 
 class Err(Exception):
@@ -598,6 +602,175 @@ def c__path_open(dirfd, dirflags, path, path_len, oflags, rights_base, rights_in
 def c__clock_time_get(clock_id, precision, out_t):
     out_t.v = time.time_ns() if clock_id == 0 else time.monotonic_ns()
     return 0
+
+
+class _JsonNum:
+    __slots__ = ("raw",)
+
+    def __init__(self, s):
+        self.raw = s.encode("ascii")
+
+
+class _JsonObj:
+    __slots__ = ("pairs",)
+
+    def __init__(self, pairs):
+        self.pairs = pairs
+
+
+def _json_bad_const(s):
+    raise ValueError("invalid JSON constant: " + s)
+
+
+def py_parse_json_(raw, emit, out_line, out_col):
+    b = bytes(raw)
+    if b.startswith(b"\xef\xbb\xbf"):
+        out_line.v, out_col.v = 1, 1
+        return b"unexpected UTF-8 BOM"
+    try:
+        text = b.decode("utf-8")
+    except UnicodeDecodeError as e:
+        out_line.v, out_col.v = 1, 1
+        return str(e).encode("utf-8")
+    try:
+        doc = json.loads(
+            text,
+            parse_int=_JsonNum,
+            parse_float=_JsonNum,
+            parse_constant=_json_bad_const,
+            object_pairs_hook=_JsonObj,
+        )
+    except json.JSONDecodeError as e:
+        out_line.v, out_col.v = e.lineno, e.colno
+        return e.msg.encode("utf-8")
+    except (ValueError, RecursionError) as e:
+        out_line.v, out_col.v = 1, 1
+        return str(e).encode("utf-8")
+
+    # Iterative traversal so deep nesting never hits Python recursion limits.
+    stack = [(0, doc, 0)]
+    while stack:
+        kind, val, depth = stack.pop()
+        if kind == 1:
+            if not emit(6, False, b""):
+                return b"aborted by sink"
+            continue
+        if kind == 2:
+            if not emit(8, False, b""):
+                return b"aborted by sink"
+            continue
+        if kind == 3:
+            try:
+                kb = val.encode("utf-8")
+            except UnicodeEncodeError:
+                return b"unpaired surrogate escape"
+            if not emit(4, False, kb):
+                return b"aborted by sink"
+            continue
+        if val is None:
+            if not emit(0, False, b""):
+                return b"aborted by sink"
+        elif isinstance(val, bool):
+            if not emit(1, val, b""):
+                return b"aborted by sink"
+        elif isinstance(val, _JsonNum):
+            if not emit(2, False, val.raw):
+                return b"aborted by sink"
+        elif isinstance(val, str):
+            try:
+                sb = val.encode("utf-8")
+            except UnicodeEncodeError:
+                return b"unpaired surrogate escape"
+            if not emit(3, False, sb):
+                return b"aborted by sink"
+        elif isinstance(val, list):
+            if depth >= 512:
+                return b"nesting too deep"
+            if not emit(5, False, b""):
+                return b"aborted by sink"
+            stack.append((1, None, depth))
+            for item in reversed(val):
+                stack.append((0, item, depth + 1))
+        elif isinstance(val, _JsonObj):
+            if depth >= 512:
+                return b"nesting too deep"
+            if not emit(7, False, b""):
+                return b"aborted by sink"
+            stack.append((2, None, depth))
+            for k, v in reversed(val.pairs):
+                stack.append((0, v, depth + 1))
+                stack.append((3, k, depth + 1))
+    return None
+
+
+def py_parse_toml_(raw, emit):
+    b = bytes(raw)
+    if b.startswith(b"\xef\xbb\xbf"):
+        b = b[3:]
+    try:
+        text = b.decode("utf-8")
+        doc = tomllib.loads(text)
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        return str(e).encode("utf-8")
+
+    def walk_val(val, depth):
+        if isinstance(val, bool):
+            return None if emit(1, 3, b"true" if val else b"false") else b"aborted"
+        if isinstance(val, int):
+            if val < -(1 << 63) or val > (1 << 63) - 1:
+                return b"integer out of range"
+            return None if emit(1, 1, str(val).encode("ascii")) else b"aborted"
+        if isinstance(val, float):
+            if math.isnan(val):
+                sb = b"nan"
+            elif math.isinf(val):
+                sb = b"inf" if val > 0 else b"-inf"
+            else:
+                sb = repr(val).encode("ascii")
+            return None if emit(1, 2, sb) else b"aborted"
+        if isinstance(val, str):
+            return None if emit(1, 0, val.encode("utf-8")) else b"aborted"
+        if isinstance(val, datetime.datetime):
+            kind = 4 if val.tzinfo is not None else 5
+            return None if emit(1, kind, val.isoformat().encode("ascii")) else b"aborted"
+        if isinstance(val, datetime.date):
+            return None if emit(1, 6, val.isoformat().encode("ascii")) else b"aborted"
+        if isinstance(val, datetime.time):
+            s = val.isoformat()
+            if val.microsecond:
+                s = s.rstrip("0")
+            return None if emit(1, 7, s.encode("ascii")) else b"aborted"
+        if isinstance(val, list):
+            if depth >= 64:
+                return b"nesting too deep"
+            if not emit(2, 0, b""):
+                return b"aborted"
+            for item in val:
+                err = walk_val(item, depth + 1)
+                if err is not None:
+                    return err
+            return None if emit(3, 0, b"") else b"aborted"
+        if isinstance(val, dict):
+            if depth >= 64:
+                return b"nesting too deep"
+            if not emit(4, 0, b""):
+                return b"aborted"
+            for k, v in val.items():
+                if not emit(0, 0, k.encode("utf-8")):
+                    return b"aborted"
+                err = walk_val(v, depth + 1)
+                if err is not None:
+                    return err
+            return None if emit(5, 0, b"") else b"aborted"
+        return b"unsupported TOML value"
+
+    for k, v in doc.items():
+        if not emit(0, 0, k.encode("utf-8")):
+            return b"aborted"
+        err = walk_val(v, 0)
+        if err is not None:
+            return err
+    return None
 
 
 class G:

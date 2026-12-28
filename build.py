@@ -26,12 +26,12 @@ GO = tool("go")
 # which targets build it (`// sk:build`), so one .a serves all targets.
 SK_CORE = build.glob("$(S)/lib/sk/*.sk")
 
-# Self-hosting bootstrap of the compiler and Ragel:
-#   bin/sk/shiton.py (Python) -> seed/ragel.go   -> seed/ragel -> seed/{json,toml}_scan.sk
+# Self-hosting bootstrap of the compiler and Ragel (zero generated files in git):
+#   bin/sk/shiton.py (Python) -> seed/ragel.py   -> seed/{json,toml}_scan.sk
 #   bin/sk/shiton.py (Python) -> first/shiton.go -> first/shiton (Go)
 #   first/shiton              -> go/shiton.go    -> shiton (Go)
-#   shiton --flag no_json -> ragel -> {json,toml}_scan.sk (fixpoint) -> libsk.a
-#   shiton + libsk.a -> again/shiton.go (fixpoint), shiton.py, seed/shiton.py
+#   shiton -> ragel.py -> {json,toml}_scan.sk (fixpoint) -> libsk.a
+#   shiton + libsk.a -> ragel (Go/Wasm), again/shiton.go (fixpoint), shiton.py, seed/shiton.py
 SHITON_SEED = "$(S)/bin/sk/shiton.py"
 SHITON_EMBEDDED = [
     "$(S)/bin/shiton/wasi.json",
@@ -76,26 +76,22 @@ def go_program(name, source, output):
     )
 
 
-# Stage 0: bootstrap ragel directly from the checked-in Python seed (--flag no_json
-# skips the parser files in lib/sk that depend on the generated scanners).
-ragel_seed_go = command(
-    name="ragel_seed_go",
+# Stage 0: bootstrap ragel.py directly from the checked-in Python seed (Python
+# uses native json/tomllib intrinsics, so no generated .rl scanners are needed).
+ragel_seed = command(
+    name="ragel_seed",
     inputs=[SHITON_SEED, *SK_CORE, *RAGEL_SRCS],
-    outputs=["$(B)/bin/ragel/seed/ragel.go"],
-    cmd=[
-        "python3", SHITON_SEED, "cc", "--name", "ragel", "--flag", "no_json",
-        "-o", "$(B)/bin/ragel/seed/ragel.go", *SK_CORE, *RAGEL_SRCS,
-    ],
+    outputs=["$(B)/bin/ragel/seed/ragel.py"],
+    cmd=["python3", SHITON_SEED, "cc", "--name", "ragel", "-o", "$(B)/bin/ragel/seed/ragel.py", *SK_CORE, *RAGEL_SRCS],
     descr="SK",
     color="cyan",
 )
-ragel_seed = go_program("ragel_seed", ragel_seed_go, "$(B)/bin/ragel/seed/ragel")
 parse_json_seed = command(
     name="parse_json_seed",
     inputs=["$(S)/lib/sk/json.rl"],
     outputs=["$(B)/lib/sk/seed/json_scan.sk"],
     deps=[ragel_seed],
-    cmd=[ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/json_scan.sk", "$(S)/lib/sk/json.rl"],
+    cmd=["python3", ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/json_scan.sk", "$(S)/lib/sk/json.rl"],
     descr="RL",
     color="magenta",
 )
@@ -104,7 +100,7 @@ parse_toml_seed = command(
     inputs=["$(S)/lib/sk/toml.rl"],
     outputs=["$(B)/lib/sk/seed/toml_scan.sk"],
     deps=[ragel_seed],
-    cmd=[ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/toml_scan.sk", "$(S)/lib/sk/toml.rl"],
+    cmd=["python3", ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/toml_scan.sk", "$(S)/lib/sk/toml.rl"],
     descr="RL",
     color="magenta",
 )
@@ -124,39 +120,23 @@ shiton_go = shiton_by(
 )
 shiton = go_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
 
-# Stage 2: build production ragel, generate scanners, pack unified libsk.a, and verify fixpoint.
-ragel_go = command(
-    name="ragel_go",
+# Stage 2: build production ragel.py, generate scanners, pack unified libsk.a,
+# then build native Go/Wasm ragel and verify compiler fixpoint.
+ragel_py = command(
+    name="ragel_py",
     inputs=[*SK_CORE, *RAGEL_SRCS],
-    outputs=["$(B)/bin/ragel/ragel.go"],
+    outputs=["$(B)/bin/ragel/ragel.py"],
     deps=[shiton],
-    cmd=[
-        shiton.outputs[0], "cc", "--flag", "no_json",
-        "-o", "$(B)/bin/ragel/ragel.go", *SK_CORE, *RAGEL_SRCS,
-    ],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/ragel/ragel.py", *SK_CORE, *RAGEL_SRCS],
     descr="SK",
     color="cyan",
 )
-ragel = go_program("ragel", ragel_go, "$(B)/bin/ragel/ragel")
-ragel_wasm = command(
-    name="ragel_wasm",
-    inputs=[*SK_CORE, *RAGEL_SRCS],
-    outputs=["$(B)/bin/ragel/ragel.wasm"],
-    deps=[shiton],
-    cmd=[
-        shiton.outputs[0], "cc", "--flag", "no_json",
-        "-o", "$(B)/bin/ragel/ragel.wasm", *SK_CORE, *RAGEL_SRCS,
-    ],
-    descr="SK",
-    color="cyan",
-)
-
 parse_json_scan = command(
     name="parse_json_scan",
     inputs=["$(S)/lib/sk/json.rl"],
     outputs=["$(B)/lib/sk/json_scan.sk"],
-    deps=[ragel],
-    cmd=[ragel.outputs[0], "-o", "$(B)/lib/sk/json_scan.sk", "$(S)/lib/sk/json.rl"],
+    deps=[ragel_py],
+    cmd=["python3", ragel_py.outputs[0], "-o", "$(B)/lib/sk/json_scan.sk", "$(S)/lib/sk/json.rl"],
     descr="RL",
     color="magenta",
 )
@@ -164,8 +144,8 @@ parse_toml_scan = command(
     name="parse_toml_scan",
     inputs=["$(S)/lib/sk/toml.rl"],
     outputs=["$(B)/lib/sk/toml_scan.sk"],
-    deps=[ragel],
-    cmd=[ragel.outputs[0], "-o", "$(B)/lib/sk/toml_scan.sk", "$(S)/lib/sk/toml.rl"],
+    deps=[ragel_py],
+    cmd=["python3", ragel_py.outputs[0], "-o", "$(B)/lib/sk/toml_scan.sk", "$(S)/lib/sk/toml.rl"],
     descr="RL",
     color="magenta",
 )
@@ -180,6 +160,26 @@ libsk = command(
         *SK_CORE, parse_json_scan.outputs[0], parse_toml_scan.outputs[0],
     ],
     descr="AR",
+    color="cyan",
+)
+
+ragel_go = command(
+    name="ragel_go",
+    inputs=[*RAGEL_SRCS],
+    outputs=["$(B)/bin/ragel/ragel.go"],
+    deps=[shiton, libsk],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/ragel/ragel.go", libsk.outputs[0], *RAGEL_SRCS],
+    descr="SK",
+    color="cyan",
+)
+ragel = go_program("ragel", ragel_go, "$(B)/bin/ragel/ragel")
+ragel_wasm = command(
+    name="ragel_wasm",
+    inputs=[*RAGEL_SRCS],
+    outputs=["$(B)/bin/ragel/ragel.wasm"],
+    deps=[shiton, libsk],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/ragel/ragel.wasm", libsk.outputs[0], *RAGEL_SRCS],
+    descr="SK",
     color="cyan",
 )
 
@@ -279,12 +279,13 @@ test_sk = command(
         *SK_CORE,
     ],
     outputs=["$(B)/tst/sk.stamp"],
-    deps=[skrun, sk_run, shiton, sk_names],
+    deps=[skrun, sk_run, shiton, sk_names, parse_json_scan, parse_toml_scan],
     cmd=[
         [
             "python3", "$(S)/tst/test_sk.py",
             skrun.outputs[0], sk_run.outputs[0], shiton.outputs[0],
             "$(S)/bin/shiton/wasi.json", "$(S)/tst/sk/c/mock_c.json", sk_names.outputs[0],
+            parse_json_scan.outputs[0], parse_toml_scan.outputs[0],
         ],
         touch("$(B)/tst/sk.stamp"),
     ],

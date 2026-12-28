@@ -76,6 +76,8 @@ enum:
     INT_MATH_MAX
     INT_MATH_HASH
     INT_ITER_RANGE
+    INT_JSON_PARSE
+    INT_TOML_PARSE
     // Library-implemented compiler hooks (@intrinsic("id")).
     INT_HOOK_ERROR
     INT_HOOK_ERROR_OK
@@ -365,6 +367,12 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("iter.range"):
         return intHit(INT_ITER_RANGE, T_PYTHON)
+
+    if id.is("json.parse"):
+        return intHit(INT_JSON_PARSE, T_PYTHON)
+
+    if id.is("toml.parse"):
+        return intHit(INT_TOML_PARSE, T_PYTHON)
 
     return intHit(INT_NONE, 0)
 
@@ -830,6 +838,40 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             (n == 1 or n == 2 and f.params[1] == f.params[0])
             and (f.params[0].kind == IS_LETTER or f.params[0] == u)
             and res == iterOf(f.params[0])
+        )
+
+    if got == INT_JSON_PARSE:
+        return (
+            n == 4
+            and isImmutBytes(f.params[0])
+            and f.params[1].kind == IS_FUNCTION
+            and not f.params[1].throws_
+            and f.params[1].of.size() == 4
+            and f.params[1].of[0] == b
+            and f.params[1].of[1] == int(U8)
+            and f.params[1].of[2] == b
+            and isImmutBytes(f.params[1].of[3])
+            and isPtrTo(f.params[2], true)
+            and f.params[2].to() == u
+            and isPtrTo(f.params[3], true)
+            and f.params[3].to() == u
+            and res.kind == IS_MAYBE
+            and p.isTypeInt(res.to(), INT_T_STR)
+        )
+
+    if got == INT_TOML_PARSE:
+        return (
+            n == 2
+            and isImmutBytes(f.params[0])
+            and f.params[1].kind == IS_FUNCTION
+            and not f.params[1].throws_
+            and f.params[1].of.size() == 4
+            and f.params[1].of[0] == b
+            and f.params[1].of[1] == int(U8)
+            and f.params[1].of[2] == int(U8)
+            and isImmutBytes(f.params[1].of[3])
+            and res.kind == IS_MAYBE
+            and p.isTypeInt(res.to(), INT_T_STR)
         )
 
     return false

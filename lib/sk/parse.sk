@@ -1,6 +1,3 @@
-// sk:build not no_json
-
-
 // Shared error types, UTF-8 encoding, and overflow-safe integer parsing for
 // JSON and TOML parsers.
 

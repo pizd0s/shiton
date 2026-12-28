@@ -34,11 +34,11 @@ flag queried by `when sk.NAME` and `// sk:build NAME`.
 
 Shiton compiles itself starting from only Python and Go:
 
-    bin/sk/shiton.py (Python) -> seed/ragel.go   -> seed/ragel -> seed/{json,toml}_scan.sk
+    bin/sk/shiton.py (Python) -> seed/ragel.py   -> seed/{json,toml}_scan.sk
     bin/sk/shiton.py (Python) -> first/shiton.go -> first/shiton (Go)
     first/shiton              -> go/shiton.go    -> shiton (Go)
-    shiton --flag no_json -> ragel -> {json,toml}_scan.sk (byte-identical fixpoint) -> libsk.a
-    shiton + libsk.a -> again/shiton.go (byte-identical fixpoint)
+    shiton -> ragel.py -> {json,toml}_scan.sk (byte-identical fixpoint) -> libsk.a
+    shiton + libsk.a -> ragel (Go/Wasm), again/shiton.go (byte-identical fixpoint)
 
 Compiler capabilities are controlled by build flags (`to_go`, `to_python`,
 `to_wasm`, `style`):
@@ -70,10 +70,12 @@ To refresh the bootstrap seed after language or compiler changes:
 - `lib/sk/` — layered standard library packed into `libsk.a`, covering core
   types, slices, `Vec`/`Map`/`HashMap`/`Ring`/`Str`, `io.sk` streaming
   interfaces, RFC 8259 JSON and TOML 1.0 SAX/DOM parsers (`parse.sk`,
-  `json.rl`/`json.sk`, `toml.rl`/`toml.sk` under `// sk:build not no_json`),
-  Wasm bulk memory & GC (`mem_wasm.sk`, `gc_wasm.sk`), and the unified WASI
-  OS/I/O layer (`os_wasi.sk`, `file_wasi.sk`, `time_wasi.sk` under
-  `// sk:build wasi`, shared across wasm, Go, and Python).
+  `json_common.sk`/`toml_common.sk`, Ragel scanners `json.rl`/`json.sk` and
+  `toml.rl`/`toml.sk` on wasm/Go, native `json`/`tomllib` intrinsics in
+  `json_python.sk`/`toml_python.sk` on Python), Wasm bulk memory & GC
+  (`mem_wasm.sk`, `gc_wasm.sk`), and the unified WASI OS/I/O layer
+  (`os_wasi.sk`, `file_wasi.sk`, `time_wasi.sk` under `// sk:build wasi`,
+  shared across wasm, Go, and Python).
 - `tst/` — language, runtime, GC stress, self-host fixpoint, parser/ragel, and
   specification tests (`test_sk.py`, `test_shiton.py`, `test_language.py`,
   `test_parse.py`).
