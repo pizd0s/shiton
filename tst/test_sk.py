@@ -1616,7 +1616,7 @@ def rejections(shiton, wasi, mock, odd):
     cases = []
 
     for of, emit, paths, base_flags, library, common in (
-        (WRONG, True, [wasi, mock, odd], ["wasi"], CORE, COMMON),
+        (WRONG, True, [wasi, mock, odd], ["wasi", "no_json"], CORE, COMMON),
         (ALONE, False, [mock, odd], [], [], MAIN),
     ):
         others = [*library, ("common", common)]

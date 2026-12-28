@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for bin/ragel (FSM compiler & optimizer) and lib/parse (JSON & TOML).
+"""Tests for bin/ragel (FSM compiler & optimizer) and lib/sk JSON & TOML parsers.
 
-    test_parse.py <skrun> <parse_run.wasm> <parse_run_go> <shiton> <libsk.a> <libparse.a> <ragel> <ragel.wasm>
+    test_parse.py <skrun> <parse_run.wasm> <parse_run_go> <shiton> <libsk.a> <ragel> <ragel.wasm> <json_seed> <json_scan> <toml_seed> <toml_scan>
 """
 import json
 import re
@@ -23,11 +23,11 @@ def run(cmd, **kw):
     return r
 
 
-def test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, libsk, tmp):
+def test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, tmp):
     """bin/ragel Go and Wasm produce bit-identical output, pass shiton fmt,
     and achieve real Hopcroft + equivalence-class + comb compression."""
     for name in ("json", "toml"):
-        rl = ROOT / "lib" / "parse" / f"{name}.rl"
+        rl = ROOT / "lib" / "sk" / f"{name}.rl"
         out_go = tmp / f"{name}_go.sk"
         out_wasm = tmp / f"{name}_wasm.sk"
         out_flat = tmp / f"{name}_flat.sk"
@@ -76,11 +76,10 @@ def test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, libsk, tmp):
     # Build and run tst/parse/run.sk with --flat generated scanners to verify
     # flat and comb modes are 100% behaviorally equivalent!
     flat_wasm = tmp / "parse_flat.wasm"
+    core = [str(p) for p in sorted((ROOT / "lib" / "sk").glob("*.sk"))]
     run([
-        shiton, "cc", "-o", str(flat_wasm), libsk,
-        str(ROOT / "lib/parse/error.sk"),
-        str(ROOT / "lib/parse/json.sk"),
-        str(ROOT / "lib/parse/toml.sk"),
+        shiton, "cc", "-o", str(flat_wasm),
+        *core,
         str(tmp / "json_flat.sk"),
         str(tmp / "toml_flat.sk"),
         str(ROOT / "tst/parse/run.sk"),
@@ -292,7 +291,7 @@ fn main(args: []Str) -> i32:
     run([skrun, str(ops_wasm)])
 
 
-def test_real_repo_json_files(skrun, shiton, libsk, libparse, tmp):
+def test_real_repo_json_files(skrun, shiton, libsk, tmp):
     """Parse real JSON manifests in the shiton repo and cross-check vs Python json.loads."""
     checker_sk = tmp / "json_check.sk"
     checker_sk.write_text(
@@ -331,7 +330,7 @@ fn main(args: []Str) -> i32:
     )
     run([shiton, "fmt", str(checker_sk)])
     checker_wasm = tmp / "json_check.wasm"
-    run([shiton, "cc", "-o", str(checker_wasm), libsk, libparse, str(checker_sk)])
+    run([shiton, "cc", "-o", str(checker_wasm), libsk, str(checker_sk)])
 
     json_files = [
         ROOT / "bin/shiton/wasi.json",
@@ -346,9 +345,16 @@ fn main(args: []Str) -> i32:
 
 
 def main():
-    skrun, parse_wasm, parse_go, shiton, libsk, libparse, ragel, ragel_wasm = sys.argv[1:9]
+    (
+        skrun, parse_wasm, parse_go, shiton, libsk,
+        ragel, ragel_wasm, json_seed, json_scan, toml_seed, toml_scan,
+    ) = sys.argv[1:12]
 
-    # 1. Run lib/parse test suite on Wasm (normal, -chaos, -chaos-inplace), Go, and Python.
+    # 0. Verify ragel bootstrap fixpoint (ragel_seed == production ragel).
+    assert Path(json_seed).read_bytes() == Path(json_scan).read_bytes(), "ragel_seed vs ragel json_scan.sk diverged"
+    assert Path(toml_seed).read_bytes() == Path(toml_scan).read_bytes(), "ragel_seed vs ragel toml_scan.sk diverged"
+
+    # 1. Run JSON/TOML test suite on Wasm (normal, -chaos, -chaos-inplace), Go, and Python.
     run([skrun, parse_wasm])
     run([skrun, "-chaos", parse_wasm])
     run([skrun, "-chaos-inplace", parse_wasm])
@@ -359,19 +365,19 @@ def main():
 
         # Also verify Python target compiles and passes tst/parse/run.sk!
         parse_py = tmp / "parse_run.py"
-        run([shiton, "cc", "-o", str(parse_py), libsk, libparse, str(ROOT / "tst/parse/run.sk")])
+        run([shiton, "cc", "-o", str(parse_py), libsk, str(ROOT / "tst/parse/run.sk")])
         run([sys.executable, str(parse_py)])
 
         # 2. Verify bin/ragel Go vs Wasm parity, optimizer stats, flat vs comb.
-        test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, libsk, tmp)
+        test_ragel_parity_and_stats(skrun, ragel, ragel_wasm, shiton, tmp)
 
         # 3. Verify general Ragel FSM features & Hopcroft optimality.
         test_ragel_general_fsm_features(skrun, ragel, shiton, libsk, tmp)
 
         # 4. Cross-check JSON parser on real JSON files in this repo.
-        test_real_repo_json_files(skrun, shiton, libsk, libparse, tmp)
+        test_real_repo_json_files(skrun, shiton, libsk, tmp)
 
-    print("ok: ragel (go/wasm parity, Hopcroft, comb/flat, general FSM) + lib/parse (JSON & TOML on wasm/chaos/go/python)")
+    print("ok: ragel (go/wasm parity, Hopcroft, comb/flat, general FSM) + lib/sk JSON & TOML (wasm/chaos/go/python)")
 
 
 if __name__ == "__main__":

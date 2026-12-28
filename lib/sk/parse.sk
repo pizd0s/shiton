@@ -1,5 +1,8 @@
+// sk:build not no_json
+
+
 // Shared error types, UTF-8 encoding, and overflow-safe integer parsing for
-// lib/parse.
+// JSON and TOML parsers.
 
 
 struct ParseError:

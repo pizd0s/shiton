@@ -1,3 +1,6 @@
+// sk:build not no_json
+
+
 // RFC 8259 JSON SAX and DOM parser, plus JSON formatter.
 
 
@@ -393,6 +396,7 @@ enum:
     JSON_OBJECT
 
 
+@map
 struct JsonValue:
     kind:   u8
     flag:   bool

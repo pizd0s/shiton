@@ -4,167 +4,30 @@
 // the code of a function of a name and nothing it goes through.
 
 
-// ---- JSON -------------------------------------------------------------------
+// ---- JSON helpers (backed by lib/parse) -------------------------------------
 
 
-enum:
-    J_WORD // true, false and null
-    J_NUMBER
-    J_STRING
-    J_LIST
-    J_DICT
+fn firstField(j: *JsonValue) -> (Str, *JsonValue):
+    for k, v in j.fields:
+        return (k, v)
+
+    fatal("shiton: empty JSON object")
 
 
-@map
-struct Json:
-    kind: u32
-    text: Str
-    keys: Vec<Str>
-    of:   Vec<*Json>
-
-
-struct JsonReader:
-    of: Str
-    at: usize
-
-
-fn json(of: Str) -> *Json:
-    r = JsonReader(of, 0)
-
-    return r.read()
-
-
-fn now(r: *mut JsonReader) -> u8:
-    s = r.of.all()
-
-    while r.at < s.size() and isSpace(s[r.at]):
-        r.at += 1
-
-    if r.at == s.size():
-        return 0
-
-    return s[r.at]
-
-
-fn takes(r: *mut JsonReader, b: u8) -> bool:
-    if r.now() != b:
-        return false
-
-    r.at += 1
-
-    return true
-
-
-fn need(r: *mut JsonReader, b: u8):
-    if not r.takes(b):
-        fatal("shiton: a file of names that is no JSON")
-
-
-fn read(r: *mut JsonReader) -> *Json:
-    j = new Json:
-        text = ""
-
-    if r.takes('['):
-        j.kind = J_LIST
-
-        while not r.takes(']'):
-            j.of.pushBack(r.read())
-            r.takes(',')
-    else if r.takes('{'):
-        j.kind = J_DICT
-
-        while not r.takes('}'):
-            j.keys.pushBack(r.string())
-            r.need(':')
-            j.of.pushBack(r.read())
-            r.takes(',')
-    else if r.now() == '"':
-        j.kind = J_STRING
-        j.text = r.string()
-    else:
-        s     = r.of.all().rest(r.at)
-        count = s.while_ fn(b) return isWord(b) or "-+.".all().has(b)
-
-        if not count:
-            fatal("shiton: a file of names that is no JSON")
-
-        j.kind = block if isDigit(s[0]) or s[0] == '-':
-            break J_NUMBER
-        else:
-            break J_WORD
-
-        j.text  = Str(s.part(0, count))
-        r.at   += count
-
-    return j
-
-
-fn string(r: *mut JsonReader) -> Str:
-    r.need('"')
-
-    s = r.of.all().rest(r.at)
-
-    made: Buffer
-
-    i = usize(0)
-
-    while s[i] != '"':
-        if s[i] != '\\':
-            made.pushBack(s[i])
-        else:
-            i += 1
-
-            if s[i] == 'u':
-                n = u32(0)
-
-                for b in s.part(i + 1, 4):
-                    n = n * 16 + digit(b)
-
-                // Bytes of C's are written as letters of as great a number.
-                made.pushBack(u8(n))
-
-                i += 4
-            else:
-                made.pushBack(unescaped(s[i]))
-
-        i += 1
-
-    r.at += i + 1
-
-    return Str(made.all())
-
-
-fn unescaped(letter: u8) -> u8:
-    of = ESCAPES.all()
-    i  = usize(0)
-
-    while i < of.size() step i += 2 if of[i] == letter:
-        return of[i + 1]
-
-    return letter
-
-
-fn get(j: *Json, key: Str) -> ?*Json:
-    for i in range(j.keys.size()) if j.keys[i].is(key):
-        return j.of[i]
-
-    return null
-
-
-fn must(j: *Json, key: Str) -> *Json:
+fn must(j: *JsonValue, key: Str) -> *JsonValue:
     return j[key] else:
         fatal(key)
 
 
-fn has(j: *Json, key: Str) -> bool return j[key] != null
+fn has(j: *JsonValue, key: Str) -> bool return j[key] != null
 
 
-fn count(j: *Json) -> u32:
+fn count(j: *JsonValue) -> u32:
     return number(j.text.all()) else:
         fatal("shiton: a size that is no number")
 
 
-fn numeral(j: *Json) -> Num:
+fn numeral(j: *JsonValue) -> Num:
     s     = j.text.all()
     below = s[0] == '-'
     n     = u64(0)
@@ -199,7 +62,7 @@ struct Entry:
     of:    Str // a file
     from:  usize
     count: usize
-    read:  ?*Json
+    read:  ?*JsonValue
 
 
 struct NamesOfC:
@@ -291,7 +154,7 @@ fn part(t: Str, off: usize, count: usize) -> []u8:
 
 struct Found:
     group: u32
-    of:    *Json
+    of:    *JsonValue
 
 
 // What a c.NAME is among some groups, from one to another.
@@ -313,14 +176,15 @@ fn find(
     return null
 
 
-fn json(e: *mut Entry) -> *Json:
+fn json(e: *mut Entry) -> *JsonValue:
     if of = e.read:
         return of
 
-    s = e.said()
+    s   = e.said()
+    raw = block if s.size() > 1 break s.rest(1) else break "0".all()
 
-    // What is after the ':' of a name; one of a list says nothing.
-    of = json(Str(block if s.size() > 1 break s.rest(1) else break "0".all()))
+    of = parseJson(raw) else:
+        fatal("shiton: a file of names that is no JSON")
 
     e.read = of
 
@@ -363,8 +227,8 @@ fn typeNamed(n: *NamesOfC, name: Str, at: *Token) throws -> *Type:
 
 
 // A type of C's: of a struct only its name is looked at.
-fn typeOfC(j: *Json) -> *Type:
-    if j.kind == J_STRING:
+fn typeOfC(j: *JsonValue) -> *Type:
+    if j.kind == JSON_STRING:
         s = j.text
 
         if s.is("char"):
@@ -378,22 +242,26 @@ fn typeOfC(j: *Json) -> *Type:
 
         return PLAIN[s] else fatal("shiton: a type of C's nobody knows")
 
-    kind = j.of[0].text
-    of   = j.of[1]
+    kind = j.items[0].text
+    of   = j.items[1]
 
     if kind.is("struct"):
         return structOfC(of.text)
 
     if kind.is("[]"):
-        return array(typeOfC(j.of[2]), countOf(of))
+        return array(typeOfC(j.items[2]), countOf(of))
 
     if kind.is("fn"):
         takes_: Vec<*Type>
 
-        for x in of.of:
+        for x in of.items:
             takes_.pushBack(typeOfC(x))
 
-        return functionOfC(typeOfC(j.of[2]), takes_.all(), j.of.size() > 3)
+        return functionOfC(
+            typeOfC(j.items[2]),
+            takes_.all(),
+            j.items.size() > 3
+        )
 
     to_ = typeOfC(of)
 
@@ -404,8 +272,8 @@ fn typeOfC(j: *Json) -> *Type:
 
 
 // How many an array of C's is of: none is said of one of any.
-fn countOf(j: *Json) -> u32:
-    if j.kind == J_NUMBER:
+fn countOf(j: *JsonValue) -> u32:
+    if j.kind == JSON_NUMBER:
         return j.count()
 
     return 0
@@ -418,8 +286,8 @@ struct Room:
 
 // How many bytes a type of C's takes, and what they are aligned to; none when
 // it is not known.
-fn room(n: *NamesOfC, j: *Json) -> ?Room:
-    if j.kind == J_STRING:
+fn room(n: *NamesOfC, j: *JsonValue) -> ?Room:
+    if j.kind == JSON_STRING:
         t = typeOfC(j)
 
         size = block if t.kind == IS_INT:
@@ -433,19 +301,19 @@ fn room(n: *NamesOfC, j: *Json) -> ?Room:
 
         return Room(size, size)
 
-    if j.of[0].text.is("struct"):
-        e = n.of[C_STRUCTS][j.of[1].text] else:
+    if j.items[0].text.is("struct"):
+        e = n.of[C_STRUCTS][j.items[1].text] else:
             return null
 
         of = e.json()
 
         return Room(of.must("size").count(), of.must("align").count())
 
-    if j.of[0].text.is("[]"):
-        of = n.room(j.of[2]) else:
+    if j.items[0].text.is("[]"):
+        of = n.room(j.items[2]) else:
             return null
 
-        return Room(of.size * countOf(j.of[1]), of.align)
+        return Room(of.size * countOf(j.items[1]), of.align)
 
     return Room(4, 4)
 
@@ -503,7 +371,7 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
     of     = e.json()
     fields = of.must("fields")
 
-    for field in fields.of if n.room(field.of[1]) == null:
+    for field in fields.items if n.room(field.items[1]) == null:
         return made
 
     size = of.must("size").count()
@@ -513,25 +381,25 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
     bitStart: Vec<u32>
     bitEnd: Vec<u32>
 
-    for field in fields.of:
-        room = n.room(field.of[1]) else:
+    for field in fields.items:
+        room = n.room(field.items[1]) else:
             return made
 
         made.fields.pushBack(
-            Column(nowhere(field.of[0].text), null, typeOfC(field.of[1]))
+            Column(nowhere(field.items[0].text), null, typeOfC(field.items[1]))
         )
 
-        some = field.of.size() == 4
-        at_  = field.of[2].count()
+        some = field.items.size() == 4
+        at_  = field.items[2].count()
 
         layout.at.pushBack(at_)
 
-        wide = block if some break field.of[3].count() else break 0
+        wide = block if some break field.items[3].count() else break 0
 
         layout.wide.pushBack(wide)
 
         if some:
-            layout.bits.pushBack(field.of[0].text)
+            layout.bits.pushBack(field.items[0].text)
             bitStart.pushBack(at_)
             bitEnd.pushBack(at_ + wide)
         else:
@@ -548,7 +416,7 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
     for i in range(bitStart.size()) if bitEnd[i] > bitStart[i] block hit:
         for j in range(bitStart.size()):
             if i != j and bitStart[i] < bitEnd[j] and bitStart[j] < bitEnd[i]:
-                layout.overlaps.pushBack(fields.of[i].of[0].text)
+                layout.overlaps.pushBack(fields.items[i].items[0].text)
 
                 break hit
 

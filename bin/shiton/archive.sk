@@ -107,9 +107,12 @@ fn commonDir(paths: []Str) -> usize:
     return best
 
 
-// Computes deterministic archive member names from input file paths.
+// Computes deterministic archive member names from input file paths. Unique
+// basenames are stored flat so archives never leak build-directory prefixes.
 fn archiveNames(rawPaths: []Str) -> Vec<Str>:
     norms: Vec<Str>
+    baseCounts: HashMap<Str, u32>
+    seenNorm: HashMap<Str, bool>
 
     allAbs = rawPaths.size() > 0
 
@@ -121,19 +124,26 @@ fn archiveNames(rawPaths: []Str) -> Vec<Str>:
         if not n.size() or n[0] != '/':
             allAbs = false
 
+        if not seenNorm.has(n):
+            seenNorm[n] = true
+
+            base = fileOf(n)
+
+            baseCounts[base] = baseCounts[base].orElse(0) + 1
+
     out: Vec<Str>
 
-    if allAbs:
-        drop = commonDir(norms.all())
-
-        for n in norms:
-            out.pushBack(Str(n.all().rest(drop)))
-
-        return out
+    drop = block if allAbs break commonDir(norms.all()) else break usize(0)
 
     for n in norms:
-        if n.size() and n[0] == '/':
-            out.pushBack(fileOf(n))
+        base = fileOf(n)
+
+        if baseCounts[base].orElse(0) == 1:
+            out.pushBack(base)
+        else if allAbs:
+            out.pushBack(Str(n.all().rest(drop)))
+        else if n.size() and n[0] == '/':
+            out.pushBack(base)
         else:
             out.pushBack(n)
 

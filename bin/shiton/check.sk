@@ -1022,8 +1022,8 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
     if got.group == C_VALUES:
         k.needUnsafe(name, at)
 
-        how = what.keys[0]
-        of  = filled("c.%", what.of[0].text.all())
+        how, val = what.firstField()
+        of       = filled("c.%", val.text.all())
 
         if how.is("is"):
             return k.ofC(of, at)
@@ -1035,8 +1035,8 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 
         return v.as_(v.t.to()).behind(at)
 
-    t     = typeOfC(what.of[0])
-    value = what.of[1]
+    t     = typeOfC(what.items[0])
+    value = what.items[1]
 
     if t.kind == IS_FLOAT:
         throw at.error(
@@ -1045,12 +1045,12 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         )
 
     if t == boolean():
-        return constant(num(value.text.is("true") or value.text.is("1")), t, at)
+        return constant(num(value.asBool().orElse(value.text.is("1"))), t, at)
 
     if t.kind == IS_INT:
         return constant(value.numeral(), basic(IS_NUMBER), at)
 
-    if value.kind == J_STRING:
+    if value.kind == JSON_STRING:
         return asValue(kText(value.text), k.p.strOf(at), at)
 
     n = value.numeral()
@@ -1065,16 +1065,16 @@ struct Types:
     of: Vec<*Type>
 
 
-fn takesOfC(what: *Json) -> *Types:
+fn takesOfC(what: *JsonValue) -> *Types:
     all = new Types
 
-    for param in what.must("params").of:
-        all.of.pushBack(typeOfC(param.of[1]))
+    for param in what.must("params").items:
+        all.of.pushBack(typeOfC(param.items[1]))
 
     return all
 
 
-fn symbolOf(what: *Json, name: Str) -> Str:
+fn symbolOf(what: *JsonValue, name: Str) -> Str:
     if of = what["symbol"]:
         return of.text
 
@@ -1082,7 +1082,7 @@ fn symbolOf(what: *Json, name: Str) -> Str:
 
 
 // An error for a function of C's the language has no call of.
-fn isCallable(what: *Json, name: Str, at: *Token) throws:
+fn isCallable(what: *JsonValue, name: Str, at: *Token) throws:
     if what.has("twice"):
         throw at.error("% comes back twice: no function here does", name)
 

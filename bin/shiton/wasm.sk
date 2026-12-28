@@ -1988,7 +1988,7 @@ fn formOfC(
 
 // The same with the sizes the kernel is given: each goes before so many of what
 // C gives.
-fn sized(s: *mut Shape_, sizes: *Json):
+fn sized(s: *mut Shape_, sizes: *JsonValue):
     kinds = s.takes
 
     fresh: Vec<u8>
@@ -1998,7 +1998,7 @@ fn sized(s: *mut Shape_, sizes: *Json):
     k = u32(0)
 
     for i in range(kinds.size() + 1):
-        while k < sizes.of.size() and sizes.of[k].of[0].count() == i:
+        while k < sizes.items.size() and sizes.items[k].items[0].count() == i:
             s.takes.pushBack(W32)
 
             k += 1
@@ -4063,7 +4063,7 @@ fn gives(w: *mut Low, call: u32, s: *Shape_) -> *mut Several_:
 fn functionOfC(
     w: *mut Low,
     name: Str,
-    of: *Json,
+    of: *JsonValue,
     at: *Token
 ) throws -> *mut Func:
     key = filled("c.%", [name])
@@ -4429,8 +4429,10 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
         k = u32(0)
 
         for i in range(args.size() + 1):
-            while k < sizes.of.size() and sizes.of[k].of[0].count() == i:
-                given_.pushBack(w.number(sizes.of[k].of[1].count()))
+            while (
+                k < sizes.items.size() and sizes.items[k].items[0].count() == i
+            ):
+                given_.pushBack(w.number(sizes.items[k].items[1].count()))
 
                 k += 1
 

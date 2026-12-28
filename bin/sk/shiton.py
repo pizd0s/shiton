@@ -1348,25 +1348,25 @@ class NamesOfC(Struct_):
             return made
         of = e.json()
         fields = of.must(b'fields')
-        for field in (Field_(fields, 'of').v or ()):
-            if self.room(Field_(field, 'of').v[1]) is None:
+        for field in (Field_(fields, 'items').v or ()):
+            if self.room(Field_(field, 'items').v[1]) is None:
                 return made
         size = of.must(b'size').count()
         end = 0
         most = 1
         bitStart = Box_(None)
         bitEnd = Box_(None)
-        for field in (Field_(fields, 'of').v or ()):
-            if (room := self.room(Field_(field, 'of').v[1])) is None:
+        for field in (Field_(fields, 'items').v or ()):
+            if (room := self.room(Field_(field, 'items').v[1])) is None:
                 return made
-            push_vec_(Field_(made, 'fields'), Column(nowhere(Field_(field, 'of').v[0].text), None, Field_(field, 'of').v[1].typeOfC()))
-            some = len_vec_(Field_(field, 'of')) == 4
-            at_ = Field_(field, 'of').v[2].count()
+            push_vec_(Field_(made, 'fields'), Column(nowhere(Field_(field, 'items').v[0].text), None, Field_(field, 'items').v[1].typeOfC()))
+            some = len_vec_(Field_(field, 'items')) == 4
+            at_ = Field_(field, 'items').v[2].count()
             push_vec_(Field_(layout, 'at'), at_)
-            wide = Field_(field, 'of').v[3].count() if some else 0
+            wide = Field_(field, 'items').v[3].count() if some else 0
             push_vec_(Field_(layout, 'wide'), wide)
             if some:
-                push_vec_(Field_(layout, 'bits'), Field_(field, 'of').v[0].text)
+                push_vec_(Field_(layout, 'bits'), Field_(field, 'items').v[0].text)
                 push_vec_(bitStart, at_)
                 push_vec_(bitEnd, at_ + wide)
             else:
@@ -1382,7 +1382,7 @@ class NamesOfC(Struct_):
                 while True:
                     for j in range(len_vec_(bitStart)):
                         if i != j and bitStart.v[i] < bitEnd.v[j] and bitStart.v[j] < bitEnd.v[i]:
-                            push_vec_(Field_(layout, 'overlaps'), Field_(Field_(fields, 'of').v[i], 'of').v[0].text)
+                            push_vec_(Field_(layout, 'overlaps'), Field_(Field_(fields, 'items').v[i], 'items').v[0].text)
                             _out_9 = True
                             break
                     if _out_9:
@@ -1395,7 +1395,7 @@ class NamesOfC(Struct_):
         return made
 
     def room(self, j):
-        if j.kind == 2:
+        if j.kind == 3:
             t = j.typeOfC()
             if t.kind == 0:
                 size = t.count // 8
@@ -1406,15 +1406,15 @@ class NamesOfC(Struct_):
             else:
                 size = 1
             return Room(size, size)
-        if Field_(j, 'of').v[0].text == b'struct':
-            if (e := get_map_(Item_(Field_(self, 'of').v, 5), Field_(j, 'of').v[1].text)) is None:
+        if Field_(j, 'items').v[0].text == b'struct':
+            if (e := get_map_(Item_(Field_(self, 'of').v, 5), Field_(j, 'items').v[1].text)) is None:
                 return None
             of = e.json()
             return Room(of.must(b'size').count(), of.must(b'align').count())
-        if Field_(j, 'of').v[0].text == b'[]':
-            if (of := self.room(Field_(j, 'of').v[2])) is None:
+        if Field_(j, 'items').v[0].text == b'[]':
+            if (of := self.room(Field_(j, 'items').v[2])) is None:
                 return None
-            return Room(of.size * Field_(j, 'of').v[1].countOf(), of.align)
+            return Room(of.size * Field_(j, 'items').v[1].countOf(), of.align)
         return Room(4, 4)
 
     def typeNamed(self, name, at):
@@ -1461,17 +1461,21 @@ class Entry(Struct_):
         if (of := self.read) is not None:
             return of
         s = self.said()
-        of = json(bytes(s[1:] if len(s) > 1 else b'0'))
+        raw = s[1:] if len(s) > 1 else b'0'
+        asked__5 = parseJson(raw)
+        if (of := asked__5.value()) is None:
+            fatal(b'shiton: a file of names that is no JSON')
         self.read = of
         return of
 
 
 @dataclass(eq=False)
-class Json(Struct_):
+class JsonValue(Struct_):
     kind: int = 0
+    flag: bool = False
     text: bytes = b''
-    keys: object = None
-    of: object = None
+    items: object = None
+    fields: object = None
 
     def must(self, key):
         _got_11 = self.get(key)
@@ -1480,13 +1484,12 @@ class Json(Struct_):
         return _got_11
 
     def get(self, key):
-        for i in range(len_vec_(Field_(self, 'keys'))):
-            if Field_(self, 'keys').v[i] == key:
-                return Field_(self, 'of').v[i]
-        return None
+        if self.kind != 5:
+            return None
+        return get_map_(Field_(self, 'fields'), key)
 
     def typeOfC(self):
-        if self.kind == 2:
+        if self.kind == 3:
             s = self.text
             if s == b'char':
                 return int_(4)
@@ -1498,24 +1501,24 @@ class Json(Struct_):
             if _got_12 is None:
                 fatal(b"shiton: a type of C's nobody knows")
             return _got_12
-        kind = Field_(self, 'of').v[0].text
-        of = Field_(self, 'of').v[1]
+        kind = Field_(self, 'items').v[0].text
+        of = Field_(self, 'items').v[1]
         if kind == b'struct':
             return structOfC(of.text)
         if kind == b'[]':
-            return Field_(self, 'of').v[2].typeOfC().array(of.countOf())
+            return Field_(self, 'items').v[2].typeOfC().array(of.countOf())
         if kind == b'fn':
             takes_ = Box_(None)
-            for x in (Field_(of, 'of').v or ()):
+            for x in (Field_(of, 'items').v or ()):
                 push_vec_(takes_, x.typeOfC())
-            return Field_(self, 'of').v[2].typeOfC().functionOfC(vec_all_(takes_), len_vec_(Field_(self, 'of')) > 3)
+            return Field_(self, 'items').v[2].typeOfC().functionOfC(vec_all_(takes_), len_vec_(Field_(self, 'items')) > 3)
         to_ = of.typeOfC()
         if to_.kind == 11:
             return to_.maybe()
         return to_.pointer(kind == b'*mut').maybe()
 
     def countOf(self):
-        if self.kind == 1:
+        if self.kind == 2:
             return self.count()
         return 0
 
@@ -1536,14 +1539,24 @@ class Json(Struct_):
 
     def takesOfC(self):
         all_ = Types()
-        for param in (Field_(self.must(b'params'), 'of').v or ()):
-            push_vec_(Field_(all_, 'of'), Field_(param, 'of').v[1].typeOfC())
+        for param in (Field_(self.must(b'params'), 'items').v or ()):
+            push_vec_(Field_(all_, 'of'), Field_(param, 'items').v[1].typeOfC())
         return all_
 
     def symbolOf(self, name):
         if (of := self.get(b'symbol')) is not None:
             return of.text
         return name
+
+    def firstField(self):
+        for k, v in map_items_(Field_(self, 'fields')):
+            return (k, v)
+        fatal(b'shiton: empty JSON object')
+
+    def asBool(self):
+        if self.kind == 1:
+            return self.flag
+        return None
 
     def numeral(self):
         s = self.text
@@ -7663,23 +7676,23 @@ class Checker(Struct_):
             return v
         if got.group == 2:
             self.needUnsafe(name, at)
-            how = Field_(what, 'keys').v[0]
-            of = filled_2(b'c.%', Field_(what, 'of').v[0].text)
+            how, val = what.firstField()
+            of = filled_2(b'c.%', val.text)
             if how == b'is':
                 return self.ofC(of, at)
             v = self.callOfC(of, [], at)
             if how == b'call':
                 return v
             return v.as_(v.t.to()).behind(at)
-        t = Field_(what, 'of').v[0].typeOfC()
-        value = Field_(what, 'of').v[1]
+        t = Field_(what, 'items').v[0].typeOfC()
+        value = Field_(what, 'items').v[1]
         if t.kind == 1:
             raise Err(at.error_7(b'% is a %, and there are none in the language', [name, t.said()]))
         if t is boolean():
-            return num(value.text == b'true' or value.text == b'1').constant(t, at)
+            return num(orElse(value.asBool(), value.text == b'1')).constant(t, at)
         if t.kind == 0:
             return value.numeral().constant(basic(13), at)
-        if value.kind == 2:
+        if value.kind == 3:
             return kText(value.text).asValue(self.p.strOf(at), at)
         n = value.numeral()
         if n.size != 0:
@@ -8434,78 +8447,411 @@ class Vec_(Struct_):
         return orElse_2(None if found is None else found.copy(), orElse_2(None if any_ is None else any_.copy(), num_2(0)))
 
 
+class Parsed(Union_):
+    _tag0 = 'err'
+    _val0 = staticmethod(lambda: ParseError())
+    _vals = {'err': 0}
+
+    def value(self):
+        return self.get('ok')
+
+
 @dataclass(eq=False)
-class JsonReader(Struct_):
-    of: bytes = b''
-    at: int = 0
+class ParseError(Struct_):
+    line: int = 0
+    column: int = 0
+    message: bytes = b''
 
-    def read(self):
-        j = Json(text=b'')
-        if self.takes(91):
-            j.kind = 3
-            while not self.takes(93):
-                push_vec_(Field_(j, 'of'), self.read())
-                self.takes(44)
-        elif self.takes(123):
-            j.kind = 4
-            while not self.takes(125):
-                push_vec_(Field_(j, 'keys'), self.string())
-                self.need(58)
-                push_vec_(Field_(j, 'of'), self.read())
-                self.takes(44)
-        elif self.now() == 34:
-            j.kind = 2
-            j.text = self.string()
-        else:
-            s = self.of[self.at:]
-            count = while_(s, unnamed_3)
-            if count == 0:
-                fatal(b'shiton: a file of names that is no JSON')
-            j.kind = 1 if isDigit(s[0]) or s[0] == 45 else 0
-            j.text = bytes(s[:count])
-            self.at += count
-        return j
 
-    def takes(self, b):
-        if self.now() != b:
-            return False
-        self.at += 1
+@dataclass(eq=False)
+class JsonDomSink(Struct_):
+    root: object = None
+    stack: object = None
+    keys: object = None
+
+    def iface_JsonSink_onNull(self):
+        return self.onNull()
+
+    def onNull(self):
+        self.place(jsonNull())
         return True
 
-    def now(self):
-        s = self.of
-        while self.at < len(s) and isSpace(s[self.at]):
-            self.at += 1
-        if self.at == len(s):
-            return 0
-        return s[self.at]
+    def place(self, val):
+        if len_vec_(Field_(self, 'stack')) == 0:
+            self.root = val
+            return
+        parent = Field_(self, 'stack').v[len_vec_(Field_(self, 'stack')) - 1]
+        if parent.kind == 4:
+            push_vec_(Field_(parent, 'items'), val)
+        else:
+            if (key := pop_vec_(Field_(self, 'keys'))) is None:
+                fatal(b'parse: missing JSON object key')
+            put_map_(Field_(parent, 'fields'), key, val)
 
-    def string(self):
-        self.need(34)
-        s = self.of[self.at:]
-        made = Box_(None)
-        i = 0
-        while s[i] != 34:
-            if s[i] != 92:
-                push_buf_(made, s[i])
-            else:
-                i += 1
-                if s[i] == 117:
-                    n = 0
-                    _off_96 = i + 1
-                    for b in s[_off_96:_off_96 + 4]:
-                        n = n * 16 + digit(b)
-                    push_buf_(made, n)
-                    i += 4
+    def iface_JsonSink_onBool(self, p0):
+        return self.onBool(p0)
+
+    def onBool(self, v):
+        self.place(jsonBool(v))
+        return True
+
+    def iface_JsonSink_onNumber(self, p0):
+        return self.onNumber(p0)
+
+    def onNumber(self, raw):
+        self.place(jsonNumber(bytes(raw)))
+        return True
+
+    def iface_JsonSink_onString(self, p0):
+        return self.onString(p0)
+
+    def onString(self, text):
+        self.place(jsonString(bytes(text)))
+        return True
+
+    def iface_JsonSink_onKey(self, p0):
+        return self.onKey(p0)
+
+    def onKey(self, key):
+        push_vec_(Field_(self, 'keys'), bytes(key))
+        return True
+
+    def iface_JsonSink_onArrayBegin(self):
+        return self.onArrayBegin()
+
+    def onArrayBegin(self):
+        arr = jsonArray()
+        self.place(arr)
+        push_vec_(Field_(self, 'stack'), arr)
+        return True
+
+    def iface_JsonSink_onArrayEnd(self):
+        return self.onArrayEnd()
+
+    def onArrayEnd(self):
+        _u_96 = pop_vec_(Field_(self, 'stack'))
+        return True
+
+    def iface_JsonSink_onObjectBegin(self):
+        return self.onObjectBegin()
+
+    def onObjectBegin(self):
+        obj = jsonObject()
+        self.place(obj)
+        push_vec_(Field_(self, 'stack'), obj)
+        return True
+
+    def iface_JsonSink_onObjectEnd(self):
+        return self.onObjectEnd()
+
+    def onObjectEnd(self):
+        _u_97 = pop_vec_(Field_(self, 'stack'))
+        return True
+
+
+@dataclass(eq=False)
+class JsonParser(Struct_):
+    _vals = {'stack': 0}
+    sink: object = None
+    cs: int = 0
+    act: int = 0
+    ts: int = 0
+    te: int = 0
+    line: int = 0
+    lineStart: int = 0
+    mode: int = 0
+    failed: bool = False
+    aborted: bool = False
+    message: bytes = b''
+    stack: object = _field(default_factory=lambda: bytearray(512))
+    depth: int = 0
+    scratch: object = None
+
+    def jsonScanInit(self):
+        self.cs = 1
+        self.act = 0
+        self.ts = 0
+        self.te = 0
+
+    def jsonScanExec(self, data):
+        p = 0
+        pe = len(data)
+        if self.cs == 1 and self.act == 0:
+            self.ts = p
+        _out_98 = False
+        while True:
+            while True:
+                ragelRule_ = 0
+                if p >= pe:
+                    if self.act == 0:
+                        if self.cs == 1:
+                            self.ts = pe
+                        _out_98 = True
+                        break
+                    self.cs = 1
+                    p = self.te
+                    ragelRule_ = self.act
+                    self.act = 0
                 else:
-                    push_buf_(made, unescaped(s[i]))
-            i += 1
-        self.at += i + 1
-        return bytes(buf_all_(made))
+                    ragelCls_ = G.JSON_CLASS[data[p]]
+                    ragelRow_ = G.JSON_ROW[self.cs]
+                    ragelSlot_ = G.JSON_BASE[ragelRow_] + ragelCls_
+                    ragelNext_ = G.JSON_NEXT[ragelSlot_] if G.JSON_CHECK[ragelSlot_] == ragelRow_ + 1 else G.JSON_DEF[ragelRow_]
+                    if ragelNext_ > 33:
+                        self.te = p + 1
+                        p = self.te
+                        self.cs = 1
+                        ragelRule_ = ragelNext_ - 33
+                        self.act = 0
+                    elif ragelNext_ != 0:
+                        self.cs = ragelNext_
+                        p += 1
+                        ragelAcc_ = G.JSON_ACCEPT[self.cs]
+                        if ragelAcc_ != 0:
+                            self.act = ragelAcc_
+                            self.te = p
+                    elif self.act != 0:
+                        self.cs = 1
+                        p = self.te
+                        ragelRule_ = self.act
+                        self.act = 0
+                    else:
+                        self.cs = 0
+                        _out_98 = True
+                        break
+                if ragelRule_ != 0:
+                    if ragelRule_ == 2:
+                        self.onNewline(p)
+                    elif ragelRule_ == 3:
+                        if not self.onObjectOpen():
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 4:
+                        if not self.onObjectClose():
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 5:
+                        if not self.onArrayOpen():
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 6:
+                        if not self.onArrayClose():
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 7:
+                        if not self.onColon():
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 8:
+                        if not self.onComma():
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 9:
+                        if not self.onBool(True):
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 10:
+                        if not self.onBool(False):
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 11:
+                        if not self.onNull():
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 12:
+                        _t_100 = self
+                        _off_99 = self.ts
+                        if not _t_100.onNumber(data[_off_99:_off_99 + self.te - self.ts]):
+                            _out_98 = True
+                            break
+                    elif ragelRule_ == 13:
+                        _t_102 = self
+                        _off_101 = self.ts
+                        if not _t_102.onString(data[_off_101:_off_101 + self.te - self.ts]):
+                            _out_98 = True
+                            break
+                    self.ts = p
+            if _out_98:
+                break
+            break
 
-    def need(self, b):
-        if not self.takes(b):
-            fatal(b'shiton: a file of names that is no JSON')
+    def onNewline(self, pos):
+        self.line += 1
+        self.lineStart = pos
+
+    def onObjectOpen(self):
+        if not self.expectingValue():
+            return self.fail(b"unexpected '{'")
+        if self.depth == 512:
+            return self.fail(b'nesting too deep')
+        if not self.sink.onObjectBegin_I102_():
+            self.aborted = True
+            return False
+        self.stack[self.depth] = 1
+        self.depth += 1
+        self.mode = 3
+        return True
+
+    def expectingValue(self):
+        return self.mode == 0 or self.mode == 1
+
+    def fail(self, msg):
+        self.failed = True
+        self.message = msg
+        return False
+
+    def onObjectClose(self):
+        if (self.mode == 3 or self.mode == 6) and self.depth > 0 and self.stack[self.depth - 1] == 1:
+            self.depth -= 1
+            if not self.sink.onObjectEnd_I102_():
+                self.aborted = True
+                return False
+            self.afterValue()
+            return True
+        return self.fail(b"unexpected '}'")
+
+    def afterValue(self):
+        if self.depth == 0:
+            self.mode = 7
+        elif self.stack[self.depth - 1] == 0:
+            self.mode = 2
+        else:
+            self.mode = 6
+
+    def onArrayOpen(self):
+        if not self.expectingValue():
+            return self.fail(b"unexpected '['")
+        if self.depth == 512:
+            return self.fail(b'nesting too deep')
+        if not self.sink.onArrayBegin_I102_():
+            self.aborted = True
+            return False
+        self.stack[self.depth] = 0
+        self.depth += 1
+        self.mode = 1
+        return True
+
+    def onArrayClose(self):
+        if (self.mode == 1 or self.mode == 2) and self.depth > 0 and self.stack[self.depth - 1] == 0:
+            self.depth -= 1
+            if not self.sink.onArrayEnd_I102_():
+                self.aborted = True
+                return False
+            self.afterValue()
+            return True
+        return self.fail(b"unexpected ']'")
+
+    def onColon(self):
+        if self.mode == 5:
+            self.mode = 0
+            return True
+        return self.fail(b"unexpected ':'")
+
+    def onComma(self):
+        if self.mode == 2:
+            self.mode = 0
+            return True
+        if self.mode == 6:
+            self.mode = 4
+            return True
+        return self.fail(b"unexpected ','")
+
+    def onBool(self, v):
+        if not self.expectingValue():
+            return self.fail(b'unexpected boolean')
+        if not self.sink.onBool_I102_(v):
+            self.aborted = True
+            return False
+        self.afterValue()
+        return True
+
+    def onNull(self):
+        if not self.expectingValue():
+            return self.fail(b'unexpected null')
+        if not self.sink.onNull_I102_():
+            self.aborted = True
+            return False
+        self.afterValue()
+        return True
+
+    def onNumber(self, raw):
+        if not self.expectingValue():
+            return self.fail(b'unexpected number')
+        if not self.sink.onNumber_I102_(raw):
+            self.aborted = True
+            return False
+        self.afterValue()
+        return True
+
+    def onString(self, raw):
+        isKey = self.mode == 3 or self.mode == 4
+        if not isKey and not self.expectingValue():
+            return self.fail(b'unexpected string')
+        inner = raw[1:1 + len(raw) - 2]
+        text = inner
+        if 92 in inner:
+            if not self.decodeJsonString(raw):
+                return False
+            text = buf_all_(Field_(self, 'scratch'))
+        if isKey:
+            if not self.sink.onKey_I102_(text):
+                self.aborted = True
+                return False
+            self.mode = 5
+            return True
+        if not self.sink.onString_I102_(text):
+            self.aborted = True
+            return False
+        self.afterValue()
+        return True
+
+    def decodeJsonString(self, raw):
+        inner = raw[1:1 + len(raw) - 2]
+        clear_vec_(Field_(self, 'scratch'))
+        at = 0
+        while at < len(inner):
+            ch = inner[at]
+            if ch != 92:
+                push_buf_(Field_(self, 'scratch'), ch)
+                at += 1
+            else:
+                at += 1
+                esc = inner[at]
+                if esc == 117:
+                    cp = (parseHexDigit(inner[at + 1]) << 12 & 4294967295) | (parseHexDigit(inner[at + 2]) << 8 & 4294967295) | (parseHexDigit(inner[at + 3]) << 4 & 4294967295) | parseHexDigit(inner[at + 4])
+                    at += 5
+                    if cp >= 55296 and cp <= 56319:
+                        if at + 6 > len(inner) or inner[at] != 92 or inner[at + 1] != 117:
+                            return self.fail(b'unpaired high surrogate escape')
+                        lo = (parseHexDigit(inner[at + 2]) << 12 & 4294967295) | (parseHexDigit(inner[at + 3]) << 8 & 4294967295) | (parseHexDigit(inner[at + 4]) << 4 & 4294967295) | parseHexDigit(inner[at + 5])
+                        if lo < 56320 or lo > 57343:
+                            return self.fail(b'invalid low surrogate escape')
+                        at += 6
+                        cp = 65536 + ((cp - 55296 << 10 & 4294967295)) + (lo - 56320)
+                    elif cp >= 56320 and cp <= 57343:
+                        return self.fail(b'unpaired low surrogate escape')
+                    if not parsePushUtf8(Field_(self, 'scratch'), cp):
+                        return self.fail(b'invalid Unicode escape')
+                else:
+                    out = esc
+                    if esc == 98:
+                        out = 8
+                    elif esc == 102:
+                        out = 12
+                    elif esc == 110:
+                        out = 10
+                    elif esc == 114:
+                        out = 13
+                    elif esc == 116:
+                        out = 9
+                    push_buf_(Field_(self, 'scratch'), out)
+                    at += 1
+        return True
+
+    def columnOf(self):
+        if self.ts >= self.lineStart:
+            return self.ts - self.lineStart + 1
+        return 1
 
 
 @dataclass(eq=False)
@@ -8841,7 +9187,7 @@ class Errors(Struct_):
         none = v.t is nothing() or v.t.kind == 18
         if none and v.is_.get('vRaise') is not None:
             of_ = at.begun()
-            _u_97 = self.raised(Field_(v, 'of').v[0], None, of_)
+            _u_103 = self.raised(Field_(v, 'of').v[0], None, of_)
             made = DoBlock(name=b'_', label=None, body=of_.of)
             push_vec_(to_, made.asAct(at))
             return
@@ -8953,7 +9299,7 @@ class Go(Struct_):
 
     def say_2(self, what):
         b = Box_(None)
-        for _u_98 in range(self.deep):
+        for _u_104 in range(self.deep):
             push_buf_(b, 9)
         extend_buf_(b, what)
         push_vec_(Field_(self, 'lines'), bytes(buf_all_(b)))
@@ -8985,15 +9331,15 @@ class Go(Struct_):
         while True:
             if f.yields:
                 if (errT := of.gives) is not None:
-                    _gives_99 = filled_5(b' func(*%) func(func(%) bool)', [self.goType(errT), self.goType(of.result)])
+                    _gives_105 = filled_5(b' func(*%) func(func(%) bool)', [self.goType(errT), self.goType(of.result)])
                     break
-                _gives_99 = filled_5(b' func(func(%) bool)', [self.goType(of.result)])
+                _gives_105 = filled_5(b' func(func(%) bool)', [self.goType(of.result)])
                 break
             else:
-                _gives_99 = self.resulting(of.result)
+                _gives_105 = self.resulting(of.result)
                 break
             break
-        result = _gives_99
+        result = _gives_105
         self.say_3(b'// %:%', [fileOf(f.at.path), num_1(f.at.line).said()])
         self.say_3(b'func %(%)% {', [name, head, result])
         self.deep += 1
@@ -9039,10 +9385,10 @@ class Go(Struct_):
         return bytes(buf_all_(b))
 
     def local(self, x):
-        _got_100 = x.called
-        if _got_100 is None:
+        _got_106 = x.called
+        if _got_106 is None:
             return self.own(x.name)
-        return _got_100
+        return _got_106
 
     def own(self, name):
         if has_map_(Field_(self, 'words'), name):
@@ -9258,10 +9604,10 @@ class Go(Struct_):
             fatal(b'shiton: a number of no type, in Go')
         return filled_5(b'%(%)', [self.goType(v.t), n.copy().said()])
 
-    def onConst(self, _u_101):
+    def onConst(self, _u_107):
         fatal(b'shiton: a number nobody knows, in Go')
 
-    def onUnit(self, _u_102):
+    def onUnit(self, _u_108):
         return b'struct{}{}'
 
     def onNull(self, v):
@@ -9270,13 +9616,13 @@ class Go(Struct_):
             return filled_5(b'(%)(nil)', [t])
         return filled_5(b'(%{})', [t])
 
-    def onText(self, x, _u_103):
+    def onText(self, x, _u_109):
         return inGo(x)
 
-    def onEmbed(self, x, _u_104):
+    def onEmbed(self, x, _u_110):
         return filled_5(b'bytesOf__(%)', [inGo(x)])
 
-    def onFunction(self, x, _u_105):
+    def onFunction(self, x, _u_111):
         return self.function(x)
 
     def onOfC(self, x, v):
@@ -9295,10 +9641,10 @@ class Go(Struct_):
             raise Err(v.at.no(b'size of a %', x.said()))
         return filled_5(b'%(%)', [self.goType(v.t), num_1(x.count // 8).said()])
 
-    def onLocal(self, x, _u_106):
+    def onLocal(self, x, _u_112):
         return self.local(x)
 
-    def onGlobal(self, x, _u_107):
+    def onGlobal(self, x, _u_113):
         of = x
         if (name := of.called) is not None:
             return name
@@ -9313,13 +9659,13 @@ class Go(Struct_):
         push_vec_(Field_(self, 'globals_'), bytes(buf_all_(b)))
         return name
 
-    def onNamed(self, _u_108, _u_109):
+    def onNamed(self, _u_114, _u_115):
         fatal(b'shiton: functions of a name, in Go')
 
-    def onMade(self, _u_110, _u_111):
+    def onMade(self, _u_116, _u_117):
         fatal(b'shiton: what is to be made, in Go')
 
-    def onUntyped(self, _u_112, _u_113):
+    def onUntyped(self, _u_118, _u_119):
         fatal(b'shiton: a function of no type, in Go')
 
     def onLambda(self, x, v):
@@ -9373,7 +9719,7 @@ class Go(Struct_):
         for line in (was.v or ()):
             extend_buf_(b, line)
             extend_buf_(b, b'\n')
-        for _u_114 in range(self.deep):
+        for _u_120 in range(self.deep):
             extend_buf_(b, b'\t')
         extend_buf_(b, b'})')
         return bytes(buf_all_(b))
@@ -9390,13 +9736,13 @@ class Go(Struct_):
             return
         self.say_2(b'panic("nothing comes here")')
 
-    def onLater(self, x, _u_115):
+    def onLater(self, x, _u_121):
         return self.go(x)
 
-    def onRaise(self, _u_116):
+    def onRaise(self, _u_122):
         fatal(b'shiton: a call that throws, in Go')
 
-    def onCaught(self, _u_117):
+    def onCaught(self, _u_123):
         fatal(b'shiton: a call that throws, in Go')
 
     def onAs(self, v):
@@ -9683,7 +10029,7 @@ class Go(Struct_):
         all_ = self.several(vec_all_(Field_(v, 'of')))
         return filled_5(b'(%{%})', [self.goType(v.t), listed_2(vec_all_(Field_(all_, 'of')))])
 
-    def onConstruct(self, _u_118, v):
+    def onConstruct(self, _u_124, v):
         return self.call(v)
 
     def call(self, v):
@@ -9785,32 +10131,32 @@ class Go(Struct_):
             return filled_5(b'items__(%)', [args[0]])
         while True:
             if id_ == 9:
-                _gives_119 = b'swap'
+                _gives_125 = b'swap'
                 break
             if id_ == 10:
-                _gives_119 = b'copy'
+                _gives_125 = b'copy'
                 break
             if id_ == 28:
-                _gives_119 = b'part'
+                _gives_125 = b'part'
                 break
             if id_ == 46:
-                _gives_119 = b'pushBack'
+                _gives_125 = b'pushBack'
                 break
             if id_ == 48:
-                _gives_119 = b'append'
+                _gives_125 = b'append'
                 break
             if id_ == 50:
-                _gives_119 = b'cut'
+                _gives_125 = b'cut'
                 break
             if id_ == 51:
-                _gives_119 = b'clear'
+                _gives_125 = b'clear'
                 break
             if id_ == 52:
-                _gives_119 = b'added'
+                _gives_125 = b'added'
                 break
             fatal(b'shiton: unhandled intrinsic in Go')
             break
-        helper = _gives_119
+        helper = _gives_125
         return filled_5(b'%__(%)', [helper, listed_2(args)])
 
     def ifaceMethodName(self, ifaceT, slotIdx):
@@ -9840,7 +10186,7 @@ class Go(Struct_):
         made = filled_5(b'func(x__ *%) { %(%) }', [self.goType(t), self.function(of), listed_2(vec_all_(all_))])
         return filled_5(form, [made])
 
-    def onNewConstruct(self, _u_120, v):
+    def onNewConstruct(self, _u_126, v):
         return self.call(v)
 
     def onIfaceMake(self, impl, v):
@@ -9900,16 +10246,16 @@ class Go(Struct_):
             return has_map_(Field_(self, 'cStructs'), bytes(t.name[2:]))
         return True
 
-    def onIfaceNarrow(self, _u_121, v):
+    def onIfaceNarrow(self, _u_127, v):
         return filled_5(b'%(%)', [self.goType(v.t), self.go(Field_(v, 'of').v[0])])
 
-    def onCall(self, _u_122, v):
+    def onCall(self, _u_128, v):
         return self.call(v)
 
-    def onCallOfC(self, _u_123, v):
+    def onCallOfC(self, _u_129, v):
         return self.call(v)
 
-    def onThrough(self, _u_124, v):
+    def onThrough(self, _u_130, v):
         return self.call(v)
 
     def onBlock(self, x, v):
@@ -9941,11 +10287,11 @@ class Go(Struct_):
         self.say_2(b'}')
         label.called = was
 
-    def onGot(self, x, _u_125):
-        _got_126 = x.text
-        if _got_126 is None:
+    def onGot(self, x, _u_131):
+        _got_132 = x.text
+        if _got_132 is None:
             fatal(b'shiton: what an else is of, and nothing is there')
-        return _got_126
+        return _got_132
 
     def otherwise(self, s):
         if len_vec_(Field_(s, 'other')) != 0:
@@ -10074,7 +10420,7 @@ class Go(Struct_):
     def does_DoBlock(self, s):
         self.blockOf(s)
 
-    def does_DoDefer(self, _u_127):
+    def does_DoDefer(self, _u_133):
         fatal(b'shiton: a defer, in Go')
 
     def does_DoBreak(self, s):
@@ -10172,7 +10518,7 @@ class Go(Struct_):
         else:
             self.say(b'return %', expr)
 
-    def does_DoThrow(self, _u_128):
+    def does_DoThrow(self, _u_134):
         fatal(b'shiton: a throw, in Go')
 
     def does_DoLocal(self, s):
@@ -10619,7 +10965,7 @@ class Py(Struct_):
         resize_vec_(classUsed, len_vec_(Field_(self, 'classList')), lambda: None)
         for i in range(len_vec_(Field_(self, 'classList'))):
             cls = Field_(self, 'classList').v[i]
-            for k, _u_129 in map_items_(Field_(cls, 'fields')):
+            for k, _u_135 in map_items_(Field_(cls, 'fields')):
                 put_map_(Item_(classUsed.v, i), k, True)
             self.nameClassMethods(cls, Item_(classUsed.v, i))
         self.nameFreeFns(topUsed, 0)
@@ -10647,7 +10993,7 @@ class Py(Struct_):
                     hasKey = self.callsKey(vec_all_(Field_(inst, 'body')), ck)
                     merged = False
                     if hasKey:
-                        _out_130 = False
+                        _out_136 = False
                         while True:
                             for g in (groups.v or ()):
                                 if g.poly and g.owner is owner and g.ctor == ctor and self.sameSignature(g.of, inst):
@@ -10656,9 +11002,9 @@ class Py(Struct_):
                                         push_vec_(Field_(g, 'insts'), inst)
                                         put_map_(Field_(self, 'byInst'), inst.id_, g)
                                         merged = True
-                                        _out_130 = True
+                                        _out_136 = True
                                         break
-                            if _out_130:
+                            if _out_136:
                                 break
                             break
                     if not merged:
@@ -10748,20 +11094,20 @@ class Py(Struct_):
         distinct = len(group) > 1
         seen = Box_(None)
         if distinct:
-            _out_131 = False
+            _out_137 = False
             while True:
                 for f in group:
                     if len_vec_(Field_(f.of, 'params')) <= argIdx:
                         distinct = False
-                        _out_131 = True
+                        _out_137 = True
                         break
                     bt = Field_(f.of, 'params').v[argIdx].behind()
                     if not self.isOwnRecord(bt) or has_map_(seen, bt.name):
                         distinct = False
-                        _out_131 = True
+                        _out_137 = True
                         break
                     put_map_(seen, bt.name, True)
-                if _out_131:
+                if _out_137:
                     break
                 break
         if distinct:
@@ -11033,7 +11379,7 @@ class Py(Struct_):
 
     def say_2(self, what):
         b = Box_(None)
-        for _u_132 in range(self.deep if len(what) != 0 else 0):
+        for _u_138 in range(self.deep if len(what) != 0 else 0):
             extend_buf_(b, b'    ')
         extend_buf_(b, what)
         push_vec_(Field_(self, 'lines'), bytes(buf_all_(b)))
@@ -11478,19 +11824,19 @@ class Py(Struct_):
             return b'True'
         return n.copy().said()
 
-    def onConst(self, _u_133):
+    def onConst(self, _u_139):
         fatal(b'shiton: a number nobody knows, in Python')
 
-    def onUnit(self, _u_134):
+    def onUnit(self, _u_140):
         return b'()'
 
-    def onNull(self, _u_135):
+    def onNull(self, _u_141):
         return b'None'
 
-    def onText(self, x, _u_136):
+    def onText(self, x, _u_142):
         return inPython(x)
 
-    def onEmbed(self, x, _u_137):
+    def onEmbed(self, x, _u_143):
         return inPython(x)
 
     def onFunction(self, x, v):
@@ -11517,7 +11863,7 @@ class Py(Struct_):
             raise Err(v.at.noPython(b'does not know how large a % is', [x.said()]))
         return num_1(x.count // 8).said()
 
-    def onLocal(self, x, _u_138):
+    def onLocal(self, x, _u_144):
         return self.local(x, False)
 
     def local(self, x, changed):
@@ -11528,16 +11874,16 @@ class Py(Struct_):
             put(Field_(self.frame, 'outer'), name)
         return name
 
-    def onGlobal(self, x, _u_139):
+    def onGlobal(self, x, _u_145):
         return filled_5(b'G.%', [self.own(x.name)])
 
-    def onNamed(self, _u_140, _u_141):
+    def onNamed(self, _u_146, _u_147):
         fatal(b'shiton: functions of a name, in Python')
 
-    def onMade(self, _u_142, _u_143):
+    def onMade(self, _u_148, _u_149):
         fatal(b'shiton: what is to be made, in Python')
 
-    def onUntyped(self, _u_144, _u_145):
+    def onUntyped(self, _u_150, _u_151):
         fatal(b'shiton: a function of no type, in Python')
 
     def onLambda(self, x, v):
@@ -11571,10 +11917,10 @@ class Py(Struct_):
         self.framed()
         self.deep -= 1
         swap_box_(was, Field_(self, 'lines'))
-        _got_146 = self.frame.around
-        if _got_146 is None:
+        _got_152 = self.frame.around
+        if _got_152 is None:
             fatal(b'shiton: a function made in none')
-        self.frame = _got_146
+        self.frame = _got_152
         self.say_3(b'def %(%):', [name, heads_])
         extend_vec_(Field_(self, 'lines'), vec_all_(was))
         return name
@@ -11588,7 +11934,7 @@ class Py(Struct_):
         if len_vec_(lines) == 0:
             self.say_2(b'pass')
 
-    def onLater(self, x, _u_147):
+    def onLater(self, x, _u_153):
         if (of := x.is_.get('vCall')) is None:
             fatal(b'shiton: a call for later of nothing')
         if (pf := get_map_(Field_(self, 'byInst'), of.id_)) is None:
@@ -11667,7 +12013,7 @@ class Py(Struct_):
     def onRaise(self, v):
         return self.py(Field_(v, 'of').v[0])
 
-    def onCaught(self, _u_148):
+    def onCaught(self, _u_154):
         fatal(b'shiton: a caught value left behind')
 
     def onAs(self, v):
@@ -11990,7 +12336,7 @@ class Py(Struct_):
         all_ = self.several(vec_all_(Field_(v, 'of')))
         return filled_5(b'%(%)', [class_, listed_2(vec_all_(Field_(all_, 'of')))])
 
-    def onConstruct(self, _u_149, v):
+    def onConstruct(self, _u_155, v):
         return self.call(v)
 
     def call(self, v):
@@ -12278,7 +12624,7 @@ class Py(Struct_):
             fatal(b'shiton: ctor with no class')
         return filled_5(b'%.%(%)', [cls.name, pf.name, listed_2(args)])
 
-    def onNewConstruct(self, _u_150, v):
+    def onNewConstruct(self, _u_156, v):
         return self.call(v)
 
     def onIfaceMake(self, impl, v):
@@ -12286,16 +12632,16 @@ class Py(Struct_):
             fatal(b'shiton: unreached iface impl in Python')
         return filled_5(b'%(%)', [name, self.py(Field_(v, 'of').v[0])])
 
-    def onIfaceNarrow(self, _u_151, v):
+    def onIfaceNarrow(self, _u_157, v):
         return self.py(Field_(v, 'of').v[0])
 
-    def onCall(self, _u_152, v):
+    def onCall(self, _u_158, v):
         return self.call(v)
 
-    def onCallOfC(self, _u_153, v):
+    def onCallOfC(self, _u_159, v):
         return self.call(v)
 
-    def onThrough(self, _u_154, v):
+    def onThrough(self, _u_160, v):
         return self.call(v)
 
     def onBlock(self, x, v):
@@ -12362,11 +12708,11 @@ class Py(Struct_):
         self.say(b'if not %:', self.pySub(test, 30))
         self.say_2(b'    break')
 
-    def onGot(self, x, _u_155):
-        _got_156 = x.text
-        if _got_156 is None:
+    def onGot(self, x, _u_161):
+        _got_162 = x.text
+        if _got_162 is None:
             fatal(b'shiton: what an else is of, and nothing is there')
-        return _got_156
+        return _got_162
 
     def doStep(self, act):
         is_ = act.is_
@@ -12432,17 +12778,17 @@ class Py(Struct_):
     def doEach(self, s):
         while True:
             if (lat := s.of.is_.get('vLater')) is not None:
-                _gives_157 = self.call(lat)
+                _gives_163 = self.call(lat)
                 break
             if (x := s.of.is_.get('vCall')) is not None:
                 if x.fn_.foreign:
                     all_ = self.several(vec_all_(Field_(s.of, 'of')))
-                    _gives_157 = self.foreignOf(x, s.of, vec_all_(Field_(all_, 'of')), True)
+                    _gives_163 = self.foreignOf(x, s.of, vec_all_(Field_(all_, 'of')), True)
                     break
-            _gives_157 = self.py(s.of)
+            _gives_163 = self.py(s.of)
             break
             break
-        of = _gives_157
+        of = _gives_163
         names = Box_(None)
         for x in (Field_(s, 'named').v or ()):
             push_vec_(names, self.target(x))
@@ -12772,6 +13118,40 @@ class Iface_Writer__2_:
         return self.v.iface_Writer_write(p0)
 
 
+class Iface_JsonSink_:
+    __slots__ = ('v',)
+
+    def __init__(self, v):
+        self.v = v
+
+    def onNull_I102_(self):
+        return self.v.iface_JsonSink_onNull()
+
+    def onBool_I102_(self, p0):
+        return self.v.iface_JsonSink_onBool(p0)
+
+    def onNumber_I102_(self, p0):
+        return self.v.iface_JsonSink_onNumber(p0)
+
+    def onString_I102_(self, p0):
+        return self.v.iface_JsonSink_onString(p0)
+
+    def onKey_I102_(self, p0):
+        return self.v.iface_JsonSink_onKey(p0)
+
+    def onArrayBegin_I102_(self):
+        return self.v.iface_JsonSink_onArrayBegin()
+
+    def onArrayEnd_I102_(self):
+        return self.v.iface_JsonSink_onArrayEnd()
+
+    def onObjectBegin_I102_(self):
+        return self.v.iface_JsonSink_onObjectBegin()
+
+    def onObjectEnd_I102_(self):
+        return self.v.iface_JsonSink_onObjectEnd()
+
+
 def main(args):
     status = 0
     if len(args) > 1:
@@ -12829,8 +13209,8 @@ def buildArchive(args):
     if (lp := listPath) is not None:
         try:
             listArchive(lp)
-        except Err as _err_158:
-            e = _err_158.why
+        except Err as _err_164:
+            e = _err_164.why
             saidOf(lp, e)
             raise Err(e)
         return
@@ -12848,13 +13228,13 @@ def buildArchive(args):
         rawPath = rawPaths.v[j]
         kind = kinds.v[j]
         try:
-            _got_159 = readFile(rawPath)
-        except Err as _err_160:
-            e = _err_160.why
+            _got_165 = readFile(rawPath)
+        except Err as _err_166:
+            e = _err_166.why
             saidOf(rawPath, e)
             raise Err(e)
         else:
-            bytes_ = Box_(_got_159)
+            bytes_ = Box_(_got_165)
         if kind == 0:
             bytes_.v
         push_vec_(entries, ArEntry(kind, names.v[j], bytes(buf_all_(bytes_))))
@@ -12889,7 +13269,7 @@ def readFile(path):
         f.close()
 
 
-def openFile(path, flags, _u_161):
+def openFile(path, flags, _u_167):
     s = path
     if len(s) == 0:
         raise Err(44)
@@ -12932,10 +13312,10 @@ def openFile(path, flags, _u_161):
         rights = 2490406
     fd = Box_(0)
     while True:
-        _gives_162 = c__path_open(dirfd, 1, rel, len(rel), oflags, rights, rights, fdflags, fd)
+        _gives_168 = c__path_open(dirfd, 1, rel, len(rel), oflags, rights, rights, fdflags, fd)
         break
         break
-    err = _gives_162
+    err = _gives_168
     if err != 0:
         raise Err(err)
     return fd.v
@@ -12946,17 +13326,17 @@ def wasiInitPaths():
         return
     G.WASI_INIT = True
     fd = 3
-    _out_164 = False
+    _out_170 = False
     while True:
         while True:
             ps = c__wasi_prestat()
             while True:
-                _gives_163 = c__fd_prestat_get(fd, ps)
+                _gives_169 = c__fd_prestat_get(fd, ps)
                 break
                 break
-            err = _gives_163
+            err = _gives_169
             if err != 0:
-                _out_164 = True
+                _out_170 = True
                 break
             if ps.tag == 0:
                 name = Box_(None)
@@ -12964,10 +13344,10 @@ def wasiInitPaths():
                 ok = True
                 if ps.name_len != 0:
                     while True:
-                        _gives_165 = c__fd_prestat_dir_name(fd, Item_(name.v, 0), ps.name_len)
+                        _gives_171 = c__fd_prestat_dir_name(fd, Item_(name.v, 0), ps.name_len)
                         break
                         break
-                    err2 = _gives_165
+                    err2 = _gives_171
                     if err2 != 0:
                         ok = False
                 if ok:
@@ -12979,7 +13359,7 @@ def wasiInitPaths():
                     elif (s == b'/' or len(s) == 0) and G.WASI_ROOT_FD < 0:
                         G.WASI_ROOT_FD = fd
             fd += 1
-        if _out_164:
+        if _out_170:
             break
         break
     if G.WASI_CWD_FD >= 0 or G.WASI_ROOT_FD < 0:
@@ -12988,7 +13368,7 @@ def wasiInitPaths():
 
 def readAll(src):
     got = Box_(None)
-    _u_166 = copy(Iface_Writer_(got), src)
+    _u_172 = copy(Iface_Writer_(got), src)
     return got.v
 
 
@@ -13034,7 +13414,7 @@ def readArchive(path, raw):
     count = getU32(raw, 8)
     pos = 12
     entries = Box_(None)
-    for _u_167 in range(count):
+    for _u_173 in range(count):
         if pos > len(raw) or len(raw) - pos < 16:
             raise Err(badArchive(path, b'truncated shiton archive index'))
         kind = getU32(raw, pos)
@@ -13175,26 +13555,33 @@ def wasiStderr(bytes_):
         return
     iov = c__wasi_ciovec(buf=bytes_, buf_len=len(bytes_))
     written = Box_(0)
-    _u_168 = c__fd_write(2, iov, 1, written)
+    _u_174 = c__fd_write(2, iov, 1, written)
 
 
 def archiveNames(rawPaths):
     norms = Box_(None)
+    baseCounts = Box_(None)
+    seenNorm = Box_(None)
     allAbs = len(rawPaths) > 0
     for p in rawPaths:
         n = normPath(p)
         push_vec_(norms, n)
         if len(n) == 0 or at(n, 0).v != 47:
             allAbs = False
+        if not has_map_(seenNorm, n):
+            put_map_(seenNorm, n, True)
+            base = fileOf(n)
+            put_map_(baseCounts, base, orElse(get_map_(baseCounts, base), 0) + 1)
     out = Box_(None)
-    if allAbs:
-        drop = commonDir(vec_all_(norms))
-        for n in (norms.v or ()):
-            push_vec_(out, bytes(n[drop:]))
-        return out.v
+    drop = commonDir(vec_all_(norms)) if allAbs else 0
     for n in (norms.v or ()):
-        if len(n) != 0 and at(n, 0).v == 47:
-            push_vec_(out, fileOf(n))
+        base = fileOf(n)
+        if orElse(get_map_(baseCounts, base), 0) == 1:
+            push_vec_(out, base)
+        elif allAbs:
+            push_vec_(out, bytes(n[drop:]))
+        elif len(n) != 0 and at(n, 0).v == 47:
+            push_vec_(out, base)
         else:
             push_vec_(out, n)
     return out.v
@@ -13224,8 +13611,8 @@ def split(s, by):
     while at < len(s):
         item = upTo(s[at:], by)
         yield item
-        _t_169 = len(item) + 1
-        at += _t_169
+        _t_175 = len(item) + 1
+        at += _t_175
 
 
 def upTo(s, b):
@@ -13237,6 +13624,13 @@ def upTo(s, b):
 
 def at(s, i):
     return Item_(s, i)
+
+
+def fileOf(path):
+    name = b''
+    for part_ in split(path, 47):
+        name = part_
+    return bytes(name)
 
 
 def commonDir(paths):
@@ -13264,13 +13658,6 @@ def directory(path):
     return size
 
 
-def fileOf(path):
-    name = b''
-    for part_ in split(path, 47):
-        name = part_
-    return bytes(name)
-
-
 def sortEntries(entries):
     sort(vec_all_(entries), ArEntry.unnamed)
 
@@ -13286,8 +13673,8 @@ def lessBytes(a, b):
 def packArchive(entries):
     indexSize = 12
     for e in entries:
-        _t_170 = 16 + len(e.name)
-        indexSize += _t_170
+        _t_176 = 16 + len(e.name)
+        indexSize += _t_176
     b = Box_(None)
     extend_buf_(b, G.AR_MAGIC)
     putU32(b, 1)
@@ -13299,8 +13686,8 @@ def packArchive(entries):
         putU32(b, off)
         putU32(b, len(e.data))
         extend_buf_(b, e.name)
-        _t_171 = len(e.data)
-        off += _t_171
+        _t_177 = len(e.data)
+        off += _t_177
     for e in entries:
         extend_buf_(b, e.data)
     return b.v
@@ -13316,8 +13703,8 @@ def putU32(b, n):
 def writeAs(path, of):
     try:
         writeFile(path, of)
-    except Err as _err_172:
-        e = _err_172.why
+    except Err as _err_178:
+        e = _err_178.why
         saidOf(path, e)
         raise Err(e)
 
@@ -13344,14 +13731,14 @@ def program(args, emit):
         if isArchivePath(path):
             try:
                 o.loadArchive(path)
-            except Err as _err_173:
-                e = _err_173.why
+            except Err as _err_179:
+                e = _err_179.why
                 saidOf(path, e)
                 raise Err(e)
     try:
         o.raiseAll()
-    except Err as _err_174:
-        e = _err_174.why
+    except Err as _err_180:
+        e = _err_180.why
         saidOf(b'shiton', e)
         raise Err(e)
     seenAr = Box_(None)
@@ -13364,23 +13751,23 @@ def program(args, emit):
                     fatal(b'shiton: missing archive')
                 try:
                     o.parsedArchive(ar)
-                except Err as _err_175:
-                    e = _err_175.why
+                except Err as _err_181:
+                    e = _err_181.why
                     saidOf(path, e)
                     raise Err(e)
         else:
             try:
                 o.parsed(path)
-            except Err as _err_176:
-                e = _err_176.why
+            except Err as _err_182:
+                e = _err_182.why
                 saidOf(path, e)
                 raise Err(e)
     if not o.given:
         o.names.add(bytes(G.WASI_NAMES))
     try:
         p = checked(Field_(o, 'items'), o.names, Field_(o, 'assets'))
-    except Err as _err_177:
-        e = _err_177.why
+    except Err as _err_183:
+        e = _err_183.why
         saidOf(b'shiton', e)
         raise Err(e)
     if (to_ := o.to) is None:
@@ -13388,15 +13775,15 @@ def program(args, emit):
     if not isRaised(b'python'):
         try:
             p.unthrown()
-        except Err as _err_178:
-            e = _err_178.why
+        except Err as _err_184:
+            e = _err_184.why
             saidOf(b'shiton', e)
             raise Err(e)
     outName = orElse(o.name, stemOf(to_))
     try:
         made = p.madeAs(outName, to_)
-    except Err as _err_179:
-        e = _err_179.why
+    except Err as _err_185:
+        e = _err_185.why
         saidOf(b'shiton', e)
         raise Err(e)
     writeAs(to_, made)
@@ -13452,7 +13839,7 @@ def nothing():
 
 def noNames():
     n = NamesOfC()
-    for _u_180 in range(8):
+    for _u_186 in range(8):
         added_box_(Field_(n, 'of'), None)
     return n
 
@@ -13545,19 +13932,19 @@ def filled_3(what, a, b, d):
         if letter != 37:
             push_buf_(made, letter)
         else:
-            _t_182 = made
+            _t_188 = made
             while True:
                 if at == 0:
-                    _gives_181 = a
+                    _gives_187 = a
                     break
                 elif at == 1:
-                    _gives_181 = b
+                    _gives_187 = b
                     break
                 else:
-                    _gives_181 = d
+                    _gives_187 = d
                     break
                 break
-            extend_buf_(_t_182, _gives_181)
+            extend_buf_(_t_188, _gives_187)
             at += 1
     return bytes(buf_all_(made))
 
@@ -13585,7 +13972,7 @@ def isBuilt(path, of):
     if not begins(line, G.BUILDING):
         return True
     asks = Box_(None)
-    for _u_183 in range(count):
+    for _u_189 in range(count):
         push_buf_(asks, 32)
     extend_buf_(asks, line[count:])
     l = lexer(path, while_(buf_all_(asks), unnamed))
@@ -13664,8 +14051,8 @@ def quotedIn(s):
     while i < len(s):
         if s[i] == s[0]:
             return i + 1
-        _t_184 = 2 if s[i] == 92 else 1
-        i += _t_184
+        _t_190 = 2 if s[i] == 92 else 1
+        i += _t_190
     return None
 
 
@@ -13693,7 +14080,7 @@ def lex(path, of):
     if (open_ := pop_vec_(Field_(l, 'brackets'))) is not None:
         raise Err(open_.error_3(b'% is not closed', quoted(open_.text)))
     l.line += 1
-    for _u_185 in range(1, len_vec_(Field_(l, 'depths'))):
+    for _u_191 in range(1, len_vec_(Field_(l, 'depths'))):
         l.put(9, 1)
     l.put(11, 1)
     return l
@@ -13728,16 +14115,16 @@ def checked(items, names, assets):
             p.function(item.at, f)
     p.flattenIfaces()
     p.apart()
-    for _u_186, alias in map_items_(Field_(p, 'aliases')):
+    for _u_192, alias in map_items_(Field_(p, 'aliases')):
         letters = asLetters(Field_(alias, 'types'))
         p.aliased_2(alias, vec_all_(Field_(letters, 'types')), alias.at)
-    for _u_187, g in map_items_(Field_(p, 'globals_')):
+    for _u_193, g in map_items_(Field_(p, 'globals_')):
         p.knownGlobal(g)
-    for _u_188, fns in map_items_(Field_(p, 'functions')):
+    for _u_194, fns in map_items_(Field_(p, 'functions')):
         for f in (Field_(fns, 'of').v or ()):
             if len_vec_(Field_(f, 'letters')) == 0 and not f.foreign and not f.isIface:
                 p.instance(f, Letters(), None)
-    for _u_189, record in map_items_(Field_(p, 'records')):
+    for _u_195, record in map_items_(Field_(p, 'records')):
         if len_vec_(Field_(record, 'types')) == 0:
             for i in range(len_vec_(Field_(record, 'fields'))):
                 field = Field_(record, 'fields').v[i]
@@ -13847,18 +14234,18 @@ def kLogic(op):
 
 
 def bindsOf(op):
-    _got_190 = get_map_(Field_(G, 'KNOWN'), op)
-    if _got_190 is None:
+    _got_196 = get_map_(Field_(G, 'KNOWN'), op)
+    if _got_196 is None:
         return 0
-    return _got_190
+    return _got_196
 
 
 def folded(op, a, b, at, t):
     got_ = foldedIn(op, a.copy(), b.copy(), at, t)
-    _got_191 = None if got_ is None else got_.copy()
-    if _got_191 is None:
+    _got_197 = None if got_ is None else got_.copy()
+    if _got_197 is None:
         raise Err(at.error(b'a number too large for the compiler'))
-    return _got_191
+    return _got_197
 
 
 def foldedIn(op, a, b, at, t):
@@ -13929,23 +14316,83 @@ def nowhere(name):
     return Token(kind=1, text=name, path=b'<none>', line=1, column=1)
 
 
-def json(of):
-    r = JsonReader(of, 0)
-    return r.read()
+def parseJson(text):
+    dom = JsonDomSink()
+    if (err := parseJson_2(text, Iface_JsonSink_(dom))) is not None:
+        return Parsed('err', err.copy())
+    if (root := dom.root) is None:
+        return parseErr(1, 1, b'empty JSON document')
+    return parseOk(root)
 
 
-def unescaped(letter):
-    of = G.ESCAPES
-    i = 0
-    while i < len(of):
-        if of[i] == letter:
-            return of[i + 1]
-        i += 2
-    return letter
+def jsonNull():
+    return JsonValue(kind=0)
 
 
-def unnamed_3(b):
-    return isWord(b) or b in b'-+.'
+def jsonBool(v):
+    return JsonValue(kind=1, flag=v)
+
+
+def jsonNumber(raw):
+    return JsonValue(kind=2, text=raw)
+
+
+def jsonString(s):
+    return JsonValue(kind=3, text=s)
+
+
+def jsonArray():
+    return JsonValue(kind=4)
+
+
+def jsonObject():
+    return JsonValue(kind=5)
+
+
+def parseJson_2(text, sink):
+    parser = JsonParser(sink=sink, line=1, mode=0, message=b'syntax error')
+    parser.jsonScanInit()
+    parser.jsonScanExec(text)
+    if parser.aborted:
+        return ParseError(parser.line, parser.columnOf(), b'aborted by sink')
+    truncated = parser.ts < len(text)
+    if parser.failed or parser.cs == 0 or truncated or parser.mode != 7 or parser.depth != 0:
+        msg = parser.message
+        if not parser.failed and parser.cs != 0 and not truncated:
+            if parser.depth != 0:
+                msg = b'unclosed container'
+            elif parser.mode == 0:
+                msg = b'empty JSON document'
+        return ParseError(parser.line, parser.columnOf(), msg)
+    return None
+
+
+def parseHexDigit(ch):
+    if ch >= 48 and ch <= 57:
+        return ch - 48
+    if ch >= 97 and ch <= 102:
+        return ch - 97 + 10
+    return ch - 65 + 10
+
+
+def parsePushUtf8(dst, cp):
+    if cp > 1114111 or cp >= 55296 and cp <= 57343:
+        return False
+    if cp < 128:
+        push_buf_(dst, cp)
+    elif cp < 2048:
+        push_buf_(dst, 192 | cp >> 6)
+        push_buf_(dst, 128 | cp & 63)
+    elif cp < 65536:
+        push_buf_(dst, 224 | cp >> 12)
+        push_buf_(dst, 128 | cp >> 6 & 63)
+        push_buf_(dst, 128 | cp & 63)
+    else:
+        push_buf_(dst, 240 | cp >> 18)
+        push_buf_(dst, 128 | cp >> 12 & 63)
+        push_buf_(dst, 128 | cp >> 6 & 63)
+        push_buf_(dst, 128 | cp & 63)
+    return True
 
 
 def structOfC(name):
@@ -14333,15 +14780,15 @@ def kIfaceNarrow(offset):
 def hexed(n):
     digits = Box_(None)
     left = n
-    _out_192 = False
+    _out_198 = False
     while True:
         while True:
             push_buf_(digits, at(b'0123456789abcdef', left & 15 & 4294967295).v)
             left >>= 4
             if left == 0:
-                _out_192 = True
+                _out_198 = True
                 break
-        if _out_192:
+        if _out_198:
             break
         break
     made = Box_(None)
@@ -14830,10 +15277,10 @@ def anyBreakTo(all_, label):
 
 
 def areIdle(vs):
-    def _fn_193():
+    def _fn_199():
         for v in vs:
             yield v.isIdle()
-    return all_(Iter_(_fn_193))
+    return all_(Iter_(_fn_199))
 
 
 def all_(items):
@@ -14841,6 +15288,20 @@ def all_(items):
         if not x:
             return False
     return True
+
+
+def orElse(x, fallback):
+    _got_200 = x
+    if _got_200 is None:
+        return fallback
+    return _got_200
+
+
+def orElse_2(x, fallback):
+    _got_201 = None if x is None else x.copy()
+    if _got_201 is None:
+        return fallback.copy()
+    return _got_201
 
 
 def sort(s, less):
@@ -14877,20 +15338,6 @@ def siftDown(s, start, end, less):
         root = child
 
 
-def orElse(x, fallback):
-    _got_194 = x
-    if _got_194 is None:
-        return fallback
-    return _got_194
-
-
-def orElse_2(x, fallback):
-    _got_195 = None if x is None else x.copy()
-    if _got_195 is None:
-        return fallback.copy()
-    return _got_195
-
-
 def num_1(n):
     return Num(False, n)
 
@@ -14905,6 +15352,14 @@ def num_3(n):
 
 def num_4(n):
     return Num(False, n)
+
+
+def parseErr(line, column, message):
+    return Parsed('err', ParseError(line, column, message))
+
+
+def parseOk(v):
+    return Parsed('ok', v)
 
 
 def does(o, s):
@@ -15117,6 +15572,13 @@ G.ASSIGNS = b'= += -= *= /= %= <<= >>= &= |= ^='
 G.FLAGS_ASKED = None
 G.ESCAPES = b'a\x07b\x08f\x0cn\nr\rt\tv\x0b\\\\\'\'""'
 G.WASI_NAMES = b'{\n"consts": {\n"EACCES": ["i32", 2],\n"EAGAIN": ["i32", 6],\n"EBADF": ["i32", 8],\n"EEXIST": ["i32", 20],\n"EFAULT": ["i32", 21],\n"EINTR": ["i32", 27],\n"EINVAL": ["i32", 28],\n"EIO": ["i32", 29],\n"EISDIR": ["i32", 31],\n"ENAMETOOLONG": ["i32", 37],\n"ENOENT": ["i32", 44],\n"ENOMEM": ["i32", 48],\n"ENOTDIR": ["i32", 54],\n"EPERM": ["i32", 63],\n"ERANGE": ["i32", 68],\n"O_APPEND": ["i32", 1024],\n"O_CLOEXEC": ["i32", 524288],\n"O_CREAT": ["i32", 64],\n"O_RDONLY": ["i32", 0],\n"O_RDWR": ["i32", 2],\n"O_TRUNC": ["i32", 512],\n"O_WRONLY": ["i32", 1],\n"STDERR_FILENO": ["i32", 2],\n"STDIN_FILENO": ["i32", 0],\n"STDOUT_FILENO": ["i32", 1],\n"WASI_CLOCK_MONOTONIC": ["u32", 1],\n"WASI_CLOCK_REALTIME": ["u32", 0],\n"WASI_FD_APPEND": ["u32", 1],\n"WASI_LOOKUP_SYMLINK_FOLLOW": ["u32", 1],\n"WASI_O_CREAT": ["u32", 1],\n"WASI_O_DIRECTORY": ["u32", 2],\n"WASI_O_EXCL": ["u32", 4],\n"WASI_O_TRUNC": ["u32", 8]\n},\n"values": {\n\n},\n"functions": {\n"args_get": {"params": [["argv", ["*mut", "u32"]], ["argv_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"args_sizes_get": {"params": [["argc", ["*mut", "u32"]], ["argv_buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"clock_time_get": {"params": [["id", "u32"], ["precision", "u64"], ["time", ["*mut", "u64"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_get": {"params": [["environ", ["*mut", "u32"]], ["environ_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_sizes_get": {"params": [["count", ["*mut", "u32"]], ["buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_close": {"params": [["fd", "i32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_dir_name": {"params": [["fd", "i32"], ["path", ["*mut", "u8"]], ["path_len", "u32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_get": {"params": [["fd", "i32"], ["buf", ["*mut", ["struct", "wasi_prestat"]]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_read": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_iovec"]]], ["iovs_len", "u32"], ["nread", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_write": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_ciovec"]]], ["iovs_len", "u32"], ["nwritten", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"gc_collect": {"params": [["full", "u32"]], "result": "void", "module": "shiton_gc", "collects": true},\n"gc_manual": {"params": [["on", "u32"]], "result": "void", "module": "shiton_gc"},\n"gc_new": {"params": [["size", "u32"], ["map", ["*", "u8"]]], "result": ["*mut", "u8"], "module": "shiton_gc", "collects": true},\n"gc_room": {"params": [["heap", ["*mut", "u8"]], ["size", "u32"]], "result": "void", "module": "shiton_gc"},\n"path_open": {"params": [["dirfd", "i32"], ["dirflags", "u32"], ["path", ["*", "u8"]], ["path_len", "u32"], ["oflags", "u32"], ["fs_rights_base", "u64"], ["fs_rights_inheriting", "u64"], ["fdflags", "u32"], ["opened_fd", ["*mut", "i32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"proc_exit": {"params": [["rval", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1"}\n},\n"vars": {\n\n},\n"structs": {\n"wasi_ciovec": {"size": 8, "align": 4, "fields": [["buf", ["*", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_iovec": {"size": 8, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_prestat": {"size": 8, "align": 4, "fields": [["tag", "u8", 0], ["name_len", "u32", 4]]}\n},\n"opaque": [\n\n],\n"types": {\n\n},\n"absent": {\n\n}\n}\n'
+G.JSON_CLASS = bytearray([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 4, 5, 4, 4, 4, 4, 4, 4, 4, 4, 6, 7, 8, 9, 10, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13, 4, 4, 4, 4, 4, 4, 14, 14, 14, 14, 15, 14, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 17, 18, 4, 4, 4, 19, 20, 14, 14, 21, 22, 4, 4, 4, 4, 4, 23, 4, 24, 4, 4, 4, 25, 26, 27, 28, 4, 4, 4, 4, 4, 29, 4, 30, 4, 4, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 0, 0, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 35, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 37, 36, 36, 38, 39, 39, 39, 40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+G.JSON_ROW = bytearray([0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 9, 28, 29, 30, 31])
+G.JSON_BASE = bytearray([0, 46, 3, 99, 31, 18, 14, 70, 85, 90, 53, 0, 21, 11, 9, 114, 94, 101, 91, 86, 53, 30, 23, 14, 26, 18, 61, 73, 23, 11, 58, 38])
+G.JSON_CHECK = bytearray([0, 1, 1, 1, 3, 1, 3, 1, 1, 0, 0, 1, 1, 1, 0, 15, 1, 15, 1, 12, 15, 15, 1, 6, 1, 24, 24, 1, 6, 1, 1, 5, 5, 5, 30, 6, 5, 14, 6, 7, 6, 26, 6, 6, 13, 6, 6, 25, 5, 32, 32, 29, 32, 32, 23, 23, 23, 32, 32, 32, 32, 22, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 27, 27, 11, 27, 27, 2, 2, 2, 27, 27, 27, 27, 28, 28, 21, 28, 28, 31, 31, 31, 28, 28, 28, 28, 9, 9, 8, 9, 9, 10, 10, 17, 9, 9, 9, 9, 4, 17, 4, 4, 18, 18, 4, 17, 18, 20, 20, 0, 4, 0, 18, 19, 19, 16, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+G.JSON_NEXT = bytearray([0, 3, 35, 3, 3, 5, 3, 41, 24, 0, 0, 17, 4, 40, 0, 29, 38, 29, 39, 31, 10, 10, 12, 5, 30, 17, 4, 7, 5, 36, 37, 0, 0, 0, 14, 5, 46, 11, 5, 8, 5, 44, 5, 5, 26, 5, 9, 42, 6, 28, 28, 13, 28, 28, 2, 2, 2, 28, 28, 28, 28, 23, 0, 0, 0, 2, 21, 23, 20, 19, 32, 22, 5, 5, 43, 5, 5, 5, 5, 5, 5, 5, 5, 5, 27, 27, 2, 27, 27, 23, 23, 23, 27, 27, 27, 27, 33, 33, 25, 33, 33, 10, 10, 16, 33, 33, 33, 33, 16, 15, 4, 4, 18, 18, 15, 15, 15, 2, 2, 0, 15, 0, 15, 23, 23, 18, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+G.JSON_DEF = bytearray([0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+G.JSON_ACCEPT = bytearray([0, 0, 0, 1, 12, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 G.NEXT_VAR_ID = 0
 G.NEXT_LABEL_ID = 0
 G.NEXT_GOT_ID = 0

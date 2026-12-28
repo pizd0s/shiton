@@ -332,20 +332,22 @@ def another(texts, at, of):
     return [*texts[:at], "\n".join(lines), *texts[at + 1:]], "%s: line %d: %s" % (at, i + 1, line)
 
 
-def ours(compiled):
+def ours(compiled, parse_scans=()):
     """The programs there are here, and the file of each that is its own."""
     core = sorted((ROOT / "lib" / "sk").glob("*.sk"))
+    full_core = [*core, *(Path(p) for p in parse_scans)]
     tests = ROOT / "tst" / "sk"
 
-    yield "run.sk", ("wasi",), [*core, tests / "common.sk", tests / "run.sk", tests / "shapes.sk"], []
+    yield "run.sk", ("wasi",), [*full_core, tests / "common.sk", tests / "run.sk", tests / "shapes.sk"], []
+    yield "ragel", ("wasi", "no_json"), [*core, *sorted((ROOT / "bin" / "ragel").glob("*.sk"))], []
     here = ROOT / "bin" / "shiton"
-    yield "shiton", (*CAN, "wasi"), [*core, *sorted(here.glob("*.sk"))], []
+    yield "shiton", (*CAN, "wasi"), [*full_core, *sorted(here.glob("*.sk"))], []
 
 
-def programs(compiled):
+def programs(compiled, parse_scans=()):
     of = random.Random(1)
 
-    for name, flags, paths, made in ours(compiled):
+    for name, flags, paths, made in ours(compiled, parse_scans):
         texts, own = [*(path.read_text() for path in paths), *made], [i for i, path in enumerate(paths) if "lib" not in path.parts]
         yield flags, True, texts, name, True
 
@@ -354,7 +356,7 @@ def programs(compiled):
             yield flags, True, wrong, "%s, %s" % (name, what), False
 
     for wrong, flags, with_wasi, library, common in (
-        (test_sk.WRONG, ("wasi",), True, test_sk.CORE, test_sk.COMMON),
+        (test_sk.WRONG, ("wasi", "no_json"), True, test_sk.CORE, test_sk.COMMON),
         (test_sk.ALONE, (), False, [], test_sk.MAIN),
     ):
         others = [*library, ("common", common)]
@@ -396,10 +398,10 @@ def made(program, paths):
     failed = []
 
     for of, flags, c_paths, first, output in (
-        (WRONG_GO, ("wasi",), paths, others, "it.go"),
-        (WRONG_PYTHON, ("wasi",), paths, others, "it.py"),
+        (WRONG_GO, ("wasi", "no_json"), paths, others, "it.go"),
+        (WRONG_PYTHON, ("wasi", "no_json"), paths, others, "it.py"),
         (WRONG_WASM, (), paths[1:], [("common", wasm_str)], "it.wasm"),
-        (WRONG_WASM_IN, ("wasi",), paths, others, "it.wasm"),
+        (WRONG_WASM_IN, ("wasi", "no_json"), paths, others, "it.wasm"),
     ):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
@@ -417,11 +419,11 @@ def made(program, paths):
     return failed
 
 
-def fewer(compiled, seed):
+def fewer(compiled, seed, parse_scans):
     """How the compiler is no program when it is to do less; and how the seed,
     which looks at no style and has no wasm, does not make of it what the compiler
     does."""
-    ((_, _, paths, texts),) = [of for of in ours(compiled) if of[0] == "shiton"]
+    ((_, _, paths, texts),) = [of for of in ours(compiled, parse_scans) if of[0] == "shiton"]
     failed = []
 
     def run(where, *args):
@@ -452,9 +454,9 @@ def fewer(compiled, seed):
     return failed
 
 
-def alike(of_python, compiled):
+def alike(of_python, compiled, parse_scans):
     """How the wasm the Python makes of a program is not that the Go does."""
-    ((_, _, files, _),) = [of for of in ours(compiled) if of[0] == "run.sk"]
+    ((_, _, files, _),) = [of for of in ours(compiled, parse_scans) if of[0] == "run.sk"]
 
     with tempfile.TemporaryDirectory() as where:
         files = written([path.read_text() for path in files], where)
@@ -479,13 +481,13 @@ def differ(of, again, name, another_):
     return ["\n".join([*difflib.unified_diff(of.split("\n"), again.split("\n"), name, another_, lineterm="", n=0)][:40])] if of != again else []
 
 
-def archives(compiled, of_python, seed, paths):
+def archives(compiled, of_python, seed, paths, parse_scans):
     """shiton ar and shiton cc with .a libraries: deterministic archives across
     Go and Python, style checks at ar time (not re-checked in cc), embedded
     assets inside .a, bundled C names (--c in ar), deduplication, default
     output stem --name, and corrupt/invalid archive errors."""
     failed = []
-    core = sorted((ROOT / "lib" / "sk").glob("*.sk"))
+    core = [*sorted((ROOT / "lib" / "sk").glob("*.sk")), *(Path(p) for p in parse_scans)]
 
     def run(where, *args):
         got = subprocess.run(args, cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
@@ -595,15 +597,17 @@ def archives(compiled, of_python, seed, paths):
 
 
 def main():
-    if len(sys.argv) != 10:
+    if len(sys.argv) != 12:
         raise SystemExit(__doc__)
 
-    of_python, seed, compiled, before, after, run, *paths = map(os.path.abspath, sys.argv[1:])
-    all_ = list(programs(compiled))
+    of_python, seed, compiled, before, after, run, wasi, mock_c, names_c, json_scan, toml_scan = map(os.path.abspath, sys.argv[1:])
+    paths = [wasi, mock_c, names_c]
+    parse_scans = (json_scan, toml_scan)
+    all_ = list(programs(compiled, parse_scans))
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled), *fewer(compiled, seed), *archives(compiled, of_python, seed, paths)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans)]
         failed += [said for case, end in zip(test_sk.RUNS.values(), test_sk.here(test_sk.RUNS, run)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]
