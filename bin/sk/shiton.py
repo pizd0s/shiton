@@ -4588,7 +4588,7 @@ class Program(Struct_):
         if got == 13:
             return n == 1 and self.isPtrToInt(Field_(f, 'params').v[0], 2, False) and res.kind == 8 and res.to().kind == 7 and res.to().changes == Field_(f, 'params').v[0].changes and res.to().to() is Field_(Field_(f, 'params').v[0].to(), 'of').v[0]
         if got == 14:
-            return n == 2 and self.isPtrToInt(Field_(f, 'params').v[0], 2, False) and Field_(f, 'params').v[1].kind == 7 and Field_(f, 'params').v[1].changes == Field_(f, 'params').v[0].changes and Field_(f, 'params').v[1].to() is Field_(Field_(f, 'params').v[0].to(), 'of').v[0] and res.kind == 7 and res.changes == Field_(f, 'params').v[0].changes and res.to() is Field_(Field_(f, 'params').v[0].to(), 'of').v[1]
+            return n == 3 and self.isPtrToInt(Field_(f, 'params').v[0], 2, False) and Field_(f, 'params').v[1].kind == 7 and Field_(f, 'params').v[1].changes == Field_(f, 'params').v[0].changes and Field_(f, 'params').v[1].to() is Field_(Field_(f, 'params').v[0].to(), 'of').v[0] and Field_(f, 'params').v[2] is u and res.isSlice() and res.sliceMut() == Field_(f, 'params').v[0].changes and res.to() is Field_(Field_(f, 'params').v[0].to(), 'of').v[1]
         if got == 15:
             return n == 3 and self.isPtrToInt(Field_(f, 'params').v[0], 2, True) and Field_(f, 'params').v[1] is u and Field_(f, 'params').v[2] is u and res is v
         if got == 16:
@@ -13145,7 +13145,7 @@ class Iface_Reader_:
     def __init__(self, v):
         self.v = v
 
-    def read_I63_(self, p0):
+    def read_I76_(self, p0):
         return self.v.iface_Reader_read(p0)
 
 
@@ -13155,7 +13155,7 @@ class Iface_Writer_:
     def __init__(self, v):
         self.v = v
 
-    def write_I62_(self, p0):
+    def write_I75_(self, p0):
         return iface_Writer_write(self.v, p0)
 
 
@@ -13165,7 +13165,7 @@ class Iface_Writer__2_:
     def __init__(self, v):
         self.v = v
 
-    def write_I62_(self, p0):
+    def write_I75_(self, p0):
         return self.v.iface_Writer_write(p0)
 
 
@@ -13175,31 +13175,31 @@ class Iface_JsonSink_:
     def __init__(self, v):
         self.v = v
 
-    def onNull_I95_(self):
+    def onNull_I108_(self):
         return self.v.iface_JsonSink_onNull()
 
-    def onBool_I95_(self, p0):
+    def onBool_I108_(self, p0):
         return self.v.iface_JsonSink_onBool(p0)
 
-    def onNumber_I95_(self, p0):
+    def onNumber_I108_(self, p0):
         return self.v.iface_JsonSink_onNumber(p0)
 
-    def onString_I95_(self, p0):
+    def onString_I108_(self, p0):
         return self.v.iface_JsonSink_onString(p0)
 
-    def onKey_I95_(self, p0):
+    def onKey_I108_(self, p0):
         return self.v.iface_JsonSink_onKey(p0)
 
-    def onArrayBegin_I95_(self):
+    def onArrayBegin_I108_(self):
         return self.v.iface_JsonSink_onArrayBegin()
 
-    def onArrayEnd_I95_(self):
+    def onArrayEnd_I108_(self):
         return self.v.iface_JsonSink_onArrayEnd()
 
-    def onObjectBegin_I95_(self):
+    def onObjectBegin_I108_(self):
         return self.v.iface_JsonSink_onObjectBegin()
 
-    def onObjectEnd_I95_(self):
+    def onObjectEnd_I108_(self):
         return self.v.iface_JsonSink_onObjectEnd()
 
 
@@ -13438,7 +13438,7 @@ def copy(dst, src):
     buf = bytearray(16384)
     total = 0
     while True:
-        n = src.read_I63_(buf)
+        n = src.read_I76_(buf)
         if n == 0:
             return total
         writeAll(dst, buf[:n])
@@ -13448,7 +13448,7 @@ def copy(dst, src):
 def writeAll(dst, bytes_):
     left = bytes_
     while len(left) != 0:
-        n = dst.write_I62_(left)
+        n = dst.write_I75_(left)
         if n == 0:
             onWriteZero()
         left = left[n:]
@@ -14407,22 +14407,22 @@ def parseJson_2(text, sink):
     col = Box_(1)
     def _fn_206(tag, flag, data):
         if tag == 0:
-            return sink.onNull_I95_()
+            return sink.onNull_I108_()
         if tag == 1:
-            return sink.onBool_I95_(flag)
+            return sink.onBool_I108_(flag)
         if tag == 2:
-            return sink.onNumber_I95_(data)
+            return sink.onNumber_I108_(data)
         if tag == 3:
-            return sink.onString_I95_(data)
+            return sink.onString_I108_(data)
         if tag == 4:
-            return sink.onKey_I95_(data)
+            return sink.onKey_I108_(data)
         if tag == 5:
-            return sink.onArrayBegin_I95_()
+            return sink.onArrayBegin_I108_()
         if tag == 6:
-            return sink.onArrayEnd_I95_()
+            return sink.onArrayEnd_I108_()
         if tag == 7:
-            return sink.onObjectBegin_I95_()
-        return sink.onObjectEnd_I95_()
+            return sink.onObjectBegin_I108_()
+        return sink.onObjectEnd_I108_()
     emit = _fn_206
     if (err := py_parse_json_(text, emit, line, col)) is not None:
         return ParseError(line.v, col.v, err)

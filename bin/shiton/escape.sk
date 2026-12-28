@@ -565,6 +565,7 @@ fn evalForeign(
 
     if id == INT_FAM_ITEMS:
         _ = e.eval(g, args[0])
+        _ = e.eval(g, args[2])
 
         return e.eval(g, args[1])
 

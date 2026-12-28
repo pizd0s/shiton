@@ -1,0 +1,80 @@
+// sk:build go or python
+
+
+// Portable Fam<S, T> backed by a heap-allocated (head, Vec<T>) pair on Go and
+// Python so target-agnostic code can use Fam<S, T> everywhere.
+struct FamData<S, T>:
+    head:  S
+    items: Vec<T>
+
+
+@opaque
+struct Fam<S, T>:
+    data: ?*mut FamData<S, T>
+
+
+fn head(f: *Fam<S, T>) -> ?*S:
+    if d = f.data:
+        return &d.head
+
+    return null
+
+
+fn head(f: *mut Fam<S, T>) -> ?*mut S:
+    if d = f.data:
+        return &d.head
+
+    return null
+
+
+fn famSlice(d: *FamData<S, T>, count: usize) -> []T:
+    if count == d.items.size():
+        return d.items.all()
+
+    return d.items.part(0, count)
+
+
+@unsafe
+fn items(f: *Fam<S, T>, h: *S, count: usize) -> []T:
+    _ = h
+
+    d = f.data else fatal("fam: empty")
+
+    return famSlice(d, count)
+
+
+@unsafe
+fn items(f: *mut Fam<S, T>, h: *mut S, count: usize) -> []mut T:
+    _ = h
+
+    d = f.data else fatal("fam: empty")
+
+    if count == d.items.size():
+        return d.items.all()
+
+    return d.items.part(0, count)
+
+
+// Reallocates the block to hold `count` items of T, copying S and the first
+// min(had, count) items of T and zeroing the rest (or setting empty when
+// count == 0).
+@unsafe
+fn resizeRaw(f: *mut Fam<S, T>, had: usize, count: usize):
+    if not count:
+        f.data = null
+
+        return
+
+    next = new FamData<S, T>
+
+    if old = f.data:
+        next.head = old.head
+
+        n = min(min(had, count), old.items.size())
+
+        if n:
+            next.items.append(old.items.part(0, n))
+
+    next.items.resize(count)
+
+    f.data = next

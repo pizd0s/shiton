@@ -27,7 +27,7 @@ fn construct(s: *mut Str, bytes: []u8):
 
         h.count = n
 
-        MutSpan(s.data.items(h), n).copy(bytes)
+        s.data.items(h, n).copy(bytes)
 
 
 @inline
@@ -41,7 +41,7 @@ fn size(s: Str) -> usize:
 @inline
 fn all(s: Str) -> []u8:
     if h = s.data.head() unsafe:
-        return Span(s.data.items(h), h.count)
+        return s.data.items(h, h.count)
 
     empty: []u8
 

@@ -177,7 +177,7 @@ WRONG = {
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
     "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": "6:16: none of these takes (Vec<u8>)\n    all(items: Iter<bool>) -> bool\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:102:13",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:101:16",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
     "@unsafe\nfn f(n: *Node) -> usize:\n    return cast<usize>(n)": None,
@@ -809,7 +809,7 @@ WRONG = {
     "fn f(p: *u8) -> *u8:\n    return offset(p, 1)": "2:12: @unsafe offset is only inside unsafe",
     "fn f(p: *u8) -> []u8:\n    return fromC(p)": "2:12: @unsafe fromC is only inside unsafe",
     "struct H:\n    n: u32\n\nfn f(a: *mut Fam<H, u8>):\n    a.resizeRaw(0, 4)": "5:7: @unsafe resizeRaw is only inside unsafe",
-    "struct H:\n    n: u32\n\nfn f(a: *Fam<H, u8>, h: *H) -> *u8:\n    return a.items(h)": "5:14: @unsafe items is only inside unsafe",
+    "struct H:\n    n: u32\n\nfn f(a: *Fam<H, u8>, h: *H) -> []u8:\n    return a.items(h, 4)": "5:14: @unsafe items is only inside unsafe",
     "@unsafe\nfn raw(p: *u8) -> usize return cast<usize>(p)\n\nfn f(p: *u8) -> usize:\n    return raw(p)": "5:12: @unsafe raw is only inside unsafe",
     "@unsafe\nfn raw(p: *u8) -> usize return cast<usize>(p)\n\nfn f(p: *u8) -> usize:\n    x = block unsafe break raw(p)\n    return x": None,
     "@unsafe\nfn raw(p: *u8) -> usize return cast<usize>(p)\n\n@unsafe\nfn f(p: *u8) -> usize:\n    return raw(p)": None,

@@ -933,7 +933,7 @@ fn famGC():
 
         h1.owner = new Few(12345)
 
-        t1 = MutSpan(f1.items(h1), 6)
+        t1 = f1.items(h1, 6)
 
         for i in range(u64(0), 6):
             t1[usize(i)] = i * 100 + 7
@@ -946,7 +946,7 @@ fn famGC():
 
         o1 = h1b.owner else fatal("f1b owner null")
 
-        t1b = Span(f1.items(h1b), 12)
+        t1b = f1.items(h1b, 12)
 
         need(o1.n == 12345 and t1b[5] == 507 and t1b[11] == 0, 71)
 
@@ -961,7 +961,7 @@ fn famGC():
 
         h2.owner = new Few(9999)
 
-        t2 = MutSpan(f2.items(h2), 2000)
+        t2 = f2.items(h2, 2000)
 
         for i in irange(2000):
             t2[i] = new Few(u64(i) + 1)
@@ -974,7 +974,7 @@ fn famGC():
 
         h2m.owner = new Few(77777)
 
-        t2m = MutSpan(f2.items(h2m), 2000)
+        t2m = f2.items(h2m, 2000)
 
         for i in range(usize(0), 2000) if i % 500 == 0 or i == 1999:
             t2m[i] = new Few(u64(i) + 10000)
@@ -985,7 +985,7 @@ fn famGC():
 
         o2 = h2c.owner else fatal("f2c owner null")
 
-        t2c = Span(f2.items(h2c), 2000)
+        t2c = f2.items(h2c, 2000)
 
         e0 = t2c[0] else fatal("f2c e0 null")
 
@@ -1018,7 +1018,7 @@ fn famGC():
                 of = Tree:
                     leaf = 21
 
-        t3 = MutSpan(f3.items(h3), 8)
+        t3 = f3.items(h3, 8)
 
         for i in range(u32(0), 8):
             t3[i] = Tree:
@@ -1032,7 +1032,7 @@ fn famGC():
 
         h3c = f3.head() else fatal("f3c head null")
 
-        t3c = Span(f3.items(h3c), 16)
+        t3c = f3.items(h3c, 16)
 
         tc: Counting
 

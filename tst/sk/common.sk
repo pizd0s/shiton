@@ -3855,6 +3855,104 @@ fn pythonic():
     )
 
 
+struct FamHeadTest:
+    tag: u32
+    msg: Str
+
+
+struct FamItemTest:
+    k: u32
+    v: i64
+
+
+fn famConstSum(f: *Fam<FamHeadTest, FamItemTest>, n: usize) -> i64:
+    h = f.head() else:
+        return -1
+
+    total = i64(h.tag)
+    xs    = block unsafe break f.items(h, n)
+
+    for it in xs:
+        total += it.v
+
+    return total
+
+
+// Portable Fam<S, T> across wasm, Go, and Python.
+fn fams():
+    f: Fam<FamHeadTest, FamItemTest>
+
+    need(f.head() == null and famConstSum(&f, 0) == -1, 3070)
+
+    unsafe f.resizeRaw(0, 4)
+
+    h = f.head() else abort()
+
+    need(h.tag == 0 and h.msg.is(""), 3071)
+
+    h.tag = 10
+    h.msg = "fam"
+
+    s = block unsafe break f.items(h, 4)
+
+    need(s.size() == 4 and s[0].k == 0 and s[3].v == 0, 3072)
+
+    s[0] = FamItemTest(1, 100)
+    s[2] = FamItemTest(3, 300)
+
+    need(famConstSum(&f, 4) == 410, 3073)
+
+    // Value copy before resizeRaw keeps old snapshot intact.
+    snap = f
+
+    unsafe f.resizeRaw(3, 6)
+
+    h2 = f.head() else abort()
+
+    need(h2.tag == 10 and h2.msg.is("fam"), 3074)
+
+    s2 = block unsafe break f.items(h2, 6)
+
+    need(
+        s2.size() == 6 and s2[0].v == 100 and s2[2].v == 300 and s2[5].v == 0,
+        3075
+    )
+
+    s2[0].v = 999
+
+    need(famConstSum(&snap, 4) == 410 and famConstSum(&f, 6) == 1309, 3076)
+
+    // Resizing to 0 clears back to empty.
+    unsafe f.resizeRaw(6, 0)
+
+    need(f.head() == null and famConstSum(&snap, 4) == 410, 3077)
+
+    // Unit header + byte tail.
+    u: Fam<Unit, u8>
+
+    need(u.head() == null, 3078)
+
+    unsafe u.resizeRaw(0, 5)
+
+    hu = u.head() else abort()
+
+    bu = block unsafe break u.items(hu, 5)
+
+    bu.copy("hello".all())
+
+    buCheck = block unsafe break u.items(hu, 5)
+
+    need(buCheck.is("hello"), 3079)
+
+    unsafe u.resizeRaw(5, 2)
+
+    hu2 = u.head() else abort()
+
+    bu2 = block unsafe break u.items(hu2, 2)
+
+    need(bu2.is("he"), 3080)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -3888,3 +3986,4 @@ fn common(which: u32):
     mapIndexing()
     interfaces()
     pythonic()
+    fams()

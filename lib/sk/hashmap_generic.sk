@@ -42,7 +42,7 @@ fn ctrlSlice(d: *HashMapData<K, V>) -> []u8:
         return []
 
     unsafe:
-        return Span(d.ctrl.items(h), d.cap)
+        return d.ctrl.items(h, d.cap)
 
 
 fn ctrlMut(d: *mut HashMapData<K, V>) -> []mut u8:
@@ -52,7 +52,7 @@ fn ctrlMut(d: *mut HashMapData<K, V>) -> []mut u8:
         return empty
 
     unsafe:
-        return MutSpan(d.ctrl.items(h), d.cap)
+        return d.ctrl.items(h, d.cap)
 
 
 fn slotsSlice(d: *HashMapData<K, V>) -> []HashSlot<K, V>:
@@ -60,7 +60,7 @@ fn slotsSlice(d: *HashMapData<K, V>) -> []HashSlot<K, V>:
         return []
 
     unsafe:
-        return Span(d.slots.items(h), d.cap)
+        return d.slots.items(h, d.cap)
 
 
 fn slotsMut(d: *mut HashMapData<K, V>) -> []mut HashSlot<K, V>:
@@ -70,7 +70,7 @@ fn slotsMut(d: *mut HashMapData<K, V>) -> []mut HashSlot<K, V>:
         return empty
 
     unsafe:
-        return MutSpan(d.slots.items(h), d.cap)
+        return d.slots.items(h, d.cap)
 
 
 fn size(m: *HashMap<K, V>) -> usize:
@@ -137,8 +137,8 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
     oldC = d.ctrlSlice()
     oldS = d.slotsSlice()
     mask = cap - 1
-    ctrl = block unsafe break MutSpan(newCtrl.items(hc), cap)
-    dst  = block unsafe break MutSpan(newSlots.items(hs), cap)
+    ctrl = block unsafe break newCtrl.items(hc, cap)
+    dst  = block unsafe break newSlots.items(hs, cap)
 
     for i in range(oldC.size()) if oldC[i] >= 0x80:
         slot = oldS[i]

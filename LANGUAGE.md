@@ -1458,7 +1458,8 @@ is layered by target using `// sk:build`:
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_wasi.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_wasm.sk` / `gc_other.sk`.
-- **Layer 2 (memory model & `Fam`):** `fam_generic.sk` (wasm).
+- **Layer 2 (memory model & `Fam`):** `fam_generic.sk` (wasm, flat single-allocation
+  `@intrinsic("fam")`), `fam_vec.sk` (Go / Python portable `struct { head, Vec<T> }`).
 - **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
   (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
   `span_common.sk`.
@@ -1489,7 +1490,7 @@ fn head(f: *Fam<S, T>) -> ?*S // and of a *mut one
 
 @intrinsic("fam.items")
 @unsafe
-fn items(f: *Fam<S, T>, h: *S) -> *T // and of a *mut one
+fn items(f: *Fam<S, T>, h: *S, count: usize) -> []T // and of a *mut one
 
 @intrinsic("fam.resizeRaw")
 @unsafe

@@ -491,13 +491,14 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
     if got == INT_FAM_ITEMS:
         return (
-            n == 2
+            n == 3
             and p.isPtrToInt(f.params[0], INT_T_FAM, false)
             and f.params[1].kind == IS_POINTER
             and f.params[1].changes == f.params[0].changes
             and f.params[1].to() == f.params[0].to().of[0]
-            and res.kind == IS_POINTER
-            and res.changes == f.params[0].changes
+            and f.params[2] == u
+            and res.isSlice()
+            and res.sliceMut() == f.params[0].changes
             and res.to() == f.params[0].to().of[1]
         )
 

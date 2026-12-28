@@ -4703,15 +4703,23 @@ fn foreignWasm(
         return w.kindred(p, w.lay(v.t).kind())
 
     if id == INT_FAM_ITEMS:
+        if to_ == 0:
+            return 0
+
         fam     = v.of[0].t.to()
         h       = fam.of[0]
         t       = fam.of[1]
         tailOff = rounded(w.lay(h).size, w.lay(t).align)
 
-        if tailOff == 0:
-            return w.kindred(args[1], w.lay(v.t).kind())
+        ptr = block if tailOff == 0:
+            break w.asPointer(args[1])
+        else:
+            break w.now.f.past(w.asPointer(args[1]), tailOff)
 
-        return w.now.f.past(w.asPointer(args[1]), tailOff)
+        w.store(to_, 0, IN_PTR, ptr)
+        w.store(to_, 4, IN_U32, args[2])
+
+        return 0
 
     if id == INT_FAM_RESIZE_RAW:
         cnt = w.now.f.vals[args[2]]
