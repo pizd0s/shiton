@@ -3,6 +3,7 @@
 
 // Native Python bytes-backed immutable Str.
 @intrinsic("str")
+@error("msg")
 @vec
 struct Str
 

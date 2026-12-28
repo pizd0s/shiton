@@ -288,6 +288,30 @@ fn madeOf(
 
     count = args.of.size()
 
+    if record.intrinsic == INT_HOOK_ERR:
+        if count == 0:
+            k.p.zeroed(plain_, at, filled("%() is given no value", [name]))
+
+            v = asValue(kWhole(new VWhole), plain_, at)
+
+            if heap:
+                return asValue(kAs(), plain_, at).with(v)
+
+            return v
+
+        if count == 1:
+            v = k.toErr(given_[1], plain_, at, false)
+
+            if heap:
+                return asValue(kAs(), plain_, at).with(v)
+
+            return v
+
+        throw at.error(
+            "% takes 0 or 1 argument, not %",
+            [name, said(num(count))]
+        )
+
     if heap and count == 1 if t = said_ if got = k.fitted(given_[1], t, false):
         return asValue(kAs(), t, at).with(got)
 
@@ -378,11 +402,38 @@ fn valued(
 
         if t.kind == IS_STRUCT and not p.isClosed(t, at) if p.fieldsOf(t)[name]:
             return k.through(k.fieldOf(v, name, at), e, at)
+
+        if name.is("visit") and t.kind == IS_UNION and not e.types.size():
+            if e.args.of.size() != 1:
+                throw at.error(
+                    "visit takes 1 visitor argument, not %",
+                    said(num(e.args.of.size()))
+                )
+
+            return k.visitUnion(v, &e.args.of[0], at)
     else if name.all().begins("c."):
         return k.callIn(e, at)
     else:
         if k.find(name) or p.globals.has(name):
             return k.through(k.nameOf(name, at), e, at)
+
+        if name.is("visit") and not e.types.size() and e.args.of.size() == 2:
+            arg0 = k.value(&e.args.of[0]).some()
+
+            t0 = block if arg0.t.kind == IS_POINTER or arg0.t.kind == IS_MAYBE:
+                break arg0.t.to()
+            else:
+                break arg0.t
+
+            if t0.kind == IS_UNION:
+                return k.visitUnion(arg0, &e.args.of[1], at)
+
+            if not p.functions.has(name):
+                throw arg0.at.error("visit is of a union, not a %", said(t0))
+
+            arg1 = k.value(&e.args.of[1]).some()
+
+            return k.chosen(name, at, [arg0, arg1], null, [])
 
         if isOfLanguage(name):
             return k.ofLanguage(e, at)
@@ -439,6 +490,229 @@ fn valued(
         args.pushBack(k.value(&e.args.of[i]).some())
 
     return k.chosen(name, at, args.all(), on, types.all())
+
+
+// Synthesizes a cached visit(u, visitor) dispatcher for any union type:
+// tests each variant in order and invokes visitor.visitValue("field", val).
+fn visitUnion(
+    k: *mut Checker,
+    uVal: *mut Value,
+    visExpr: *Expr,
+    at: *Token
+) throws -> *mut Value:
+    unionT = block if uVal.t.kind == IS_POINTER or uVal.t.kind == IS_MAYBE:
+        break uVal.t.to()
+    else:
+        break uVal.t
+
+    if uVal.t.kind == IS_MAYBE:
+        throw uVal.at.error(
+            "visit is of a union, not a %: check for null first",
+            said(uVal.t)
+        )
+
+    if k.p.isClosed(unionT, at):
+        throw at.error(
+            "a % is what its file makes: nobody else visits its variants",
+            said(unionT)
+        )
+
+    visVal  = k.value(visExpr).some()
+    uParamT = unionT
+    uArg    = uVal
+
+    if uVal.t.kind == IS_POINTER:
+        uParamT = pointer(unionT, false)
+        uArg    = k.given(uVal, uParamT, at)
+    else if uVal.place:
+        uParamT = pointer(unionT, false)
+        uArg    = uVal.address(at)
+
+    visParamT = visVal.t
+    key       = filled("%|%", [said(uParamT), said(visParamT)])
+
+    if cached = k.p.visits[key]:
+        call = asValue(kCall(cached), cached.result, at).with(uArg).with(visVal)
+
+        call.throws_ = cached.fn_.throws_
+
+        return call
+
+    fields     = k.p.fieldsOf(unionT)
+    rec        = k.p.record(unionT.name)
+    isErrUnion = rec.intrinsic == INT_HOOK_ERR
+    strT       = k.p.strOf(at)
+    uTok       = atNamed(at, "u")
+    visTok     = atNamed(at, "visitor")
+    uVar       = variable("u", uParamT, uTok, 1)
+
+    uVar.param = true
+    uVar.read  = true
+    uVar.fixed = true
+
+    visVar = variable("visitor", visParamT, visTok, 1)
+
+    visVar.param = true
+    visVar.read  = true
+    visVar.fixed = true
+
+    uLocal = asValue(kLocal(uVar), uParamT, at)
+
+    uLocal.place   = true
+    uLocal.changes = false
+    uLocal.root    = uVar
+
+    visLocal = asValue(kLocal(visVar), visParamT, at)
+
+    visLocal.place   = true
+    visLocal.changes = false
+    visLocal.root    = visVar
+
+    tk = k.p.nobody()
+
+    tk.frame().throws_ = true
+    tk.frame().name    = filled("%.visit", [unionT.name])
+
+    branchCalls: Vec<*mut Value>
+    branchVars: Vec<*mut Var>
+    branchAts: Vec<*Token>
+
+    anyThrows = false
+
+    for i in range(fields.names.size()):
+        fname = fields.names[i]
+        ft    = fields.types[i]
+        errAt = block if isErrUnion break rec.fields[i].name else break at
+        xv    = variable(filled("v%", [said(num(i))]), ft, errAt, 1)
+
+        xv.fixed = true
+        xv.read  = true
+
+        xVal = asValue(kLocal(xv), ft, errAt)
+
+        xVal.place   = true
+        xVal.changes = false
+        xVal.root    = xv
+
+        nameVal = asValue(kText(fname), strT, errAt)
+        callVal = tk.chosen("visitValue", errAt, [nameVal, xVal], visLocal, [])
+
+        tk.resolved(callVal)
+
+        if callVal.isYielding():
+            throw errAt.error("visitValue yields nothing")
+
+        anyThrows = anyThrows or callVal.throws_
+
+        branchCalls.pushBack(callVal)
+        branchVars.pushBack(xv)
+        branchAts.pushBack(errAt)
+
+    nonNever: Vec<*mut Value>
+
+    for cv in branchCalls if cv.t.kind != IS_NEVER:
+        nonNever.pushBack(cv)
+
+    resT = block if not nonNever.size():
+        break basic(IS_NEVER)
+    else:
+        t = agreedValues(
+            at,
+            nonNever.all(),
+            "visit gives",
+            "visitValue gives null of unknown type",
+            "same return type in every visitValue",
+            false
+        )
+
+        if t.kind == IS_NUMBER:
+            break int(I32)
+
+        break t
+
+    tf = new Fn:
+        name    = filled("visit_%", [unionT.name])
+        at      = at
+        result  = resT
+        throws_ = anyThrows
+
+    tf.params.pushBack(uParamT)
+    tf.params.pushBack(visParamT)
+    tf.names.pushBack(uTok)
+    tf.names.pushBack(visTok)
+
+    k.p.count += 1
+
+    inst = new Instance:
+        fn_     = tf
+        letters = new Letters
+        result  = resT
+        at      = at
+        id      = k.p.count
+        state   = INST_DONE
+        leaves  = true
+
+    inst.params.append(tf.params.all())
+    inst.vars.pushBack(uVar)
+    inst.vars.pushBack(visVar)
+
+    nextAct: ?Act
+
+    i = fields.names.size()
+
+    while i > 0:
+        i -= 1
+
+        errAt = branchAts[i]
+
+        uRead = block if uParamT.kind == IS_POINTER:
+            break uLocal.behind(errAt)
+        else:
+            break uLocal
+
+        test = asValue(kVariant(u32(i)), maybe(fields.types[i]), errAt).with(
+            uRead
+        )
+
+        cv = branchCalls[i]
+
+        if cv.throws_:
+            cv = asValue(kRaise(), cv.t, errAt).with(cv)
+
+        thenBody: Vec<Act>
+
+        if cv.t.kind == IS_NEVER:
+            thenBody.pushBack(asAct(DoSay(cv), errAt))
+        else if resT == nothing():
+            thenBody.pushBack(asAct(DoSay(cv), errAt))
+            thenBody.pushBack(asAct(new DoReturn(null), errAt))
+        else:
+            thenBody.pushBack(
+                asAct(new DoReturn(tk.given(cv, resT, errAt)), errAt)
+            )
+
+        otherBody: Vec<Act>
+
+        if nxt = nextAct:
+            otherBody.pushBack(nxt)
+
+        nextAct = asAct(
+            new DoIf(branchVars[i], test, thenBody, otherBody),
+            errAt
+        )
+
+    if root = nextAct:
+        inst.body.pushBack(root)
+
+    k.p.visits[key] = inst
+
+    k.p.all.pushBack(inst)
+
+    call = asValue(kCall(inst), resT, at).with(uArg).with(visVal)
+
+    call.throws_ = anyThrows
+
+    return call
 
 
 // Synthesizes a token at `at` with a synthetic parameter name.

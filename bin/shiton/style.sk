@@ -2047,7 +2047,11 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
             or struct_.said.vec
             or struct_.said.map
             or struct_.said.intrinsic != null
+            or struct_.said.errorName != null
         )
+
+    if alias = item.is.alias:
+        return alias.said.errorName != null
 
     if global = item.is.global:
         if global.said.intrinsic != null:
@@ -2104,6 +2108,9 @@ fn attributes(s: *Struct) -> Str:
     if id = s.said.intrinsic:
         yield filled("@intrinsic(\"%\")", [id])
 
+    if name = s.said.errorName:
+        yield filled("@error(\"%\")", [name])
+
     if s.said.opaque:
         yield "@opaque"
 
@@ -2112,6 +2119,11 @@ fn attributes(s: *Struct) -> Str:
 
     if s.said.map:
         yield "@map"
+
+
+fn attributes(a: *Alias) -> Str:
+    if name = a.said.errorName:
+        yield filled("@error(\"%\")", [name])
 
 
 fn attributes(i: *Interface) -> Str:
@@ -2266,23 +2278,37 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         y.linked(&all, 0, line, "", 0, false, false)
 
     if alias = item.is.alias:
-        ko: Pieces
+        for attribute in attributes(alias):
+            o.add(attribute)
+            y.line(line, &o, false)
 
-        ko.add("type ")
-        ko.add(item.at.text)
-        ko.lettered(&alias.types)
-        o.add(typed(&alias.of))
+            line = y.after(line)
 
-        r = row(0)
+        if alias.said.errorName != null:
+            o.add("type ")
+            o.add(item.at.text)
+            o.lettered(&alias.types)
+            o.add(" = ")
+            o.add(typed(&alias.of))
+            y.line(line, &o, false)
+        else:
+            ko: Pieces
 
-        swap(&r.rest, &o)
+            ko.add("type ")
+            ko.add(item.at.text)
+            ko.lettered(&alias.types)
+            o.add(typed(&alias.of))
 
-        r.key        = ko.flat()
-        r.op         = "="
-        r.sepComment = small
-        r.comment    = y.beside(line)
+            r = row(0)
 
-        y.rows.pushBack(r)
+            swap(&r.rest, &o)
+
+            r.key        = ko.flat()
+            r.op         = "="
+            r.sepComment = small
+            r.comment    = y.beside(line)
+
+            y.rows.pushBack(r)
 
     if global = item.is.global:
         for attribute in attributes(global):

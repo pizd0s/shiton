@@ -352,6 +352,8 @@ struct Record:
     vec:       bool
     map:       bool
     intrinsic: u32
+    errorName: ?Str
+    errorAt:   ?*Token
     layout:    ?*Layout
 
 

@@ -161,11 +161,22 @@ struct Global_:
 
 
 struct Aliased:
-    name:  Str
-    at:    *Token
-    types: Vec<Str>
-    of:    Shape
-    open:  bool
+    name:      Str
+    at:        *Token
+    types:     Vec<Str>
+    of:        Shape
+    open:      bool
+    errorName: ?Str
+    errorAt:   ?*Token
+
+
+// One @error("name") variant synthesized into @intrinsic("err") union Err.
+struct ErrorVariant:
+    name:   Str
+    at:     *Token
+    srcT:   *Type
+    fieldT: *Type
+    boxed:  bool
 
 
 // A function as it is written: its types may have letters. One of all the
@@ -327,14 +338,16 @@ fn get(f: *Fields, name: Str) -> ?*Type:
 
 
 struct Program:
-    names:      *mut NamesOfC
-    assets:     *HashMap<Str, Str>
-    records:    Map<Str, *mut Record>
-    ifaces:     Map<Str, *mut IfaceDef>
-    aliases:    Map<Str, *mut Aliased>
-    globals:    Map<Str, *mut Global_>
-    functions:  Map<Str, *mut Fns>
-    ifaceImpls: HashMap<Str, *mut IfaceImpl>
+    names:       *mut NamesOfC
+    assets:      *HashMap<Str, Str>
+    records:     Map<Str, *mut Record>
+    ifaces:      Map<Str, *mut IfaceDef>
+    aliases:     Map<Str, *mut Aliased>
+    globals:     Map<Str, *mut Global_>
+    functions:   Map<Str, *mut Fns>
+    ifaceImpls:  HashMap<Str, *mut IfaceImpl>
+    errVariants: Vec<ErrorVariant>
+    visits:      HashMap<Str, *mut Instance>
     // What is known of types.
     fielded: HashMap<*Type, *Fields>
     zeros:   HashMap<*Type, ?Str>
@@ -395,6 +408,8 @@ fn checked(
         letters = alias.types.asLetters()
 
         p.aliased(alias, letters.types.all(), alias.at)
+
+    p.synthesizeErr(items)
 
     for _, g in p.globals:
         p.knownGlobal(g)
@@ -830,6 +845,8 @@ fn named(p: *mut Program, item: *Item) throws:
             vec       = of.said.vec
             map       = of.said.map
             intrinsic = intId
+            errorName = of.said.errorName
+            errorAt   = of.said.errorAt
 
         record.types.append(of.types.all())
 
@@ -865,7 +882,15 @@ fn named(p: *mut Program, item: *Item) throws:
 
         types.append(of.types.all())
 
-        p.aliases[at.text] = new Aliased(at.text, at, types, of.of, false)
+        p.aliases[at.text] = new Aliased(
+            at.text,
+            at,
+            types,
+            of.of,
+            false,
+            of.said.errorName,
+            of.said.errorAt
+        )
 
     if of = item.is.global:
         at.isGlobalName()
@@ -881,6 +906,156 @@ fn named(p: *mut Program, item: *Item) throws:
             g.intrinsic = p.registerHookGlobal(g, hook)
 
         p.globals[at.text] = g
+
+
+fn lessStr(a: Str, b: Str) -> bool:
+    sa = a.all()
+    sb = b.all()
+    n  = min(sa.size(), sb.size())
+
+    for i in range(n) if sa[i] != sb[i]:
+        return sa[i] < sb[i]
+
+    return sa.size() < sb.size()
+
+
+// Collects all @error("name") types across the program and populates the
+// variants of @intrinsic("err") union Err in a deterministic order with a
+// zeroable variant at tag 0.
+fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
+    found: Vec<ErrorVariant>
+
+    for item in *items:
+        if item.is.struct_ != null:
+            rec = p.record(item.at.text)
+
+            if ename = rec.errorName:
+                eat = rec.errorAt.orElse(rec.at)
+
+                if rec.types.size() != 0:
+                    throw eat.error("@error is not of a generic type")
+
+                if rec.intrinsic == INT_HOOK_ERR:
+                    throw eat.error("@error is not of @intrinsic(\"err\")")
+
+                atNamed(eat, ename).isNamed()
+
+                kind_ = u32(
+                    block if rec.isUnion break IS_UNION else break IS_STRUCT
+                )
+
+                srcT  = compound(kind_, rec.name, [])
+                boxed = rec.intrinsic != INT_T_STR
+
+                fieldT = block if boxed:
+                    break pointer(srcT, false)
+                else:
+                    break srcT
+
+                found.pushBack(ErrorVariant(ename, eat, srcT, fieldT, boxed))
+        else if item.is.alias != null:
+            alias = p.aliases[item.at.text] else fatal("shiton: missing alias")
+
+            if ename = alias.errorName:
+                eat = alias.errorAt.orElse(alias.at)
+
+                if alias.types.size() != 0:
+                    throw eat.error("@error is not of a generic type")
+
+                atNamed(eat, ename).isNamed()
+
+                none: Vec<*Type>
+
+                srcT = p.aliased(alias, none.all(), eat)
+
+                if srcT == nothing() or srcT.kind == IS_NEVER:
+                    throw eat.error("@error is not of %", said(srcT))
+
+                if errRec = p.hookRecord(INT_HOOK_ERR):
+                    if srcT.kind == IS_UNION and srcT.name.same(errRec.name):
+                        throw eat.error("@error is not of @intrinsic(\"err\")")
+
+                boxed = srcT.isRecord() and p.typeIntrinsic(srcT) != INT_T_STR
+
+                fieldT = block if boxed:
+                    break pointer(srcT, false)
+                else:
+                    break srcT
+
+                found.pushBack(ErrorVariant(ename, eat, srcT, fieldT, boxed))
+
+    errRec = p.hookRecord(INT_HOOK_ERR) else:
+        if found.size():
+            throw found[0].at.error(
+                "@error requires @intrinsic(\"err\") union Err"
+            )
+
+        return
+
+    if not found.size():
+        throw errRec.at.error(
+            "@intrinsic(\"err\") has no @error types in the program"
+        )
+
+    // Check unique variant names and unique concrete types in declaration order
+    // so duplicates are reported on the later declaration.
+    for i in range(found.size()) for j in range(i):
+        if found[i].name.same(found[j].name):
+            throw found[i].at.error(
+                "error variant \"%\" is declared twice",
+                found[i].name
+            )
+
+        if found[i].srcT == found[j].srcT:
+            throw found[i].at.error(
+                "error type % is already registered as @error(\"%\")",
+                [said(found[i].srcT), found[j].name]
+            )
+
+        if (
+            found[i].boxed and found[j].srcT == found[i].fieldT
+            or found[j].boxed and found[i].srcT == found[j].fieldT
+        ):
+            throw found[i].at.error(
+                "error type % conflicts with @error(\"%\")",
+                [said(found[i].srcT), found[j].name]
+            )
+
+    // Deterministic order by variant name.
+    for i in range(1, found.size()):
+        cur = found[i]
+        j   = i
+
+        while j > 0 and lessStr(cur.name, found[j - 1].name):
+            found[j]  = found[j - 1]
+            j        -= 1
+
+        found[j] = cur
+
+    // Place a zeroable variant at tag 0 (preferring "code" when present) so
+    // default-initialized Err values are always valid.
+    first = usize(0)
+    has0  = false
+
+    for i in range(found.size()) if p.lacks(found[i].fieldT) == null:
+        if not has0 or found[i].name.is("code"):
+            first = i
+            has0  = true
+
+    if has0 and first != 0:
+        lead = found[first]
+        j    = first
+
+        while j > 0:
+            found[j]  = found[j - 1]
+            j        -= 1
+
+        found[0] = lead
+
+    p.errVariants = found
+
+    for v in p.errVariants:
+        errRec.fields.pushBack(Column(atNamed(v.at, v.name), null, v.fieldT))
 
 
 fn enumerated(p: *mut Program, of: *Enum) throws:

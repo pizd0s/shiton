@@ -429,7 +429,7 @@ fn testJsonInvalid():
 
     parseJson("{\n  \"a\": @\n}") else pe:
         peLine = pe.line
-        peWhat = Fail(&pe).what()
+        peWhat = Err(pe).what()
 
     need(peLine == 2 and peWhat.begins("line 2:8:"), "json else ParseError")
 

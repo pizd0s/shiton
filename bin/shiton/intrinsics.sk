@@ -85,6 +85,7 @@ enum:
     INT_FS_READ_DIR
     INT_OS_GET_ENV
     // Library-implemented compiler hooks (@intrinsic("id")).
+    INT_HOOK_ERR
     INT_HOOK_ERROR
     INT_HOOK_ERROR_OK
     INT_HOOK_ERROR_WHY
@@ -1015,6 +1016,24 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
 
         if p.intRecord.has(key):
             throw r.at.error("@intrinsic(\"str\") is already defined")
+
+        p.intRecord[key] = r
+
+        return key
+
+    if id.is("err"):
+        if not r.isUnion or r.types.size() != 0:
+            throw r.at.error("@intrinsic(\"err\") is a non-generic union")
+
+        if r.fields.size() != 0:
+            throw r.at.error(
+                "@intrinsic(\"err\") has no explicit variants: use @error(\"name\")"
+            )
+
+        key = u32(INT_HOOK_ERR)
+
+        if p.intRecord.has(key):
+            throw r.at.error("@intrinsic(\"err\") is already defined")
 
         p.intRecord[key] = r
 

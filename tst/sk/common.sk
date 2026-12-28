@@ -4089,6 +4089,7 @@ fn stdlibExtras():
     need("+1".number() == null and "12a".number() == null, 3101)
 
 
+@error("custom")
 struct CustomFail:
     code: u32
     note: Str
@@ -4104,10 +4105,6 @@ fn what(f: *CustomFail) -> Str:
     return Str(b.all())
 
 
-const:
-    _ = Fail(new CustomFail)
-
-
 fn throwKind(which: u32) throws -> u32:
     if which == 1:
         throw c.ENOENT
@@ -4116,7 +4113,12 @@ fn throwKind(which: u32) throws -> u32:
         throw "bad config"
 
     if which == 3:
-        throw Fail(new CustomFail(404, "missing"))
+        throw CustomFail(404, "missing")
+
+    if which == 5:
+        cf = new CustomFail(500, "ptr")
+
+        throw cf
 
     return which * 10
 
@@ -4131,6 +4133,47 @@ fn checkRes(n: u32) -> Result<u32, CustomFail>:
         return resultErr<u32, CustomFail>(CustomFail(7, "zero"))
 
     return resultOk<u32, CustomFail>(n + 1)
+
+
+union VisitEv:
+    read:  u32
+    write: u32
+    close: Unit
+
+
+struct EvHandler:
+    total:  u32
+    closed: bool
+
+
+fn visitValue(h: *mut EvHandler, name: Str, n: u32) -> u32:
+    if name.is("read"):
+        h.total += n
+
+        return n
+
+    h.total += n * 10
+
+    return n * 10
+
+
+fn visitValue(h: *mut EvHandler, _: Str, _: Unit) -> u32:
+    h.closed = true
+
+    return 0
+
+
+struct ThrowVis
+
+
+fn visitValue(_: ThrowVis, name: Str, n: u32) throws -> u32:
+    if name.is("write"):
+        throw "bad write"
+
+    return n + 1
+
+
+fn visitValue(_: ThrowVis, _: Str, _: Unit) -> u32 return 0
 
 
 fn resultsAndErrs():
@@ -4154,26 +4197,38 @@ fn resultsAndErrs():
 
     need(gotMsg.is("bad config"), 3202)
 
-    // Fail interface variant
-    gotFail = ""
+    // @error("custom") struct variant (auto-boxed to *CustomFail)
+    gotFail  = ""
+    gotFCode = u32(0)
 
     rethrowKind(3) else e:
-        need(e.code == null and e.msg == null and e.of != null, 3203)
+        need(e.code == null and e.msg == null, 3203)
 
-        gotFail = e.what()
+        cf = e.custom else fatal("expected custom")
 
-    need(gotFail.is("missing#404"), 3204)
+        gotFCode = cf.code
+        gotFail  = e.what()
+
+    need(gotFCode == 404 and gotFail.is("missing#404"), 3204)
+
+    // Throwing *CustomFail directly (zero-copy)
+    gotPtr = ""
+
+    rethrowKind(5) else e:
+        gotPtr = e.what()
+
+    need(gotPtr.is("ptr#500"), 3204)
 
     // Success path
     ok = rethrowKind(4) else fatal("ok path")
 
     need(ok == 40, 3205)
 
-    // Err itself satisfies Fail (e.g. wrapping/passing as Fail)
+    // Err(...) construction for inline and boxed @error types
     e1 = Err("wrapped")
-    f1 = Fail(&e1)
+    e2 = Err(CustomFail(9, "nine"))
 
-    need(f1.what().is("wrapped"), 3206)
+    need(e1.what().is("wrapped") and e2.what().is("nine#9"), 3206)
 
     // Result<T, E> with duck-typed else e:
     rOk = checkRes(5) else fatal("result ok")
@@ -4188,6 +4243,39 @@ fn resultsAndErrs():
         resWhat = e.what()
 
     need(resCode == 7 and resWhat.is("zero#7"), 3208)
+
+    // Union visit with stateful closure + disambiguating duplicate field types
+    h: EvHandler
+
+    evR = VisitEv:
+        read = 3
+
+    evW = VisitEv:
+        write = 4
+
+    evC = VisitEv:
+        close = Unit()
+
+    need(
+        evR.visit(&h) == 3
+        and visit(&evW, &h) == 40
+        and evC.visit(&h) == 0
+        and h.total == 43
+        and h.closed,
+        3218
+    )
+
+    // Union visit with throwing visitor
+    tvOk = evR.visit(ThrowVis()) else fatal("tvOk")
+
+    need(tvOk == 4, 3219)
+
+    tvErr = ""
+
+    evW.visit(ThrowVis()) else e:
+        tvErr = e.what()
+
+    need(tvErr.is("bad write"), 3220)
 
     // Nested unions sharing tag slot (misaligned payAt, 3-level, const,
     // Result<T, Err>).

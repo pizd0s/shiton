@@ -1318,15 +1318,21 @@ fn main(args: []Str) -> i32:
   they finish state `-> T`, and `-> Never` is always written explicitly.
 - `fn f() throws -> T` returns the `@intrinsic("error")` type (`Error<T>` in
   `core.sk`), a `union` (`why: Err | got: T`) whose wasm codegen shares `Err`'s
-  tag byte (4 flat tags, 12B for `T <= 8B`) — the same tag-sharing optimization
-  applies to any `union` whose first variant is itself a `union`. It is
-  constructed via `@intrinsic("error.ok")` / `@intrinsic("error.why")`. `throw`
-  accepts an `Err` directly or any value constructible into `Err` (`Errno`, `Str`,
-  or `Fail` interface with `fn what(*Fail) -> Str`), and `else e:` binds `e: Err`
-  (with `e.code`, `e.msg`, `e.of`, `e.errno()`, and `e.what()`). Any type with
-  `value(&r) -> ?T` and `error(&r) -> E` — notably `Result<T, E>` in `core.sk` —
-  works directly with `else e:`, binding `e` with type `E`. A throwing yielding
-  function or comprehension produces `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
+  tag byte (8B for `T <= 4B`) — the same tag-sharing optimization applies to
+  any `union` whose first variant is itself a `union`. `@intrinsic("err") union
+  Err` is synthesized by the compiler from every `@error("name")` type
+  (`struct`, `union`, or `type`) in the program (`Errno` and `Str` inline,
+  structs/unions auto-boxed as `*T`). Only `@error`-marked types and `Err` may
+  be thrown; `else e:` binds `e: Err` with typed variant accessors (`e.code`,
+  `e.msg`, `e.parse`, ...) and `e.what()` (implemented via `e.visit(What())`,
+  which statically enforces `what() -> Str` on every `@error` type). Any type
+  with `value(&r) -> ?T` and `error(&r) -> E` — notably `Result<T, E>` in
+  `core.sk` — works directly with `else e:`, binding `e` with type `E`. A
+  throwing yielding function or comprehension produces
+  `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
+- Every `union` supports `u.visit(visitor)` (or `visit(u, visitor)`), which
+  dispatches over every variant and calls `visitor.visitValue("field", val)`
+  with inferred return type and automatic `throws` propagation.
 
 ### Blocks and `defer`
 

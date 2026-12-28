@@ -844,12 +844,18 @@ WRONG = {
     "@unsafe\ninterface BadUnsafe:\n    fn m(x: *BadUnsafe)": "2:1: @unsafe is of a function",
     "interface ReadOnly:\n    fn ro(x: *ReadOnly) -> usize\n\nstruct MutOnly:\n    n: u32\n\nfn ro(m: *mut MutOnly) -> usize return m.n\n\nfn f():\n    x = MutOnly(1)\n    _ = ReadOnly(&x)": "11:9: none of these takes (*MutOnly)\n    ro(m: *mut MutOnly) -> u32\n    ro(x: ReadOnly) -> u32",
     "interface GenI<T>:\n    fn put(g: *mut GenI<T>, v: T)\n\nfn f():\n    x = u32(1)\n    _ = GenI(&x)": "6:9: GenI is of 1 types, not of 0",
-    # Generalized Err / Fail / Result<T, E> and typed else e:.
+    # Generalized @error / @intrinsic("err") / Result<T, E> and union visit.
     "fn f() throws:\n    throw \"boom\"\n\nfn g() -> Str:\n    f() else e:\n        return e.what()\n    return \"\"": None,
-    "struct MyFail:\n    n: u32\n\nfn what(m: *MyFail) -> Str return \"my\"\n\nfn f() throws:\n    throw Fail(new MyFail(1))\n\nfn g() -> Str:\n    f() else e:\n        return e.what()\n    return \"\"": None,
-    "fn f() throws:\n    throw true": "2:11: none of these takes (bool)\n    construct(e: *mut Err, code: i32)\n    construct(e: *mut Err, msg: Str)\n    construct(e: *mut Err, of: Fail)",
+    "@error(\"my\")\nstruct MyFail:\n    n: u32\n\nfn what(m: *MyFail) -> Str return \"my\"\n\nfn f() throws:\n    throw MyFail(1)\n\nfn g() -> u32:\n    f() else e:\n        if m = e.my:\n            return m.n\n        return 0\n    return 0": None,
+    "fn f() throws:\n    throw true": "2:11: cannot throw bool: only @error types and Err may be thrown",
+    "struct Plain:\n    n: u32\n\nfn f() throws:\n    throw Plain(1)": "5:11: cannot throw Plain: only @error types and Err may be thrown",
+    "@error(\"noWhat\")\nstruct MissingWhat:\n    n: u32": "1:8: none of these takes (*MissingWhat)\n    what(e: i32) -> Str\n    what(s: Str) -> Str\n    what(e: Err) -> Str\n    what(e: *ParseError) -> Str\n    in visitValue of T = *MissingWhat, core.sk:23:54",
+    "@error(\"code\")\nstruct DupName:\n    n: u32": "1:8: error variant \"code\" is declared twice",
+    "@error(\"dupInt\")\ntype DupInt = i32": "1:8: error type i32 is already registered as @error(\"code\")",
+    "@error(\"gen\")\nstruct GenErr<T>:\n    v: T": "1:8: @error is not of a generic type",
     "struct Bad:\n    n: u32\n\nfn f(ok: bool) -> Result<u32, Bad>:\n    if ok:\n        return resultOk<u32, Bad>(42)\n    return resultErr<u32, Bad>(Bad(9))\n\nfn g(ok: bool) -> u32:\n    return f(ok) else e:\n        return e.n": None,
     "struct Bad:\n    n: u32\n\nfn f(ok: bool) -> Result<u32, Bad>:\n    if ok:\n        return resultOk<u32, Bad>(42)\n    return resultErr<u32, Bad>(Bad(9))\n\nfn g(ok: bool) -> u32:\n    return f(ok) else e:\n        return e.missing": "11:18: a Bad has no missing",
+    "union U:\n    a: u32\n    b: Str\n\nstruct Vis\n\nfn visitValue(_: Vis, _: Str, x: u32) -> u32 return x\n\nfn f(u: U) -> u32 return u.visit(Vis())": "9:28: none of these takes (Vis, Str, Str)\n    visitValue(_: What, _: Str, x: T) -> Str\n    visitValue(_: Vis, _: Str, x: u32) -> u32",
 }
 
 # What a file has, and what the style makes of it.

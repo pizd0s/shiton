@@ -1088,12 +1088,88 @@ fn step_(k: *mut Checker, s: *Throw, at: *Token) throws -> Done:
     return k.throws_(k.value(&s.value), at)
 
 
+fn makeErrVariant(
+    k: *mut Checker,
+    errT: *Type,
+    idx: usize,
+    val: *mut Value,
+    at: *Token
+) -> *mut Value:
+    v    = k.p.errVariants[idx]
+    made = new VWhole
+
+    made.which.pushBack(Which(v.name, u32(idx)))
+
+    return asValue(kWhole(made), errT, at).with(val)
+
+
+fn toErr(
+    k: *mut Checker,
+    of: *mut Value,
+    errT: *Type,
+    at: *Token,
+    fromThrow: bool
+) throws -> *mut Value:
+    if of.t == errT:
+        return of
+
+    all = k.p.errVariants.all()
+
+    if of.t.kind == IS_NUMBER:
+        hit   = usize(0)
+        count = usize(0)
+
+        for i in range(all.size()) if all[i].srcT.kind == IS_INT:
+            hit    = i
+            count += 1
+
+        if count == 1:
+            val = k.given(of, all[hit].srcT, at)
+
+            return k.makeErrVariant(errT, hit, val, at)
+
+        if count > 1:
+            throw at.error(
+                "ambiguous number %: cast to a specific @error type",
+                said(of.t)
+            )
+    else for i in range(all.size()):
+        v = all[i]
+
+        if got = k.fitted(of, v.srcT, false):
+            payload = block if v.boxed:
+                boxed = asValue(kNew(new VNew), pointer(v.srcT, true), at).with(
+                    got
+                )
+
+                break k.given(boxed, v.fieldT, at)
+            else:
+                break got
+
+            return k.makeErrVariant(errT, i, payload, at)
+
+        if v.boxed if got = k.fitted(of, v.fieldT, false):
+            return k.makeErrVariant(errT, i, got, at)
+
+    if fromThrow:
+        throw at.error(
+            "cannot throw %: only @error types and % may be thrown",
+            [said(of.t), errT.name]
+        )
+
+    throw at.error("no @error variant of % matches %", [errT.name, said(of.t)])
+
+
 fn toThrown(
     k: *mut Checker,
     of: *mut Value,
     want: *Type,
     at: *Token
 ) throws -> *mut Value:
+    if errRec = k.p.hookRecord(INT_HOOK_ERR):
+        if want.kind == IS_UNION and want.name.same(errRec.name):
+            return k.toErr(of, want, at, true)
+
     if got = k.fitted(of, want, true):
         return got
 

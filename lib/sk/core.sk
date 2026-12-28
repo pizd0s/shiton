@@ -5,59 +5,27 @@
 
 type Buffer = Vec<u8>
 
+
 // Why there is no value: raw OS/kernel errno code.
+@error("code")
 type Errno = i32
 
 
-// Interface for rich structured errors carried inside Err / Error<T>.
-interface Fail:
-    fn what(e: *Fail) -> Str
+// Whole-program error union synthesized by the compiler from all @error("...")
+// declarations (scalars and Str inline; structs/unions stored as *T -> 8B on
+// wasm32).
+@intrinsic("err")
+union Err
 
 
-// Error payload carried by `throws` and bound by `else e:`.
-union Err:
-    code: Errno
-    msg:  Str
-    of:   Fail
+struct What
 
-
-@inline
-fn construct(e: *mut Err, code: Errno):
-    *e = Err:
-        code = code
-
-
-@inline
-fn construct(e: *mut Err, msg: Str):
-    *e = Err:
-        msg = msg
-
-
-@inline
-fn construct(e: *mut Err, of: Fail):
-    *e = Err:
-        of = of
-
-
-fn what(e: Err) -> Str:
-    if c_ = e.code:
-        return words(c_)
-
-    if m = e.msg:
-        return m
-
-    if f = e.of:
-        return f.what()
-
-    return ""
-
-
+fn visitValue(_: What, _: Str, x: T) -> Str return x.what()
+fn what(e: Errno) -> Str return words(e)
+fn what(s: Str) -> Str return s
+fn what(e: Err) -> Str return e.visit(What())
 fn words(e: Err) -> Str return e.what()
 fn errno(e: Err) -> Errno return e.code.orElse(0)
-
-
-const:
-    _ = Fail(new Err)
 
 
 // Typed result union for domain-specific errors; works directly with `else e:`.
@@ -90,8 +58,8 @@ fn error(r: *Result<T, E>) -> E:
 // What a function gives that throws: fn f() throws -> T is fn f() -> Error<T>
 // to who calls it, and Error<Unit> when it gives Unit. On wasm, because variant
 // 0 is itself a union (Err), the compiler shares Err's tag slot so Error<T> is
-// a flat 12B union for T <= 8B (zero-alloc for Errno and Str literals, and
-// extensible via Fail).
+// a flat 8B union for T <= 4B (zero-alloc for Errno and Str literals, and
+// auto-boxed *T for @error structs/unions).
 @intrinsic("error")
 union Error<T>:
     why: Err

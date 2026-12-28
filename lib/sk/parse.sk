@@ -2,6 +2,7 @@
 // JSON and TOML parsers.
 
 
+@error("parse")
 struct ParseError:
     line:    u32
     column:  u32
@@ -19,10 +20,6 @@ fn what(e: *ParseError) -> Str:
     b.append(e.message)
 
     return Str(b.all())
-
-
-const:
-    _ = Fail(new ParseError)
 
 
 fn parseErr<T>(line: u32, column: u32, message: Str) -> Result<T, ParseError>:

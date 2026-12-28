@@ -8,6 +8,7 @@ struct StrHead:
 
 
 @intrinsic("str")
+@error("msg")
 @opaque
 @vec
 struct Str:

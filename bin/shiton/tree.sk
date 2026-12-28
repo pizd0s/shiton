@@ -918,6 +918,7 @@ struct Enum:
 struct Alias:
     types: Vec<Str>
     of:    Shape
+    said:  Said
 
 
 struct Global:
