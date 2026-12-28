@@ -355,7 +355,7 @@ fn kGot() -> Kind:
     NEXT_GOT_ID += 1
 
     return Kind:
-        vGot = new VGot:
+        vGot = &VGot:
             id = NEXT_GOT_ID
 
 

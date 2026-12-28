@@ -917,7 +917,7 @@ fn chosen():
   and emit no runtime code.
 - Top-level `const:` blocks are type-checked at compile time and never emitted
   or executed at runtime — useful for static assertions and verifying duck-typed
-  interface conformance right next to a type (`_ = Reader(new File)`).
+  interface conformance right next to a type (`_ = Reader(&File())`).
 - `// sk:build wasm and not host`, as the first line of a file, says of which
   programs the file is. `--flag NAME` raises a flag.
 - `embed("told.bin")` is the bytes of a file, in the program.
@@ -925,9 +925,10 @@ fn chosen():
 ## Memory
 
 Pointers (`*T`, `*mut T`), slices (`[]T`), and closures (`fn(...)`) are unified
-and garbage-collected: any type `T` can be created by value or on the heap with
-`new T`, and any pointer, slice, or closure may be returned from functions or
-stored in globals, structs, and containers. There is no `delete` or `destroy`.
+and garbage-collected: any type `T` can be zero-initialized with `T()`, created
+by value, or allocated as `*mut T` with `&T(...)` / `&T:` / `&[...]` / `&(a, b)`,
+and any pointer, slice, or closure may be returned from functions or stored in
+globals, structs, and containers. There is no `delete` or `destroy`.
 
 On linear-memory (wasm) targets, interprocedural escape analysis keeps
 non-escaping locals, slices, and closure environments on the stack with zero
@@ -961,7 +962,7 @@ var NEWEST: ?*Page
 
 fn seen(pages: *mut Map<Str, *mut Page>, path: []u8):
     p = pages[path] else:
-        made = new Page:
+        made = &Page:
             path = Str(path)
             last = NEWEST
 
@@ -1041,7 +1042,7 @@ fn ruled():
         over = 100
 
     rule = Rule:
-        both = new Both(under, over)
+        both = &Both(under, over)
 
     all = "GET /a 200 512\nGET /a 200 9\nGET /b 200 512".all()
 
@@ -1076,8 +1077,8 @@ struct PrefixReader:
 
 
 const:
-    _ = Sizer(new PrefixReader)
-    _ = ReadCloser(new PrefixReader)
+    _ = Sizer(&PrefixReader())
+    _ = ReadCloser(&PrefixReader())
 
 
 fn read(r: *mut PrefixReader, buf: []mut u8) -> usize return r.head.read(buf)
@@ -1408,9 +1409,11 @@ fn main(args: []Str) -> i32:
     `rawZero`/`rawFill`/`rawCopy`.
   - A lambda (`fn(...) ...`) inside `unsafe:` or `@unsafe fn` does not inherit
     the unsafe context.
-- `new T`, `new T(args...)`, and `new T:` allocate any non-`Never`, non-opaque-C
-  type `T` on the GC heap (including primitives, arrays, structs, unions, and
-  generic type parameters). Any type can be used both by value and via `new`.
+- `T()` produces the zero value of any type whose fields allow zero-init
+  (calling a 0-argument `construct(x: *mut T)` if defined), and `&T()`,
+  `&T(args...)`, `&T:`, `&[...]`, and `&(a, b)` allocate a `*mut T` on the GC
+  heap (including primitives, arrays, structs, unions, and generic type
+  parameters). Any type can be used both by value and behind `&`.
 - `Vec<T>` is a flat dynamic array with Go-slice-like rebinding semantics (a
   single 4-byte `Fam<VecHead, T>` pointer to `[cap, count | items...]` on wasm,
   a native `[]T` in Go, and a native `list`/`bytearray` in bootstrap Python):

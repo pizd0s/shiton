@@ -77,7 +77,7 @@ var NEXT_LABEL_ID: u32
 fn newLabel(used_: bool, want_: ?*Type) -> *mut Label:
     NEXT_LABEL_ID += 1
 
-    return new Label:
+    return &Label:
         id   = NEXT_LABEL_ID
         used = used_
         want = want_
@@ -110,7 +110,7 @@ struct Value:
 
 
 fn asValue(is_: Kind, t: *Type, at: *Token) -> *mut Value:
-    return new Value:
+    return &Value:
         is = is_
         t  = t
         at = at
@@ -131,7 +131,7 @@ fn constant(n: Num, t: *Type, at: *Token) -> *mut Value:
 
 
 fn copied(v: *Value) -> *mut Value:
-    made = new Value:
+    made = &Value:
         is      = v.is
         t       = v.t
         at      = v.at
@@ -371,7 +371,7 @@ fn checked(
     names: *mut NamesOfC,
     assets: *HashMap<Str, Str>
 ) throws -> *mut Program:
-    p = new Program:
+    p = &Program:
         names  = names
         assets = assets
 
@@ -411,13 +411,13 @@ fn checked(
 
     for _, fns in p.functions for f in fns.of:
         if not f.letters.size() and not f.foreign and not f.isIface:
-            p.instance(f, new Letters, null)
+            p.instance(f, &Letters(), null)
 
     for _, record in p.records if not record.types.size():
         for i in range(record.fields.size()):
             field = &record.fields[i]
 
-            p.sound(p.typeOf(field, new Letters), field.name)
+            p.sound(p.typeOf(field, &Letters()), field.name)
 
     p.checkAll()
 
@@ -680,9 +680,9 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
 
 
 fn checkConst(p: *mut Program, body: *Body) throws:
-    k = new Checker:
+    k = &Checker:
         p       = p
-        letters = new Letters
+        letters = &Letters()
 
     first = frameOf("const", nothing(), false)
 
@@ -833,7 +833,7 @@ fn named(p: *mut Program, item: *Item) throws:
 
             intId = checkCompilerStruct(at, id, of.types.size())
 
-        record = new Record:
+        record = &Record:
             name      = at.text
             at        = at
             foreign   = of.foreign
@@ -863,7 +863,7 @@ fn named(p: *mut Program, item: *Item) throws:
         p.records[at.text] = record
 
     if of = item.is.iface:
-        def = new IfaceDef:
+        def = &IfaceDef:
             name = at.text
             at   = at
             vec  = of.said.vec
@@ -879,7 +879,7 @@ fn named(p: *mut Program, item: *Item) throws:
 
         types.append(of.types.all())
 
-        p.aliases[at.text] = new Aliased(
+        p.aliases[at.text] = &Aliased(
             at.text,
             at,
             types,
@@ -892,7 +892,7 @@ fn named(p: *mut Program, item: *Item) throws:
     if of = item.is.global:
         at.isGlobalName()
 
-        g = new Global_:
+        g = &Global_:
             name  = at.text
             at    = at
             fixed = of.constant
@@ -1075,7 +1075,7 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
                     "a member of an enum is a number the compiler knows"
                 )
 
-        g = new Global_:
+        g = &Global_:
             name  = member.name.text
             at    = member.name
             fixed = true
@@ -1087,7 +1087,7 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
 
 
 fn asLetters(types: *Vec<Str>) -> *mut Letters:
-    l = new Letters
+    l = &Letters()
 
     for name in *types:
         l[name] = named(IS_LETTER, name)
@@ -1136,7 +1136,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     auto.append(of.types.all())
 
-    f = new Fn:
+    f = &Fn:
         name     = name
         at       = at
         of       = of
@@ -1221,7 +1221,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     for each in f.names if param = each:
         param.isLocalName()
 
-    all = p.functions[name].orElse(new Fns)
+    all = p.functions[name].orElse(&Fns())
 
     for other in all.of if p.takesAll(f, other) and p.takesAll(other, f):
         throw at.error(
@@ -1239,12 +1239,12 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
     if f.params.size() != g.params.size():
         return false
 
-    opaque = new Letters
+    opaque = &Letters()
 
     for name in g.letters:
         opaque[name] = named(IS_STRUCT, filled("% of another", name.all()))
 
-    letters = new Letters
+    letters = &Letters()
 
     for i in range(f.params.size()):
         if not g.params[i].replaced(opaque).relaxed(f.params[i], letters):
@@ -1292,7 +1292,7 @@ fn flattenIface(p: *mut Program, def: *mut IfaceDef) throws:
 
         p.flattenIface(sub)
 
-        subLetters = new Letters
+        subLetters = &Letters()
 
         for j in range(sub.types.size()):
             subLetters[sub.types[j]] = et.of[j]
@@ -1422,7 +1422,7 @@ fn flattenIface(p: *mut Program, def: *mut IfaceDef) throws:
         def.isMut = def.isMut or recMut
 
     for slot in def.slots:
-        f = new Fn:
+        f = &Fn:
             name      = slot.name
             at        = slot.at
             result    = slot.result
@@ -1438,7 +1438,7 @@ fn flattenIface(p: *mut Program, def: *mut IfaceDef) throws:
             f.params.pushBack(slot.params[i])
             f.names.pushBack(slot.names[i + 1])
 
-        all = p.functions[slot.name].orElse(new Fns)
+        all = p.functions[slot.name].orElse(&Fns())
 
         for other in all.of if p.takesAll(f, other) and p.takesAll(other, f):
             throw slot.at.error(
@@ -1458,7 +1458,7 @@ fn flattenIface(p: *mut Program, def: *mut IfaceDef) throws:
 fn apart(p: *mut Program) throws:
     for name, record in p.records for i in range(record.fields.size()):
         part = record.fields[i].name
-        fns  = p.functions[part.text].orElse(new Fns)
+        fns  = p.functions[part.text].orElse(&Fns())
 
         for f in fns.of if f.params.size():
             to_ = f.params[0].behind()
@@ -1477,7 +1477,7 @@ fn instance(
     letters: *Letters,
     at: ?*Token
 ) -> *mut Instance:
-    own = new Letters
+    own = &Letters()
 
     for name in f.letters:
         own[name] = letters[name]
@@ -1487,7 +1487,7 @@ fn instance(
 
     p.count += 1
 
-    made = new Instance:
+    made = &Instance:
         fn_     = f
         letters = own
         result  = f.result.replaced(own)
@@ -1569,7 +1569,7 @@ fn typeOf(
 fn defaultSpan(p: *mut Program, name: Str, changes: bool):
     letter = "T"
 
-    r = new Record:
+    r = &Record:
         name   = name
         at     = nowhere(name)
         opaque = true
@@ -1810,7 +1810,7 @@ fn aliased(
     args: []?*Type,
     at: *Token
 ) throws -> *Type:
-    l = new Letters
+    l = &Letters()
 
     for i in range(args.size()):
         l[of.types[i]] = args[i]
@@ -1877,16 +1877,16 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
         return known_
 
     record  = p.record(t.name)
-    letters = new Letters
+    letters = &Letters()
 
     for i in range(record.types.size()):
         letters[record.types[i]] = t.of[i]
 
-    made = new Fields
+    made = &Fields()
 
     p.fielded[t] = made
 
-    found = new Fields
+    found = &Fields()
 
     for i in range(record.fields.size()):
         field = &record.fields[i]
@@ -1961,7 +1961,7 @@ fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
 
     record  = p.record(name)
     letters = record.types.asLetters()
-    of      = new Fns
+    of      = &Fns()
 
     if fns = p.functions["construct"] for f in fns.of:
         if f.params[0].to().name.same(name):
@@ -1972,7 +1972,7 @@ fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
     for x in letters.types if t = x:
         types.pushBack(t)
 
-    fields = new Fn:
+    fields = &Fn:
         name   = name
         at     = record.at
         result = nothing()
@@ -2131,7 +2131,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
     checker = p.nobody()
 
     if shape = g.said:
-        g.t = p.typeOf(&shape, new Letters)
+        g.t = p.typeOf(&shape, &Letters())
 
     if value = g.given:
         got = checker.value(&value, g.t)

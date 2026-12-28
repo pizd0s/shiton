@@ -37,7 +37,7 @@ struct View:
     name: []u8
 
 fn node(number: u64) -> *mut Node:
-    return new Node:
+    return &Node:
         number = number
 
 fn fails(n: u32) throws -> u32:
@@ -75,7 +75,7 @@ WRONG = {
     "const MODE = 0777": "1:14: a number of base 8 is written in hex: 0x1ff",
     # Names.
     "fn f():\n    cuont = 1": "2:5: cuont is never read",
-    "fn f(n: *mut Node):\n    v = new Node\n    v.number = 1": None,
+    "fn f(n: *mut Node):\n    v = &Node()\n    v.number = 1": None,
     "fn f():\n    x = u32(1)": "2:5: x is never read",
     "fn f() -> u32:\n    return nothing": "2:12: nothing is named nothing",
     "fn f(a: u32):\n    a: u32": "2:5: a is there already",
@@ -133,12 +133,12 @@ WRONG = {
     # Unified pointers (*T, []T, closures) and escape analysis.
     "var KEPT: ?*Node\n\nfn f(n: *Node):\n    KEPT = n": None,
     "var KEPT: *Node": "1:5: KEPT is given no value: there is no *Node of zeros, *Node is one",
-    "type Other = List<u32>\n\nstruct List<T>:\n    of: T\n    next: ?*List<T>\n\nvar KEPT: ?*Other\n\nfn f():\n    KEPT = new Other(1, KEPT)": None,
+    "type Other = List<u32>\n\nstruct List<T>:\n    of: T\n    next: ?*List<T>\n\nvar KEPT: ?*Other\n\nfn f():\n    KEPT = &Other(1, KEPT)": None,
     "fn f(v: *mut Vec<*Node>, n: *mut Node):\n    v.pushBack(n)": None,
     "fn f(v: *mut Vec<*mut Node>, n: *Node):\n    v.pushBack(n)": "2:16: this is a *Node, and a *mut Node is needed, by pushBack(v: *mut Vec<T>, item: T)",
     "fn f() -> *u64:\n    n = node(1)\n    return &n.number": None,
     "struct Saved:\n    at: *u64\n\nvar SAVED: Vec<Saved>": None,
-    "struct Saved:\n    at: *u64\n\nfn f(n: *Node) -> *Saved:\n    return new Saved(&n.number)": None,
+    "struct Saved:\n    at: *u64\n\nfn f(n: *Node) -> *Saved:\n    return &Saved(&n.number)": None,
     "struct Saved:\n    name: []u8\n\nvar SAVED: Saved": None,
     "struct Other:\n    a: u32\n\nvar KEPT: ?*Other": None,
     "var NAMES: [2]Str": None,
@@ -146,7 +146,7 @@ WRONG = {
     "const NAMES = [\"a\", \"b\"]\n\nfn f(i: u32) -> Str:\n    return NAMES[i]": None,
     "struct Many:\n    all: Vec<View>": None,
     "fn f(v: *mut Vec<*u32>):\n    return": None,
-    "fn f(n: *Node):\n    v = new View:\n        of = n\n        name = \"a\".all()\n    v.of = n": None,
+    "fn f(n: *Node):\n    v = &View:\n        of = n\n        name = \"a\".all()\n    v.of = n": None,
     "fn f(v: *mut View, n: *Node):\n    v.of = n": None,
     "fn f(v: *mut View, s: []u8):\n    v.name = s": None,
     "fn f() -> *u32:\n    x = u32(1)\n    return &x": None,
@@ -172,7 +172,7 @@ WRONG = {
     "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": None,
     "fn f():\n    v: Vec<Vec<u8>>\n    v.added().pushBack(1)": None,
     "fn f():\n    n: Node\n    n.text.clear()": None,
-    "fn make(x: T) -> *T:\n    return new T(x)\n\nstruct Other:\n    a: u32\n\nfn f() -> *Other:\n    return make(Other(1))": None,
+    "fn make(x: T) -> *T:\n    return &T(x)\n\nstruct Other:\n    a: u32\n\nfn f() -> *Other:\n    return make(Other(1))": None,
     "struct TreeNode:\n    kids: Vec<TreeNode>\n\nfn f(t: TreeNode) -> usize:\n    return t.kids.size()": None,
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
@@ -213,9 +213,9 @@ WRONG = {
     "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn first(i: Iter<*mut Own>, q: *mut Own) -> *mut Own:\n    for o in i:\n        return o\n    return q\n\nfn f(q: *mut Own) -> *mut Own:\n    return first(own(1), q)": None,
 
     # Escaping pointers from functions and loops.
-    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> *mut Made:\n    m = new Made:\n        n = *p\n    return m\n\nfn f() -> *mut Made:\n    n = u32(1)\n    return made(&n)": None,
-    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, u32):\n    m = new Made:\n        n = *p\n    return (m, u32(1))\n\nfn f() -> (*mut Made, u32):\n    n = u32(1)\n    return made(&n)": None,
-    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, *u32):\n    m = new Made:\n        n = *p\n    return (m, p)\n\nfn f() -> (*mut Made, *u32):\n    n = u32(1)\n    return made(&n)": None,
+    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> *mut Made:\n    m = &Made:\n        n = *p\n    return m\n\nfn f() -> *mut Made:\n    n = u32(1)\n    return made(&n)": None,
+    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, u32):\n    m = &Made:\n        n = *p\n    return (m, u32(1))\n\nfn f() -> (*mut Made, u32):\n    n = u32(1)\n    return made(&n)": None,
+    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, *u32):\n    m = &Made:\n        n = *p\n    return (m, p)\n\nfn f() -> (*mut Made, *u32):\n    n = u32(1)\n    return made(&n)": None,
     "struct Made:\n    n: u32\n\nfn made(p: *mut Made) -> *mut Made:\n    return p\n\nfn f() -> *mut Made:\n    m: Made\n    return made(&m)": None,
     "fn g(n: *Node) -> *Node:\n    yield n\n\nfn f(n: *Node) -> *Node:\n    for x in g(n):\n        return x\n    return n": None,
     "fn g(p: *u32) -> *u32:\n    yield p\n\nfn f(n: *u32) -> *u32:\n    y = u32(1)\n    for x in g(&y):\n        return x\n    return n": None,
@@ -247,7 +247,7 @@ WRONG = {
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f() -> Iter<u32>:\n    return g(1)": None,
     "fn f(n: u32) -> u32:\n    it: ?Iter<u32>\n    if n:\n        it = (i for i in range(n))\n    if of = it:\n        for x in of:\n            return x\n    return 0": None,
     "struct Saved:\n    it: Iter<u32>\n\nfn f(k: *mut Saved):\n    k.it = (i for i in irange(3))": None,
-    "struct Saved:\n    it: Iter<u32>\n\nfn f() -> *mut Saved:\n    return new Saved(i for i in irange(3))": None,
+    "struct Saved:\n    it: Iter<u32>\n\nfn f() -> *mut Saved:\n    return &Saved(i for i in irange(3))": None,
     "fn f(it: Iter<u32>) -> Iter<u32>:\n    return it": None,
     "fn f(p: *u32) -> *u32:\n    y = u32(1)\n    for x in (q for i in irange(3) if i if q = find2(&y)):\n        return x\n    return p\n\nfn find2(p: *u32) -> ?*u32:\n    return p": None,
     "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1, 2)": None,
@@ -259,7 +259,7 @@ WRONG = {
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *Box, n: u32):\n    node(n)": "5:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "fn construct(b: *mut u32, n: u32):\n    *b = n": "1:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() -> Box:\n    return Box(1)": "9:12: Box throws, and f does not say so: an else takes the error",
-    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() throws -> *mut Box:\n    return new Box(1)": None,
+    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() throws -> *mut Box:\n    return &Box(1)": None,
     "fn f() -> u32:\n    v = Vec(u32(1), u32(2))\n    return v[0]": "2:9: none of these takes (u32, u32)\n    construct(v: *mut Vec<T>)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws",
     "fn f() -> u32:\n    v = Vec([1, 2, u32(3)])\n    return v[0]": None,
     "fn f() -> usize:\n    v = Vec([1, 2, 3])\n    return v.size()": None,
@@ -299,7 +299,7 @@ WRONG = {
     "type Aa<T> = (T, Aa<T>)": "1:18: Aa is of itself",
     "type Aa<T> = (T, U)": "1:18: no type is named U",
     "fn f(x: *?Buffer) -> ?Buffer:\n    return *x": None,
-    "fn f(b: *mut Node) -> *mut Node:\n    return new Node(1)": "2:12: Node has 4 fields, not 1",
+    "fn f(b: *mut Node) -> *mut Node:\n    return &Node(1)": "2:12: Node has 4 fields, not 1",
     "struct Held:\n    by: u32\n\nfn f():\n    h = Held(1)": "5:5: h is never read",
     "struct Held:\n    by: u32\n\nfn f():\n    _ = Held(1)\n    _ = Held(2)": None,
     "struct Held:\n    by: u32\n\nfn f() -> u32:\n    _ = Held(1)\n    return _.by": "6:12: nothing is named _",
@@ -316,7 +316,7 @@ WRONG = {
     "fn f(a: u32):\n    if a node(1)": "2:10: ':' is needed here, not 'node': what goes on from this begins with a word, as block _ is",
     "fn f(a: u32, p: *mut u32):\n    if a *p = 1": "2:13: ':' is needed here, not '=': what goes on from this begins with a word, as block _ is",
     "fn f(a: u32) -> u32:\n    for i in irange(3) if i return i\n    else return a": "3:5: an else after headers in a row: of which? Give the if a block of its own",
-    "fn f() -> *mut Node:\n    return new Node number = 1": "2:21: a line ends here, not with 'number'",
+    "fn f() -> *mut Node:\n    return &Node() number = 1": "2:20: a line ends here, not with 'number'",
     "fn f():\n    block _:\n        break _": "3:9: no block _ is around this",
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f(n: u32) -> u32 return call(fn(x) return *x + n)": None,
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f(n: u32) -> u32:\n    return call fn(x):\n        return *x + n": None,
@@ -627,12 +627,16 @@ WRONG = {
     "fn f(n: *Node) -> bool:\n    return n < n": "2:14: no < of a *Node and a *Node",
     "fn f(n: *Node) -> bool:\n    return n == 1": "2:14: no == of a *Node and a number",
     "fn f() -> bool:\n    return null == null": "2:17: no == of null and null",
-    "fn f() -> *u32:\n    return new u32": None,
-    "fn f() -> *u32:\n    return new u32(5)": None,
-    "fn f() -> *[4]u8:\n    return new [4]u8": None,
-    "fn f() -> *mut *u32:\n    return new *u32": "2:12: new *u32 is given no value: there is no *u32 of zeros, *u32 is one",
-    "fn f():\n    _ = new Never": "2:9: nothing is a Never",
-    "fn f() -> *c.FILE:\n    return new c.FILE": "2:12: C does not say what is in a c.__sFILE: it is only behind a pointer",
+    "fn f() -> *u32:\n    return &u32()": None,
+    "fn f() -> *u32:\n    return &u32(5)": None,
+    "fn f() -> *[4]u8:\n    return &[4]u8()": None,
+    "fn f() -> Node:\n    return Node()": None,
+    "type Ptr = *u32\n\nfn f() -> *mut Ptr:\n    return &Ptr()": "4:12: *u32() is given no value: there is no *u32 of zeros, *u32 is one",
+    "fn f() -> View:\n    return View()": "2:12: View() is given no value: there is no View of zeros, View.of is *Node",
+    "fn f() -> *mut View:\n    return &View()": "2:12: View() is given no value: there is no View of zeros, View.of is *Node",
+    "fn f():\n    _ = &Never()": "2:9: nothing is a Never",
+    "fn f():\n    _ = Never()": "2:9: nothing is a Never",
+    "fn f() -> *c.FILE:\n    return &c.FILE()": "2:12: C does not say what is in a c.__sFILE: it is only behind a pointer",
     "fn f() -> u32:\n    return u32:\n        a = 1": "2:12: a u32 has no parts",
     "fn f() -> Node:\n    return Node:\n        size = 1": "3:9: a Node has no size",
     "fn f() -> View:\n    return View:\n        [0] = 1": "3:9: a View has no index",
@@ -999,11 +1003,12 @@ fn f(a: u32) -> u32:
         a // aaa
 
         fn(x) return x
-    p = new Node(1):
+    p = &Node(1):
         2
-    p = f new Node:
-        a = 1
-        bb = fn() if x return 1
+    p = f:
+        &Node:
+            a = 1
+            bb = fn() if x return 1
     q = Defer fn() if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa return bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     less = Less fn(a, b) return a < b
     loop if a:
@@ -1091,13 +1096,14 @@ fn f(a: u32) -> u32:
 
         fn(x) return x
 
-    p = new Node(1):
+    p = &Node(1):
         2
 
-    p = f new Node:
-        a  = 1
-        bb = fn() if x:
-            return 1
+    p = f:
+        &Node:
+            a  = 1
+            bb = fn() if x:
+                return 1
 
     q = Defer fn() if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
         return bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -1296,7 +1302,7 @@ STYLE_SHORT = {
     "@opaque\n@intrinsic(\"error\")\nstruct Box<T>:\n    x: T\n": "@intrinsic(\"error\")\n@opaque\nstruct Box<T>:\n    x: T\n",
     "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n": "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n",
     "fn f():\n    if a:\n        g()\n    // of a\n    else: // other\n        h()\n": "fn f():\n    if a:\n        g()\n        // of a\n    else: // other\n        h()\n",
-    "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        new A:\n            b = 3\n            cd = 4\n": "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n\n        new A:\n            b  = 3\n            cd = 4\n",
+    "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        &A:\n            b = 3\n            cd = 4\n": "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n\n        &A:\n            b  = 3\n            cd = 4\n",
     "fn f():\n    x = A:\n        [B] = 1\n        [B + 1] = fn() return 1\n": "fn f():\n    x = A:\n        [B]     = 1\n        [B + 1] = fn() return 1\n",
     "fn f():\n    x = ?(u32, *mut fn(a: u32) throws -> [4]u8)(null)\n": "fn f() x = ?(u32, *mut fn(a: u32) throws -> [4]u8)(null)\n",
     # Implicit blocks, = alignment, scope-aware reassignment, and canonical blank lines.
@@ -1314,7 +1320,7 @@ STYLE_SHORT = {
     "fn fromC(text: *u8, extra: usize) -> []u8:\n    unsafe return Span(text, c.strlen(text) + extra)\n": "fn fromC(text: *u8, extra: usize) -> []u8 unsafe:\n    return Span(text, c.strlen(text) + extra)\n",
     "fn f() -> usize:\n    x = block:\n        unsafe:\n            break cast<usize>(p)\n    return x\n": "fn f() -> usize:\n    x = block unsafe break cast<usize>(p)\n\n    return x\n",
     "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            unsafe:\n                break c.open(p, 0)\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else unsafe break c.open(p, 0)\n\n    return x\n",
-    "struct File:\n    fd: i32\nconst:\n    _ = Reader(new File)\n    assert(sizeof(u64) == 8)\n": "struct File:\n    fd: i32\n\n\nconst:\n    _ = Reader(new File)\n\n    assert(sizeof(u64) == 8)\n",
+    "struct File:\n    fd: i32\nconst:\n    _ = Reader(&File())\n    assert(sizeof(u64) == 8)\n": "struct File:\n    fd: i32\n\n\nconst:\n    _ = Reader(&File())\n\n    assert(sizeof(u64) == 8)\n",
     # Method-chain wrapping with dot continuation.
     "fn f():\n    _ = a.out(\"alpha\").out(\"beta\").out(\"gamma\").out(\"delta\").out(\"epsilon\").out(\"zeta\").nl()\n": (
         "fn f():\n"
@@ -1597,8 +1603,8 @@ FLAGS = [
     ("", "fn f():\n    when u8 == Nobody:\n        return", "2:16: no type is named Nobody"),
     ("", "fn f():\n    when sizeof(Node) == 8:\n        return", "2:23: a when asks what the compiler knows: a flag, sk.wasm, a const, the size of a number's type, or which type one is"),
     # Compile-time const: blocks and assert(...).
-    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckOk:\n    n: u32\n\nfn ping(x: *mut CheckOk) -> u32 return x.n\n\nconst:\n    _ = CheckR(new CheckOk)\n    x: CheckOk\n    _ = CheckR(&x)\n    assert(sizeof(u64) == 8)\n    assert(sizeof(u32) == 4, \"u32 is 4 bytes\")\n    assert(CheckOk == CheckOk)\n    when false:\n        assert(false, \"not taken\")\n    f = fn(a: u32) -> u32 return a + 1\n    _ = f(1)", None),
-    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckBad:\n    n: u32\n\nconst:\n    _ = CheckR(new CheckBad)", "8:9: this is a CheckBad, and a CheckR is needed, by ping(r: CheckR) -> u32"),
+    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckOk:\n    n: u32\n\nfn ping(x: *mut CheckOk) -> u32 return x.n\n\nconst:\n    _ = CheckR(&CheckOk())\n    x: CheckOk\n    _ = CheckR(&x)\n    assert(sizeof(u64) == 8)\n    assert(sizeof(u32) == 4, \"u32 is 4 bytes\")\n    assert(CheckOk == CheckOk)\n    when false:\n        assert(false, \"not taken\")\n    f = fn(a: u32) -> u32 return a + 1\n    _ = f(1)", None),
+    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckBad:\n    n: u32\n\nconst:\n    _ = CheckR(&CheckBad())", "8:9: this is a CheckBad, and a CheckR is needed, by ping(r: CheckR) -> u32"),
     ("", "const:\n    return", "2:5: a const block does not return"),
     ("", "fn g() return\n\nconst:\n    tail g()", "4:5: a const block has no tail call"),
     ("", "const:\n    yield 1", "2:5: a const block does not yield"),

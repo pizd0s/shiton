@@ -532,14 +532,6 @@ fn express(o: *mut Pieces, e: *SizeOf):
     o.add(")")
 
 
-fn express(o: *mut Pieces, e: *New):
-    o.add("new ")
-    o.add(typed(&e.of))
-
-    if args = e.args:
-        o.given(args.of.all())
-
-
 fn express(_: *mut Pieces, _: *Whole):
     fatal("sk: a value with its parts, in an expression")
 
@@ -573,9 +565,9 @@ fn express(o: *mut Pieces, e: *Giving):
     o.mark(CLOSE)
 
 
-fn express(o: *mut Pieces, e: *Maybe):
+fn express(o: *mut Pieces, e: *Make):
     o.add(typed(&e.of))
-    o.listed("(", 1, ")") fn(_) o.operand(&e.value)
+    o.given(e.args.of.all())
 
 
 fn block_(o: *mut Pieces, name: Str):
@@ -728,7 +720,7 @@ fn last(all: *Links) -> *mut Link return all[all.size() - 1]
 
 
 fn link(all: *mut Links, o: *mut Pieces) -> *mut Link:
-    l = new Link
+    l = &Link()
 
     swap(&l.text, o)
     all.pushBack(l)
@@ -777,11 +769,11 @@ fn isFlatLeaf(s: *Step) -> bool:
         if v.is.lambda != null or ending(&v) != null or v.is.whole != null:
             return false
 
-        if m = v.is.new_:
-            if m.parts != null:
+        if un = v.is.unary if un.op.is("&"):
+            if un.of.is.whole != null:
                 return false
 
-            if a = m.args if a.under:
+            if cal = un.of.is.call if cal.args.under:
                 return false
 
         if cal = v.is.call if cal.args.under:
@@ -1269,23 +1261,23 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
 
     args: ?*Args
 
-    if made = e.is.new_:
-        if parts = made.parts:
-            o.add("new ")
-            o.add(typed(&made.of))
+    if un = e.is.unary if un.op.is("&"):
+        if value = un.of.is.whole:
+            o.add("&")
+            o.add(typed(&value.of))
 
-            all.link(&o).parts = parts
+            all.link(&o).parts = value.parts
 
             return
 
-        if some = made.args if some.under:
-            args = some
+        if cal = un.of.is.call if cal.args.under:
+            args = cal.args
 
-            o.add("new ")
-            o.add(typed(&made.of))
+            o.add("&")
 
-            if some.of.size() > some.under:
-                o.given(some.of.part(0, some.of.size() - some.under))
+            first = cal.args.of.size() - cal.args.under
+
+            o.called(cal, first, first > 0)
 
     if call = e.is.call if call.args.under:
         args = call.args
@@ -1540,7 +1532,7 @@ fn foldable(y: *Styler, outerLine: u32, s: *Step) -> bool:
 
 
 fn row(depth: usize) -> *mut Row:
-    return new Row:
+    return &Row:
         depth   = depth
         key     = ""
         op      = ""
@@ -1923,12 +1915,12 @@ fn lastLine(e: *Expr, line: u32) -> u32:
     if value = e.is.whole:
         return lastLine(value.parts)
 
-    if made = e.is.new_:
-        if parts = made.parts:
-            return lastLine(parts)
+    if un = e.is.unary if un.op.is("&"):
+        if value = un.of.is.whole:
+            return lastLine(value.parts)
 
-        if args = made.args if args.under:
-            return lastLine(args)
+        if cal = un.of.is.call if cal.args.under:
+            return lastLine(cal.args)
 
     if call = e.is.call if call.args.under:
         return lastLine(call.args)

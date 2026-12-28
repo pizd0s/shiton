@@ -16,7 +16,7 @@ fn bufferedFor(w: Writer) -> BufferedWriter:
     if bw = w.asBuffered():
         return bw
 
-    return BufferedWriter(new BufWriter(w))
+    return BufferedWriter(&BufWriter(w))
 
 
 fn construct(f: *mut Fmt, w: BufferedWriter) f.w = w

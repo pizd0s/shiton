@@ -138,10 +138,10 @@ fn asBuffered(b: *mut BufWriter) -> ?BufferedWriter return BufferedWriter(b)
 
 
 const:
-    _ = Reader(new BytesReader)
-    _ = Writer(new Buffer())
-    _ = BufferedWriter(new Buffer())
-    _ = BufferedWriter(new BufWriter(Writer(new Buffer())))
+    _ = Reader(&BytesReader())
+    _ = Writer(&Buffer())
+    _ = BufferedWriter(&Buffer())
+    _ = BufferedWriter(&BufWriter(Writer(&Buffer())))
 
 
 const IO_BUF_SIZE = 16384

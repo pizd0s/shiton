@@ -462,12 +462,12 @@ fn bindStructType(name: Str) -> BindType:
 
 fn bindPtr(isConst: bool, elem: BindType) -> BindType:
     return BindType:
-        ptr = new BindPtr(isConst, elem)
+        ptr = &BindPtr(isConst, elem)
 
 
 fn bindArray(hasCount: bool, count: u64, elem: BindType) -> BindType:
     return BindType:
-        arr = new BindArray(hasCount, count, elem)
+        arr = &BindArray(hasCount, count, elem)
 
 
 fn bindFnType(
@@ -476,7 +476,7 @@ fn bindFnType(
     variadic: bool
 ) -> BindType:
     return BindType:
-        fn_ = new BindFn(params, result, variadic)
+        fn_ = &BindFn(params, result, variadic)
 
 
 fn bindNumberType(name: Str) -> ?BindType:
@@ -1002,7 +1002,7 @@ fn bindInitHeaders(
     own: Str,
     headers: []Str
 ) -> *mut BindHeaders:
-    h = new BindHeaders:
+    h = &BindHeaders:
         own = own
 
     h.clang.pushBack(clangPath)
@@ -1295,7 +1295,7 @@ fn bindRecord(h: *mut BindHeaders, node: JsonValue, name: Str, own: bool):
 
     lay = h.layouts[id] else fatal("shiton bind: missing record layout")
 
-    def = new BindStructDef:
+    def = &BindStructDef:
         size  = lay.size
         align = lay.align
 
@@ -1431,7 +1431,7 @@ fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
         if prev = h.functions[name]:
             break prev
 
-        made = new BindFunc:
+        made = &BindFunc:
             params = params
             result = res
 

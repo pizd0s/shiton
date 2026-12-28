@@ -75,7 +75,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     else:
         break false
 
-    made = new DoIf(named_, test, then, other)
+    made = &DoIf(named_, test, then, other)
 
     return Done(asAct(made, at), leaves and others)
 
@@ -112,7 +112,7 @@ fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
         else:
             leaves = k.block_(other, &body)
 
-    made = new DoBlock("_", null, body)
+    made = &DoBlock("_", null, body)
 
     return Done(asAct(made, at), leaves)
 
@@ -208,7 +208,7 @@ fn typeSaid(k: *mut Checker, e: *Expr, who: Str) throws -> *Type:
 
     none: Vec<Shape>
 
-    named_ = asShape(new Named(of.name, none), e.at)
+    named_ = asShape(&Named(of.name, none), e.at)
 
     return k.p.typeOf(&named_, k.letters)
 
@@ -276,7 +276,7 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
     if changed.size():
         forbidStepMut(body.all(), changed.all())
 
-    return done(asAct(new DoStep(body, steps), at))
+    return done(asAct(&DoStep(body, steps), at))
 
 
 struct StepTarget:
@@ -496,7 +496,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
         for j in range(i) if s.names[i].text.same(s.names[j].text):
             throw s.names[i].error("% is there already", s.names[i].text)
 
-    made = new DoEach:
+    made = &DoEach:
         of = of
 
     for i in range(s.names.size()):
@@ -526,7 +526,7 @@ fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
         if not v.isNumber():
             v = k.concrete(v)
 
-        made = new DoYield(v, null)
+        made = &DoYield(v, null)
 
         frame.puts = made
 
@@ -544,7 +544,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
     if t = frame.result:
         v = k.given(of, t, of.at)
 
-        return done(asAct(new DoYield(v, null), at))
+        return done(asAct(&DoYield(v, null), at))
 
     v = of.some()
 
@@ -553,7 +553,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
     else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
         v = k.concrete(v)
 
-    made = new DoYield(v, null)
+    made = &DoYield(v, null)
 
     frame.yields.pushBack(made)
 
@@ -570,7 +570,7 @@ fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
 
     _ = k.block_(s.body, &body)
 
-    return Done(asAct(new DoLoop(test, body), at), test == null)
+    return Done(asAct(&DoLoop(test, body), at), test == null)
 
 
 fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
@@ -580,18 +580,18 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
     if s.name.is("_") or not s.name.all().size():
         leaves = k.block_(s.body, &body)
 
-        return Done(asAct(new DoBlock(s.name, null, body), at), leaves)
+        return Done(asAct(&DoBlock(s.name, null, body), at), leaves)
 
     label  = newLabel(false, null)
     leaves = k.labelled(s.name, s.body, at, label, &body)
 
     if label.used:
-        return done(asAct(new DoBlock(s.name, label, body), at))
+        return done(asAct(&DoBlock(s.name, label, body), at))
 
     if not label.passed:
         throw at.error("no break is of %", s.name)
 
-    made = new DoBlock(s.name, null, body)
+    made = &DoBlock(s.name, null, body)
 
     return Done(asAct(made, at), leaves)
 
@@ -617,7 +617,7 @@ fn step_(k: *mut Checker, s: *Deferred, at: *Token) throws -> Done:
 
     swap(&labels, &k.labels)
 
-    return done(asAct(new DoDefer(body), at))
+    return done(asAct(&DoDefer(body), at))
 
 
 fn step_(k: *mut Checker, s: *Unsafe, at: *Token) throws -> Done:
@@ -632,7 +632,7 @@ fn step_(k: *mut Checker, s: *Unsafe, at: *Token) throws -> Done:
 
     frame.inUnsafe = wasUnsafe
 
-    return Done(asAct(new DoBlock("", null, body), at), leaves)
+    return Done(asAct(&DoBlock("", null, body), at), leaves)
 
 
 fn labelled(
@@ -714,7 +714,7 @@ fn valued(
         x.value = got
 
     name = block if e.name.all().size() != 0 break e.name else break "block"
-    made = new DoBlock(name, label, body)
+    made = &DoBlock(name, label, body)
 
     return asValue(kBlock(made), t, at)
 
@@ -744,7 +744,7 @@ fn goes(v: *mut Value, t: *Type) throws -> bool:
 
         return true
 
-    return s.kind != IS_NULL and s.relaxed(t, new Letters)
+    return s.kind != IS_NULL and s.relaxed(t, &Letters())
 
 
 // The type every way gives one of: none that numbers which say none have, for
@@ -935,7 +935,7 @@ fn step_(k: *mut Checker, s: *Break, at: *Token) throws -> Done:
 
     label.used = true
 
-    return Done(asAct(new DoBreak(label, null), at), true)
+    return Done(asAct(&DoBreak(label, null), at), true)
 
 
 fn give(
@@ -953,7 +953,7 @@ fn give(
     else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
         v = k.concrete(v)
 
-    made = new DoBreak(label, v)
+    made = &DoBreak(label, v)
 
     label.used = true
 
@@ -978,7 +978,7 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
         if not frame.result and not frame.bare:
             frame.bare = at
 
-        return Done(asAct(new DoReturn(null), at), true)
+        return Done(asAct(&DoReturn(null), at), true)
 
     k.gives(at)
 
@@ -1021,7 +1021,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     if t = frame.result:
         got = k.given(v, t, v.at)
 
-        return Done(asAct(new DoReturn(got), at), true)
+        return Done(asAct(&DoReturn(got), at), true)
 
     got = v.some()
 
@@ -1034,7 +1034,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     ):
         got = k.concrete(got)
 
-    made = new DoReturn(got)
+    made = &DoReturn(got)
 
     frame.returns.pushBack(made)
 
@@ -1096,7 +1096,7 @@ fn makeErrVariant(
     at: *Token
 ) -> *mut Value:
     v    = k.p.errVariants[idx]
-    made = new VWhole
+    made = &VWhole()
 
     made.which.pushBack(Which(v.name, u32(idx)))
 
@@ -1138,7 +1138,7 @@ fn toErr(
 
         if got = k.fitted(of, v.srcT, false):
             payload = block if v.boxed:
-                boxed = asValue(kNew(new VNew), pointer(v.srcT, true), at)
+                boxed = asValue(kNew(&VNew()), pointer(v.srcT, true), at)
                     .with(got)
 
                 break k.given(boxed, v.fieldT, at)
@@ -1174,7 +1174,7 @@ fn toThrown(
 
     if want.isRecord():
         makers = k.p.makersOf(want.name)
-        fns    = new Fns
+        fns    = &Fns()
 
         for f in makers.of if not f.fields and not f.throws_:
             fns.of.pushBack(f)
@@ -1238,7 +1238,7 @@ fn apart(k: *mut Checker, s: *Names, at: *Token, v: *mut Value) throws -> Act:
             [said(v.t), said(num(s.names.size()))]
         )
 
-    made = new DoNames:
+    made = &DoNames:
         value = v
 
     for i in range(s.names.size()):
@@ -1492,7 +1492,7 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     name = v.is.vNamed else:
         return v
 
-    fns = k.p.functions[name].orElse(new Fns)
+    fns = k.p.functions[name].orElse(&Fns())
 
     for f in fns.of if f.yields:
         throw v.at.error("% yields: it is what a for goes through", name)
@@ -1531,7 +1531,7 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
 
         empty: Vec<Act>
 
-        return done(asAct(new DoBlock("_", null, empty), at))
+        return done(asAct(&DoBlock("_", null, empty), at))
 
     v = k.value(&s.value, null, PENDING)
 
@@ -1566,7 +1566,7 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
     test  = block if may break asked else break k.valueOf(asked, e.at)
     t     = block if throws_ break v.t else break test.t.there()
 
-    made = new DoOtherwise:
+    made = &DoOtherwise:
         value = test
         got   = asValue(kGot(), t, v.at)
         cold  = throws_

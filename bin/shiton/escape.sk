@@ -184,7 +184,7 @@ fn fnOf(e: *mut Escape, inst: *mut Instance) -> *mut EscFn:
     if known_ = e.byId[inst.id]:
         return known_
 
-    g = new EscFn:
+    g = &EscFn:
         inst  = inst
         nodes = NODE_FIRST
 
@@ -251,7 +251,7 @@ fn addVar(e: *mut Escape, g: *mut EscFn, x: *mut Var) throws -> *mut EscVar:
     if e.hasRefs(x.t):
         val = g.newNode()
 
-    ev = new EscVar:
+    ev = &EscVar:
         var_      = x
         addrNode  = g.newNode()
         valNode   = val
@@ -303,7 +303,7 @@ fn labelOf(g: *mut EscFn, label: *Label) -> *mut EscLabel:
     for l in g.labels if l.label == label:
         return l
 
-    made = new EscLabel:
+    made = &EscLabel:
         label     = label
         node      = g.newNode()
         loopDepth = g.loopDepth
@@ -319,7 +319,7 @@ fn setGot(g: *mut EscFn, val: *Value, node: u32):
 
         return
 
-    g.gots.pushBack(new EscGot(val, node))
+    g.gots.pushBack(&EscGot(val, node))
 
 
 fn getGot(g: *EscFn, val: *Value) -> u32:
@@ -412,7 +412,7 @@ fn allocRvalue(
     addr = g.newNode()
     val  = innerNode
 
-    alloc = new EscAlloc:
+    alloc = &EscAlloc:
         val       = v
         addrNode  = addr
         valNode   = val
@@ -469,7 +469,7 @@ fn evalCall(
     if e.hasRefs(retT):
         res = g.newNode()
 
-    g.calls.pushBack(new EscCall(callee, argNodes, res))
+    g.calls.pushBack(&EscCall(callee, argNodes, res))
 
     return res
 
@@ -742,7 +742,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         return NODE_NONE
 
     if frame = is_.vLambda:
-        lam = new EscLambda:
+        lam = &EscLambda:
             frame     = frame
             addrNode  = g.newNode()
             loopDepth = g.loopDepth
@@ -773,7 +773,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         for arg in call.of:
             argNodes.pushBack(e.eval(g, arg))
 
-        lat = new EscLater:
+        lat = &EscLater:
             val       = v
             addrNode  = g.newNode()
             itemNode  = g.newNode()
@@ -781,7 +781,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         lat.args.append(argNodes.all())
         g.laters.pushBack(lat)
-        g.calls.pushBack(new EscCall(callee, argNodes, lat.itemNode))
+        g.calls.pushBack(&EscCall(callee, argNodes, lat.itemNode))
 
         return lat.addrNode
 
@@ -1255,7 +1255,7 @@ fn solveFn(g: *mut EscFn) -> bool:
 
 
 fn analyzeEscapes(p: *mut Program) throws:
-    e = new Escape:
+    e = &Escape:
         p = p
 
     for inst in p.all:

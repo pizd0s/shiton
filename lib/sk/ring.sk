@@ -11,7 +11,7 @@ struct Ring<T>:
 
 
 fn construct(r: *mut Ring<T>, room: usize):
-    d = new RingData<T>
+    d = &RingData<T>()
 
     d.items.resize(room)
 

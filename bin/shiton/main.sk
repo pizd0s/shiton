@@ -81,7 +81,7 @@ fn loadArchive(o: *mut Options, path: Str) throws:
 
     raw     = readFile(path)
     entries = readArchive(path, raw.all())
-    ar      = new LoadedArchive(path, entries)
+    ar      = &LoadedArchive(path, entries)
 
     o.archives[path] = ar
 

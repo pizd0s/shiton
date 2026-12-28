@@ -455,7 +455,7 @@ fn reachType(y: *mut Py, t: *Type) throws:
 
         y.classNames[name] = true
 
-        cls = new PyClass:
+        cls = &PyClass:
             name = name
             t    = t
 
@@ -520,7 +520,7 @@ fn pyIfaceOrigin(y: *Py, ifaceT: *Type, slot: *IfaceSlot) -> *Type:
     if slot.originName.same(def.name) and not def.types.size():
         return ifaceT
 
-    letters = new Letters
+    letters = &Letters()
 
     for i in range(def.types.size()):
         letters[def.types[i]] = ifaceT.of[i]
@@ -1107,7 +1107,7 @@ fn plan(y: *mut Py):
         grp = block if g = byFn[key]:
             break g
         else:
-            made = new InstGroup
+            made = &InstGroup()
 
             byFn[key] = made
 
@@ -1146,7 +1146,7 @@ fn plan(y: *mut Py):
                         break done
 
             if not merged:
-                pf = new PyFn:
+                pf = &PyFn:
                     of    = inst
                     owner = owner
                     ctor  = ctor
@@ -1196,7 +1196,7 @@ fn registerOne(y: *mut Py, inst: *mut Instance):
     owner = y.ownerOf(inst)
     ctor  = owner != null and inst.fn_.name.is("construct")
 
-    pf = new PyFn:
+    pf = &PyFn:
         of    = inst
         owner = owner
         ctor  = ctor
@@ -1235,7 +1235,7 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
         g = block if g_ = groups[base]:
             break g_
         else:
-            made = new PyGroup
+            made = &PyGroup()
 
             groups[base] = made
 
@@ -1262,7 +1262,7 @@ fn nameFreeFns(y: *Py, used: *mut HashMap<Str, bool>, from: usize):
             g = block if g_ = groups[base]:
                 break g_
             else:
-                made = new PyGroup
+                made = &PyGroup()
 
                 groups[base] = made
 
@@ -1406,7 +1406,7 @@ fn box(y: *mut Py, v: *mut Value):
 
         y.boxLoop = 0
 
-        cap = new PyCap:
+        cap = &PyCap:
             frame = x
 
         y.pyCaps.pushBack(cap)
@@ -1662,7 +1662,7 @@ fn given(y: *mut Py, v: *mut Value) throws -> Str:
 
 
 fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
-    made = new Texts
+    made = &Texts()
 
     for i in range(values.size()):
         was: Vec<Str>
@@ -2237,6 +2237,9 @@ fn onNew(y: *mut Py, x: *VNew, v: *mut Value) throws -> Str:
 
 
 fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []Str) throws -> Str:
+    if not which.size():
+        return y.zero(t)
+
     if t.kind == IS_UNION:
         class_ = y.className(t)
 
@@ -2868,7 +2871,7 @@ fn made(
 
     swap(&was, &y.lines)
 
-    y.frame = new PyFrame:
+    y.frame = &PyFrame:
         around   = y.frame
         yielding = yielding
 
@@ -3032,7 +3035,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     y.deep = indent + 1
 
-    y.frame = new PyFrame:
+    y.frame = &PyFrame:
         yielding = f.yields
 
     headStr = block if pf.ctor:
@@ -3419,7 +3422,7 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
             label.into = tname
             label.t    = x.t
 
-            level_ = new Level:
+            level_ = &Level:
                 label = label
                 plain = true
 
@@ -3571,7 +3574,7 @@ fn level(
     vars: []*mut Var,
     first: ?*mut Value
 ) throws:
-    level_ = new Level:
+    level_ = &Level:
         label = label
 
     was: Vec<Str>
@@ -3961,9 +3964,9 @@ fn emitIfaceImpl(y: *mut Py, impl: *IfaceImpl) throws:
 
 
 fn asPython(p: *mut Program, name: Str) throws -> Str:
-    y = new Py:
+    y = &Py:
         p     = p
-        frame = new PyFrame
+        frame = &PyFrame()
 
     words(&y.words, PY_WORDS.all())
 
@@ -4007,7 +4010,7 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
         y.lines.clear()
 
         y.deep  = 0
-        y.frame = new PyFrame
+        y.frame = &PyFrame()
 
         t   = y.p.knownGlobal(g)
         val = block if v = g.value break y.given(v) else break y.zero(t)

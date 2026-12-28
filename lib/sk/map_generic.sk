@@ -21,14 +21,14 @@ struct Map<K, V>:
     data: ?*mut MapData<K, V>
 
 
-fn construct(m: *mut Map<K, V>) m.data = new MapData<K, V>
+fn construct(m: *mut Map<K, V>) m.data = &MapData<K, V>()
 
 
 fn ensure(m: *mut Map<K, V>) -> *mut MapData<K, V>:
     if d = m.data:
         return d
 
-    d = new MapData<K, V>
+    d = &MapData<K, V>()
 
     m.data = d
 

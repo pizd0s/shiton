@@ -25,7 +25,7 @@ struct Checker:
 
 
 fn frameOf(name: Str, result: ?*Type, throws_: bool) -> *mut Frame:
-    return new Frame:
+    return &Frame:
         name    = name
         result  = result
         throws_ = throws_
@@ -45,9 +45,9 @@ fn needUnsafe(k: *Checker, what: Str, at: *Token) throws:
 
 // What says a value where no function is.
 fn nobody(p: *mut Program) -> *mut Checker:
-    k = new Checker:
+    k = &Checker:
         p       = p
-        letters = new Letters
+        letters = &Letters()
 
     first = frameOf("nothing here", nothing(), false)
 
@@ -61,7 +61,7 @@ fn nobody(p: *mut Program) -> *mut Checker:
 fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
     f = x.fn_
 
-    k = new Checker:
+    k = &Checker:
         p       = p
         of      = x
         letters = x.letters
@@ -78,7 +78,7 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
 
     k.frames.pushBack(first)
 
-    scope = new Scope
+    scope = &Scope()
 
     k.scopes.pushBack(scope)
 
@@ -111,7 +111,7 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
 
     leaves = k.block_(body, &x.body)
 
-    return new Waiting(x, k, first, leaves, null)
+    return &Waiting(x, k, first, leaves, null)
 
 
 fn finishOne(w: *mut Waiting) throws:
@@ -234,7 +234,7 @@ var NEXT_VAR_ID: u32
 fn variable(name: Str, t: *Type, at: *Token, depth_: u32) -> *mut Var:
     NEXT_VAR_ID += 1
 
-    return new Var:
+    return &Var:
         id    = NEXT_VAR_ID
         name  = name
         t     = t
@@ -283,7 +283,7 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
     return made
 
 
-fn enter(k: *mut Checker) k.scopes.pushBack(new Scope)
+fn enter(k: *mut Checker) k.scopes.pushBack(&Scope())
 
 
 fn leave(k: *mut Checker) throws:
@@ -548,7 +548,7 @@ fn fitted(
         if to_.isFnOfC():
             throw v.at.error("C is given a function of a name")
 
-        if to_.isOpen() or not k.takes(v, of, to_, new Letters):
+        if to_.isOpen() or not k.takes(v, of, to_, &Letters()):
             return null
 
         got = k.lambda(v, of, to_.takes(), to_.to(), to_.throws_)
@@ -582,7 +582,7 @@ fn fitted(
 
         return asValue(kWiden(), t, v.at).with(v)
 
-    if s.relaxed(t, new Letters):
+    if s.relaxed(t, &Letters()):
         return v.as_(t)
 
     return null
@@ -659,7 +659,7 @@ fn nameFitted(
                         k.p.ensureResolved(f.instances[0], v.at)
 
                     if f.result == asFn.to():
-                        of = k.p.instance(f, new Letters, null)
+                        of = k.p.instance(f, &Letters(), null)
 
                         return asValue(kFunction(of), t, v.at)
 
@@ -789,7 +789,7 @@ fn truth(v: *mut Value) throws -> *mut Value:
 
 // The numbers one of no type may be: of what a condition chooses, all.
 fn numbers(v: *Value) throws -> *mut Vec_:
-    all = new Vec_
+    all = &Vec_()
 
     if n = v.known:
         all.of.pushBack(n)
@@ -1081,7 +1081,7 @@ struct Types:
 
 
 fn takesOfC(what: JsonValue) -> *Types:
-    all = new Types
+    all = &Types()
 
     for param in what.must("params").mustArr():
         all.of.pushBack(typeOfC(param.mustArr()[1]))
@@ -1358,7 +1358,7 @@ fn valued(
 
     steps: Vec<Act>
 
-    body = new Body
+    body = &Body()
 
     body.steps.pushBack(e.heads[0])
     k.block_(body, &steps)
@@ -1388,7 +1388,7 @@ fn valued(
 // The types one says of itself: its result, which is none when it says none,
 // and those of what it is given.
 fn saysOf(k: *mut Checker, e: *Lambda) throws -> *mut Letters:
-    all = new Letters
+    all = &Letters()
 
     result: ?*Type
 
@@ -1487,7 +1487,7 @@ fn lambda(
 
         return asValue(kLambda(frame), t, v.at)
 
-    f = new Fn:
+    f = &Fn:
         name    = "unnamed"
         at      = v.at
         result  = result
@@ -1495,9 +1495,9 @@ fn lambda(
 
     k.p.count += 1
 
-    made = new Instance:
+    made = &Instance:
         fn_     = f
-        letters = new Letters
+        letters = &Letters()
         result  = result
         id      = k.p.count
 
@@ -1700,7 +1700,7 @@ fn fieldOf(
     fields = block if t.kind == IS_STRUCT:
         break k.p.fieldsOf(t)
     else:
-        break new Fields
+        break &Fields()
 
     to_ = fields[name] else:
         throw at.error("a % has no %", [said(t), name])
@@ -1866,7 +1866,7 @@ fn valued(
     k: *mut Checker,
     e: *Unary,
     at: *Token,
-    _: ?*Type
+    want: ?*Type
 ) throws -> *mut Value:
     if e.op.is("*"):
         return k.value(&e.of).some().behind(at)
@@ -1876,6 +1876,36 @@ fn valued(
 
         if field = of.is.field:
             return k.variantOrAddress(field, of.at, at)
+
+        if whole = of.is.whole:
+            return k.newWhole(&whole, at)
+
+        if make = of.is.make:
+            return k.newMake(make, at)
+
+        if cal = of.is.call if k.isTypeCall(cal, of.at):
+            return k.newCall(cal, at)
+
+        if of.is.listed != null or of.is.several != null:
+            inner: ?*Type
+
+            if w = want:
+                base = w.there()
+
+                if base.kind == IS_POINTER:
+                    inner = base.to()
+
+            v = k.value(&e.of, inner).some()
+
+            v = block:
+                if t = inner if v.t.kind == IS_LIST and t.kind == IS_ARRAY:
+                    break k.given(v, t, at)
+
+                break k.concrete(v)
+
+            k.p.sound(v.t, at, false)
+
+            return asValue(kNew(&VNew()), pointer(v.t, true), at).with(v)
 
         return k.value(&e.of).some().address(at)
 

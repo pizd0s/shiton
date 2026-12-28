@@ -65,7 +65,7 @@ fn resizeRaw(f: *mut Fam<S, T>, had: usize, count: usize):
 
         return
 
-    next = new FamData<S, T>
+    next = &FamData<S, T>()
 
     if old = f.data:
         next.head = old.head

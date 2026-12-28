@@ -234,13 +234,13 @@ fn hasCustomSame(p: *Program, t: *Type) -> bool:
         p1 = f.params[1]
 
         if p0.kind != IS_LETTER and p1.kind != IS_LETTER:
-            l = new Letters
+            l = &Letters()
 
             if t.unified(p0, l) and t.unified(p1, l):
                 return true
 
             if t.isRecord():
-                l2 = new Letters
+                l2 = &Letters()
 
                 if t.unified(p0.behind(), l2) and t.unified(p1.behind(), l2):
                     return true
@@ -366,7 +366,7 @@ fn ifaceOrigin(g: *Go, ifaceT: *Type, slot: *IfaceSlot) -> *Type:
     if slot.originName.same(def.name) and not def.types.size():
         return ifaceT
 
-    letters = new Letters
+    letters = &Letters()
 
     for i in range(def.types.size()):
         letters[def.types[i]] = ifaceT.of[i]
@@ -467,7 +467,7 @@ fn isCall(v: *Value) -> bool:
 
 
 fn piece(g: *mut Go, v: *mut Value) throws -> *mut GoPiece:
-    made = new GoPiece:
+    made = &GoPiece:
         text = ""
 
     swap(&made.lines, &g.lines)
@@ -490,7 +490,7 @@ fn kept(g: *mut Go, what: Str) -> Str:
 // Values one after another: where what is after one may change it, or has lines
 // of its own, it is worked out before.
 fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
-    made = new Texts
+    made = &Texts()
 
     if values.size() == 1:
         made.of.pushBack(g.go(values[0]))
@@ -1027,6 +1027,12 @@ fn onMake(g: *mut Go, v: *mut Value) throws -> Str:
 // A value whose parts are said, those that are.
 fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
     all = g.several(v.of.all())
+
+    if t.isSlice():
+        return filled("(%)(nil)", [g.goType(t)])
+
+    if t.kind == IS_FLOAT:
+        return "0"
 
     if t.kind == IS_STRUCT:
         ti = g.p.typeIntrinsic(t)
@@ -2096,7 +2102,7 @@ fn inlineFor(
     wasY   = g.yielding
     wasE   = g.yieldErr
 
-    e = new GoEach:
+    e = &GoEach:
         s        = s
         around   = around
         yielding = wasY
@@ -2389,7 +2395,7 @@ fn does(g: *mut Go, s: *DoOtherwise) throws:
 
 // All that is come to from the way in, and from that: a library has more.
 fn asGo(p: *mut Program, name: Str) throws -> Str:
-    g = new Go:
+    g = &Go:
         p = p
 
     words(&g.words, GO_WORDS.all())
@@ -2440,7 +2446,7 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
 fn ifaceOf(g: *mut Go, t: *Type, name: Str) throws:
     def = g.p.ifaces[t.name] else fatal("shiton: missing iface")
 
-    letters = new Letters
+    letters = &Letters()
 
     for i in range(def.types.size()):
         letters[def.types[i]] = t.of[i]

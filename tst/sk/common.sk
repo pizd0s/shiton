@@ -1085,7 +1085,7 @@ struct Least:
 
 // A pointer is given by one that has others given functions of no name.
 fn leastOver(row: []u32, low: u32) -> *mut Least:
-    least = new Least:
+    least = &Least:
         n = row.find(fn(x) return x > low).orElse(fn() return low)
 
     return least
@@ -2502,7 +2502,21 @@ struct TreeNode:
 var SAVED_SLICE: []u32
 var SAVED_FN: ?fn() -> u32
 
-fn boxVal(x: T) -> *mut T return new T(x)
+fn boxVal(x: T) -> *mut T return &T(x)
+
+
+fn zeroBox(x: T) -> *mut T:
+    _ = x
+
+    return &T()
+
+
+fn zeroVal(x: T) -> T:
+    _ = x
+
+    return T()
+
+
 fn idPtr(p: *u32) -> *u32 return p
 fn readPtr(p: *u32) -> u32 return *p
 
@@ -2608,8 +2622,8 @@ fn yieldIter(n: u32) -> Iter<u32> return onlyEvens(n)
 
 
 fn unified():
-    // new T for arbitrary types.
-    pZero = new u32
+    // &T(...) / &T: / T() for arbitrary types.
+    pZero = &u32()
 
     need(*pZero == 0, 170)
 
@@ -2617,7 +2631,7 @@ fn unified():
 
     need(*pZero == 7, 171)
 
-    pVal = new u32(42)
+    pVal = &u32(42)
 
     need(*pVal == 42, 172)
 
@@ -2625,22 +2639,22 @@ fn unified():
 
     need(*pVal == 99, 173)
 
-    pArr0 = new [4]u8
+    pArr0 = &[4]u8()
 
     need((*pArr0)[0] == 0 and (*pArr0)[3] == 0, 174)
 
-    pArr1 = new [4]u8:
+    pArr1 = &[4]u8:
         [1] = 7
         [3] = 9
 
     need((*pArr1)[0] == 0 and (*pArr1)[1] == 7 and (*pArr1)[3] == 9, 175)
 
-    pArr2 = new [3]u32([10, 20, 30])
+    pArr2 = &[3]u32([10, 20, 30])
 
     need((*pArr2)[0] == 10 and (*pArr2)[1] == 20 and (*pArr2)[2] == 30, 176)
 
-    pNull = new ?u32(null)
-    pSome = new ?u32(55)
+    pNull = &?u32(null)
+    pSome = &?u32(55)
 
     need(*pNull == null, 177)
 
@@ -2648,17 +2662,47 @@ fn unified():
 
     need(vSome == 55, 178)
 
-    pTup   = new (u32, u32)((u32(3), u32(4)))
+    pTup   = &(u32(3), u32(4))
     ta, tb = *pTup
 
     need(ta == 3 and tb == 4, 179)
 
-    _ = new Unit()
+    pLit = &[u32(10), 20, 30]
 
-    // Same struct by value and by new, plus generic new T(x).
+    need((*pLit)[0] == 10 and (*pLit)[2] == 30, 179)
+
+    _ = &Unit()
+
+    // Zero-init T() by value (and `new` is now an ordinary identifier).
+    zNum  = u32()
+    zBool = bool()
+    zArr  = [4]u8()
+    zOpt  = ?u32()
+    zDual = Dual()
+    zGen  = zeroVal(Dual(9, 9))
+    zGenP = zeroBox(Dual(9, 9))
+    new   = u32(77)
+
+    need(
+        zNum == 0
+        and not zBool
+        and zArr[0] == 0
+        and zArr[3] == 0
+        and zOpt == null
+        and zDual.a == 0
+        and zDual.b == 0
+        and zGen.a == 0
+        and zGen.b == 0
+        and zGenP.a == 0
+        and zGenP.b == 0
+        and new == 77,
+        179
+    )
+
+    // Same struct by value and by &, plus generic &T(x).
     dVal  = Dual(1, 2)
-    dHeap = new Dual(3, 4)
-    dCopy = new Dual(dVal)
+    dHeap = &Dual(3, 4)
+    dCopy = &Dual(dVal)
 
     dVal.a = 99
 
@@ -3360,9 +3404,9 @@ struct IfaceMem:
 
 
 const:
-    _ = ReadWriteCloser(new IfaceMem)
-    _ = IfaceSizer(new IfaceMem)
-    _ = IfaceNamed(new IfaceMem)
+    _ = ReadWriteCloser(&IfaceMem())
+    _ = IfaceSizer(&IfaceMem())
+    _ = IfaceNamed(&IfaceMem())
 
     assert(sizeof(u64) == 8)
     assert(sizeof(u8) == 1, "u8 must be 1 byte")
@@ -3596,7 +3640,7 @@ fn interfaces():
 
     // Heap-allocated interface pointer (new I(&x)) and escaping local.
     br5 = BytesReader("heap".all())
-    pr  = new Reader(&br5)
+    pr  = &Reader(&br5)
 
     hb: [4]u8
 
@@ -4116,7 +4160,7 @@ fn throwKind(which: u32) throws -> u32:
         throw CustomFail(404, "missing")
 
     if which == 5:
-        cf = new CustomFail(500, "ptr")
+        cf = &CustomFail(500, "ptr")
 
         throw cf
 

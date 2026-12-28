@@ -23,14 +23,14 @@ struct HashMap<K, V>:
     data: ?*mut HashMapData<K, V>
 
 
-fn construct(m: *mut HashMap<K, V>) m.data = new HashMapData<K, V>
+fn construct(m: *mut HashMap<K, V>) m.data = &HashMapData<K, V>()
 
 
 fn ensure(m: *mut HashMap<K, V>) -> *mut HashMapData<K, V>:
     if d = m.data:
         return d
 
-    d = new HashMapData<K, V>
+    d = &HashMapData<K, V>()
 
     m.data = d
 

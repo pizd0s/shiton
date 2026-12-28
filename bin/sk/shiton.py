@@ -2339,8 +2339,6 @@ class Expr(Struct_):
             return x.inner(look)
         if (x := self.is_.get('sizeOf')) is not None:
             return x.inner(look)
-        if (x := self.is_.get('new_')) is not None:
-            return x.inner(look)
         if (x := self.is_.get('whole')) is not None:
             return x.inner(look)
         if (x := self.is_.get('name')) is not None:
@@ -2349,7 +2347,7 @@ class Expr(Struct_):
             return x.inner(look)
         if (x := self.is_.get('giving')) is not None:
             return x.inner(look)
-        if (x := self.is_.get('maybe')) is not None:
+        if (x := self.is_.get('make')) is not None:
             return x.inner(look)
         fatal(b'sk: an Expr of none')
 
@@ -2883,21 +2881,16 @@ class SizeOf(Struct_):
 
 
 @dataclass(eq=False)
-class New(Struct_):
+class Whole(Struct_):
     _vals = {'of': 0}
     of: object = _field(default_factory=lambda: Shape())
-    args: object = None
     parts: object = None
 
     def asExpr(self, at):
-        return Expr(at, ExprIs('new_', self))
+        return Expr(at, ExprIs('whole', self.copy()))
 
     def inner(self, look):
-        if (args := self.args) is not None:
-            return walk(Field_(args, 'of'), look)
-        if (parts_ := self.parts) is not None:
-            return parts_.walk(look)
-        return False
+        return self.parts.walk(look)
 
 
 @dataclass(eq=False)
@@ -2918,19 +2911,6 @@ class Part(Struct_):
     name: bytes = b''
     index: object = _field(default_factory=lambda: None)
     value: object = _field(default_factory=lambda: Expr())
-
-
-@dataclass(eq=False)
-class Whole(Struct_):
-    _vals = {'of': 0}
-    of: object = _field(default_factory=lambda: Shape())
-    parts: object = None
-
-    def asExpr(self, at):
-        return Expr(at, ExprIs('whole', self.copy()))
-
-    def inner(self, look):
-        return self.parts.walk(look)
 
 
 @dataclass(eq=False)
@@ -2971,16 +2951,16 @@ class Giving(Struct_):
 
 
 @dataclass(eq=False)
-class Maybe(Struct_):
-    _vals = {'of': 0, 'value': 0}
+class Make(Struct_):
+    _vals = {'of': 0}
     of: object = _field(default_factory=lambda: Shape())
-    value: object = _field(default_factory=lambda: Expr())
+    args: object = None
 
     def asExpr(self, at):
-        return Expr(at, ExprIs('maybe', self))
+        return Expr(at, ExprIs('make', self))
 
     def inner(self, look):
-        return self.value.walk(look)
+        return walk(Field_(self.args, 'of'), look)
 
 
 @dataclass(eq=False)
@@ -3636,7 +3616,8 @@ class Parser(Struct_):
             return self.made()
         at = self.now()
         i = self.i
-        heap = self.takes(b'new')
+        addr = self.takes(b'&')
+        shapeAt = self.now()
         of = None
         _t_73 = self
         def _fn_72():
@@ -3649,9 +3630,10 @@ class Parser(Struct_):
                 self.need(b':')
                 self.begins()
                 parts = self.parts()
-                if heap:
-                    return New(of=shape.copy(), args=None, parts=parts).asExpr(at)
-                return Whole(shape.copy(), parts).asExpr(at)
+                whole = Whole(shape.copy(), parts).asExpr(shapeAt)
+                if addr:
+                    return Unary(op=b'&', of=whole.copy()).asExpr(at)
+                return whole.copy()
         self.i = i
         return self.given(self.expression_2(1, True))
 
@@ -3724,7 +3706,7 @@ class Parser(Struct_):
         return kind == 10 or kind == 9
 
     def given(self, call):
-        chains = self.sees(b'fn') or self.sees(b'new')
+        chains = self.sees(b'fn')
         if not chains and not self.sees(b':'):
             return call.copy()
         made = call.copy()
@@ -3744,14 +3726,12 @@ class Parser(Struct_):
             elif (other := call.is_.get('call')) is not None:
                 _gives_77 = other.args
                 break
-            elif (heap := call.is_.get('new_')) is not None:
-                if (some := heap.args) is not None:
-                    args = some
-                else:
-                    args = Args()
-                heap.args = args
-                _gives_77 = args
-                break
+            elif (u := call.is_.get('unary')) is not None:
+                if u.op == b'&':
+                    if (other := u.of.is_.get('call')) is not None:
+                        _gives_77 = other.args
+                        break
+                return call.copy()
             else:
                 return call.copy()
             break
@@ -3803,11 +3783,6 @@ class Parser(Struct_):
             of = self.shape()
             self.need(b')')
             return SizeOf(of.copy()).asExpr(at)
-        if self.takes(b'new'):
-            made = New(of=self.shape(), args=None, parts=None)
-            if self.sees(b'('):
-                made.args = self.args()
-            return made.asExpr(at)
         if self.takes(b'('):
             first = self.argument()
             if self.sees(b'for'):
@@ -3822,7 +3797,18 @@ class Parser(Struct_):
                 push_vec_(Field_(several, 'items'), self.argument())
             self.need(b')')
             return several.asExpr(at)
-        if self.takes(b'['):
+        if self.sees(b'['):
+            of = None
+            _t_79 = self
+            def _fn_78():
+                nonlocal of
+                of = self.shape()
+                return self.sees(b'(')
+            right = _t_79.tried(_fn_78)
+            if (shape := None if of is None else of.copy()) is not None:
+                if right:
+                    return Make(of=shape.copy(), args=self.args()).asExpr(at)
+            self.need(b'[')
             list_ = Listed()
             while not self.takes(b']'):
                 push_vec_(Field_(list_, 'items'), self.argument())
@@ -3833,10 +3819,7 @@ class Parser(Struct_):
             return list_.asExpr(at)
         if self.sees(b'?'):
             of = self.shape()
-            self.need(b'(')
-            arg = self.argument()
-            self.need(b')')
-            return Maybe(of=of.copy(), value=arg.copy()).asExpr(at)
+            return Make(of=of.copy(), args=self.args()).asExpr(at)
         if self.sees(b'c'):
             return Name(self.ofC()).asExpr(at)
         if self.sees(b'sk'):
@@ -3844,22 +3827,6 @@ class Parser(Struct_):
         if self.sees(b'{'):
             raise Thrown_(Err('wrong', at.error(b'a value has no braces: T(a, b), or T: and its fields under it')))
         return Name(self.name().text).asExpr(at)
-
-    def args(self):
-        args = Args()
-        self.need(b'(')
-        while not self.takes(b')'):
-            push_vec_(Field_(args, 'of'), self.argument())
-            if self.sees(b'for'):
-                if len_vec_(Field_(args, 'of')) > 1:
-                    raise Thrown_(Err('wrong', self.now().error_2(b'what a for gives is in brackets of its own when it %', b'is not all that is given: f(a, (x for x in y))')))
-                _t_78 = self.gathered(Field_(args, 'of').v[0].copy())
-                Field_(args, 'of').v[0].set(_t_78)
-                self.need(b')')
-                return args
-            if not self.sees(b')'):
-                self.need(b',')
-        return args
 
     def argument(self):
         was = self.inIf
@@ -3879,15 +3846,15 @@ class Parser(Struct_):
             body = Body()
             while True:
                 if self.takes(b'for'):
-                    _gives_79 = self.through(body)
+                    _gives_80 = self.through(body)
                     break
                 elif self.takes(b'if'):
-                    _gives_79 = self.tested(body)
+                    _gives_80 = self.tested(body)
                     break
                 else:
                     raise Thrown_(Err('wrong', head.error_5(b'what a for gives goes on with a for or an if, or ends: % %', b"')' is needed here, not", head.said())))
                 break
-            head_ = _gives_79
+            head_ = _gives_80
             push_vec_(Field_(all_, 'heads'), head_.copy())
             if (around := under) is not None:
                 push_vec_(Field_(around, 'steps'), head_.copy())
@@ -3896,6 +3863,22 @@ class Parser(Struct_):
         if (last := under) is not None:
             push_vec_(Field_(last, 'steps'), Yield(item.copy()).asStep(token, token))
         return all_.asExpr(token)
+
+    def args(self):
+        args = Args()
+        self.need(b'(')
+        while not self.takes(b')'):
+            push_vec_(Field_(args, 'of'), self.argument())
+            if self.sees(b'for'):
+                if len_vec_(Field_(args, 'of')) > 1:
+                    raise Thrown_(Err('wrong', self.now().error_2(b'what a for gives is in brackets of its own when it %', b'is not all that is given: f(a, (x for x in y))')))
+                _t_81 = self.gathered(Field_(args, 'of').v[0].copy())
+                Field_(args, 'of').v[0].set(_t_81)
+                self.need(b')')
+                return args
+            if not self.sees(b')'):
+                self.need(b',')
+        return args
 
     def flag(self):
         if not self.ahead(1).says(b'.'):
@@ -3931,13 +3914,13 @@ class Parser(Struct_):
     def explicit(self, types):
         if not self.sees(b'<'):
             return False
-        _t_81 = self
-        def _fn_80():
+        _t_83 = self
+        def _fn_82():
             self.need(b'<')
             all_ = Box_(self.shapes())
             swap_box_(types, all_)
-            return self.sees(b'(') or self.sees(b':') or self.sees(b'fn') or self.sees(b'new')
-        return _t_81.tried(_fn_80)
+            return self.sees(b'(') or self.sees(b':') or self.sees(b'fn')
+        return _t_83.tried(_fn_82)
 
     def called(self, on, name, types, at):
         args = self.args() if self.sees(b'(') else Args()
@@ -4104,7 +4087,7 @@ class Parser(Struct_):
         types = Box_(None)
         if not self.takes(b'<'):
             return types.v
-        _out_82 = False
+        _out_84 = False
         while True:
             while True:
                 name = self.name()
@@ -4113,9 +4096,9 @@ class Parser(Struct_):
                     raise Thrown_(Err('wrong', name.error(b'a type that something is of is one capital letter')))
                 push_vec_(types, name.text)
                 if not self.takes(b','):
-                    _out_82 = True
+                    _out_84 = True
                     break
-            if _out_82:
+            if _out_84:
                 break
             break
         self.need(b'>')
@@ -4304,11 +4287,11 @@ class Program(Struct_):
                 while True:
                     if (n := None if got.known is None else got.known.copy()) is not None:
                         if got.t.isNumeric():
-                            _gives_83 = n.copy()
+                            _gives_85 = n.copy()
                             break
                     raise Thrown_(Err('wrong', value.at.error(b'a member of an enum is a number the compiler knows')))
                     break
-                after = _gives_83
+                after = _gives_85
             g = Global_(name=member.name.text, at=member.name, fixed=True, t=basic(13), value=after.copy().constant(basic(13), member.name))
             put_map_(Field_(self, 'globals_'), g.name, g)
             after = orElse_2(after.copy().plus(num_2(1)), num_2(0))
@@ -4349,10 +4332,10 @@ class Program(Struct_):
     def typeOf_4(self, s, letters, auto):
         return self.typeOf_2(s, s.at, letters, auto)
 
-    def typeOf_5(self, s, _u_84, letters, auto):
+    def typeOf_5(self, s, _u_86, letters, auto):
         return self.typeOf_4(s.of, letters, auto).pointer(s.changes)
 
-    def typeOf_6(self, s, _u_85, letters, auto):
+    def typeOf_6(self, s, _u_87, letters, auto):
         return self.spanOf(self.typeOf_4(s.of, letters, auto), s.changes)
 
     def spanOf(self, of, changes):
@@ -4431,13 +4414,13 @@ class Program(Struct_):
                     return of.array(n.size & 4294967295)
         raise Thrown_(Err('wrong', at.error(b'an array is of a number the compiler knows')))
 
-    def typeOf_9(self, s, _u_86, letters, auto):
+    def typeOf_9(self, s, _u_88, letters, auto):
         of = Box_(None)
         for x in (Field_(s, 'items').v or ()):
             push_vec_(of, self.typeOf_4(x, letters, auto))
         return compound(10, b'', vec_all_(of))
 
-    def typeOf_10(self, s, _u_87, letters, auto):
+    def typeOf_10(self, s, _u_89, letters, auto):
         if (shape := None if s.head.result is None else s.head.result.copy()) is not None:
             result = self.typeOf_4(shape, letters, auto)
         else:
@@ -4509,8 +4492,8 @@ class Program(Struct_):
         x.state = 1
         try:
             w = self.runBody(x)
-        except Thrown_ as _err_88:
-            e = _err_88.why.copy()
+        except Thrown_ as _err_90:
+            e = _err_90.why.copy()
             raise Thrown_(x.blamed(e.copy()))
         if (waiting := w) is None:
             x.state = 3
@@ -4522,8 +4505,8 @@ class Program(Struct_):
         else:
             try:
                 waiting.finishOne()
-            except Thrown_ as _err_89:
-                e = _err_89.why.copy()
+            except Thrown_ as _err_91:
+                e = _err_91.why.copy()
                 raise Thrown_(x.blamed(e.copy()))
         self.drainWaiting()
         self.patchCalls()
@@ -4632,9 +4615,9 @@ class Program(Struct_):
                     return why
         if not t.isRecord():
             return None
-        _got_90 = get_double_(Field_(self, 'zeros'), t)
-        if _got_90 is not None:
-            known_ = _got_90[0]
+        _got_92 = get_double_(Field_(self, 'zeros'), t)
+        if _got_92 is not None:
+            known_ = _got_92[0]
             return known_
         put_map_(Field_(self, 'zeros'), t, None)
         fields = self.fieldsOf(t)
@@ -4802,7 +4785,7 @@ class Program(Struct_):
 
     def resolveReady(self, ready):
         for w in ready:
-            _u_91 = self.patchFrame(w)
+            _u_93 = self.patchFrame(w)
         propagateReady(ready)
         seeded = False
         for w in ready:
@@ -4828,11 +4811,11 @@ class Program(Struct_):
             if len_vec_(Field_(w.x.fn_, 'letters')) == 0:
                 w.x.fn_.result = t
         for w in ready:
-            _u_92 = self.patchFrame(w)
+            _u_94 = self.patchFrame(w)
             try:
                 w.finishOne()
-            except Thrown_ as _err_93:
-                e = _err_93.why.copy()
+            except Thrown_ as _err_95:
+                e = _err_95.why.copy()
                 raise Thrown_(w.x.blamed(e.copy()))
 
     def patchCalls(self):
@@ -4862,20 +4845,20 @@ class Program(Struct_):
                 fields = self.fieldsOf(t)
                 while True:
                     if len_vec_(Field_(fields, 'types')) != 1:
-                        _gives_94 = False
+                        _gives_96 = False
                         break
                     famT = Field_(fields, 'types').v[0]
                     if self.typeIntrinsic(famT) != 2 or len_vec_(Field_(famT, 'of')) != 2:
-                        _gives_94 = False
+                        _gives_96 = False
                         break
                     if Field_(famT, 'of').v[1] is not int_(4) or not Field_(famT, 'of').v[0].isRecord():
-                        _gives_94 = False
+                        _gives_96 = False
                         break
                     hf = self.fieldsOf(Field_(famT, 'of').v[0])
-                    _gives_94 = len_vec_(Field_(hf, 'types')) == 1 and Field_(hf, 'types').v[0] is int_(6)
+                    _gives_96 = len_vec_(Field_(hf, 'types')) == 1 and Field_(hf, 'types').v[0] is int_(6)
                     break
                     break
-                ok = _gives_94
+                ok = _gives_96
                 if not ok:
                     raise Thrown_(Err('wrong', r.at.error(b'@intrinsic("str") has one field of Fam<H, u8> with H = usize')))
             self.strOk = True
@@ -4970,12 +4953,12 @@ class Program(Struct_):
                 if len_vec_(Field_(f, 'params')) != 0:
                     if Field_(f, 'params').v[0].kind == 7:
                         to_ = Field_(f, 'params').v[0]
-                        _gives_95 = to_.changes and to_.to().isRecord() and f.result is nothing() and gives is None
+                        _gives_97 = to_.changes and to_.to().isRecord() and f.result is nothing() and gives is None
                         break
-                _gives_95 = False
+                _gives_97 = False
                 break
                 break
-            right = _gives_95
+            right = _gives_97
             if not right:
                 raise Thrown_(Err('wrong', at.error_9([b'construct makes what is behind its first parameter: fn ', b'construct(x: *mut T, ...), and gives nothing'])))
         for each in (Field_(f, 'names').v or ()):
@@ -5204,7 +5187,7 @@ class Program(Struct_):
         return False
 
     def flattenIfaces(self):
-        for _u_96, def_ in map_items_(Field_(self, 'ifaces')):
+        for _u_98, def_ in map_items_(Field_(self, 'ifaces')):
             self.flattenIface(def_)
 
     def flattenIface(self, def_):
@@ -5366,11 +5349,11 @@ class Program(Struct_):
             cur = found.v[i].copy()
             j = i
             while j > 0 and lessStr(cur.name, found.v[j - 1].name):
-                _t_97 = found.v[j - 1].copy()
-                found.v[j].set(_t_97)
+                _t_99 = found.v[j - 1].copy()
+                found.v[j].set(_t_99)
                 j -= 1
-            _t_98 = cur.copy()
-            found.v[j].set(_t_98)
+            _t_100 = cur.copy()
+            found.v[j].set(_t_100)
         first = 0
         has0 = False
         for i in range(len_vec_(found)):
@@ -5382,11 +5365,11 @@ class Program(Struct_):
             lead = found.v[first].copy()
             j = first
             while j > 0:
-                _t_99 = found.v[j - 1].copy()
-                found.v[j].set(_t_99)
+                _t_101 = found.v[j - 1].copy()
+                found.v[j].set(_t_101)
                 j -= 1
-            _t_100 = lead.copy()
-            found.v[0].set(_t_100)
+            _t_102 = lead.copy()
+            found.v[0].set(_t_102)
         self.errVariants = found.v
         for v in (Field_(self, 'errVariants').v or ()):
             push_vec_(Field_(errRec, 'fields'), Column(v.at.atNamed(v.name), None, v.fieldT))
@@ -5406,12 +5389,12 @@ class Program(Struct_):
         first.constBlock = True
         push_vec_(Field_(k, 'frames'), first)
         acts = Box_(None)
-        _u_101 = k.block_(body, acts)
+        _u_103 = k.block_(body, acts)
 
     def unthrown(self):
         e = Errors(p=self)
         i = 0
-        for _u_102, g in map_items_(Field_(self, 'globals_')):
+        for _u_104, g in map_items_(Field_(self, 'globals_')):
             if (v := g.value) is not None:
                 g.value = e.value(v)
         while i < len_vec_(Field_(self, 'all_')):
@@ -5450,18 +5433,18 @@ class Program(Struct_):
                 else:
                     g.structOf(t, of.name)
             i += 1
-        def _fn_103(o):
-            _u_104 = o.out_5(G.GO_RUNTIME).nl()
+        def _fn_105(o):
+            _u_106 = o.out_5(G.GO_RUNTIME).nl()
             for line in (Field_(g, 'lines').v or ()):
-                _u_105 = o.out(line).nl()
+                _u_107 = o.out(line).nl()
             if len_vec_(Field_(g, 'ifaceDecls')) != 0:
-                _u_106 = o.nl()
+                _u_108 = o.nl()
                 for line in (Field_(g, 'ifaceDecls').v or ()):
-                    _u_107 = o.out(line).nl()
-            _u_108 = o.nl()
+                    _u_109 = o.out(line).nl()
+            _u_110 = o.nl()
             for line in (Field_(g, 'globals_').v or ()):
-                _u_109 = o.out(line).nl()
-        return fmtStr(_fn_103)
+                _u_111 = o.out(line).nl()
+        return fmtStr(_fn_105)
 
     def wayIn(self, name):
         if (f := self.entry) is not None:
@@ -5506,7 +5489,7 @@ class Program(Struct_):
             fatal(b'shiton: missing entry')
         b = Box_(None)
         o = Fmt.make(b)
-        _u_110 = o.out_5(G.PY_RUNTIME)
+        _u_112 = o.out_5(G.PY_RUNTIME)
         o.part([filled_5(b'# ---- % ----', [name])])
         for cls in (Field_(y, 'classList').v or ()):
             clear_vec_(Field_(y, 'lines'))
@@ -5804,7 +5787,7 @@ class Value(Struct_):
             if array_.t.kind != 9:
                 return None
             if array_.place:
-                _u_111 = array_.address(self.at)
+                _u_113 = array_.address(self.at)
                 s = array_.t.to().slice_(array_.changes)
                 return kSlice().asValue(s, self.at).with_(array_)
             if t.kind == 9 and self.canMaterialize():
@@ -5893,10 +5876,10 @@ class Value(Struct_):
             forbidStepMut(vec_all_(Field_(lam, 'body')), targets)
 
     def callee_(self):
-        _got_112 = self.callOf()
-        if _got_112 is None:
+        _got_114 = self.callOf()
+        if _got_114 is None:
             fatal(b'shiton: a call of no function')
-        return _got_112
+        return _got_114
 
     def patchPending(self, t):
         self.t = t
@@ -5905,7 +5888,7 @@ class Value(Struct_):
 
     def items(self, at):
         t = self.t.to().pointer(self.changes)
-        _u_113 = self.address(at)
+        _u_115 = self.address(at)
         return kItems().asValue(t, at).with_(self)
 
     def isConstant(self):
@@ -6085,16 +6068,16 @@ class Instance(Struct_):
                 if len_vec_(Field_(self.letters, 'names')) != 0:
                     far = error.at.path != at.path
                     by = error.at if far else at
-                    def _fn_114(o):
-                        _u_115 = o.out(error.text).out(b'\n    in ').out(self.fn_.name).out(b' of ')
+                    def _fn_116(o):
+                        _u_117 = o.out(error.text).out(b'\n    in ').out(self.fn_.name).out(b' of ')
                         for i in range(len_vec_(Field_(self.letters, 'names'))):
                             if i != 0:
-                                _u_116 = o.out(b', ')
-                            _u_117 = o.out(Field_(self.letters, 'names').v[i]).out(b' = ')
+                                _u_118 = o.out(b', ')
+                            _u_119 = o.out(Field_(self.letters, 'names').v[i]).out(b' = ')
                             if (t := Field_(self.letters, 'types').v[i]) is not None:
-                                _u_118 = o.out_8(t)
-                        _u_119 = o.out(b', ').out(by.path).outChar(58).out_2(by.line).outChar(58).out_2(by.column)
-                    msg = fmtStr(_fn_114)
+                                _u_120 = o.out_8(t)
+                        _u_121 = o.out(b', ').out(by.path).outChar(58).out_2(by.line).outChar(58).out_2(by.column)
+                    msg = fmtStr(_fn_116)
                     return Err('wrong', (at if far else error.at).error(msg))
         return e.copy()
 
@@ -6141,19 +6124,19 @@ class Fn(Struct_):
     instances: object = None
 
     def said(self):
-        def _fn_120(o):
-            _u_121 = o.out(self.name).outChar(40)
+        def _fn_122(o):
+            _u_123 = o.out(self.name).outChar(40)
             start = 1 if self.fields else 0
             for i in range(start, len_vec_(Field_(self, 'params'))):
                 if i > start:
-                    _u_122 = o.out(b', ')
+                    _u_124 = o.out(b', ')
                 if (name := Field_(self, 'names').v[i]) is not None:
-                    _u_123 = o.out(name.text)
-                _u_124 = o.out(b': ').out_8(Field_(self, 'params').v[i])
-            _u_125 = o.out(b') throws' if self.throws_ else b')')
+                    _u_125 = o.out(name.text)
+                _u_126 = o.out(b': ').out_8(Field_(self, 'params').v[i])
+            _u_127 = o.out(b') throws' if self.throws_ else b')')
             if self.result is not nothing():
-                _u_126 = o.out(b' -> ').out_8(self.result)
-        return fmtStr(_fn_120)
+                _u_128 = o.out(b' -> ').out_8(self.result)
+        return fmtStr(_fn_122)
 
 
 @dataclass(eq=False)
@@ -6323,10 +6306,10 @@ class DoBlock(Struct_):
     def lastOf(self):
         if (left := Field_(self, 'body').v[len_vec_(Field_(self, 'body')) - 1].is_.get('doBreak')) is None:
             fatal(b'shiton: a block whose last step does not leave it')
-        _got_127 = left.value
-        if _got_127 is None:
+        _got_129 = left.value
+        if _got_129 is None:
             fatal(b'shiton: a block that is left with nothing')
-        return _got_127
+        return _got_129
 
     def isTernaryBlock(self):
         if (label := self.label) is None:
@@ -6550,8 +6533,6 @@ class Checker(Struct_):
             return self.valued_Lambda(x, at, want)
         if (x := e.is_.get('sizeOf')) is not None:
             return self.valued_SizeOf(x, at, want)
-        if (x := e.is_.get('new_')) is not None:
-            return self.valued_New(x, at, want)
         if (x := e.is_.get('whole')) is not None:
             return self.valued_Whole(x, at, want)
         if (x := e.is_.get('name')) is not None:
@@ -6560,11 +6541,11 @@ class Checker(Struct_):
             return self.valued_Literal(x, at, want)
         if (x := e.is_.get('giving')) is not None:
             return self.valued_Giving(x, at, want)
-        if (x := e.is_.get('maybe')) is not None:
-            return self.valued_Maybe(x, at, want)
+        if (x := e.is_.get('make')) is not None:
+            return self.valued_Make(x, at, want)
         fatal(b'sk: an Expr of none')
 
-    def valued_Binary(self, e, at, _u_128):
+    def valued_Binary(self, e, at, _u_130):
         op = e.op
         if op == b'and' or op == b'or':
             a = self.value(e.left).truth()
@@ -6662,17 +6643,17 @@ class Checker(Struct_):
     def saidOf(self, of):
         b = Box_(None)
         f = Fmt.make(b)
-        _u_129 = f.out(b'fn(')
+        _u_131 = f.out(b'fn(')
         for i in range(len_vec_(Field_(of.head, 'params'))):
             if i != 0:
-                _u_130 = f.out(b', ')
+                _u_132 = f.out(b', ')
             if (name := Field_(of.head, 'params').v[i].name) is not None:
-                _u_131 = f.out(name.text)
+                _u_133 = f.out(name.text)
             if (shape := None if Field_(of.head, 'params').v[i].of is None else Field_(of.head, 'params').v[i].of.copy()) is not None:
-                _u_132 = f.out(b': ').out_8(self.p.typeOf(shape, self.letters))
-        _u_133 = f.out(b') throws' if of.head.throws_ else b')')
+                _u_134 = f.out(b': ').out_8(self.p.typeOf(shape, self.letters))
+        _u_135 = f.out(b') throws' if of.head.throws_ else b')')
         if (shape := None if of.head.result is None else of.head.result.copy()) is not None:
-            _u_134 = f.out(b' -> ').out_8(self.p.typeOf(shape, self.letters))
+            _u_136 = f.out(b' -> ').out_8(self.p.typeOf(shape, self.letters))
         return bytes(buf_all_(b))
 
     def given(self, v, t, at):
@@ -6681,10 +6662,10 @@ class Checker(Struct_):
     def given_2(self, v, t, at, widen):
         v.some()
         got_ = self.fitted(v, t, widen)
-        _got_135 = got_
-        if _got_135 is None:
+        _got_137 = got_
+        if _got_137 is None:
             raise Thrown_(Err('wrong', at.error(self.misfit(v, t))))
-        return _got_135
+        return _got_137
 
     def fitted(self, v, t, widen):
         s = v.t
@@ -6982,10 +6963,10 @@ class Checker(Struct_):
                                 if (to_ := field.v.of.is_.get('name')) is not None:
                                     if to_.name == name:
                                         if not of.value.mentions(name):
-                                            _t_137 = left
-                                            def _fn_136(y, *, field=field):
+                                            _t_139 = left
+                                            def _fn_138(y, *, field=field):
                                                 return y.v != field.v.name
-                                            only_box_(_t_137, _fn_136)
+                                            only_box_(_t_139, _fn_138)
                                             break
                             elif (star := of.to.is_.get('unary')) is not None:
                                 if star.op == b'*':
@@ -7025,8 +7006,8 @@ class Checker(Struct_):
 
     def pass__Step(self, step_, to_):
         unread = Box_(None)
-        _t_139 = step_
-        def _fn_138(s, e):
+        _t_141 = step_
+        def _fn_140(s, e):
             if (of := e) is not None:
                 if (name := of.is_.get('name')) is not None:
                     if (x := self.find(name.name)) is not None:
@@ -7038,7 +7019,7 @@ class Checker(Struct_):
                     if (label := self.labelOf(left.name)) is not None:
                         label.passed = True
             return 0
-        _t_139.walk(_fn_138)
+        _t_141.walk(_fn_140)
         at = step_.at
         for x in (unread.v or ()):
             if not x.param:
@@ -7366,12 +7347,12 @@ class Checker(Struct_):
                 return self.given(v, t.array(len_vec_(Field_(v, 'of'))), v.at)
         if count == 0:
             raise Thrown_(Err('wrong', v.at.error(b'which type is this list of?')))
-        def _fn_140(f):
+        def _fn_142(f):
             for i in range(len_vec_(types)):
                 if i != 0:
-                    _u_141 = f.out(b' and ')
-                _u_142 = f.out(types.v[i].article())
-        parts = fmtStr(_fn_140)
+                    _u_143 = f.out(b' and ')
+                _u_144 = f.out(types.v[i].article())
+        parts = fmtStr(_fn_142)
         raise Thrown_(Err('wrong', v.at.error_2(b'this list has %: of which type is it?', parts)))
 
     def chosen(self, name, at, args, on, types):
@@ -7457,10 +7438,10 @@ class Checker(Struct_):
         mat = Box_(0)
         if on:
             first_ = args[0].received(Field_(f, 'params').v[0], mat)
-            _got_143 = first_
-            if _got_143 is None:
+            _got_145 = first_
+            if _got_145 is None:
                 return None
-            values.v[0] = _got_143
+            values.v[0] = _got_145
         letters = Letters()
         names = Box_(None)
         for i in range(len(types)):
@@ -7500,19 +7481,19 @@ class Checker(Struct_):
             extend_vec_(fns, vec_all_(Field_(all_, 'of')))
         if len_vec_(fns) == 1 and not typed_:
             self.misgiven(name, at, given_, on, fns.v[0])
-        def _fn_144(o):
+        def _fn_146(o):
             first = True
             for v in given_:
                 if v.is_.get('vMade') is None:
                     if not first:
-                        _u_145 = o.out(b', ')
+                        _u_147 = o.out(b', ')
                     first = False
-                    _u_146 = o.out_8(v.t)
-        said_ = fmtStr(_fn_144)
-        def _fn_147(o):
+                    _u_148 = o.out_8(v.t)
+        said_ = fmtStr(_fn_146)
+        def _fn_149(o):
             for f in (fns.v or ()):
-                _u_148 = o.out(b'\n    ').out(f.said())
-        list_ = fmtStr(_fn_147)
+                _u_150 = o.out(b'\n    ').out(f.said())
+        list_ = fmtStr(_fn_149)
         if len_vec_(fit) != 0:
             raise Thrown_(Err('wrong', at.error_7(b'each of these takes (%), and none is of less than the others%', [said_, list_])))
         raise Thrown_(Err('wrong', at.error_7(b'none of these takes (%)%', [said_, list_])))
@@ -7522,12 +7503,12 @@ class Checker(Struct_):
             while True:
                 if len(given_) != 0:
                     if given_[0].is_.get('vMade') is not None:
-                        _gives_149 = 1
+                        _gives_151 = 1
                         break
-                _gives_149 = 0
+                _gives_151 = 0
                 break
                 break
-            more = _gives_149
+            more = _gives_151
             raise Thrown_(Err('wrong', at.error_7(b'% takes %, not %: %', [name, orElse_2(num_1(len_vec_(Field_(f, 'params'))).plus(num_1(more).minus()), num_2(0)).said(), num_1(len(given_) - more).said(), f.said()])))
         letters = Letters()
         for i in range(len(given_)):
@@ -7538,12 +7519,12 @@ class Checker(Struct_):
             if first:
                 mat = Box_(0)
                 asIs = v.received(of, mat)
-                _got_150 = asIs
-                if _got_150 is None:
+                _got_152 = asIs
+                if _got_152 is None:
                     if v.place:
                         raise Thrown_(Err('wrong', at.error_8([b'% changes what it is of, and this is not to be ', b'changed: %'], [name, f.said()])))
                     raise Thrown_(Err('wrong', at.error_2(b'this is nowhere: name it, and then % it', name)))
-                asVal = _got_150
+                asVal = _got_152
             if first and v.t.kind == 8 and of.kind != 8:
                 raise Thrown_(Err('wrong', at.error_2(b'this is a %, which may be none: if x = ..., or an else', v.t.said())))
             if not self.matches(asVal, of, letters, None):
@@ -7634,7 +7615,7 @@ class Checker(Struct_):
         if (e := None if s.test is None else s.test.copy()) is not None:
             test = self.value(e).truth()
         body = Box_(None)
-        _u_151 = self.block_(s.body, body)
+        _u_153 = self.block_(s.body, body)
         return Done(DoLoop(test=test, body=body.v).asAct(at), test is None)
 
     def step__Stepping(self, s, at):
@@ -7690,7 +7671,7 @@ class Checker(Struct_):
         frame.deferred = True
         frame.throws_ = False
         body = Box_(None)
-        _u_152 = self.block_(s.body, body)
+        _u_154 = self.block_(s.body, body)
         frame.deferred = wasDeferred
         frame.throws_ = wasThrows
         swap_box_(labels, Field_(self, 'labels'))
@@ -7713,10 +7694,10 @@ class Checker(Struct_):
         return Done(DoBreak(label=label, value=None).asAct(at), True)
 
     def left(self, s, at):
-        _got_153 = self.labelOf(s.name)
-        if _got_153 is None:
+        _got_155 = self.labelOf(s.name)
+        if _got_155 is None:
             raise Thrown_(Err('wrong', at.error_2(b'no block % is around this', s.name)))
-        return _got_153
+        return _got_155
 
     def value_3(self, e, want):
         return self.value_2(e, want, 0)
@@ -7994,31 +7975,31 @@ class Checker(Struct_):
                 rec = t.behind()
                 while True:
                     if rec.isRecord():
-                        _gives_154 = self.p.record(rec.name).map_
+                        _gives_156 = self.p.record(rec.name).map_
                         break
                     elif rec.kind == 6:
                         if (def_ := get_map_(Field_(self.p, 'ifaces'), rec.name)) is not None:
-                            _gives_154 = def_.map_
+                            _gives_156 = def_.map_
                             break
-                        _gives_154 = False
+                        _gives_156 = False
                         break
                     else:
-                        _gives_154 = False
+                        _gives_156 = False
                         break
                     break
-                isMap = _gives_154
+                isMap = _gives_156
                 if isMap:
                     while True:
                         if (g := given_) is not None:
-                            _gives_155 = g
+                            _gives_157 = g
                             break
                         elif (e := rhs) is not None:
-                            _gives_155 = self.value(e).some()
+                            _gives_157 = self.value(e).some()
                             break
                         else:
                             fatal(b'shiton: an assign of nothing')
                         break
-                    val = _gives_155
+                    val = _gives_157
                     got = self.chosen(b'put', at, [i, val], v, [])
                     if got.isYielding():
                         raise Thrown_(Err('wrong', at.error(b'a put() of an index yields nothing')))
@@ -8031,28 +8012,28 @@ class Checker(Struct_):
             place = self.checkPlace(self.indexed(v, i, idx.index.at, to_.at), name, x, was, to_.at)
             while True:
                 if (g := given_) is not None:
-                    _gives_156 = self.given(g, place.t, at)
+                    _gives_158 = self.given(g, place.t, at)
                     break
                 elif (e := rhs) is not None:
-                    _gives_156 = self.given(self.value_3(e, place.t), place.t, e.at)
+                    _gives_158 = self.given(self.value_3(e, place.t), place.t, e.at)
                     break
                 else:
                     fatal(b'shiton: an assign of nothing')
                 break
-            val = _gives_156
+            val = _gives_158
             return DoAssign(place, val).asAct(at).done()
         place = self.target(to_)
         while True:
             if (g := given_) is not None:
-                _gives_157 = self.given(g, place.t, at)
+                _gives_159 = self.given(g, place.t, at)
                 break
             elif (e := rhs) is not None:
-                _gives_157 = self.given(self.value_3(e, place.t), place.t, e.at)
+                _gives_159 = self.given(self.value_3(e, place.t), place.t, e.at)
                 break
             else:
                 fatal(b'shiton: an assign of nothing')
             break
-        val = _gives_157
+        val = _gives_159
         return DoAssign(place, val).asAct(at).done()
 
     def indexed(self, v, index, indexAt, at):
@@ -8108,12 +8089,12 @@ class Checker(Struct_):
         while True:
             if (of := x) is not None:
                 if (root := place.root) is not None:
-                    _gives_158 = root is of
+                    _gives_160 = root is of
                     break
-            _gives_158 = False
+            _gives_160 = False
             break
             break
-        own = _gives_158
+        own = _gives_160
         if (of := x) is not None:
             if own:
                 of.read = was
@@ -8130,12 +8111,12 @@ class Checker(Struct_):
         while True:
             if (of := name) is not None:
                 if own or x is None:
-                    _gives_159 = of
+                    _gives_161 = of
                     break
-            _gives_159 = b'what is behind a *T, with no mut,'
+            _gives_161 = b'what is behind a *T, with no mut,'
             break
             break
-        what = _gives_159
+        what = _gives_161
         raise Thrown_(Err('wrong', at.error_2(b'% is not to be changed', what)))
 
     def target(self, e):
@@ -8196,7 +8177,7 @@ class Checker(Struct_):
                 raise Thrown_(Err('wrong', at.error_2(b'assert failed: %', text)))
             raise Thrown_(Err('wrong', at.error(b'assert failed')))
 
-    def step__Otherwise(self, s, _u_160):
+    def step__Otherwise(self, s, _u_162):
         if (e := s.of.valueOf()) is None:
             fatal(b'shiton: an else of nothing')
         at = s.of.at
@@ -8232,18 +8213,18 @@ class Checker(Struct_):
             if v.throws_:
                 t = self.p.errorOf(v.t)
                 self.p.sound(t, v.at)
-                _gives_161 = kCaught().asValue(t, v.at).with_(v)
+                _gives_163 = kCaught().asValue(t, v.at).with_(v)
                 break
             elif v.is_.tag == 'vLocal':
                 return v
             elif v.place:
-                _gives_161 = v.address(v.at)
+                _gives_163 = v.address(v.at)
                 break
             else:
-                _gives_161 = v
+                _gives_163 = v
                 break
             break
-        of = _gives_161
+        of = _gives_163
         if not of.t.behind().isRecord():
             raise Thrown_(Err('wrong', v.at.error(b'this neither throws nor may be none: there is no else')))
         self.count += 1
@@ -8355,13 +8336,38 @@ class Checker(Struct_):
             return self.concrete(v)
         return v
 
-    def valued_Unary(self, e, at, _u_162):
+    def valued_Unary(self, e, at, want):
         if e.op == b'*':
             return self.value(e.of).some().behind(at)
         if e.op == b'&':
             of = e.of.unwrapped()
             if (field := of.is_.get('field')) is not None:
                 return self.variantOrAddress(field, of.at, at)
+            if (whole := of.is_.get('whole')) is not None:
+                return self.newWhole(whole, at)
+            if (make := of.is_.get('make')) is not None:
+                return self.newMake(make, at)
+            if (cal := of.is_.get('call')) is not None:
+                if self.isTypeCall(cal, of.at):
+                    return self.newCall(cal, at)
+            if of.is_.get('listed') is not None or of.is_.get('several') is not None:
+                inner = None
+                if (w := want) is not None:
+                    base = w.there()
+                    if base.kind == 7:
+                        inner = base.to()
+                v = self.value_3(e.of, inner).some()
+                while True:
+                    if (t := inner) is not None:
+                        if v.t.kind == 15 and t.kind == 9:
+                            _gives_164 = self.given(v, t, at)
+                            break
+                    _gives_164 = self.concrete(v)
+                    break
+                    break
+                v = _gives_164
+                self.p.sound_2(v.t, at, False)
+                return VNew().kNew().asValue(v.t.pointer(True), at).with_(v)
             return self.value(e.of).some().address(at)
         if e.op == b'not':
             v = self.value(e.of).truth()
@@ -8422,80 +8428,149 @@ class Checker(Struct_):
             return got.items(at)
         return got
 
-    def valued_Within(self, e, _u_163, want):
-        return self.valued_Expr(e.of, e.of.at, want)
+    def newWhole(self, e, at):
+        t = self.p.typeOf(e.of, self.letters)
+        if t.kind == 18:
+            raise Thrown_(Err('wrong', at.error(b'nothing is a Never')))
+        self.p.sound_2(t, at, False)
+        of = VNew()
+        parts = Box_(None)
+        self.partsOf(e.parts, t, at, Field_(of, 'which'), parts)
+        made = of.kNew().asValue(t.pointer(True), at)
+        extend_vec_(Field_(made, 'of'), vec_all_(parts))
+        return made
 
-    def valued_Several(self, e, at, want):
-        types = Box_(None)
-        items = Box_(None)
-        while True:
-            if (t := want) is not None:
-                u = t.there()
-                if u.kind == 10 and len_vec_(Field_(u, 'of')) == len_vec_(Field_(e, 'items')):
-                    _gives_164 = u
-                    break
-                _gives_164 = None
-                break
-            else:
-                _gives_164 = None
-                break
-            break
-        of = _gives_164
-        for i in range(len_vec_(Field_(e, 'items'))):
-            if (u := of) is not None:
-                itemWant = Field_(u, 'of').v[i]
-            else:
-                itemWant = None
-            v = self.value_3(Field_(e, 'items').v[i], itemWant).some()
+    def partsOf(self, parts, t, at, which, values):
+        if not t.isRecord() and t.kind != 9:
+            raise Thrown_(Err('wrong', at.error_2(b'a % has no parts', t.said())))
+        if self.p.isClosed(t, at):
+            raise Thrown_(Err('wrong', at.error_2(b'a % is what its file makes: nobody else knows of its memory', t.said())))
+        fields = self.p.fieldsOf(t) if t.isRecord() else Fields()
+        if t.kind == 5:
+            if len_vec_(Field_(parts, 'of')) == 0:
+                self.p.zeroed(t, at, b'this is given no variant')
+                return
+            if len_vec_(Field_(parts, 'of')) > 1:
+                raise Thrown_(Err('wrong', Field_(parts, 'of').v[1].first.error_2(b'a union % has one variant at a time', t.said())))
+            part = Field_(parts, 'of').v[0]
+            if part.index is not None:
+                raise Thrown_(Err('wrong', part.first.error_2(b'a % has no index', t.said())))
+            if (i := fields.which(part.name)) is None:
+                raise Thrown_(Err('wrong', part.first.error_7(b'a % has no %', [t.said(), part.name])))
+            to_ = Field_(fields, 'types').v[i]
+            push_vec_(which, Which(part.name, i))
+            v = self.value_3(part.value, to_)
+            push_vec_(values, self.given(v, to_, part.value.at))
+            return
+        for i in range(len_vec_(Field_(parts, 'of'))):
+            part = Field_(parts, 'of').v[i]
+            one_ = Which(part.name, 0)
             while True:
-                if (wt := itemWant) is not None:
-                    _gives_165 = self.given(v, wt, v.at)
+                if (index := None if part.index is None else part.index.copy()) is not None:
+                    n = self.partAt(t, index, part.first)
+                    one_.index = n
+                    _gives_165 = t.to()
                     break
                 else:
-                    _gives_165 = self.concrete(v)
+                    _got_166 = fields.get(part.name)
+                    if _got_166 is None:
+                        raise Thrown_(Err('wrong', part.first.error_7(b'a % has no %', [t.said(), part.name])))
+                    _gives_165 = _got_166
                     break
                 break
-            v = _gives_165
-            push_vec_(items, v)
-            push_vec_(types, v.t)
-        made = kTuple().asValue(compound(10, b'', vec_all_(types)), at)
-        extend_vec_(Field_(made, 'of'), vec_all_(items))
-        return made
+            to_ = _gives_165
+            for x in (which.v or ()):
+                if x.name == one_.name and x.index == one_.index:
+                    raise Thrown_(Err('wrong', part.first.error_2(b'% is said twice', one_.copy().said())))
+            push_vec_(which, one_.copy())
+            v = self.value_3(part.value, to_)
+            push_vec_(values, self.given(v, to_, part.value.at))
+        for i in range(len_vec_(Field_(fields, 'names')) if t.kind == 4 else t.count):
+            one_ = Which(Field_(fields, 'names').v[i], 0) if t.kind == 4 else Which(b'', i)
+            _out_167 = False
+            while True:
+                for x in (which.v or ()):
+                    if x.name == one_.name and x.index == one_.index:
+                        _out_167 = True
+                        break
+                if _out_167:
+                    break
+                of = Field_(fields, 'types').v[i] if t.kind == 4 else t.to()
+                self.p.zeroed(of, at, filled_2(b'% is not said', one_.copy().said()))
+                break
 
-    def valued_Listed(self, e, at, want):
-        item = None
-        if (t := want) is not None:
-            if t.kind == 9:
-                item = t.to()
-        made = kList().asValue(basic(15), at)
-        for i in range(len_vec_(Field_(e, 'items'))):
-            push_vec_(Field_(made, 'of'), self.value_3(Field_(e, 'items').v[i], item))
-        return made
+    def partAt(self, t, index, at):
+        i = self.given(self.value(index), int_(6), index.at)
+        if t.kind != 9:
+            raise Thrown_(Err('wrong', at.error_2(b'a % has no index', t.said())))
+        if (n := None if i.known is None else i.known.copy()) is not None:
+            if n.size < t.count:
+                return n.size & 4294967295
+        raise Thrown_(Err('wrong', at.error_2(b'which of the % is this? A number the compiler knows says', num_1(t.count).said())))
 
-    def valued_Gather(self, e, at, _u_166):
-        frame = frameOf(b'what a for gives', nothing(), False)
-        frame.depth = self.depth()
-        frame.gather = True
-        frame.inUnsafe = self.inUnsafe()
-        push_vec_(Field_(self, 'frames'), frame)
-        steps = Box_(None)
-        body = Body()
-        push_vec_(Field_(body, 'steps'), Field_(e, 'heads').v[0].copy())
-        self.block_(body, steps)
-        pop_vec_(Field_(self, 'frames'))
-        if (puts := frame.puts) is None:
-            fatal(b'shiton: a for that gives nothing')
-        frame.body = steps.v
-        t = puts.value.t.iterOf(frame.throws_)
-        return frame.kLambda().asValue(t, at)
+    def newMake(self, e, at):
+        v = self.valued_Make(e, at, None)
+        if v.is_.get('vWhole') is not None:
+            return VNew().kNew().asValue(v.t.pointer(True), at)
+        return VNew().kNew().asValue(v.t.pointer(True), at).with_(v)
 
-    def valued_Field(self, e, at, _u_167):
-        return self.fieldOf(self.value(e.of), e.name, at)
+    def valued_Make(self, e, at, _u_168):
+        t = self.p.typeOf(e.of, self.letters)
+        if len_vec_(Field_(e.args, 'of')) == 0:
+            return self.zeroValue(t, at)
+        if len_vec_(Field_(e.args, 'of')) == 1:
+            self.p.sound_2(t, at, False)
+            arg = Field_(e.args, 'of').v[0]
+            return self.given(self.value_3(arg, t), t, arg.at)
+        raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
 
-    def valued_Index(self, e, at, _u_168):
-        v = self.value(e.of).some()
-        index = self.value(e.index).some()
-        return self.indexed(v, index, e.index.at, at)
+    def zeroValue(self, t, at):
+        if t.kind == 18:
+            raise Thrown_(Err('wrong', at.error(b'nothing is a Never')))
+        self.p.sound_2(t, at, False)
+        self.p.zeroed(t, at, filled_5(b'%() is given no value', [t.said()]))
+        if t is nothing():
+            return kUnit().asValue(t, at)
+        if t.kind == 0 or t.kind == 2:
+            return num_2(0).constant(t, at)
+        if t.kind == 8:
+            return self.given(kNull().asValue(basic(14), at), t, at)
+        return VWhole().kWhole().asValue(t, at)
+
+    def isTypeCall(self, e, at):
+        if e.on is not None:
+            return False
+        name = e.name
+        if name.startswith(b'c.'):
+            return self.p.names.find(name, 0, 4, at) is None
+        if self.find(name) is not None or has_map_(Field_(self.p, 'globals_'), name):
+            return False
+        if has_map_(Field_(G, 'PLAIN'), name):
+            return True
+        p = self.p
+        return has_map_(Field_(p, 'records'), name) or has_map_(Field_(p, 'ifaces'), name) or has_map_(Field_(p, 'aliases'), name) or self.letters.get(name) is not None
+
+    def newCall(self, e, at):
+        made = self.valued_Call(e, at, None)
+        t = made.t
+        if (x := made.is_.get('vConstruct')) is not None:
+            got = x.kNewConstruct().asValue(t.pointer(True), at)
+            extend_vec_(Field_(got, 'of'), vec_all_(Field_(made, 'of')))
+            got.throws_ = made.throws_
+            return got
+        if made.is_.get('vMake') is not None:
+            fields = self.p.fieldsOf(t)
+            of = VNew()
+            for name in (Field_(fields, 'names').v or ()):
+                push_vec_(Field_(of, 'which'), Which(name, 0))
+            got = of.kNew().asValue(t.pointer(True), at)
+            extend_vec_(Field_(got, 'of'), vec_all_(Field_(made, 'of')))
+            return got
+        if made.is_.tag == 'vAs':
+            return VNew().kNew().asValue(t.pointer(True), at).with_(Field_(made, 'of').v[0])
+        if made.is_.get('vWhole') is not None or t is nothing():
+            return VNew().kNew().asValue(t.pointer(True), at)
+        return VNew().kNew().asValue(t.pointer(True), at).with_(made)
 
     def valued_Call(self, e, at, _u_169):
         name = e.name
@@ -8531,23 +8606,31 @@ class Checker(Struct_):
             if (t := get_map_(Field_(G, 'PLAIN'), name)) is not None:
                 if len_vec_(Field_(e, 'types')) != 0:
                     raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
+                if t.kind == 18 and len_vec_(Field_(e.args, 'of')) == 0:
+                    raise Thrown_(Err('wrong', at.error(b'nothing is a Never')))
                 return self.casting(e.args, t, at)
-            if has_map_(Field_(p, 'records'), name) or has_map_(Field_(p, 'ifaces'), name) or has_map_(Field_(p, 'aliases'), name):
+            if has_map_(Field_(p, 'records'), name) or has_map_(Field_(p, 'ifaces'), name) or has_map_(Field_(p, 'aliases'), name) or self.letters.get(name) is not None:
                 if (record := get_map_(Field_(p, 'records'), name)) is not None:
                     if len_vec_(Field_(record, 'types')) != 0 and len_vec_(Field_(e, 'types')) == 0:
-                        return self.madeOf(name, None, e.args, at, False)
+                        return self.madeOf(name, None, e.args, at)
                 if (iface := get_map_(Field_(p, 'ifaces'), name)) is not None:
                     if len_vec_(Field_(iface, 'types')) != 0 and len_vec_(Field_(e, 'types')) == 0:
                         raise Thrown_(Err('wrong', at.error_7(b'% is of % types, not of 0', [name, num_1(len_vec_(Field_(iface, 'types'))).said()])))
                 t = self.saidIn(e, at)
                 if t.isRecord():
-                    return self.madeOf(t.name, t, e.args, at, False)
+                    return self.madeOf(t.name, t, e.args, at)
                 if t.kind == 6:
+                    if len_vec_(Field_(e.args, 'of')) == 0:
+                        return self.zeroValue(t, at)
                     return self.madeIface(t, e.args, at)
                 if t.kind == 0 or t.kind == 2 or t is nothing():
                     return self.casting(e.args, t, at)
+                if len_vec_(Field_(e.args, 'of')) == 0:
+                    return self.zeroValue(t, at)
+                if t.kind == 18:
+                    raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
                 if len_vec_(Field_(e.args, 'of')) == 1:
-                    p.sound(t, at)
+                    p.sound_2(t, at, False)
                     arg = Field_(e.args, 'of').v[0]
                     return self.given(self.value_3(arg, t), t, arg.at)
                 raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
@@ -8721,9 +8804,11 @@ class Checker(Struct_):
                 push_vec_(args, self.value(Field_(e.args, 'of').v[i]).some())
             return self.callOfC(name, vec_all_(args), at)
         t = self.saidIn(e, at)
-        if t.kind != 4:
-            raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
-        return self.madeOf(t.name, t, e.args, at, False)
+        if t.kind == 4:
+            return self.madeOf(t.name, t, e.args, at)
+        if len_vec_(Field_(e.args, 'of')) == 0:
+            return self.zeroValue(t, at)
+        raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
 
     def ofC(self, name, at):
         names = self.p.names
@@ -8820,7 +8905,7 @@ class Checker(Struct_):
         shape = Named(name=e.name, args=args.v).asShape(at)
         return self.p.typeOf(shape, self.letters)
 
-    def madeOf(self, name, said_, args, at, heap):
+    def madeOf(self, name, said_, args, at):
         record = self.p.record(name)
         kind_ = 5 if record.isUnion else 4
         plain_ = compound(kind_, name, [])
@@ -8838,20 +8923,34 @@ class Checker(Struct_):
         if record.intrinsic == 78:
             if count == 0:
                 self.p.zeroed(plain_, at, filled_5(b'%() is given no value', [name]))
-                v = VWhole().kWhole().asValue(plain_, at)
-                if heap:
-                    return kAs().asValue(plain_, at).with_(v)
-                return v
+                return VWhole().kWhole().asValue(plain_, at)
             if count == 1:
-                v = self.toErr(given_.v[1], plain_, at, False)
-                if heap:
-                    return kAs().asValue(plain_, at).with_(v)
-                return v
+                return self.toErr(given_.v[1], plain_, at, False)
             raise Thrown_(Err('wrong', at.error_7(b'% takes 0 or 1 argument, not %', [name, num_1(count).said()])))
-        if heap and count == 1:
+        if count == 0:
+            hasZeroCtor = False
+            for f in (Field_(fns, 'of').v or ()):
+                if not f.fields and len_vec_(Field_(f, 'params')) == 1:
+                    hasZeroCtor = True
+            if not hasZeroCtor:
+                if said_ is None and len_vec_(Field_(record, 'types')) != 0:
+                    raise Thrown_(Err('wrong', at.error_7(b'% is of % types, not of 0', [name, num_1(len_vec_(Field_(record, 'types'))).said()])))
+                return self.zeroValue(orElse(said_, plain_), at)
+        if count == 1:
             if (t := said_) is not None:
-                if (got := self.fitted(given_.v[1], t, False)) is not None:
-                    return kAs().asValue(t, at).with_(got)
+                copyT = t
+            elif len_vec_(Field_(record, 'types')) == 0:
+                copyT = plain_
+            else:
+                copyT = None
+            if (t := copyT) is not None:
+                hasOneCtor = False
+                for f in (Field_(fns, 'of').v or ()):
+                    if not f.fields and len_vec_(Field_(f, 'params')) == 2:
+                        hasOneCtor = True
+                if not hasOneCtor:
+                    if (got := self.fitted(given_.v[1], t, False)) is not None:
+                        return kAs().asValue(t, at).with_(got)
         if len_vec_(Field_(fns, 'of')) == 0:
             raise Thrown_(Err('wrong', at.error_7(b'%(...) is of a construct(x: *mut %, ...), and there is none', [name, name])))
         first = Field_(fns, 'of').v[0]
@@ -8988,9 +9087,16 @@ class Checker(Struct_):
 
     def casting(self, args, t, at):
         if t is nothing():
+            if len_vec_(Field_(args, 'of')) == 1:
+                arg = Field_(args, 'of').v[0]
+                v = self.value_3(arg, t)
+                if v.t is nothing():
+                    return self.given(v, t, arg.at)
             if len_vec_(Field_(args, 'of')) != 0:
                 raise Thrown_(Err('wrong', at.error(b'Unit() takes nothing')))
             return kUnit().asValue(nothing(), at)
+        if len_vec_(Field_(args, 'of')) == 0 and (t.kind == 0 or t.kind == 2):
+            return num_2(0).constant(t, at)
         if len_vec_(Field_(args, 'of')) != 1 or t.kind != 0 and t.kind != 2:
             raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
         v = self.value(Field_(args, 'of').v[0]).some()
@@ -9117,10 +9223,85 @@ class Checker(Struct_):
             push_vec_(Field_(self.p, 'all_'), inst)
             push_vec_(Field_(impl, 'thunks'), inst)
 
-    def valued_Lambda(self, e, at, _u_174):
+    def valued_Within(self, e, _u_174, want):
+        return self.valued_Expr(e.of, e.of.at, want)
+
+    def valued_Several(self, e, at, want):
+        types = Box_(None)
+        items = Box_(None)
+        while True:
+            if (t := want) is not None:
+                u = t.there()
+                if u.kind == 10 and len_vec_(Field_(u, 'of')) == len_vec_(Field_(e, 'items')):
+                    _gives_175 = u
+                    break
+                _gives_175 = None
+                break
+            else:
+                _gives_175 = None
+                break
+            break
+        of = _gives_175
+        for i in range(len_vec_(Field_(e, 'items'))):
+            if (u := of) is not None:
+                itemWant = Field_(u, 'of').v[i]
+            else:
+                itemWant = None
+            v = self.value_3(Field_(e, 'items').v[i], itemWant).some()
+            while True:
+                if (wt := itemWant) is not None:
+                    _gives_176 = self.given(v, wt, v.at)
+                    break
+                else:
+                    _gives_176 = self.concrete(v)
+                    break
+                break
+            v = _gives_176
+            push_vec_(items, v)
+            push_vec_(types, v.t)
+        made = kTuple().asValue(compound(10, b'', vec_all_(types)), at)
+        extend_vec_(Field_(made, 'of'), vec_all_(items))
+        return made
+
+    def valued_Listed(self, e, at, want):
+        item = None
+        if (t := want) is not None:
+            if t.kind == 9:
+                item = t.to()
+        made = kList().asValue(basic(15), at)
+        for i in range(len_vec_(Field_(e, 'items'))):
+            push_vec_(Field_(made, 'of'), self.value_3(Field_(e, 'items').v[i], item))
+        return made
+
+    def valued_Gather(self, e, at, _u_177):
+        frame = frameOf(b'what a for gives', nothing(), False)
+        frame.depth = self.depth()
+        frame.gather = True
+        frame.inUnsafe = self.inUnsafe()
+        push_vec_(Field_(self, 'frames'), frame)
+        steps = Box_(None)
+        body = Body()
+        push_vec_(Field_(body, 'steps'), Field_(e, 'heads').v[0].copy())
+        self.block_(body, steps)
+        pop_vec_(Field_(self, 'frames'))
+        if (puts := frame.puts) is None:
+            fatal(b'shiton: a for that gives nothing')
+        frame.body = steps.v
+        t = puts.value.t.iterOf(frame.throws_)
+        return frame.kLambda().asValue(t, at)
+
+    def valued_Field(self, e, at, _u_178):
+        return self.fieldOf(self.value(e.of), e.name, at)
+
+    def valued_Index(self, e, at, _u_179):
+        v = self.value(e.of).some()
+        index = self.value(e.index).some()
+        return self.indexed(v, index, e.index.at, at)
+
+    def valued_Lambda(self, e, at, _u_180):
         return e.kUntyped().asValue(basic(17), at)
 
-    def valued_SizeOf(self, e, at, _u_175):
+    def valued_SizeOf(self, e, at, _u_181):
         t = self.p.typeOf(e.of, self.letters)
         self.p.sound_2(t, at, True)
         if self.p.isOpaque(t) or t.kind == 18:
@@ -9132,142 +9313,7 @@ class Checker(Struct_):
             made.known = num_1(t.count // 8)
         return made
 
-    def valued_New(self, e, at, _u_176):
-        p = self.p
-        t = p.typeOf(e.of, self.letters)
-        if t.kind == 18:
-            raise Thrown_(Err('wrong', at.error(b'nothing is a Never')))
-        p.sound_2(t, at, False)
-        if not t.isRecord():
-            if (args := e.args) is not None:
-                if t.kind == 6:
-                    v = self.madeIface(t, args, at)
-                    return VNew().kNew().asValue(t.pointer(True), at).with_(v)
-                while True:
-                    if t.kind == 0 or t.kind == 2 or t is nothing():
-                        if t is nothing() and len_vec_(Field_(args, 'of')) == 1:
-                            arg = Field_(args, 'of').v[0]
-                            _gives_177 = self.given(self.value_3(arg, t), t, arg.at)
-                            break
-                        _gives_177 = self.casting(args, t, at)
-                        break
-                    elif len_vec_(Field_(args, 'of')) == 1:
-                        arg = Field_(args, 'of').v[0]
-                        _gives_177 = self.given(self.value_3(arg, t), t, arg.at)
-                        break
-                    else:
-                        raise Thrown_(Err('wrong', at.error_2(b'no % is made so', t.said())))
-                    break
-                v = _gives_177
-                made = VNew().kNew().asValue(t.pointer(True), at)
-                if t is not nothing():
-                    push_vec_(Field_(made, 'of'), v)
-                return made
-            if (under := e.parts) is not None:
-                of = VNew()
-                parts = Box_(None)
-                self.partsOf(under, t, at, Field_(of, 'which'), parts)
-                made = of.kNew().asValue(t.pointer(True), at)
-                extend_vec_(Field_(made, 'of'), vec_all_(parts))
-                return made
-            p.zeroed(t, at, filled_2(b'new % is given no value', t.said()))
-            return VNew().kNew().asValue(t.pointer(True), at)
-        fields = p.fieldsOf(t)
-        of = VNew()
-        parts = Box_(None)
-        if (args := e.args) is not None:
-            made = self.madeOf(t.name, t, args, at, True)
-            if (x := made.is_.get('vConstruct')) is not None:
-                got = x.kNewConstruct().asValue(t.pointer(True), at)
-                extend_vec_(Field_(got, 'of'), vec_all_(Field_(made, 'of')))
-                got.throws_ = made.throws_
-                return got
-            if made.is_.tag == 'vAs':
-                got = of.kNew().asValue(t.pointer(True), at)
-                extend_vec_(Field_(got, 'of'), vec_all_(Field_(made, 'of')))
-                return got
-            extend_vec_(parts, vec_all_(Field_(made, 'of')))
-            for name in (Field_(fields, 'names').v or ()):
-                push_vec_(Field_(of, 'which'), Which(name, 0))
-        else:
-            if (under := e.parts) is not None:
-                said_ = under
-            else:
-                said_ = Parts()
-            self.partsOf(said_, t, at, Field_(of, 'which'), parts)
-        made = of.kNew().asValue(t.pointer(True), at)
-        extend_vec_(Field_(made, 'of'), vec_all_(parts))
-        return made
-
-    def partsOf(self, parts, t, at, which, values):
-        if not t.isRecord() and t.kind != 9:
-            raise Thrown_(Err('wrong', at.error_2(b'a % has no parts', t.said())))
-        if self.p.isClosed(t, at):
-            raise Thrown_(Err('wrong', at.error_2(b'a % is what its file makes: nobody else knows of its memory', t.said())))
-        fields = self.p.fieldsOf(t) if t.isRecord() else Fields()
-        if t.kind == 5:
-            if len_vec_(Field_(parts, 'of')) == 0:
-                self.p.zeroed(t, at, b'this is given no variant')
-                return
-            if len_vec_(Field_(parts, 'of')) > 1:
-                raise Thrown_(Err('wrong', Field_(parts, 'of').v[1].first.error_2(b'a union % has one variant at a time', t.said())))
-            part = Field_(parts, 'of').v[0]
-            if part.index is not None:
-                raise Thrown_(Err('wrong', part.first.error_2(b'a % has no index', t.said())))
-            if (i := fields.which(part.name)) is None:
-                raise Thrown_(Err('wrong', part.first.error_7(b'a % has no %', [t.said(), part.name])))
-            to_ = Field_(fields, 'types').v[i]
-            push_vec_(which, Which(part.name, i))
-            v = self.value_3(part.value, to_)
-            push_vec_(values, self.given(v, to_, part.value.at))
-            return
-        for i in range(len_vec_(Field_(parts, 'of'))):
-            part = Field_(parts, 'of').v[i]
-            one_ = Which(part.name, 0)
-            while True:
-                if (index := None if part.index is None else part.index.copy()) is not None:
-                    n = self.partAt(t, index, part.first)
-                    one_.index = n
-                    _gives_178 = t.to()
-                    break
-                else:
-                    _got_179 = fields.get(part.name)
-                    if _got_179 is None:
-                        raise Thrown_(Err('wrong', part.first.error_7(b'a % has no %', [t.said(), part.name])))
-                    _gives_178 = _got_179
-                    break
-                break
-            to_ = _gives_178
-            for x in (which.v or ()):
-                if x.name == one_.name and x.index == one_.index:
-                    raise Thrown_(Err('wrong', part.first.error_2(b'% is said twice', one_.copy().said())))
-            push_vec_(which, one_.copy())
-            v = self.value_3(part.value, to_)
-            push_vec_(values, self.given(v, to_, part.value.at))
-        for i in range(len_vec_(Field_(fields, 'names')) if t.kind == 4 else t.count):
-            one_ = Which(Field_(fields, 'names').v[i], 0) if t.kind == 4 else Which(b'', i)
-            _out_180 = False
-            while True:
-                for x in (which.v or ()):
-                    if x.name == one_.name and x.index == one_.index:
-                        _out_180 = True
-                        break
-                if _out_180:
-                    break
-                of = Field_(fields, 'types').v[i] if t.kind == 4 else t.to()
-                self.p.zeroed(of, at, filled_2(b'% is not said', one_.copy().said()))
-                break
-
-    def partAt(self, t, index, at):
-        i = self.given(self.value(index), int_(6), index.at)
-        if t.kind != 9:
-            raise Thrown_(Err('wrong', at.error_2(b'a % has no index', t.said())))
-        if (n := None if i.known is None else i.known.copy()) is not None:
-            if n.size < t.count:
-                return n.size & 4294967295
-        raise Thrown_(Err('wrong', at.error_2(b'which of the % is this? A number the compiler knows says', num_1(t.count).said())))
-
-    def valued_Whole(self, e, at, _u_181):
+    def valued_Whole(self, e, at, _u_182):
         t = self.p.typeOf(e.of, self.letters)
         of = VWhole()
         parts = Box_(None)
@@ -9276,10 +9322,10 @@ class Checker(Struct_):
         extend_vec_(Field_(made, 'of'), vec_all_(parts))
         return made
 
-    def valued_Name(self, e, at, _u_182):
+    def valued_Name(self, e, at, _u_183):
         return self.nameOf(e.name, at)
 
-    def valued_Literal(self, _u_183, at_, _u_184):
+    def valued_Literal(self, _u_184, at_, _u_185):
         if at_.kind == 2:
             return at_.number().constant(basic(13), at_)
         if at_.kind == 4:
@@ -9293,7 +9339,7 @@ class Checker(Struct_):
             return kNull().asValue(basic(14), at_)
         return num(at_.text == b'true').constant(boolean(), at_)
 
-    def valued_Giving(self, e, _u_185, want):
+    def valued_Giving(self, e, _u_186, want):
         at = e.word
         if e.name == b'_':
             raise Thrown_(Err('wrong', at.error_9([b'a block that gives a value is left by a break: it is of no ', b'name, or of one'])))
@@ -9320,11 +9366,6 @@ class Checker(Struct_):
         name = e.name if len(e.name) != 0 else b'block'
         made = DoBlock(name=name, label=label, body=body.v)
         return made.kBlock().asValue(t, at)
-
-    def valued_Maybe(self, e, at, _u_186):
-        t = self.p.typeOf(e.of, self.letters)
-        self.p.sound(t, at)
-        return self.given(self.value_3(e.value, t), t, e.value.at)
 
 
 @dataclass(eq=False)
@@ -10769,6 +10810,10 @@ class Go(Struct_):
 
     def whole(self, t, which, v):
         all_ = self.several(vec_all_(Field_(v, 'of')))
+        if t.isSlice():
+            return filled_5(b'(%)(nil)', [self.goType(t)])
+        if t.kind == 1:
+            return b'0'
         if t.kind == 4:
             ti = self.p.typeIntrinsic(t)
             if ti == 5 or ti == 6:
@@ -13107,6 +13152,8 @@ class Py(Struct_):
         return self.whole(v.t, Field_(x, 'which'), vec_all_(Field_(all_, 'of')))
 
     def whole(self, t, which, of):
+        if len_vec_(which) == 0:
+            return self.zero(t)
         if t.kind == 5:
             class_ = self.className(t)
             if len_vec_(which) != 0:
@@ -14825,7 +14872,7 @@ def ends(s, with_):
 
 
 def knowAll():
-    know(b'fn struct union interface enum type const var new if when else for in', 0)
+    know(b'fn struct union interface enum type const var if when else for in', 0)
     know(b'while loop step block defer unsafe break return tail throw throws yield', 0)
     know(b'not mut true false null sizeof c sk', 0)
     know(b'or', 1)
@@ -15569,16 +15616,8 @@ def kItems():
     return Kind('vItems', ())
 
 
-def kNot():
-    return Kind('vNot', ())
-
-
-def kFlip():
-    return Kind('vFlip', ())
-
-
-def kTuple():
-    return Kind('vTuple', ())
+def kUnit():
+    return Kind('vUnit', ())
 
 
 def kThrough(name):
@@ -15676,16 +15715,24 @@ def kWraps(op):
     return Kind('vWraps', op)
 
 
-def kUnit():
-    return Kind('vUnit', ())
-
-
 def kTo():
     return Kind('vTo', ())
 
 
 def kIfaceNarrow(offset):
     return Kind('vIfaceNarrow', offset)
+
+
+def kNot():
+    return Kind('vNot', ())
+
+
+def kFlip():
+    return Kind('vFlip', ())
+
+
+def kTuple():
+    return Kind('vTuple', ())
 
 
 def hexed(n):

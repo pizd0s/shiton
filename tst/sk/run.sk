@@ -30,7 +30,7 @@ var BY_NAME: Map<Str, *Node>
 
 
 fn node(name: Str) -> *mut Node:
-    n = new Node:
+    n = &Node:
         name = name
         next = NEWEST
 
@@ -56,7 +56,7 @@ fn listed(count: u32) -> ?*List<u32>:
     all: ?*List<u32>
 
     for i in range(count):
-        all = new List<u32>(i, all)
+        all = &List<u32>(i, all)
 
     return all
 
@@ -356,7 +356,7 @@ fn hashMapsGC():
 
         k = Str(b.all())
 
-        made = new Node:
+        made = &Node:
             name = k
 
         churn[k] = made
@@ -426,7 +426,7 @@ fn unions() throws:
 
     // 3-level nested unions with pointers & differing payAt survive GC.
     KEPT_NESTED = NestedPtrL3:
-        pair = NestedPair(u64(999), new NestedBox(777))
+        pair = NestedPair(u64(999), &NestedBox(777))
 
     nested: Vec<NestedPtrL3>
 
@@ -442,7 +442,7 @@ fn unions() throws:
                 NestedPtrL3:
                     l2 = NestedPtrL2:
                         l1 = NestedPtrL1:
-                            box = new NestedBox(u64(i) * 10)
+                            box = &NestedBox(u64(i) * 10)
         else if i % 4 == 2:
             b: Buffer
 
@@ -456,10 +456,10 @@ fn unions() throws:
         else:
             nested.pushBack:
                 NestedPtrL3:
-                    pair = NestedPair(u64(i), new NestedBox(u64(i) + 1000))
+                    pair = NestedPair(u64(i), &NestedBox(u64(i) + 1000))
 
     for i in range(u64(0), 500):
-        need(new Few(i).n == i, 354)
+        need((&Few(i)).n == i, 354)
 
     kp = KEPT_NESTED.pair else fatal("kept nested")
 
@@ -500,7 +500,7 @@ fn unions() throws:
                 359
             )
 
-    sum = new Sum
+    sum = &Sum()
 
     for i in range(u32(0), 4):
         sum.of.pushBack:
@@ -509,7 +509,7 @@ fn unions() throws:
 
     sum.of.pushBack:
         Tree:
-            twice = new Twice:
+            twice = &Twice:
                 of = Tree:
                     leaf = 10
 
@@ -518,7 +518,7 @@ fn unions() throws:
             nothing = Unit()
 
     tree = Tree:
-        twice = new Twice:
+        twice = &Twice:
             of = Tree:
                 sum = sum
 
@@ -551,7 +551,7 @@ fn unions() throws:
 
     for i in range(u32(0), 200):
         if i % 3 == 0:
-            s = new Sum
+            s = &Sum()
 
             s.of.pushBack:
                 Tree:
@@ -563,7 +563,7 @@ fn unions() throws:
         else if i % 3 == 1:
             forest.pushBack:
                 Tree:
-                    twice = new Twice:
+                    twice = &Twice:
                         of = Tree:
                             leaf = i
         else:
@@ -573,7 +573,7 @@ fn unions() throws:
 
     // Force collections while forest, tree, and keptTree are live.
     for i in range(u64(0), 1000):
-        need(new Few(i).n == i, 353)
+        need((&Few(i)).n == i, 353)
 
     need(all.count(&KEPT_TREE, 1) == 246 and all.count(&tree, 1) == 246, 354)
 
@@ -645,7 +645,7 @@ var NEAR_ALL: u64 // no pointer: what is there stays there
 
 
 fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
-    made = new Chain:
+    made = &Chain:
         next = next
 
     made.words.resize(500)
@@ -721,13 +721,13 @@ fn deeper(n: u64, first: []u64) -> u64:
 
     own[1] = first[0]
 
-    mine = new Few(n)
+    mine = &Few(n)
 
     if not n:
         return 0
 
     sum   = deeper(n - 1, own.all().part(1, 1))
-    after = new Few(sum)
+    after = &Few(sum)
 
     need(mine.n == n and own[1] == 1000, 46)
 
@@ -748,7 +748,7 @@ fn changed():
         for n in range(u32(0), 428):
             i = n * 7
 
-            all[i] = new Few(turn * u64(10000) + i)
+            all[i] = &Few(turn * u64(10000) + i)
 
         for n in range(u32(0), 428):
             i = n * 7
@@ -765,7 +765,7 @@ fn changed():
             all[i] = null
 
         for i in irange(20):
-            need(new Few(u64(i)).n == u64(i), 48)
+            need((&Few(u64(i))).n == u64(i), 48)
 
         for n in range(u32(0), 428):
             i = n * 7
@@ -790,7 +790,7 @@ var EARLIER: ?*List<u32>
 // What was there before all the frames is dropped by the last who is called, so
 // each piece of them goes to another place, with who called in one before it.
 fn dropped(n: u64) -> u64:
-    mine = new Few(n)
+    mine = &Few(n)
 
     if not n:
         EARLIER = null
@@ -824,7 +824,7 @@ fn crowded():
     for i in range(u32(0), trees.all().size()):
         if i % 2 == 0:
             trees[i] = Tree:
-                twice = new Twice:
+                twice = &Twice:
                     of = Tree:
                         leaf = i
         else:
@@ -834,7 +834,7 @@ fn crowded():
     for turn in range(u64(0), 6):
         for i in range(u32(0), all.all().size()):
             if (i + turn) % 3 == 0 or not turn:
-                all[i] = new Crowd(new Few(turn + i), first, turn)
+                all[i] = &Crowd(&Few(turn + i), first, turn)
 
                 if i % 1000 == 0:
                     first = all[i]
@@ -900,14 +900,14 @@ fn makeShared(start: u32) -> (*mut u32, fn() -> u32):
 
 fn churn(count: u32):
     for i in range(count):
-        _ = new Dual(i, i + 1)
+        _ = &Dual(i, i + 1)
 
 
 fn unifiedGC():
     // Allocate OLD_HOLDER first, then churn to age it before storing fresh
     // interior pointers / slices / closures into it (tests write barrier
     // + sliding GC relocation on IN_PTR fields).
-    old = new OldHolder
+    old = &OldHolder()
 
     OLD_HOLDER = old
 
@@ -1011,7 +1011,7 @@ fn auditGC():
     rr = Ring<?*mut Dual>(4)
 
     for i in irange(4):
-        rr.push(new Dual(i, i + 10))
+        rr.push(&Dual(i, i + 10))
 
     _ = rr.pop()
 
@@ -1039,7 +1039,7 @@ fn famGC():
 
         h1 = f1.head() else fatal("f1 head null")
 
-        h1.owner = new Few(12345)
+        h1.owner = &Few(12345)
 
         t1 = f1.items(h1, 6)
 
@@ -1067,12 +1067,12 @@ fn famGC():
 
         h2 = f2.head() else fatal("f2 head null")
 
-        h2.owner = new Few(9999)
+        h2.owner = &Few(9999)
 
         t2 = f2.items(h2, 2000)
 
         for i in irange(2000):
-            t2[i] = new Few(u64(i) + 1)
+            t2[i] = &Few(u64(i) + 1)
 
         // Promote f2 to old gen, then overwrite both header and tail across
         // pages with young pointers and collect again.
@@ -1080,12 +1080,12 @@ fn famGC():
 
         h2m = f2.head() else fatal("f2m head null")
 
-        h2m.owner = new Few(77777)
+        h2m.owner = &Few(77777)
 
         t2m = f2.items(h2m, 2000)
 
         for i in range(usize(0), 2000) if i % 500 == 0 or i == 1999:
-            t2m[i] = new Few(u64(i) + 10000)
+            t2m[i] = &Few(u64(i) + 10000)
 
         churn(8000)
 
@@ -1122,7 +1122,7 @@ fn famGC():
         h3.n = 55
 
         h3.tag = Tree:
-            twice = new Twice:
+            twice = &Twice:
                 of = Tree:
                     leaf = 21
 
@@ -1130,7 +1130,7 @@ fn famGC():
 
         for i in range(u32(0), 8):
             t3[i] = Tree:
-                twice = new Twice:
+                twice = &Twice:
                     of = Tree:
                         leaf = i + 1
 
@@ -1155,12 +1155,12 @@ fn famGC():
     big: Vec<?*mut Few>
 
     for i in irange(2500):
-        big.pushBack(new Few(u64(i) + 10))
+        big.pushBack(&Few(u64(i) + 10))
 
     churn(8000)
 
     for i in range(usize(0), 2500) if i % 400 == 0 or i == 2499:
-        big[i] = new Few(u64(i) + 50000)
+        big[i] = &Few(u64(i) + 50000)
 
     churn(8000)
 
@@ -1193,7 +1193,7 @@ union GcIfaceUnion:
 
 
 fn interfacesGC():
-    h = new GcHolder(99, BytesReader("gc-interface-data".all()), Buffer())
+    h = &GcHolder(99, BytesReader("gc-interface-data".all()), Buffer())
     r = Reader(&h.br)
     w = Writer(&h.out)
 

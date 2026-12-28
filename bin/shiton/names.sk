@@ -100,7 +100,7 @@ struct Layout:
 
 
 fn noNames() -> *mut NamesOfC:
-    n = new NamesOfC
+    n = &NamesOfC()
 
     for _ in irange(C_GROUPS):
         n.of.added()
@@ -150,7 +150,7 @@ fn put(
     from: usize,
     count: usize
 ):
-    e  = new Entry(file, from, count, null)
+    e  = &Entry(file, from, count, null)
     of = &n.of[group]
 
     if was = of[name] if not was.said().same(e.said()) and group != C_ABSENT:
@@ -358,7 +358,7 @@ struct Record:
 
 
 fn nowhere(name: Str) -> *Token:
-    return new Token:
+    return &Token:
         kind   = IDENT
         text   = name
         path   = "<none>"
@@ -369,11 +369,11 @@ fn nowhere(name: Str) -> *Token:
 // A struct of C's as the program's are, and its layout. One of a library whose
 // names are not given says nothing.
 fn record(n: *NamesOfC, name: Str) -> *mut Record:
-    made = new Record:
+    made = &Record:
         name = name
         at   = nowhere(name)
 
-    layout = new Layout:
+    layout = &Layout:
         align  = 1
         opaque = true
 

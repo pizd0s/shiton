@@ -273,12 +273,12 @@ fn shape(p: *mut Parser) throws -> Shape:
     at = p.now()
 
     if p.takes("?"):
-        return asShape(new MaybeOf(p.shape()), at)
+        return asShape(&MaybeOf(p.shape()), at)
 
     if p.takes("*"):
         changes = p.takes("mut")
 
-        return asShape(new PointerTo(changes, p.shape()), at)
+        return asShape(&PointerTo(changes, p.shape()), at)
 
     if p.takes("("):
         items: Vec<Shape>
@@ -293,19 +293,19 @@ fn shape(p: *mut Parser) throws -> Shape:
         if items.size() == 1:
             return items[0]
 
-        return asShape(new TupleOf(items), at)
+        return asShape(&TupleOf(items), at)
 
     if p.takes("["):
         if p.takes("]"):
             changes = p.takes("mut")
 
-            return asShape(new SliceOf(changes, p.shape()), at)
+            return asShape(&SliceOf(changes, p.shape()), at)
 
         count = p.expression()
 
         p.need("]")
 
-        return asShape(new ArrayOf(count, p.shape()), at)
+        return asShape(&ArrayOf(count, p.shape()), at)
 
     if p.takes("fn"):
         return asShape(FnOf(p.head(false, true)), at)
@@ -319,14 +319,14 @@ fn shape(p: *mut Parser) throws -> Shape:
         while p.takes("."):
             name = filled("%.%", name.all(), p.member().text.all())
 
-        return asShape(new Named(name, args), at)
+        return asShape(&Named(name, args), at)
 
     name = p.name()
 
     if p.takes("<"):
         args = p.shapes()
 
-    return asShape(new Named(name.text, args), at)
+    return asShape(&Named(name.text, args), at)
 
 
 // The types of a type or of a call, to the > after them.
@@ -362,7 +362,7 @@ fn tried(p: *mut Parser, rule: fn() throws -> bool) -> bool:
 
 // The parameters of a function, whether it throws, and its result.
 fn head(p: *mut Parser, named: bool, typed: bool) throws -> *Head:
-    head = new Head
+    head = &Head()
 
     p.need("(")
 
@@ -403,7 +403,7 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
     at = p.now()
 
     left = block if p.takes("not"):
-        break asExpr(new Unary(at.text, p.expression(NOT, gives)), at)
+        break asExpr(&Unary(at.text, p.expression(NOT, gives)), at)
     else:
         break p.unary(gives)
 
@@ -423,10 +423,7 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
 
         word = block if shifts break ">>" else break op.text
 
-        left = asExpr(
-            new Binary(word, left, p.expression(binds + 1, gives)),
-            op
-        )
+        left = asExpr(&Binary(word, left, p.expression(binds + 1, gives)), op)
 
         if binds == COMPARES and p.now().binds == COMPARES:
             throw p.now()
@@ -441,7 +438,7 @@ fn unary(p: *mut Parser, gives: bool) throws -> Expr:
     at = p.now()
 
     if p.takes("-") or p.takes("~") or p.takes("*") or p.takes("&"):
-        return asExpr(new Unary(at.text, p.unary(gives)), at)
+        return asExpr(&Unary(at.text, p.unary(gives)), at)
 
     if p.takes("block"):
         if not gives:
@@ -479,14 +476,6 @@ fn primary(p: *mut Parser) throws -> Expr:
 
         return asExpr(SizeOf(of), at)
 
-    if p.takes("new"):
-        made = new New(p.shape(), null, null)
-
-        if p.sees("("):
-            made.args = p.args()
-
-        return asExpr(made, at)
-
     if p.takes("("):
         first = p.argument()
 
@@ -498,9 +487,9 @@ fn primary(p: *mut Parser) throws -> Expr:
             return gathered
 
         if p.takes(")"):
-            return asExpr(new Within(first), at)
+            return asExpr(&Within(first), at)
 
-        several = new Several
+        several = &Several()
 
         several.items.pushBack(first)
 
@@ -511,8 +500,20 @@ fn primary(p: *mut Parser) throws -> Expr:
 
         return asExpr(several, at)
 
-    if p.takes("["):
-        list = new Listed
+    if p.sees("["):
+        of: ?Shape
+
+        right = p.tried fn():
+            of = p.shape()
+
+            return p.sees("(")
+
+        if shape = of if right:
+            return asExpr(&Make(shape, p.args()), at)
+
+        p.need("[")
+
+        list = &Listed()
 
         while not p.takes("]"):
             list.items.pushBack(p.argument())
@@ -531,13 +532,7 @@ fn primary(p: *mut Parser) throws -> Expr:
     if p.sees("?"):
         of = p.shape()
 
-        p.need("(")
-
-        arg = p.argument()
-
-        p.need(")")
-
-        return asExpr(new Maybe(of, arg), at)
+        return asExpr(&Make(of, p.args()), at)
 
     if p.sees("c"):
         return asExpr(Name(p.ofC()), at)
@@ -556,7 +551,7 @@ fn primary(p: *mut Parser) throws -> Expr:
 // item for x in xs if test: the headers of a statement, and under the last of
 // them what comes of it.
 fn gathered(p: *mut Parser, item: Expr) throws -> Expr:
-    all = new Gather:
+    all = &Gather:
         item = item
 
     token = p.now()
@@ -565,7 +560,7 @@ fn gathered(p: *mut Parser, item: Expr) throws -> Expr:
 
     while not p.sees(")"):
         head = p.now()
-        body = new Body
+        body = &Body()
 
         head_ = block if p.takes("for"):
             break p.through(body)
@@ -607,13 +602,13 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
             if p.explicit(&types) or p.sees("("):
                 left = p.called(left, name.text, types, name)
             else:
-                left = asExpr(new Field(left, name.text), name)
+                left = asExpr(&Field(left, name.text), name)
         else if p.takes("["):
             index = p.argument()
 
             p.need("]")
 
-            left = asExpr(new Index(left, index), at)
+            left = asExpr(&Index(left, index), at)
         else if name = left.is.name:
             types: Vec<Shape>
 
@@ -632,9 +627,9 @@ fn called(
     types: Vec<Shape>,
     at: *Token
 ) throws -> Expr:
-    args = block if p.sees("(") break p.args() else break new Args
+    args = block if p.sees("(") break p.args() else break &Args()
 
-    return asExpr(new Call(on, name, types, args), at)
+    return asExpr(&Call(on, name, types, args), at)
 
 
 // The types a call says, f<T>(...): whether it says some.
@@ -649,11 +644,11 @@ fn explicit(p: *mut Parser, types: *mut Vec<Shape>) -> bool:
 
         swap(types, &all)
 
-        return p.sees("(") or p.sees(":") or p.sees("fn") or p.sees("new")
+        return p.sees("(") or p.sees(":") or p.sees("fn")
 
 
 fn args(p: *mut Parser) throws -> *mut Args:
-    args = new Args
+    args = &Args()
 
     p.need("(")
 
@@ -706,7 +701,7 @@ fn made(p: *mut Parser) throws -> Expr:
 
     p.others = others
 
-    return asExpr(new Lambda(head, body), at)
+    return asExpr(&Lambda(head, body), at)
 
 
 // The token an expression begins with.
@@ -729,15 +724,16 @@ fn first(e: *Expr) -> *Token:
 // ---- values that may have what they are of under them -----------------------
 
 
-// What a name is given: T: and its parts under it, new T: and those, a
-// function, a call and what it is given under it, or an expression.
+// What a name is given: T: and its parts under it, &T: and those, a function, a
+// call and what it is given under it, or an expression.
 fn value(p: *mut Parser) throws -> Expr:
     if p.sees("fn"):
         return p.made()
 
-    at   = p.now()
-    i    = p.i
-    heap = p.takes("new")
+    at      = p.now()
+    i       = p.i
+    addr    = p.takes("&")
+    shapeAt = p.now()
 
     of: ?Shape
 
@@ -751,11 +747,12 @@ fn value(p: *mut Parser) throws -> Expr:
         p.begins()
 
         parts = p.parts()
+        whole = asExpr(Whole(shape, parts), shapeAt)
 
-        if heap:
-            return asExpr(new New(shape, null, parts), at)
+        if addr:
+            return asExpr(&Unary("&", whole), at)
 
-        return asExpr(Whole(shape, parts), at)
+        return whole
 
     p.i = i
 
@@ -785,7 +782,7 @@ fn fields(p: *Parser) -> bool:
 // A call with what is under it, or goes on from it: the last it is given, one a
 // line.
 fn given(p: *mut Parser, call: Expr) throws -> Expr:
-    chains = p.sees("fn") or p.sees("new")
+    chains = p.sees("fn")
 
     if not chains and not p.sees(":"):
         return call
@@ -795,26 +792,25 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
     types: Vec<Shape>
 
     args = block if name = call.is.name:
-        args = new Args
+        args = &Args()
 
-        made = asExpr(new Call(null, name.name, types, args), call.at)
+        made = asExpr(&Call(null, name.name, types, args), call.at)
 
         break args
     else if field = call.is.field:
-        args = new Args
+        args = &Args()
         on   = field.of
 
-        made = asExpr(new Call(on, field.name, types, args), call.at)
+        made = asExpr(&Call(on, field.name, types, args), call.at)
 
         break args
     else if other = call.is.call:
         break other.args
-    else if heap = call.is.new_:
-        args = block if some = heap.args break some else break new Args
+    else if u = call.is.unary:
+        if u.op.is("&") if other = u.of.is.call:
+            break other.args
 
-        heap.args = args
-
-        break args
+        return call
     else:
         return call
 
@@ -899,7 +895,7 @@ fn end(p: *mut Parser) throws:
 
 
 fn parts(p: *mut Parser) throws -> *Parts:
-    parts = new Parts
+    parts = &Parts()
 
     while not p.takes(DEDENT):
         first = p.now()
@@ -989,7 +985,7 @@ fn fill(p: *mut Parser, body: *mut Body, over: bool, other: bool) throws:
 
 
 fn under(p: *mut Parser, over: bool, other: bool) throws -> *Body:
-    body = new Body
+    body = &Body()
 
     p.fill(body, over, other)
 
@@ -1021,7 +1017,7 @@ fn stepping(p: *mut Parser) throws -> Vec<Step>:
         if op.isAssign():
             p.i += 1
 
-            given = new Assign(op.text, of, p.expression())
+            given = &Assign(op.text, of, p.expression())
 
             steps.pushBack(asStep(given, op, first))
         else:
@@ -1038,7 +1034,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return p.condition(at, chained)
 
     if p.takes("for"):
-        body  = new Body
+        body  = &Body()
         head_ = p.through(body)
 
         p.fill(body, false, false)
@@ -1047,20 +1043,20 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
     if p.takes("while"):
         test  = p.expression()
-        loop_ = new Loop(test, p.under(false, false))
+        loop_ = &Loop(test, p.under(false, false))
 
         return asStep(loop_, at, at)
 
     if p.takes("loop"):
         body = p.under(true, false)
 
-        return asStep(new Loop(null, body), at, at)
+        return asStep(&Loop(null, body), at, at)
 
     if p.takes("step"):
         steps = p.stepping()
         body  = p.under(false, false)
 
-        return asStep(new Stepping(steps, body), at, at)
+        return asStep(&Stepping(steps, body), at, at)
 
     if p.takes("block"):
         name = block if p.sees(":") or p.now().isHeader():
@@ -1123,7 +1119,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
         p.ends()
 
-        return asStep(new Local(name, of), name, at)
+        return asStep(&Local(name, of), name, at)
 
     left = p.given(p.expression())
 
@@ -1142,7 +1138,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
     else:
         break p.expression(1, true)
 
-    return p.otherwise(asStep(new Assign(op.text, left, of), op, at), true)
+    return p.otherwise(asStep(&Assign(op.text, left, of), op, at), true)
 
 
 // a, b = value
@@ -1164,7 +1160,7 @@ fn names(p: *mut Parser, left: Expr, at: *Token) throws -> Step:
 
     p.need("=")
 
-    return p.otherwise(asStep(new Names(names, p.value()), at, at), true)
+    return p.otherwise(asStep(&Names(names, p.value()), at, at), true)
 
 
 // The nearest block of a name around what is read.
@@ -1229,7 +1225,7 @@ fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
 
     body = p.under(true, false)
 
-    return asStep(new Otherwise(of, error, body), of.first, of.first)
+    return asStep(&Otherwise(of, error, body), of.first, of.first)
 
 
 // What a for goes through: what is given one after another.
@@ -1247,7 +1243,7 @@ fn through(p: *mut Parser, body: *Body) throws -> Step:
 
     of = p.expression()
 
-    return asStep(new For(names, of, body), at, at)
+    return asStep(&For(names, of, body), at, at)
 
 
 // What an if asks, and the name of what is there then.
@@ -1266,15 +1262,11 @@ fn tested(p: *mut Parser, body: *Body) throws -> Step:
                 "a when names nothing: what it asks the compiler knows"
             )
 
-    return asStep(
-        new If(at.text, name, p.expression(), body, null, null),
-        at,
-        at
-    )
+    return asStep(&If(at.text, name, p.expression(), body, null, null), at, at)
 
 
 fn condition(p: *mut Parser, at: *Token, chained: bool) throws -> Step:
-    body  = new Body
+    body  = &Body()
     head_ = p.tested(body)
     was   = p.inIf
 
@@ -1465,7 +1457,7 @@ fn item(p: *mut Parser) throws -> Item:
         else:
             body = p.under(true, true)
 
-        made = new Function(types, head, body, foreign, noted)
+        made = &Function(types, head, body, foreign, noted)
 
         return asItem(made, name, first)
 
@@ -1537,7 +1529,7 @@ fn item(p: *mut Parser) throws -> Item:
             members.pushBack(Member(name, value))
             p.ends()
 
-        return asItem(new Enum(members), at, first)
+        return asItem(&Enum(members), at, first)
 
     if p.takes("type"):
         if noted.intrinsic != null:
@@ -1552,7 +1544,7 @@ fn item(p: *mut Parser) throws -> Item:
 
         p.ends()
 
-        return asItem(new Alias(types, of, noted), name, first)
+        return asItem(&Alias(types, of, noted), name, first)
 
     if p.takes("const") or p.takes("var"):
         constant = at.says("const")
@@ -1564,10 +1556,10 @@ fn item(p: *mut Parser) throws -> Item:
             throw at.error("@error is of a struct, union or type")
 
         if constant and p.sees(":"):
-            return asItem(new ConstBlock(p.under(false, false)), at, first)
+            return asItem(&ConstBlock(p.under(false, false)), at, first)
 
         name   = p.name()
-        global = new Global(constant, null, null, noted)
+        global = &Global(constant, null, null, noted)
 
         if p.takes(":"):
             if constant:
@@ -1647,7 +1639,7 @@ fn struct_(
             fields.pushBack(Slot(part, p.shape()))
             p.ends()
 
-    made = new Struct(types, fields, foreign, isUnion, noted)
+    made = &Struct(types, fields, foreign, isUnion, noted)
 
     return asItem(made, name, first)
 
@@ -1681,7 +1673,7 @@ fn iface_(
             embeds.pushBack(p.shape())
             p.ends()
 
-    return asItem(new Interface(types, embeds, methods, noted), name, first)
+    return asItem(&Interface(types, embeds, methods, noted), name, first)
 
 
 // The types a function or a struct is of: a letter each.

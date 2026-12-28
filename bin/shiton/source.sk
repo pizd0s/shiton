@@ -67,7 +67,7 @@ fn error(at: *Token, what: Str, a: []u8, b: []u8, d: []u8) -> Wrong:
 
 // Where a file begins, or a line of it.
 fn placeOf(path: Str, line: u32) -> *Token:
-    return new Token:
+    return &Token:
         text   = ""
         path   = path
         line   = line
@@ -222,10 +222,7 @@ fn know(all: Str, binds: u32):
 
 
 fn knowAll():
-    know(
-        "fn struct union interface enum type const var new if when else for in",
-        0
-    )
+    know("fn struct union interface enum type const var if when else for in", 0)
 
     know(
         "while loop step block defer unsafe break return tail throw throws yield",
@@ -319,7 +316,7 @@ fn quotedIn(s: []u8) -> ?usize:
 
 
 fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
-    t = new Token:
+    t = &Token:
         kind   = kind
         text   = Str(of)
         path   = l.path
@@ -483,7 +480,7 @@ fn lexer(path: Str, depth: usize) -> *mut Lexer:
     if not KNOWN.size():
         knowAll()
 
-    l = new Lexer:
+    l = &Lexer:
         path = path
 
     l.depths.pushBack(depth)

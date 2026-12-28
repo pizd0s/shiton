@@ -201,12 +201,6 @@ struct SizeOf:
     of: Shape
 
 
-struct New:
-    of:    Shape
-    args:  ?*mut Args
-    parts: ?*Parts
-
-
 struct Whole:
     of:    Shape
     parts: *Parts
@@ -227,9 +221,9 @@ struct Giving:
     body: *Body
 
 
-struct Maybe:
-    of:    Shape
-    value: Expr
+struct Make:
+    of:   Shape
+    args: *mut Args
 
 
 union ExprIs:
@@ -244,12 +238,11 @@ union ExprIs:
     call:    *Call
     lambda:  *Lambda
     sizeOf:  SizeOf
-    new_:    *mut New
     whole:   Whole
     name:    Name
     literal: Literal
     giving:  Giving
-    maybe:   *Maybe
+    make:    *Make
 
 
 // An expression.
@@ -324,12 +317,6 @@ fn asExpr(of: SizeOf, at: *Token) -> Expr:
             sizeOf = of
 
 
-fn asExpr(of: *mut New, at: *Token) -> Expr:
-    return Expr(at):
-        ExprIs:
-            new_ = of
-
-
 fn asExpr(of: Whole, at: *Token) -> Expr:
     return Expr(at):
         ExprIs:
@@ -354,10 +341,10 @@ fn asExpr(of: Giving, at: *Token) -> Expr:
             giving = of
 
 
-fn asExpr(of: *Maybe, at: *Token) -> Expr:
+fn asExpr(of: *Make, at: *Token) -> Expr:
     return Expr(at):
         ExprIs:
-            maybe = of
+            make = of
 
 
 fn express(o: *mut O, e: *Expr):
@@ -383,8 +370,6 @@ fn express(o: *mut O, e: *Expr):
         o.express(x)
     else if x = e.is.sizeOf:
         o.express(&x)
-    else if x = e.is.new_:
-        o.express(x)
     else if x = e.is.whole:
         o.express(&x)
     else if x = e.is.name:
@@ -393,7 +378,7 @@ fn express(o: *mut O, e: *Expr):
         o.express(&x)
     else if x = e.is.giving:
         o.express(&x)
-    else if x = e.is.maybe:
+    else if x = e.is.make:
         o.express(x)
     else:
         fatal("sk: an Expr of none")
@@ -433,9 +418,6 @@ fn inner(e: *Expr, look: Look) -> bool:
     if x = e.is.sizeOf:
         return x.inner(look)
 
-    if x = e.is.new_:
-        return x.inner(look)
-
     if x = e.is.whole:
         return x.inner(look)
 
@@ -448,7 +430,7 @@ fn inner(e: *Expr, look: Look) -> bool:
     if x = e.is.giving:
         return x.inner(look)
 
-    if x = e.is.maybe:
+    if x = e.is.make:
         return x.inner(look)
 
     fatal("sk: an Expr of none")
@@ -493,9 +475,6 @@ fn valued(
     if x = e.is.sizeOf:
         return k.valued(&x, at, want)
 
-    if x = e.is.new_:
-        return k.valued(x, at, want)
-
     if x = e.is.whole:
         return k.valued(&x, at, want)
 
@@ -508,7 +487,7 @@ fn valued(
     if x = e.is.giving:
         return k.valued(&x, at, want)
 
-    if x = e.is.maybe:
+    if x = e.is.make:
         return k.valued(x, at, want)
 
     fatal("sk: an Expr of none")

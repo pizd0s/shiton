@@ -85,23 +85,11 @@ fn inner(e: *Call, look: Look) -> bool:
 
 fn inner(e: *Lambda, look: Look) -> bool return walk(e.body, look)
 fn inner(_: *SizeOf, _: Look) -> bool return false
-
-
-fn inner(e: *New, look: Look) -> bool:
-    if args = e.args:
-        return walk(&args.of, look)
-
-    if parts_ = e.parts:
-        return walk(parts_, look)
-
-    return false
-
-
 fn inner(e: *Whole, look: Look) -> bool return walk(e.parts, look)
 fn inner(_: *Name, _: Look) -> bool return false
 fn inner(_: *Literal, _: Look) -> bool return false
 fn inner(e: *Giving, look: Look) -> bool return walk(e.body, look)
-fn inner(e: *Maybe, look: Look) -> bool return walk(&e.value, look)
+fn inner(e: *Make, look: Look) -> bool return walk(&e.args.of, look)
 
 
 fn inner(s: *If, look: Look) -> bool:

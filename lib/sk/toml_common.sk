@@ -198,7 +198,7 @@ fn onTable(s: *mut TomlDomSink, path: []Str, isArray: bool) -> bool:
         next_ = block if existing = at.fields[seg]:
             break existing
         else:
-            created = new TomlBuildTable
+            created = &TomlBuildTable()
 
             at.fields[seg] = tomlBuildTbl(created)
 
@@ -246,14 +246,14 @@ fn onTable(s: *mut TomlDomSink, path: []Str, isArray: bool) -> bool:
 
             break a
         else:
-            arr = new TomlBuildArray:
+            arr = &TomlBuildArray:
                 tableArray = true
 
             at.fields[last] = tomlBuildArr(arr)
 
             break arr
 
-        elem = new TomlBuildTable:
+        elem = &TomlBuildTable:
             explicitHeader = true
 
         target.items.pushBack(tomlBuildTbl(elem))
@@ -278,7 +278,7 @@ fn onTable(s: *mut TomlDomSink, path: []Str, isArray: bool) -> bool:
 
         return true
 
-    created = new TomlBuildTable:
+    created = &TomlBuildTable:
         explicitHeader = true
 
     at.fields[last] = tomlBuildTbl(created)
@@ -322,7 +322,7 @@ fn attach(
 
             at = t
         else:
-            created = new TomlBuildTable:
+            created = &TomlBuildTable:
                 dotted = true
 
             at.fields[seg] = tomlBuildTbl(created)
@@ -402,7 +402,7 @@ fn onScalar(s: *mut TomlDomSink, kind: u8, text: []u8) -> bool:
 
 fn onArrayBegin(s: *mut TomlDomSink) -> bool:
     t = TomlFrameTarget:
-        arr = new TomlBuildArray
+        arr = &TomlBuildArray()
 
     s.stack.pushBack(TomlFrame(t, Vec<Str>()))
 
@@ -421,7 +421,7 @@ fn onArrayEnd(s: *mut TomlDomSink) -> bool:
 
 fn onInlineBegin(s: *mut TomlDomSink) -> bool:
     t = TomlFrameTarget:
-        tbl = new TomlBuildTable
+        tbl = &TomlBuildTable()
 
     s.stack.pushBack(TomlFrame(t, Vec<Str>()))
 
@@ -441,7 +441,7 @@ fn onInlineEnd(s: *mut TomlDomSink) -> bool:
 
 
 fn parseToml(text: []u8) throws -> TomlValue:
-    root = new TomlBuildTable
+    root = &TomlBuildTable()
 
     dom = TomlDomSink:
         root    = root
