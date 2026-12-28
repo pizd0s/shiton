@@ -16,8 +16,7 @@ interface JsonSink:
     fn onObjectEnd(s: *mut JsonSink) -> bool
 
 
-fn parseJson(text: Str, sink: JsonSink) -> ?ParseError:
-    return parseJson(text.all(), sink)
+fn parseJson(text: Str, sink: JsonSink) throws parseJson(text.all(), sink)
 
 
 // ---- JSON DOM ---------------------------------------------------------------
@@ -203,20 +202,16 @@ fn onObjectEnd(s: *mut JsonDomSink) -> bool:
     return true
 
 
-fn parseJson(text: []u8) -> Result<JsonValue, ParseError>:
+fn parseJson(text: []u8) throws -> JsonValue:
     dom: JsonDomSink
 
-    if err = parseJson(text, JsonSink(&dom)):
-        return resultErr<JsonValue, ParseError>(err)
+    parseJson(text, JsonSink(&dom))
 
-    root = dom.root else:
-        return parseErr<JsonValue>(1, 1, "empty JSON document")
-
-    return resultOk<JsonValue, ParseError>(root)
+    return dom.root else:
+        throw ParseError(1, 1, "empty JSON document")
 
 
-fn parseJson(text: Str) -> Result<JsonValue, ParseError>:
-    return parseJson(text.all())
+fn parseJson(text: Str) throws -> JsonValue return parseJson(text.all())
 
 
 // ---- JSON serializer --------------------------------------------------------

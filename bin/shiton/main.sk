@@ -168,7 +168,7 @@ fn raiseAll(o: *Options) throws:
         raise(flag)
 
 
-fn wrongFlag(flag: Str, what: Str) -> Errno:
+fn wrongFlag(flag: Str, what: Str) -> Wrong:
     return placeOf(filled("--flag %", flag.all()), 0).error(what)
 
 
@@ -189,18 +189,17 @@ fn areAsked(o: *Options) throws:
 
 // Says an error: where it is in a file, or why there is no file.
 fn saidOf(path: Str, e: Err):
+    if e.wrong != null:
+        said("", e.what())
+
+        return
+
     said_: Buffer
 
-    if error = WRONG:
-        said_.append(error)
-    else:
-        said_.append(path)
-        said_.append(": ")
-        said_.append(e.what())
-
+    said_.append(path)
+    said_.append(": ")
+    said_.append(e.what())
     said("", Str(said_.all()))
-
-    WRONG = null
 
 
 fn writeAs(path: Str, of: Str) throws:
@@ -334,7 +333,9 @@ fn main(args: []Str) -> i32:
             return 0
 
         if cmd.is("bind") and args.size() > 2 when sk.bind:
-            runBind(args.rest(2)) else:
+            runBind(args.rest(2)) else e:
+                said("", e.what())
+
                 return 1
 
             return 0

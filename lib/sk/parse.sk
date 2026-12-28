@@ -22,10 +22,6 @@ fn what(e: *ParseError) -> Str:
     return Str(b.all())
 
 
-fn parseErr<T>(line: u32, column: u32, message: Str) -> Result<T, ParseError>:
-    return resultErr<T, ParseError>(ParseError(line, column, message))
-
-
 fn parseHexDigit(ch: u8) -> u32:
     if ch >= '0' and ch <= '9':
         return u32(ch - '0')

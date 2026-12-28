@@ -593,7 +593,7 @@ fn emitStringValue(p: *mut TomlParser) -> bool:
     return true
 
 
-fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
+fn parseToml(text: []u8, sink: TomlSink) throws:
     s = text
 
     // Strip optional UTF-8 BOM.
@@ -620,12 +620,10 @@ fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
     tomlScanExec(&parser, input.all())
 
     if parser.aborted:
-        return ParseError(parser.line, 1, "document breaks table or key rules")
+        throw ParseError(parser.line, 1, "document breaks table or key rules")
 
     unfinished = parser.mode != TOML_M_LINE_START or parser.depth != 0
     truncated  = parser.ts < input.size()
 
     if parser.failed or parser.cs == TOML_ERROR or truncated or unfinished:
-        return ParseError(parser.line, 1, parser.message)
-
-    return null
+        throw ParseError(parser.line, 1, parser.message)

@@ -25,8 +25,7 @@ interface TomlSink:
     fn onInlineEnd(s: *mut TomlSink) -> bool
 
 
-fn parseToml(text: Str, sink: TomlSink) -> ?ParseError:
-    return parseToml(text.all(), sink)
+fn parseToml(text: Str, sink: TomlSink) throws parseToml(text.all(), sink)
 
 
 // ---- TOML DOM ---------------------------------------------------------------
@@ -441,23 +440,23 @@ fn onInlineEnd(s: *mut TomlDomSink) -> bool:
     return s.place(tomlBuildTbl(t))
 
 
-fn parseToml(text: []u8) -> Result<TomlValue, ParseError>:
+fn parseToml(text: []u8) throws -> TomlValue:
     root = new TomlBuildTable
 
     dom = TomlDomSink:
         root    = root
         current = root
 
-    if err = parseToml(text, TomlSink(&dom)):
-        msg = block if dom.errMsg.size() break dom.errMsg else break err.message
+    parseToml(text, TomlSink(&dom)) else e:
+        if dom.errMsg.size() if pe = e.parse:
+            throw ParseError(pe.line, pe.column, dom.errMsg)
 
-        return parseErr<TomlValue>(err.line, err.column, msg)
+        throw e
 
-    return resultOk<TomlValue, ParseError>(freezeToml(tomlBuildTbl(root)))
+    return freezeToml(tomlBuildTbl(root))
 
 
-fn parseToml(text: Str) -> Result<TomlValue, ParseError>:
-    return parseToml(text.all())
+fn parseToml(text: Str) throws -> TomlValue return parseToml(text.all())
 
 
 // ---- toml-test JSON encoding formatter --------------------------------------

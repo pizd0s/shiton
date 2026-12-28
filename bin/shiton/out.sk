@@ -103,7 +103,7 @@ fn wayIn(p: *mut Program, name: Str) throws -> *mut Instance:
     throw name.noWayIn()
 
 
-fn noWayIn(name: Str) -> Errno:
+fn noWayIn(name: Str) -> Wrong:
     return placeOf(name, 1).error(
         "no way in: a program has an @entry fn(args: []Str) -> i32"
     )

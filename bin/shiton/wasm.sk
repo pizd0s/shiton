@@ -1017,7 +1017,7 @@ fn line(p: *mut Placed, at: u32):
             p.of[at].pushBack(of[i])
 
 
-fn wrongOf(p: *Placed, v: u32, what: Str) -> Errno:
+fn wrongOf(p: *Placed, v: u32, what: Str) -> Wrong:
     f = p.g.f
 
     return placeOf(f.file, f.vals[v].line).error(
@@ -1154,8 +1154,6 @@ fn append(b: *mut Buffer, m: *Module, f: *mut Func):
         break p.of.all()
 
     if of == null:
-        WRONG = null
-
         b.append("    // not right\n")
 
         for v in range(1, f.vals.size()) if f.vals[v].place == NOWHERE:
@@ -1329,7 +1327,7 @@ fn verify(m: *mut Module) throws:
         m.verify(f)
 
 
-fn error(c_: *Verifier, what: Str, of: []Str) -> Errno:
+fn error(c_: *Verifier, what: Str, of: []Str) -> Wrong:
     all: Vec<Str>
 
     all.pushBack(c_.f.name)
@@ -2695,7 +2693,7 @@ fn ofHook(w: *mut Low, id: u32, name: Str) throws -> *mut Func:
     throw name.noneOf()
 
 
-fn noneOf(name: Str) -> Errno:
+fn noneOf(name: Str) -> Wrong:
     return nowhere(name).error(
         "a wasm is made with @intrinsic(\"%\"), which is of lib/sk",
         name

@@ -155,7 +155,7 @@ fn packArchive(entries: []ArEntry) -> Buffer:
     return b
 
 
-fn badArchive(path: Str, why: Str) -> Errno return placeOf(path, 0).error(why)
+fn badArchive(path: Str, why: Str) -> Wrong return placeOf(path, 0).error(why)
 
 
 fn readArchive(path: Str, raw: []u8) throws -> Vec<ArEntry>:

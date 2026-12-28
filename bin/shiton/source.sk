@@ -37,34 +37,37 @@ struct Comment:
 
 
 // Why a text is no program: where, and in which words.
+@error("wrong")
 struct Wrong:
     at:   *Token
-    what: Str
+    text: Str
 
 
-var WRONG: ?*Wrong
+fn what(w: *Wrong) -> Str:
+    b: Buffer
+
+    b.append(w)
+
+    return Str(b.all())
 
 
 // The error of a place, which who finds it throws.
-fn error(at: *Token, what: Str) -> Errno:
-    WRONG = new Wrong(at, what)
-
-    return c.EINVAL
+fn error(at: *Token, what: Str) -> Wrong return Wrong(at, what)
 
 
-fn error(at: *Token, what: Str, more: Str, a: []u8) -> Errno:
+fn error(at: *Token, what: Str, more: Str, a: []u8) -> Wrong:
     return at.error(what, more.all(), a)
 
 
-fn error(at: *Token, what: Str, a: []u8) -> Errno:
+fn error(at: *Token, what: Str, a: []u8) -> Wrong:
     return at.error(filled(what, a, a, a))
 
 
-fn error(at: *Token, what: Str, a: []u8, b: []u8) -> Errno:
+fn error(at: *Token, what: Str, a: []u8, b: []u8) -> Wrong:
     return at.error(filled(what, a, b, b))
 
 
-fn error(at: *Token, what: Str, a: []u8, b: []u8, d: []u8) -> Errno:
+fn error(at: *Token, what: Str, a: []u8, b: []u8, d: []u8) -> Wrong:
     return at.error(filled(what, a, b, d))
 
 
@@ -82,22 +85,22 @@ fn filled(what: Str, a: []u8, b: []u8) -> Str return filled(what, a, b, b)
 
 
 // Of as many as there are places; words too long for a line are several.
-fn error(at: *Token, what: Str, of: Str) -> Errno:
+fn error(at: *Token, what: Str, of: Str) -> Wrong:
     return at.error(filled([what], [of]))
 
 
-fn error(at: *Token, what: Str, of: []Str) -> Errno:
+fn error(at: *Token, what: Str, of: []Str) -> Wrong:
     return at.error(filled([what], of))
 
 
-fn error(at: *Token, what: []Str) -> Errno return at.error(what, "")
+fn error(at: *Token, what: []Str) -> Wrong return at.error(what, "")
 
 
-fn error(at: *Token, what: []Str, of: Str) -> Errno:
+fn error(at: *Token, what: []Str, of: Str) -> Wrong:
     return at.error(filled(what, [of]))
 
 
-fn error(at: *Token, what: []Str, of: []Str) -> Errno:
+fn error(at: *Token, what: []Str, of: []Str) -> Wrong:
     return at.error(filled(what, of))
 
 
@@ -165,7 +168,7 @@ fn append(b: *mut Buffer, w: *Wrong):
 
     b.append(": ")
 
-    s = w.what.all()
+    s = w.text.all()
 
     for i in range(s.size()):
         b.pushBack(s[i])
@@ -344,11 +347,11 @@ fn put(l: *mut Lexer, kind: u32, column: usize):
     l.tokens.pushBack(l.token(kind, "".all(), column))
 
 
-fn wrongAt(l: *Lexer, column: usize, what: Str) -> Errno:
+fn wrongAt(l: *Lexer, column: usize, what: Str) -> Wrong:
     return l.wrongAt(column, what, "".all())
 
 
-fn wrongAt(l: *Lexer, column: usize, what: Str, s: []u8) -> Errno:
+fn wrongAt(l: *Lexer, column: usize, what: Str, s: []u8) -> Wrong:
     return l.token(NONE, s, column).error(what, quoted(s).all())
 
 

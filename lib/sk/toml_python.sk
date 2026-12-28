@@ -12,7 +12,7 @@ fn pyParseToml(
 ) -> ?Str
 
 
-fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
+fn parseToml(text: []u8, sink: TomlSink) throws:
     msg = pyParseToml(text) fn(ev, kind, data):
         if ev == 0:
             seg = [Str(data)]
@@ -34,6 +34,4 @@ fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
         return sink.onInlineEnd()
 
     if err = msg:
-        return ParseError(1, 1, err)
-
-    return null
+        throw ParseError(1, 1, err)

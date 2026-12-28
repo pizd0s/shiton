@@ -13,7 +13,7 @@ fn pyParseJson(
 ) -> ?Str
 
 
-fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
+fn parseJson(text: []u8, sink: JsonSink) throws:
     line = u32(1)
     col  = u32(1)
 
@@ -45,6 +45,4 @@ fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
         return sink.onObjectEnd()
 
     if err = pyParseJson(text, emit, &line, &col):
-        return ParseError(line, col, err)
-
-    return null
+        throw ParseError(line, col, err)

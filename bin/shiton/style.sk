@@ -2706,7 +2706,7 @@ fn inStyle(path: Str, was: []u8) throws:
 
 
 // want is what is to be there, from that line on.
-fn notInStyle(path: Str, number: u32, want: []u8) -> Errno:
+fn notInStyle(path: Str, number: u32, want: []u8) -> Wrong:
     line = want.upTo('\n')
 
     said_ = block if line.size():

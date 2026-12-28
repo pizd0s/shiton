@@ -57,8 +57,7 @@ fn printStats(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables):
     said("", Str(b.all()))
 
 
-@entry
-fn main(args: []Str) -> i32:
+fn runRagel(args: []Str) throws:
     outPath: ?Str
     inPath: ?Str
     incDirs: Vec<Str>
@@ -72,13 +71,13 @@ fn main(args: []Str) -> i32:
 
         if arg.is("-o"):
             if i + 1 >= args.size():
-                fatal(RAGEL_USAGE)
+                throw RAGEL_USAGE
 
             outPath  = args[i + 1]
             i       += 2
         else if arg.is("-I"):
             if i + 1 >= args.size():
-                fatal(RAGEL_USAGE)
+                throw RAGEL_USAGE
 
             incDirs.pushBack(args[i + 1])
 
@@ -95,21 +94,21 @@ fn main(args: []Str) -> i32:
         else if arg.is("-h") or arg.is("--help"):
             said("", RAGEL_USAGE)
 
-            return 0
+            return
         else if arg.begins("-"):
-            fatal(Str(filled("ragel: unknown option: ", arg)))
+            throw ragelErr(Str(filled("unknown option: ", arg)))
         else:
             if inPath != null:
-                fatal(RAGEL_USAGE)
+                throw RAGEL_USAGE
 
             inPath  = arg
             i      += 1
 
     input = inPath else:
-        fatal(RAGEL_USAGE)
+        throw RAGEL_USAGE
 
     raw = readFile(input) else e:
-        fatal(Str(filled("ragel: cannot read input: ", words(e))))
+        throw ragelErr(Str(filled("cannot read input: ", e.what())))
 
     spec = parseRagelFile(input, raw.all(), incDirs)
     dfa  = compileSpec(spec)
@@ -122,11 +121,19 @@ fn main(args: []Str) -> i32:
 
     if dst = outPath:
         writeFile(dst, code.all()) else e:
-            fatal(Str(filled("ragel: cannot write output: ", words(e))))
+            throw ragelErr(Str(filled("cannot write output: ", e.what())))
     else:
         stdout = File(c.STDOUT_FILENO)
 
         writeAll(Writer(&stdout), code.all()) else e:
-            fatal(Str(filled("ragel: write failed: ", words(e))))
+            throw ragelErr(Str(filled("write failed: ", e.what())))
+
+
+@entry
+fn main(args: []Str) -> i32:
+    runRagel(args) else e:
+        said("", e.what())
+
+        return 1
 
     return 0

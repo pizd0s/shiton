@@ -11,16 +11,37 @@ struct RagelParser:
     included: HashSet<Str>
 
 
-fn parseFail(p: *RagelParser, msg: Str) -> Never:
+@error("ragel")
+struct RagelError:
+    path: Str
+    line: u32
+    msg:  Str
+
+
+fn what(e: *RagelError) -> Str:
     b: Buffer
 
     b.append("ragel: ")
-    b.append(p.path)
-    b.append(":")
-    b.append(toStr(p.line))
-    b.append(": ")
-    b.append(msg)
-    fatal(Str(b.all()))
+
+    if e.path.size():
+        b.append(e.path)
+
+        if e.line:
+            b.append(":")
+            b.append(toStr(e.line))
+
+        b.append(": ")
+
+    b.append(e.msg)
+
+    return Str(b.all())
+
+
+fn ragelErr(msg: Str) -> RagelError return RagelError("", 0, msg)
+
+
+fn parseFail(p: *RagelParser, msg: Str) -> RagelError:
+    return RagelError(p.path, p.line, msg)
 
 
 fn isIdentStart(ch: u8) -> bool:
@@ -111,7 +132,11 @@ fn skipWsLine(p: *mut RagelParser):
 // ---- Host file splitter -----------------------------------------------------
 
 
-fn parseRagelFile(path: Str, src: []u8, incDirs: Vec<Str>) -> *mut MachineSpec:
+fn parseRagelFile(
+    path: Str,
+    src: []u8,
+    incDirs: Vec<Str>
+) throws -> *mut MachineSpec:
     spec = newMachineSpec()
 
     p = RagelParser:
@@ -136,7 +161,7 @@ fn appendHostChunk(spec: *mut MachineSpec, buf: *mut Buffer):
     buf.clear()
 
 
-fn parseHost(p: *mut RagelParser, emitHost: bool):
+fn parseHost(p: *mut RagelParser, emitHost: bool) throws:
     host: Buffer
 
     while p.at < p.src.size():
@@ -221,7 +246,7 @@ fn parseHost(p: *mut RagelParser, emitHost: bool):
         p.spec.appendHostChunk(&host)
 
 
-fn parseWriteDirective(p: *mut RagelParser, stmt: []u8, indent: Str):
+fn parseWriteDirective(p: *mut RagelParser, stmt: []u8, indent: Str) throws:
     rest = stmt.rest(5).lstrip()
 
     if rest.begins("data"):
@@ -231,13 +256,13 @@ fn parseWriteDirective(p: *mut RagelParser, stmt: []u8, indent: Str):
     else if rest.begins("exec"):
         p.spec.chunks.pushBack(Chunk(true, WRITE_EXEC, indent, ""))
     else:
-        p.parseFail("unsupported %% write directive")
+        throw p.parseFail("unsupported %% write directive")
 
 
 // ---- Ragel block statement parser -------------------------------------------
 
 
-fn parseBlock(p: *mut RagelParser, singleLine: bool):
+fn parseBlock(p: *mut RagelParser, singleLine: bool) throws:
     loop:
         p.skipWs()
 
@@ -245,7 +270,7 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool):
             if singleLine:
                 return
 
-            p.parseFail("unterminated %%{ block")
+            throw p.parseFail("unterminated %%{ block")
 
         if not singleLine and p.startsAt("}%%"):
             p.at += 3
@@ -255,7 +280,7 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool):
         word = p.readIdent()
 
         if not word.size():
-            p.parseFail("expected statement inside Ragel block")
+            throw p.parseFail("expected statement inside Ragel block")
 
         if word.is("machine"):
             p.skipWs()
@@ -263,7 +288,7 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool):
             name = p.readIdent()
 
             if not name.size():
-                p.parseFail("expected machine name")
+                throw p.parseFail("expected machine name")
 
             p.spec.name   = name
             p.spec.prefix = upperSnake(name)
@@ -283,7 +308,7 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool):
             name = p.readIdent()
 
             if not name.size():
-                p.parseFail("expected action name")
+                throw p.parseFail("expected action name")
 
             p.skipWs()
 
@@ -323,10 +348,10 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool):
 
                 p.spec.defs[word] = expr
             else:
-                p.parseFail("expected '=' or ':=' after machine name")
+                throw p.parseFail("expected '=' or ':=' after machine name")
 
 
-fn parseVariable(p: *mut RagelParser):
+fn parseVariable(p: *mut RagelParser) throws:
     p.skipWs()
 
     kind = p.readIdent()
@@ -360,7 +385,7 @@ fn parseVariable(p: *mut RagelParser):
         p.spec.hasVarTop = true
 
 
-fn parseInclude(p: *mut RagelParser):
+fn parseInclude(p: *mut RagelParser) throws:
     p.skipWs()
 
     // Optional machine name before quoted filename.
@@ -388,7 +413,7 @@ fn parseInclude(p: *mut RagelParser):
     p.included.add(full)
 
     raw = readFile(full) else:
-        p.parseFail("cannot read included file")
+        throw p.parseFail("cannot read included file")
 
     sub = RagelParser:
         src      = raw.all()
@@ -432,26 +457,26 @@ fn readIdent(p: *mut RagelParser) -> Str:
     return Str(p.src.part(start, p.at - start))
 
 
-fn expectSemi(p: *mut RagelParser):
+fn expectSemi(p: *mut RagelParser) throws:
     p.skipWs()
 
     if p.peekAt(0) != ';':
-        p.parseFail("expected ';'")
+        throw p.parseFail("expected ';'")
 
     _ = p.bump()
 
 
-fn skipUntilSemi(p: *mut RagelParser):
+fn skipUntilSemi(p: *mut RagelParser) throws:
     while p.at < p.src.size():
         ch = p.bump()
 
         if ch == ';':
             return
 
-    p.parseFail("expected ';'")
+    throw p.parseFail("expected ';'")
 
 
-fn readUntilSemi(p: *mut RagelParser) -> Str:
+fn readUntilSemi(p: *mut RagelParser) throws -> Str:
     p.skipWs()
 
     start = p.at
@@ -460,7 +485,7 @@ fn readUntilSemi(p: *mut RagelParser) -> Str:
         _ = p.bump()
 
     if p.at >= p.src.size():
-        p.parseFail("expected ';'")
+        throw p.parseFail("expected ';'")
 
     val = Str(p.src.part(start, p.at - start).strip())
     _   = p.bump()
@@ -468,7 +493,7 @@ fn readUntilSemi(p: *mut RagelParser) -> Str:
     return val
 
 
-fn readRawQuoted(p: *mut RagelParser) -> Str:
+fn readRawQuoted(p: *mut RagelParser) throws -> Str:
     q = p.bump()
 
     b: Buffer
@@ -484,7 +509,7 @@ fn readRawQuoted(p: *mut RagelParser) -> Str:
         else:
             b.pushBack(ch)
 
-    p.parseFail("unterminated string")
+    throw p.parseFail("unterminated string")
 
 
 fn trimActionBody(raw: []u8) -> Str:
@@ -509,9 +534,9 @@ fn trimActionBody(raw: []u8) -> Str:
     return Str(s.rstrip())
 
 
-fn readActionBody(p: *mut RagelParser) -> Str:
+fn readActionBody(p: *mut RagelParser) throws -> Str:
     if p.peekAt(0) != '{':
-        p.parseFail("expected '{' for action body")
+        throw p.parseFail("expected '{' for action body")
 
     _     = p.bump()
     start = p.at
@@ -560,7 +585,7 @@ fn readActionBody(p: *mut RagelParser) -> Str:
         else:
             _ = p.bump()
 
-    p.parseFail("unterminated action body '{'")
+    throw p.parseFail("unterminated action body '{'")
 
 
 // ---- Ragel expression parser ------------------------------------------------
@@ -574,7 +599,7 @@ fn readActionBody(p: *mut RagelParser) -> Str:
 //   7. Primary (string, char class, byte/range, builtin, ref, (expr))
 
 
-fn parseExpr(p: *mut RagelParser) -> *Expr:
+fn parseExpr(p: *mut RagelParser) throws -> *Expr:
     p.skipWs()
 
     if p.startsAt("|*"):
@@ -583,7 +608,7 @@ fn parseExpr(p: *mut RagelParser) -> *Expr:
     return p.parseUnion()
 
 
-fn parseScanner(p: *mut RagelParser) -> *Expr:
+fn parseScanner(p: *mut RagelParser) throws -> *Expr:
     p.at += 2
 
     rules: Vec<ScannerRule>
@@ -597,7 +622,7 @@ fn parseScanner(p: *mut RagelParser) -> *Expr:
             return mkScanner(rules)
 
         if p.at >= p.src.size():
-            p.parseFail("unterminated scanner '|*'")
+            throw p.parseFail("unterminated scanner '|*'")
 
         pat = p.parseUnion()
 
@@ -618,10 +643,10 @@ fn parseScanner(p: *mut RagelParser) -> *Expr:
                 name = p.readIdent()
 
                 if not name.size():
-                    p.parseFail("expected action name or '{' after '=>'")
+                    throw p.parseFail("expected action name or '{' after '=>'")
 
                 aid = p.spec.actionById[name] else:
-                    p.parseFail("unknown action name")
+                    throw p.parseFail("unknown action name")
 
                 act = aid
 
@@ -629,7 +654,7 @@ fn parseScanner(p: *mut RagelParser) -> *Expr:
         rules.pushBack(ScannerRule(pat, act))
 
 
-fn parseUnion(p: *mut RagelParser) -> *Expr:
+fn parseUnion(p: *mut RagelParser) throws -> *Expr:
     left = p.parseConcat()
 
     loop:
@@ -681,7 +706,7 @@ fn canStartAtom(p: *RagelParser) -> bool:
     )
 
 
-fn parseConcat(p: *mut RagelParser) -> *Expr:
+fn parseConcat(p: *mut RagelParser) throws -> *Expr:
     left = p.parseActioned()
 
     loop:
@@ -706,7 +731,7 @@ fn parseConcat(p: *mut RagelParser) -> *Expr:
             return left
 
 
-fn parseActionRef(p: *mut RagelParser) -> u32:
+fn parseActionRef(p: *mut RagelParser) throws -> u32:
     p.skipWs()
 
     if p.peekAt(0) == '{':
@@ -717,13 +742,13 @@ fn parseActionRef(p: *mut RagelParser) -> u32:
     name = p.readIdent()
 
     if not name.size():
-        p.parseFail("expected action name or '{'")
+        throw p.parseFail("expected action name or '{'")
 
     return p.spec.actionById[name] else:
-        p.parseFail("unknown action name")
+        throw p.parseFail("unknown action name")
 
 
-fn parseActioned(p: *mut RagelParser) -> *Expr:
+fn parseActioned(p: *mut RagelParser) throws -> *Expr:
     node = p.parseFactor()
 
     loop:
@@ -803,11 +828,11 @@ fn parseActioned(p: *mut RagelParser) -> *Expr:
             return node
 
 
-fn wrapParenAction(p: *mut RagelParser, node: *Expr, kind: u32) -> *Expr:
+fn wrapParenAction(p: *mut RagelParser, node: *Expr, kind: u32) throws -> *Expr:
     p.skipWs()
 
     if p.peekAt(0) != '(':
-        p.parseFail("expected '(' after eof/err action operator")
+        throw p.parseFail("expected '(' after eof/err action operator")
 
     _   = p.bump()
     aid = p.parseActionRef()
@@ -815,14 +840,14 @@ fn wrapParenAction(p: *mut RagelParser, node: *Expr, kind: u32) -> *Expr:
     p.skipWs()
 
     if p.peekAt(0) != ')':
-        p.parseFail("expected ')' after action reference")
+        throw p.parseFail("expected ')' after action reference")
 
     _ = p.bump()
 
     return mkAction(node, kind, aid)
 
 
-fn parseFactor(p: *mut RagelParser) -> *Expr:
+fn parseFactor(p: *mut RagelParser) throws -> *Expr:
     p.skipWs()
 
     ch = p.peekAt(0)
@@ -860,7 +885,7 @@ fn parseFactor(p: *mut RagelParser) -> *Expr:
             return node
 
 
-fn parseBraceRep(p: *mut RagelParser, inner: *Expr) -> *Expr:
+fn parseBraceRep(p: *mut RagelParser, inner: *Expr) throws -> *Expr:
     _ = p.bump() // '{'
 
     p.skipWs()
@@ -892,19 +917,19 @@ fn parseBraceRep(p: *mut RagelParser, inner: *Expr) -> *Expr:
     p.skipWs()
 
     if p.peekAt(0) != '}':
-        p.parseFail("expected '}' in repetition")
+        throw p.parseFail("expected '}' in repetition")
 
     _ = p.bump()
 
     return mkRepeat(inner, lo, hi)
 
 
-fn readUint(p: *mut RagelParser) -> u32:
+fn readUint(p: *mut RagelParser) throws -> u32:
     if p.startsAt("0x") or p.startsAt("0X"):
         p.at += 2
 
         if not isHexCh(p.peekAt(0)):
-            p.parseFail("expected hex digits")
+            throw p.parseFail("expected hex digits")
 
         val = u32(0)
 
@@ -914,7 +939,7 @@ fn readUint(p: *mut RagelParser) -> u32:
         return val
 
     if not isDigitCh(p.peekAt(0)):
-        p.parseFail("expected integer")
+        throw p.parseFail("expected integer")
 
     val = u32(0)
 
@@ -924,9 +949,9 @@ fn readUint(p: *mut RagelParser) -> u32:
     return val
 
 
-fn decodeEscape(p: *mut RagelParser) -> u8:
+fn decodeEscape(p: *mut RagelParser) throws -> u8:
     if p.at >= p.src.size():
-        p.parseFail("unterminated escape")
+        throw p.parseFail("unterminated escape")
 
     ch = p.bump()
 
@@ -956,7 +981,7 @@ fn decodeEscape(p: *mut RagelParser) -> u8:
 
     if ch == 'x':
         if not isHexCh(p.peekAt(0)) or not isHexCh(p.peekAt(1)):
-            p.parseFail("invalid \\x escape")
+            throw p.parseFail("invalid \\x escape")
 
         hi = hexVal(p.bump())
         lo = hexVal(p.bump())
@@ -966,7 +991,7 @@ fn decodeEscape(p: *mut RagelParser) -> u8:
     return ch
 
 
-fn readStringBytes(p: *mut RagelParser) -> (Buffer, bool):
+fn readStringBytes(p: *mut RagelParser) throws -> (Buffer, bool):
     q = p.bump()
 
     out: Buffer
@@ -989,10 +1014,10 @@ fn readStringBytes(p: *mut RagelParser) -> (Buffer, bool):
         else:
             out.pushBack(ch)
 
-    p.parseFail("unterminated string literal")
+    throw p.parseFail("unterminated string literal")
 
 
-fn parseAtom(p: *mut RagelParser) -> *Expr:
+fn parseAtom(p: *mut RagelParser) throws -> *Expr:
     p.skipWs()
 
     ch = p.peekAt(0)
@@ -1004,7 +1029,7 @@ fn parseAtom(p: *mut RagelParser) -> *Expr:
         p.skipWs()
 
         if p.peekAt(0) != ')':
-            p.parseFail("expected ')'")
+            throw p.parseFail("expected ')'")
 
         _ = p.bump()
 
@@ -1037,7 +1062,7 @@ fn parseAtom(p: *mut RagelParser) -> *Expr:
         lo = p.readUint()
 
         if lo > 255:
-            p.parseFail("byte literal out of range 0..255")
+            throw p.parseFail("byte literal out of range 0..255")
 
         p.skipWs()
 
@@ -1060,24 +1085,24 @@ fn parseAtom(p: *mut RagelParser) -> *Expr:
 
         return mkRef(name)
 
-    p.parseFail("unexpected character in Ragel expression")
+    throw p.parseFail("unexpected character in Ragel expression")
 
 
-fn parseByteEndpoint(p: *mut RagelParser) -> u8:
+fn parseByteEndpoint(p: *mut RagelParser) throws -> u8:
     ch = p.peekAt(0)
 
     if ch == '\'' or ch == '"':
         bytes, _ = p.readStringBytes()
 
         if bytes.size() != 1:
-            p.parseFail("range endpoint must be a single byte")
+            throw p.parseFail("range endpoint must be a single byte")
 
         return bytes[0]
 
     v = p.readUint()
 
     if v > 255:
-        p.parseFail("byte range endpoint out of range 0..255")
+        throw p.parseFail("byte range endpoint out of range 0..255")
 
     return u8(v)
 
@@ -1106,7 +1131,7 @@ fn byteAtom(ch: u8, ci: bool) -> *Expr:
     return mkBytes(bs)
 
 
-fn parseCharClass(p: *mut RagelParser) -> ByteSet:
+fn parseCharClass(p: *mut RagelParser) throws -> ByteSet:
     _   = p.bump() // '['
     neg = false
 
@@ -1139,10 +1164,10 @@ fn parseCharClass(p: *mut RagelParser) -> ByteSet:
         else:
             bs.add(lo)
 
-    p.parseFail("unterminated character class '['")
+    throw p.parseFail("unterminated character class '['")
 
 
-fn readClassChar(p: *mut RagelParser) -> u8:
+fn readClassChar(p: *mut RagelParser) throws -> u8:
     ch = p.bump()
 
     if ch == '\\':
@@ -1151,7 +1176,7 @@ fn readClassChar(p: *mut RagelParser) -> u8:
     return ch
 
 
-fn parseRegexLiteral(p: *mut RagelParser) -> *Expr:
+fn parseRegexLiteral(p: *mut RagelParser) throws -> *Expr:
     _ = p.bump() // '/'
 
     raw: Buffer
@@ -1187,7 +1212,7 @@ fn parseRegexLiteral(p: *mut RagelParser) -> *Expr:
         else:
             raw.pushBack(ch)
 
-    p.parseFail("unterminated /regex/ literal")
+    throw p.parseFail("unterminated /regex/ literal")
 
 
 struct RegexReader:
@@ -1196,13 +1221,13 @@ struct RegexReader:
     ci:  bool
 
 
-fn parseRegexInner(p: *RagelParser, src: []u8, ci: bool) -> *Expr:
+fn parseRegexInner(p: *RagelParser, src: []u8, ci: bool) throws -> *Expr:
     r = RegexReader(src, 0, ci)
 
     return r.reUnion(p)
 
 
-fn reUnion(r: *mut RegexReader, p: *RagelParser) -> *Expr:
+fn reUnion(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
     left = r.reConcat(p)
 
     while r.at < r.src.size() and r.src[r.at] == '|':
@@ -1212,7 +1237,7 @@ fn reUnion(r: *mut RegexReader, p: *RagelParser) -> *Expr:
     return left
 
 
-fn reConcat(r: *mut RegexReader, p: *RagelParser) -> *Expr:
+fn reConcat(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
     res: ?*Expr
 
     while r.at < r.src.size() and r.src[r.at] != '|' and r.src[r.at] != ')':
@@ -1227,7 +1252,7 @@ fn reConcat(r: *mut RegexReader, p: *RagelParser) -> *Expr:
         return mkEpsilon()
 
 
-fn reRepeat(r: *mut RegexReader, p: *RagelParser) -> *Expr:
+fn reRepeat(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
     node = r.reAtom(p)
 
     while r.at < r.src.size():
@@ -1248,7 +1273,7 @@ fn reRepeat(r: *mut RegexReader, p: *RagelParser) -> *Expr:
     return node
 
 
-fn reAtom(r: *mut RegexReader, p: *RagelParser) -> *Expr:
+fn reAtom(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
     ch = r.src[r.at]
 
     r.at += 1
@@ -1260,7 +1285,7 @@ fn reAtom(r: *mut RegexReader, p: *RagelParser) -> *Expr:
         inner = r.reUnion(p)
 
         if r.at >= r.src.size() or r.src[r.at] != ')':
-            p.parseFail("unterminated '(' in regex")
+            throw p.parseFail("unterminated '(' in regex")
 
         r.at += 1
 

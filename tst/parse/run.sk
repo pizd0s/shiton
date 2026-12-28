@@ -139,15 +139,21 @@ fn mustJson(src: Str) -> JsonValue:
 
 
 fn mustFailJson(src: Str):
-    res = parseJson(src)
+    failed = false
 
-    need(res.err != null, src)
+    parseJson(src) else:
+        failed = true
+
+    need(failed, src)
 
 
 fn mustFailJsonBytes(src: []u8, label: Str):
-    res = parseJson(src)
+    failed = false
 
-    need(res.err != null, label)
+    parseJson(src) else:
+        failed = true
+
+    need(failed, label)
 
 
 fn testJsonPrimitives():
@@ -313,9 +319,8 @@ fn testJsonContainersAndRoundtrip():
 fn testJsonSax():
     sink: JsonTraceSink
 
-    err = parseJson("{\"x\":[1,false,null,\"hi\"]}", JsonSink(&sink))
-
-    need(err == null, "json sax ok")
+    parseJson("{\"x\":[1,false,null,\"hi\"]}", JsonSink(&sink)) else:
+        fatal("json sax ok")
 
     need(
         sink.log.all().is("{;key:x;[;num:1;bool:false;null;str:hi;];}"),
@@ -326,9 +331,12 @@ fn testJsonSax():
     sink2 = JsonTraceSink:
         abortAt = 3
 
-    err2 = parseJson("[1, 2, 3]", JsonSink(&sink2))
+    aborted = false
 
-    need(err2 != null and sink2.events == 3, "json sax abort")
+    parseJson("[1, 2, 3]", JsonSink(&sink2)) else:
+        aborted = true
+
+    need(aborted and sink2.events == 3, "json sax abort")
 
 
 fn testJsonInvalid():
@@ -419,19 +427,22 @@ fn testJsonInvalid():
 
     mustFailJsonBytes(tooDeep.all(), "json too deep")
 
-    // Line/column error location check (both via .err and typed else e:).
-    e = parseJson("{\n  \"a\": @\n}").err else fatal("expected json error")
-
-    need(e.line == 2 and e.column == 8, "json error line/col")
-
+    // Line/column error location check via thrown ParseError.
     peLine = u32(0)
+    peCol  = u32(0)
     peWhat = ""
 
-    parseJson("{\n  \"a\": @\n}") else pe:
-        peLine = pe.line
-        peWhat = Err(pe).what()
+    parseJson("{\n  \"a\": @\n}") else e:
+        pe = e.parse else fatal("expected ParseError")
 
-    need(peLine == 2 and peWhat.begins("line 2:8:"), "json else ParseError")
+        peLine = pe.line
+        peCol  = pe.column
+        peWhat = e.what()
+
+    need(
+        peLine == 2 and peCol == 8 and peWhat.begins("line 2:8:"),
+        "json else ParseError"
+    )
 
 
 // ---- TOML tests -------------------------------------------------------------
@@ -443,9 +454,12 @@ fn mustToml(src: Str) -> TomlValue:
 
 
 fn mustFailToml(src: Str):
-    res = parseToml(src)
+    failed = false
 
-    need(res.err != null, src)
+    parseToml(src) else:
+        failed = true
+
+    need(failed, src)
 
 
 fn testTomlCore():
@@ -605,12 +619,11 @@ fn testTomlCore():
 fn testTomlSax():
     sink: TomlTraceSink
 
-    err = parseToml(
+    parseToml(
         "[t]\na.b = [1, {c = true}]\n[[arr]]\nx = \"hi\"",
         TomlSink(&sink)
-    )
-
-    need(err == null, "toml sax ok")
+    ) else:
+        fatal("toml sax ok")
 
     when not sk.python:
         need(
@@ -623,9 +636,12 @@ fn testTomlSax():
     sink2 = TomlTraceSink:
         abortAt = 2
 
-    err2 = parseToml("a = 1\nb = 2\n", TomlSink(&sink2))
+    aborted = false
 
-    need(err2 != null and sink2.events == 2, "toml sax abort")
+    parseToml("a = 1\nb = 2\n", TomlSink(&sink2)) else:
+        aborted = true
+
+    need(aborted and sink2.events == 2, "toml sax abort")
 
 
 fn testTomlInvalid():

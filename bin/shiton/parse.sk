@@ -353,8 +353,6 @@ fn tried(p: *mut Parser, rule: fn() throws -> bool) -> bool:
     inside = p.inside
 
     right = rule() else:
-        WRONG = null
-
         p.i      = i
         p.inside = inside
 

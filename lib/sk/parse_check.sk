@@ -4,15 +4,11 @@
 // Signatures for target-less `shiton check` without generated Ragel scanners.
 
 
-fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
+fn parseJson(text: []u8, sink: JsonSink) throws:
     _ = text
     _ = sink
 
-    return null
 
-
-fn parseToml(text: []u8, sink: TomlSink) -> ?ParseError:
+fn parseToml(text: []u8, sink: TomlSink) throws:
     _ = text
     _ = sink
-
-    return null

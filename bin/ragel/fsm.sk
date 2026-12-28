@@ -123,9 +123,14 @@ fn tryPureByteSet(spec: *MachineSpec, e: *Expr, depth: u32) -> ?ByteSet:
 // ---- NFA builder from AST ---------------------------------------------------
 
 
-fn buildFrag(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
+fn buildFrag(
+    spec: *MachineSpec,
+    n: *mut Nfa,
+    e: *Expr,
+    depth: u32
+) throws -> Frag:
     if depth > 128:
-        fatal("ragel: recursive machine definition")
+        throw ragelErr("recursive machine definition")
 
     if bs = tryPureByteSet(spec, e, 0):
         s0 = n.newState()
@@ -155,7 +160,7 @@ fn buildFrag(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
 
     if e.kind == EXPR_REF:
         def = spec.defs[e.refName] else:
-            fatal(Str(filled("ragel: undefined machine: ", e.refName)))
+            throw ragelErr(Str(filled("undefined machine: ", e.refName)))
 
         return buildFrag(spec, n, def, depth + 1)
 
@@ -273,7 +278,7 @@ fn buildFrag(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
     ):
         return buildBoolFrag(spec, n, e, depth + 1)
 
-    fatal("ragel: unexpected scanner inside sub-expression")
+    throw ragelErr("unexpected scanner inside sub-expression")
 
 
 fn buildRepeat(
@@ -283,7 +288,7 @@ fn buildRepeat(
     lo: u32,
     hi: u32,
     depth: u32
-) -> Frag:
+) throws -> Frag:
     if hi != 0xffff_ffff and hi < lo:
         s0 = n.newState()
 
@@ -352,7 +357,12 @@ fn bumpFragPrio(n: *mut Nfa, frag: *Frag, delta: i32):
         n.states[s].edges[i].prio += delta
 
 
-fn buildPrio(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
+fn buildPrio(
+    spec: *MachineSpec,
+    n: *mut Nfa,
+    e: *Expr,
+    depth: u32
+) throws -> Frag:
     l = e.left else fatal("ragel: internal prio left")
 
     r = e.right else fatal("ragel: internal prio right")
@@ -433,7 +443,7 @@ fn buildActionFrag(
     n: *mut Nfa,
     e: *Expr,
     depth: u32
-) -> Frag:
+) throws -> Frag:
     inner = e.left else fatal("ragel: internal action inner")
 
     a   = buildFrag(spec, n, inner, depth + 1)
@@ -553,7 +563,7 @@ struct Dfa:
     statUniqueRows:   u32
 
 
-fn buildSimpleDfa(spec: *MachineSpec, e: *Expr, depth: u32) -> Dfa:
+fn buildSimpleDfa(spec: *MachineSpec, e: *Expr, depth: u32) throws -> Dfa:
     n: Nfa
 
     frag = buildFrag(spec, &n, e, depth)
@@ -567,7 +577,12 @@ fn buildSimpleDfa(spec: *MachineSpec, e: *Expr, depth: u32) -> Dfa:
     return minimizeDfa(&dfa)
 
 
-fn buildBoolFrag(spec: *MachineSpec, n: *mut Nfa, e: *Expr, depth: u32) -> Frag:
+fn buildBoolFrag(
+    spec: *MachineSpec,
+    n: *mut Nfa,
+    e: *Expr,
+    depth: u32
+) throws -> Frag:
     if e.kind == EXPR_COMPLEMENT:
         inner = e.left else fatal("ragel: internal complement")
 
@@ -1867,9 +1882,9 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
 // ---- Top-level machine compiler ---------------------------------------------
 
 
-fn compileSpec(spec: *MachineSpec) -> Dfa:
+fn compileSpec(spec: *MachineSpec) throws -> Dfa:
     if not spec.entries.size():
-        fatal("ragel: no entry machine (e.g. main := ...) defined")
+        throw ragelErr("no entry machine (e.g. main := ...) defined")
 
     // Detect if main is a scanner |* ... *|.
     mainExpr: ?*Expr
@@ -1879,8 +1894,8 @@ fn compileSpec(spec: *MachineSpec) -> Dfa:
 
     if m = mainExpr if m.kind == EXPR_SCANNER:
         if spec.entries.size() > 1:
-            fatal(
-                "ragel: scanner machine cannot be mixed with other entry points"
+            throw ragelErr(
+                "scanner machine cannot be mixed with other entry points"
             )
 
         return compileScanner(spec, m)
@@ -1888,7 +1903,7 @@ fn compileSpec(spec: *MachineSpec) -> Dfa:
     return compileGeneral(spec)
 
 
-fn compileScanner(spec: *MachineSpec, scanner: *Expr) -> Dfa:
+fn compileScanner(spec: *MachineSpec, scanner: *Expr) throws -> Dfa:
     n: Nfa
 
     sStart = n.newState()
@@ -1930,7 +1945,7 @@ fn compileScanner(spec: *MachineSpec, scanner: *Expr) -> Dfa:
         clos = epsClosure(&n, [frag.start])
 
         for item in clos for f in frag.finals if item.state == f:
-            fatal("ragel: scanner pattern matches empty string")
+            throw ragelErr("scanner pattern matches empty string")
 
         n.addEps(sStart, frag.start, [], 0)
 
@@ -1958,7 +1973,7 @@ fn compileScanner(spec: *MachineSpec, scanner: *Expr) -> Dfa:
     return compact
 
 
-fn compileGeneral(spec: *MachineSpec) -> Dfa:
+fn compileGeneral(spec: *MachineSpec) throws -> Dfa:
     n: Nfa
     nfaEntries: Vec<EntryInfo>
 

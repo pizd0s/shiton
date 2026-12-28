@@ -465,8 +465,8 @@ fn ensure(p: *mut Program, x: *mut Instance) throws:
 
     x.state = INST_CHECKING
 
-    w = p.runBody(x) else:
-        throw x.blamed()
+    w = p.runBody(x) else e:
+        throw x.blamed(e)
 
     waiting = w else:
         x.state = INST_DONE
@@ -479,8 +479,8 @@ fn ensure(p: *mut Program, x: *mut Instance) throws:
 
         p.waiting.pushBack(waiting)
     else:
-        finishOne(waiting) else:
-            throw x.blamed()
+        finishOne(waiting) else e:
+            throw x.blamed(e)
 
     p.drainWaiting()
     p.patchCalls()
@@ -620,8 +620,8 @@ fn propagateReady(ready: []*mut Waiting) throws:
                     values.pushBack(v)
 
             if values.size():
-                got = agreedReady(w.x.fn_.at, values.all()) else:
-                    throw w.x.blamed()
+                got = agreedReady(w.x.fn_.at, values.all()) else e:
+                    throw w.x.blamed(e)
 
                 if w.cur != got:
                     w.cur = got
@@ -646,17 +646,23 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
 
     for w in ready:
         t = w.cur else:
-            _ = w.x.fn_.at.error(
-                "% calls itself: say its return type, -> T",
-                w.x.fn_.name
+            throw w.x.blamed(
+                Err(
+                    w.x.fn_.at.error(
+                        "% calls itself: say its return type, -> T",
+                        w.x.fn_.name
+                    )
+                )
             )
 
-            throw w.x.blamed()
-
         if t.kind == IS_NULL:
-            _ = w.x.fn_.at.error("which type is null of here? Say it: -> ?T")
-
-            throw w.x.blamed()
+            throw w.x.blamed(
+                Err(
+                    w.x.fn_.at.error(
+                        "which type is null of here? Say it: -> ?T"
+                    )
+                )
+            )
 
         if t.kind == IS_NUMBER:
             w.cur = int(I32)
@@ -674,8 +680,8 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
     for w in ready:
         _ = p.patchFrame(w)
 
-        finishOne(w) else:
-            throw w.x.blamed()
+        finishOne(w) else e:
+            throw w.x.blamed(e)
 
 
 fn checkConst(p: *mut Program, body: *Body) throws:
@@ -709,8 +715,8 @@ fn checkAll(p: *mut Program) throws:
 
 // The error there is, of the steps of a function: one of letters says of which
 // types it is, and who called it so.
-fn blamed(x: *Instance) -> Errno:
-    if at = x.at if error = WRONG if x.letters.names.size():
+fn blamed(x: *Instance, e: Err) -> Err:
+    if at = x.at if error = e.wrong if x.letters.names.size():
         b: Buffer
 
         b.append(x.fn_.name)
@@ -735,12 +741,14 @@ fn blamed(x: *Instance) -> Errno:
             [by.path, said(num(by.line)), said(num(by.column))]
         )
 
-        return (block if far break at else break error.at).error(
-            "%\n    in %, %",
-            [error.what, Str(b.all()), where]
+        return Err(
+            (block if far break at else break error.at).error(
+                "%\n    in %, %",
+                [error.text, Str(b.all()), where]
+            )
         )
 
-    return c.EINVAL
+    return e
 
 
 // ---- names ------------------------------------------------------------------

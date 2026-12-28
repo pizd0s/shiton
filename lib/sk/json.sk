@@ -323,7 +323,7 @@ fn onString(p: *mut JsonParser, raw: []u8) -> bool:
     return true
 
 
-fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
+fn parseJson(text: []u8, sink: JsonSink) throws:
     parser = JsonParser:
         sink    = sink
         line    = 1
@@ -334,7 +334,7 @@ fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
     jsonScanExec(&parser, text)
 
     if parser.aborted:
-        return ParseError(parser.line, parser.columnOf(), "aborted by sink")
+        throw ParseError(parser.line, parser.columnOf(), "aborted by sink")
 
     truncated = parser.ts < text.size()
 
@@ -353,9 +353,7 @@ fn parseJson(text: []u8, sink: JsonSink) -> ?ParseError:
             else if parser.mode == JSON_M_VALUE:
                 msg = "empty JSON document"
 
-        return ParseError(parser.line, parser.columnOf(), msg)
-
-    return null
+        throw ParseError(parser.line, parser.columnOf(), msg)
 
 
 fn columnOf(p: *JsonParser) -> u32:

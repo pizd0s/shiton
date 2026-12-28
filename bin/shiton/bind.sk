@@ -270,9 +270,7 @@ fn bindCleanTarPath(raw: Str) throws -> Str:
 
     for seg in s.split('/') if seg.size() and not seg.is("."):
         if seg.is(".."):
-            said("shiton bind: unsafe path in tar: ", raw)
-
-            throw c.EINVAL
+            throw filled("shiton bind: unsafe path in tar: %", [raw])
 
         if out.size():
             out.pushBack('/')
@@ -308,9 +306,7 @@ fn bindExtractTar(tarPath: Str, dest: Str) throws:
         sizeU      = usize(size)
 
         if payloadOff + sizeU > data.size():
-            said("shiton bind: truncated tar: ", tarPath)
-
-            throw c.EINVAL
+            throw filled("shiton bind: truncated tar: %", [tarPath])
 
         payload = data.part(payloadOff, sizeU)
         padded  = ((sizeU + 511) / 512) * 512
@@ -613,13 +609,12 @@ fn bindFindNameless(s: []u8, from: usize) -> ?BindNamelessHit:
 
 
 struct BindSpelled:
-    words:   Vec<Str>
-    at:      usize
-    names:   HashMap<Str, Str>
-    types:   *HashMap<Str, BindQualType>
-    given:   *HashMap<Str, Str>
-    enums:   *HashMap<Str, Str>
-    unknown: ?Str
+    words: Vec<Str>
+    at:    usize
+    names: HashMap<Str, Str>
+    types: *HashMap<Str, BindQualType>
+    given: *HashMap<Str, Str>
+    enums: *HashMap<Str, Str>
 
 
 fn bindMakeSpelled(
@@ -751,12 +746,7 @@ fn parseType(s: *mut BindSpelled) throws -> BindQualType:
             s.at += 1
 
             if s.at >= s.words.size():
-                s.unknown = filled(
-                    "its type is of %",
-                    [joinWords(s.words.all())]
-                )
-
-                throw c.EINVAL
+                throw filled("its type is of %", [joinWords(s.words.all())])
 
             name = s.words[s.at]
 
@@ -803,9 +793,7 @@ fn parseType(s: *mut BindSpelled) throws -> BindQualType:
 
             break joinWords(s.words.all())
 
-        s.unknown = filled("its type is of %", [shown])
-
-        throw c.EINVAL
+        throw filled("its type is of %", [shown])
 
     if s.qualifiers():
         isConst = true
@@ -1005,7 +993,6 @@ struct BindHeaders:
     macros:    Map<Str, BindMacro>
     consts:    Map<Str, BindConst>
     values:    Map<Str, BindValue>
-    unknown:   ?Str
 
 
 fn bindInitHeaders(
@@ -1062,9 +1049,10 @@ fn bindSays(
     res = runProcess(argv.all(), text.all())
 
     if res.status != 0 and not allowErr:
-        said("shiton bind: clang does not take the headers\n", res.stderr)
-
-        throw c.EINVAL
+        throw filled(
+            "shiton bind: clang does not take the headers\n%",
+            [res.stderr]
+        )
 
     return res.stdout
 
@@ -1076,26 +1064,19 @@ fn bindTree(h: *BindHeaders, text: Str, allowErr: bool) throws -> []JsonValue:
         allowErr
     )
 
-    doc = parseJson(out) else:
-        said("shiton bind: clang AST is not valid JSON", "")
-
-        throw c.EINVAL
+    doc = parseJson(out) else e:
+        throw filled("shiton bind: clang AST is not valid JSON: %", [e.what()])
 
     return bindJInner(doc)
 
 
-fn bindSpelled(h: *mut BindHeaders, text: Str) throws -> BindQualType:
+fn bindSpelled(h: *BindHeaders, text: Str) throws -> BindQualType:
     sp = bindMakeSpelled(text, &h.types, &h.nameless, &h.kinds)
 
-    qt = sp.parseType() else e:
-        h.unknown = sp.unknown
-
-        throw e
-
-    return qt
+    return sp.parseType()
 
 
-fn bindTyped(h: *mut BindHeaders, text: Str) throws -> BindType:
+fn bindTyped(h: *BindHeaders, text: Str) throws -> BindType:
     return h.bindSpelled(text).ty
 
 
@@ -1290,12 +1271,7 @@ fn bindLaid(h: *mut BindHeaders, nodes: []JsonValue) throws:
                 bad = true
 
     if bad:
-        said(
-            "shiton bind: the layouts clang says are not of the structs it says",
-            ""
-        )
-
-        throw c.EINVAL
+        throw "shiton bind: the layouts clang says are not of the structs it says"
 
     for i in range(records.size()):
         rid = bindJStr(records[i], "id").orElse("")
@@ -1330,10 +1306,10 @@ fn bindRecord(h: *mut BindHeaders, node: JsonValue, name: Str, own: bool):
 
     h.structs[name] = BindStructEntry(own, def)
 
-    h.bindFields(node, name, own, 0, &def.fields) else:
+    h.bindFields(node, name, own, 0, &def.fields) else e:
         h.structs[name] = BindStructEntry(own, null)
 
-        if own if msg = h.unknown:
+        if own if msg = e.msg:
             h.absent[name] = msg
 
 
@@ -1520,8 +1496,6 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
 
         return
 
-    h.unknown = null
-
     if kind.is("TypedefDecl"):
         if oid = bindOwning(node):
             if rec = h.records[oid]:
@@ -1546,8 +1520,8 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
         if tyObj = node["type"]:
             qtype = bindJStr(tyObj, "qualType").orElse("")
 
-        qt = h.bindSpelled(qtype) else:
-            if own if msg = h.unknown:
+        qt = h.bindSpelled(qtype) else e:
+            if own if msg = e.msg:
                 h.absent[name] = msg
 
             return
@@ -1568,15 +1542,15 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
         if tyObj = node["type"]:
             qtype = bindJStr(tyObj, "qualType").orElse("")
 
-        ty = h.bindTyped(qtype) else:
-            if msg = h.unknown:
+        ty = h.bindTyped(qtype) else e:
+            if msg = e.msg:
                 h.absent[name] = msg
 
             return
 
         h.vars[name] = ty
     else if kind.is("FunctionDecl") and own:
-        h.bindFunction(node, name) else if msg = h.unknown:
+        h.bindFunction(node, name) else e if msg = e.msg:
             h.absent[name] = msg
 
 
@@ -1909,10 +1883,8 @@ fn bindConstant(
 
         return
 
-    h.unknown = null
-
-    t = h.bindTyped(text) else:
-        if msg = h.unknown:
+    t = h.bindTyped(text) else e:
+        if msg = e.msg:
             h.absent[name] = msg
 
         return
@@ -2565,12 +2537,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
 
 fn runBind(args: []Str) throws:
     if args.size() < 4:
-        said(
-            "usage: shiton bind <clang> <out.json> <libc-include>",
-            " [--of DIR|TAR] [--with DIR|TAR]... <header>..."
-        )
-
-        throw c.EINVAL
+        throw "usage: shiton bind <clang> <out.json> <libc-include> [--of DIR|TAR] [--with DIR|TAR]... <header>..."
 
     clang   = args[0]
     output  = args[1]

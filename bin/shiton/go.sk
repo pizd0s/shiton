@@ -81,7 +81,7 @@ struct GoPiece:
     lines: Vec<Str>
 
 
-fn no(at: *Token, what: Str, of: Str) -> Errno:
+fn no(at: *Token, what: Str, of: Str) -> Wrong:
     return at.error(filled("the Go has no %", filled(what, [of]).all()))
 
 

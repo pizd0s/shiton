@@ -310,14 +310,11 @@ fn main(args: []Str) -> i32:
 
     for i in range(usize(1), args.size()):
         raw = readAllPath(args[i]) else return 1
-        res = parseJson(raw.all())
 
-        if err = res.err:
-            said("json: ", err.message)
+        doc = parseJson(raw.all()) else e:
+            said("json: ", e.what())
 
             return 1
-
-        doc = res.ok else return 1
 
         buf: Buffer
 
@@ -343,6 +340,24 @@ fn main(args: []Str) -> i32:
     assert len(lines) == len(json_files)
     for path, line in zip(json_files, lines):
         assert json.loads(line) == json.loads(path.read_text()), f"JSON mismatch on {path}"
+
+
+def test_ragel_errors(skrun, ragel, ragel_wasm, tmp):
+    """Invalid Ragel inputs fail cleanly (exit 1, exact diagnostic) on Go and Wasm."""
+    cases = [
+        ("bad_syntax.rl", "%%{\n    machine m;\n    main := 'a'\n}%%\n", "expected ';'"),
+        ("bad_ref.rl", "%%{\n    machine m;\n    main := nope;\n}%%\n", "ragel: undefined machine: nope"),
+        ("bad_empty.rl", "%%{\n    machine m;\n    main := |* 'a'* => { }; *|;\n}%%\n", "ragel: scanner pattern matches empty string"),
+    ]
+    for name, src, want in cases:
+        rl = tmp / name
+        rl.write_text(src)
+        r_go = subprocess.run([ragel, str(rl)], capture_output=True, text=True)
+        r_wasm = subprocess.run([skrun, ragel_wasm, str(rl)], capture_output=True, text=True)
+        assert r_go.returncode == 1, f"{name}: go rc={r_go.returncode} stderr={r_go.stderr!r}"
+        assert r_wasm.returncode == 1, f"{name}: wasm rc={r_wasm.returncode} stderr={r_wasm.stderr!r}"
+        assert want in r_go.stderr, f"{name}: expected {want!r} in {r_go.stderr!r}"
+        assert r_go.stderr == r_wasm.stderr, f"{name}: go vs wasm stderr diverged: {r_go.stderr!r} vs {r_wasm.stderr!r}"
 
 
 def main():
@@ -377,6 +392,9 @@ def main():
 
         # 4. Cross-check JSON parser on real JSON files in this repo.
         test_real_repo_json_files(skrun, shiton, libsk, tmp)
+
+        # 5. Verify clean Ragel error diagnostics on both Go and Wasm.
+        test_ragel_errors(skrun, ragel, ragel_wasm, tmp)
 
     print("ok: ragel (go/wasm parity, Hopcroft, comb/flat, general FSM) + lib/sk JSON & TOML (wasm/chaos/go/python)")
 

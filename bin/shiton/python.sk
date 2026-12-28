@@ -149,7 +149,7 @@ struct Py:
     at:        ?*Token
 
 
-fn noPython(at: *Token, what: Str, of: []Str) -> Errno:
+fn noPython(at: *Token, what: Str, of: []Str) -> Wrong:
     return at.error("the Python %", filled(what, of))
 
 
