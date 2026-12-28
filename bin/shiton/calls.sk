@@ -704,6 +704,9 @@ fn visitUnion(
 
     k.p.visits[key] = inst
 
+    if pr = k.p.probe:
+        pr.visitKeys.pushBack(key)
+
     k.p.all.pushBack(inst)
 
     call = asValue(kCall(inst), resT, at).with(uArg).with(visVal)
@@ -796,6 +799,9 @@ fn madeIface(
         concreteT = concreteT
 
     k.p.ifaceImpls[key] = impl
+
+    if pr = k.p.probe:
+        pr.ifaceKeys.pushBack(key)
 
     k.buildIfaceImpl(impl, ifaceT, def, concreteT, at) else e:
         _ = k.p.ifaceImpls.remove(key)
@@ -1694,7 +1700,100 @@ fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.name.is("assert"):
         throw at.error("assert is a statement, not a value")
 
+    if e.name.is("compiles"):
+        return k.compilesOf(e, at)
+
     return k.wrapsOf(e, at)
+
+
+struct VarSnap:
+    v:       *mut Var
+    changed: bool
+    shared:  bool
+
+
+fn sandbox(k: *Checker) -> *mut Checker:
+    sub = &Checker:
+        p       = k.p
+        of      = k.of
+        letters = k.letters
+        count   = k.count
+
+    for sc in k.scopes:
+        sc2 = &Scope()
+
+        sc2.of.append(sc.of.all())
+        sub.scopes.pushBack(sc2)
+
+    for f in k.frames:
+        cf = &Frame:
+            name       = f.name
+            result     = f.result
+            throws_    = f.throws_
+            deferred   = f.deferred
+            inUnsafe   = f.inUnsafe
+            gather     = f.gather
+            constBlock = f.constBlock
+            depth      = f.depth
+            named      = f.named
+
+        sub.frames.pushBack(cf)
+
+    return sub
+
+
+// compiles(expr): compile-time bool testing whether expr typechecks (including
+// bodies of any newly instantiated generics) in the current scope, rolling back
+// all compiler state afterward.
+fn compilesOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    if e.types.size() or e.args.of.size() != 1:
+        throw at.error("compiles takes one expression")
+
+    arg = &e.args.of[0]
+
+    walk(arg) fn(_, ex):
+        if of = ex if name = of.is.name if x = k.find(name.name):
+            x.read = true
+
+        return GO
+
+    snaps: Vec<VarSnap>
+
+    for sc in k.scopes for v in sc.of:
+        snaps.pushBack(VarSnap(v, v.changed, v.shared))
+
+    p  = k.p
+    pr = p.beginProbe()
+
+    defer:
+        p.endProbe(pr)
+
+        for sn in snaps:
+            sn.v.changed = sn.changed
+            sn.v.shared  = sn.shared
+
+    sub = k.sandbox()
+
+    ok = block:
+        v = sub.value(arg) else:
+            break false
+
+        if v.t.kind != IS_VOID and v.t.kind != IS_NEVER:
+            _ = sub.concrete(v) else:
+                break false
+
+        idx = pr.allLen
+
+        while idx < p.all.size() step idx += 1:
+            inst = p.all[idx]
+
+            if inst.state == INST_NONE:
+                p.ensure(inst) else:
+                    break false
+
+        break true
+
+    return constant(num(ok), boolean(), at)
 
 
 // The type a call of the language's says, when it is one of one.

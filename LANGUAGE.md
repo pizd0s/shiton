@@ -914,6 +914,10 @@ fn chosen():
 - `assert(cond)` and `assert(cond, "message")` check any compile-time condition
   understood by `when` (both inside functions and in top-level `const:` blocks)
   and emit no runtime code.
+- `compiles(expr)` evaluates to a compile-time `bool` (`true` if `expr`
+  typechecks — including bodies of any newly instantiated generics — in the
+  current scope, `false` otherwise, rolling back all state). Works in `when`,
+  `assert`, `const`, and ordinary expressions: `when compiles(a == b): ...`.
 - Top-level `const:` blocks are type-checked at compile time and never emitted
   or executed at runtime — useful for static assertions and verifying duck-typed
   interface conformance right next to a type (`_ = Reader(&File())`).

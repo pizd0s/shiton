@@ -1483,6 +1483,9 @@ fn lambda(
         frame.leaves = leaves
 
         if not k.p.closures.has(t):
+            if pr = k.p.probe:
+                pr.closureKeys.pushBack(t)
+
             k.p.closures[t] = true
 
         return asValue(kLambda(frame), t, v.at)

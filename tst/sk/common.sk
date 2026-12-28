@@ -2524,6 +2524,31 @@ struct AutoWrap<T>:
     val: T
 
 
+fn duckEq(a: T, b: T) -> bool:
+    when compiles(a == b):
+        return a == b
+    else:
+        return a.same(b)
+
+
+struct HasPing:
+    n: u32
+
+
+fn pingVal(p: HasPing) -> u32 return p.n
+fn callPing(x: T) -> u32 return x.pingVal()
+
+
+fn nestedProbe(x: T) -> u32:
+    when compiles(callPing(x)):
+        return callPing(x)
+    else:
+        return 0
+
+
+const COMPILES_CONST = compiles(u32(1) + u32(2))
+const COMPILES_BAD   = compiles(u32(1) + "nope")
+
 fn boxVal(x: T) -> *mut T return &T(x)
 
 
@@ -2733,6 +2758,31 @@ fn unified():
         and ap2.n == 99
         and aw2.val.val == 9
         and awCp.val == 9,
+        179
+    )
+
+    // when compiles(expr): duck-typed dispatch, deep generic bodies, nested
+    // probes, interfaces, and const evaluation.
+    assert(COMPILES_CONST)
+    assert(not COMPILES_BAD)
+    assert(compiles(Dual()))
+    assert(not compiles(Dual(1, 2, 3)))
+    assert(compiles(callPing(HasPing(7))))
+    assert(not compiles(callPing(u32(7))))
+    assert(compiles(nestedProbe(HasPing(7))))
+    assert(compiles(nestedProbe(u32(7))))
+    assert(compiles(fn(r: *mut BytesReader) _ = Reader(r)))
+    assert(not compiles(fn(n: *mut u32) _ = Reader(n)))
+    assert(not compiles(fn(n: *mut u32) _ = Reader(n)))
+
+    need(
+        duckEq(u32(5), u32(5))
+        and not duckEq(u32(5), u32(6))
+        and duckEq("abc", "abc")
+        and not duckEq("abc", "def")
+        and duckEq("xy".all(), "xy".all())
+        and nestedProbe(HasPing(31)) == 31
+        and nestedProbe(u32(31)) == 0,
         179
     )
 

@@ -352,6 +352,19 @@ fn indexGet(f: *Fields, name: Str) -> ?*Type:
     return f.types[i]
 
 
+struct Probe:
+    prev:        ?*mut Probe
+    allLen:      usize
+    count:       u32
+    waiting:     Vec<*mut Waiting>
+    pending:     Vec<PendingCall>
+    within:      Vec<*Type>
+    instFns:     Vec<*mut Fn>
+    ifaceKeys:   Vec<Str>
+    visitKeys:   Vec<Str>
+    closureKeys: Vec<*Type>
+
+
 struct Program:
     names:       *mut NamesOfC
     assets:      *HashMap<Str, Str>
@@ -379,11 +392,56 @@ struct Program:
     all:       Vec<*mut Instance>
     waiting:   Vec<*mut Waiting>
     pending:   Vec<PendingCall>
+    probe:     ?*mut Probe
     checked:   usize // so many of all are
     count:     u32
     spanOk:    bool
     mspanOk:   bool
     strOk:     bool
+
+
+fn beginProbe(p: *mut Program) -> *mut Probe:
+    pr = &Probe:
+        prev   = p.probe
+        allLen = p.all.size()
+        count  = p.count
+
+    pr.waiting.append(p.waiting.all())
+    pr.pending.append(p.pending.all())
+    pr.within.append(p.within.all())
+
+    p.probe = pr
+
+    return pr
+
+
+fn endProbe(p: *mut Program, pr: *mut Probe):
+    i = pr.instFns.size()
+
+    while i:
+        i -= 1
+
+        _ = pr.instFns[i].instances.pop()
+
+    for key in pr.ifaceKeys:
+        _ = p.ifaceImpls.remove(key)
+
+    for key in pr.visitKeys:
+        _ = p.visits.remove(key)
+
+    for t in pr.closureKeys:
+        _ = p.closures.remove(t)
+
+    p.all.cut(pr.allLen)
+    p.waiting.clear()
+    p.waiting.append(pr.waiting.all())
+    p.pending.clear()
+    p.pending.append(pr.pending.all())
+    p.within.clear()
+    p.within.append(pr.within.all())
+
+    p.count = pr.count
+    p.probe = pr.prev
 
 
 fn checked(
@@ -481,6 +539,8 @@ fn ensure(p: *mut Program, x: *mut Instance) throws:
     x.state = INST_CHECKING
 
     w = p.runBody(x) else e:
+        x.state = INST_NONE
+
         throw x.blamed(e)
 
     waiting = w else:
@@ -495,6 +555,8 @@ fn ensure(p: *mut Program, x: *mut Instance) throws:
         p.waiting.pushBack(waiting)
     else:
         finishOne(waiting) else e:
+            x.state = INST_NONE
+
             throw x.blamed(e)
 
     p.drainWaiting()
@@ -1121,6 +1183,7 @@ fn isOfLanguage(name: Str) -> bool:
         or name.is("cast")
         or name.is("embed")
         or name.is("assert")
+        or name.is("compiles")
         or wrapping(name) != null
     )
 
@@ -1514,6 +1577,9 @@ fn instance(
         made.params.pushBack(t.replaced(own))
 
     f.instances.pushBack(made)
+
+    if pr = p.probe:
+        pr.instFns.pushBack(f)
 
     if not f.foreign and not f.isIface:
         p.all.pushBack(made)
@@ -2083,6 +2149,13 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
     known_[t] = true
 
+    p.soundBody(t, at, behind) else e:
+        _ = known_.remove(t)
+
+        throw e
+
+
+fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     if layout = p.layout(t):
         if layout.opaque and not behind:
             throw at.error(
@@ -2184,6 +2257,8 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         throw g.at.error("% is given a value that is of itself", g.name)
 
     g.open = true
+
+    defer g.open = false
 
     checker = p.nobody()
 
