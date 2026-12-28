@@ -289,28 +289,23 @@ struct Instance:
 
 
 fn said(f: *Fn) -> Str:
-    b: Buffer
+    return fmtStr fn(o):
+        _     = o.out(f.name).outChar('(')
+        start = block if f.fields break usize(1) else break usize(0)
 
-    b.append(f.name)
-    b.append("(")
+        for i in range(start, f.params.size()):
+            if i > start:
+                _ = o.out(", ")
 
-    for i in range((block if f.fields break 1 else break 0), f.params.size()):
-        if i > (block if f.fields break 1 else break 0):
-            b.append(", ")
+            if name = f.names[i]:
+                _ = o.out(name.text)
 
-        if name = f.names[i]:
-            b.append(name.text)
+            _ = o.out(": ").out(f.params[i])
 
-        b.append(": ")
-        b.append(f.params[i])
+        _ = o.out(block if f.throws_ break ") throws" else break ")")
 
-    b.append(block if f.throws_ break ") throws" else break ")")
-
-    if f.result != nothing():
-        b.append(" -> ")
-        b.append(f.result)
-
-    return Str(b.all())
+        if f.result != nothing():
+            _ = o.out(" -> ").out(f.result)
 
 
 // ---- a program --------------------------------------------------------------
@@ -717,36 +712,30 @@ fn checkAll(p: *mut Program) throws:
 // types it is, and who called it so.
 fn blamed(x: *Instance, e: Err) -> Err:
     if at = x.at if error = e.wrong if x.letters.names.size():
-        b: Buffer
-
-        b.append(x.fn_.name)
-        b.append(" of ")
-
-        for i in range(x.letters.names.size()):
-            if i:
-                b.append(", ")
-
-            b.append(x.letters.names[i])
-            b.append(" = ")
-
-            if t = x.letters.types[i]:
-                b.append(t)
-
         // Who called what another file has is to look at the call.
         far = not error.at.path.same(at.path)
         by  = block if far break error.at else break at
 
-        where = filled(
-            "%:%:%",
-            [by.path, said(num(by.line)), said(num(by.column))]
-        )
+        msg = fmtStr fn(o):
+            _ = o.out(error.text).out("\n    in ").out(x.fn_.name).out(" of ")
 
-        return Err(
-            (block if far break at else break error.at).error(
-                "%\n    in %, %",
-                [error.text, Str(b.all()), where]
-            )
-        )
+            for i in range(x.letters.names.size()):
+                if i:
+                    _ = o.out(", ")
+
+                _ = o.out(x.letters.names[i]).out(" = ")
+
+                if t = x.letters.types[i]:
+                    _ = o.out(t)
+
+            _ = o.out(", ")
+                .out(by.path)
+                .outChar(':')
+                .out(by.line)
+                .outChar(':')
+                .out(by.column)
+
+        return Err((block if far break at else break error.at).error(msg))
 
     return e
 

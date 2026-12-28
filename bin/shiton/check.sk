@@ -742,24 +742,23 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
 fn saidOf(k: *mut Checker, of: *Lambda) throws -> Str:
     b: Buffer
 
-    b.append("fn(")
+    f = Fmt(&b)
+    _ = f.out("fn(")
 
     for i in range(of.head.params.size()):
         if i:
-            b.append(", ")
+            _ = f.out(", ")
 
         if name = of.head.params[i].name:
-            b.append(name.text)
+            _ = f.out(name.text)
 
         if shape = of.head.params[i].of:
-            b.append(": ")
-            b.append(k.p.typeOf(&shape, k.letters))
+            _ = f.out(": ").out(k.p.typeOf(&shape, k.letters))
 
-    b.append(block if of.head.throws_ break ") throws" else break ")")
+    _ = f.out(block if of.head.throws_ break ") throws" else break ")")
 
     if shape = of.head.result:
-        b.append(" -> ")
-        b.append(k.p.typeOf(&shape, k.letters))
+        _ = f.out(" -> ").out(k.p.typeOf(&shape, k.letters))
 
     return Str(b.all())
 
@@ -1313,15 +1312,14 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     if not count:
         throw v.at.error("which type is this list of?")
 
-    b: Buffer
+    parts = fmtStr fn(f):
+        for i in range(types.size()):
+            if i:
+                _ = f.out(" and ")
 
-    for i in range(types.size()):
-        if i:
-            b.append(" and ")
+            _ = f.out(article(types[i]))
 
-        b.append(article(types[i]))
-
-    throw v.at.error("this list has %: of which type is it?", Str(b.all()))
+    throw v.at.error("this list has %: of which type is it?", parts)
 
 
 fn valued(

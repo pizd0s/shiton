@@ -154,13 +154,9 @@ fn noPython(at: *Token, what: Str, of: []Str) -> Wrong:
 
 
 fn say(y: *mut Py, what: Str):
-    b: Buffer
+    n = block if what.all().size() != 0 break y.deep * 4 else break usize(0)
 
-    for _ in range((block if what.all().size() != 0 break y.deep else break 0)):
-        b.append("    ")
-
-    b.append(what)
-    y.lines.pushBack(Str(b.all()))
+    y.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(' ', n).out(what)))
 
 
 fn say(y: *mut Py, what: Str, of: Str) y.say(filled(what, [of]))
@@ -827,88 +823,95 @@ fn sameSignature(y: *Py, a: *Instance, b: *Instance) -> bool:
 
 // Collects call-site signature key for checking if two generic instances call
 // the same method names / free functions.
-fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
+fn callsKey(y: *Py, all: []Act) -> ?Str:
+    b: Buffer
+
+    o = Fmt(&b)
+
+    ok = y.callsKey(all, &o) else fatal("shiton: callsKey failed")
+
+    if not ok:
+        return null
+
+    return Str(b.all())
+
+
+fn callsKey(y: *Py, all: []Act, o: *mut Fmt) throws -> bool:
     for i in range(all.size()):
         is_ = &all[i].is
 
         if s = is_.doIf:
             if (
-                not y.valCallsKey(s.test, out)
-                or not y.callsKey(s.then.all(), out)
-                or not y.callsKey(s.other.all(), out)
+                not y.valCallsKey(s.test, o)
+                or not y.callsKey(s.then.all(), o)
+                or not y.callsKey(s.other.all(), o)
             ):
                 return false
         else if s = is_.doEach:
-            if (
-                not y.valCallsKey(s.of, out)
-                or not y.callsKey(s.body.all(), out)
-            ):
+            if not y.valCallsKey(s.of, o) or not y.callsKey(s.body.all(), o):
                 return false
         else if s = is_.doLoop:
-            if v = s.test if not y.valCallsKey(v, out):
+            if v = s.test if not y.valCallsKey(v, o):
                 return false
 
-            if not y.callsKey(s.body.all(), out):
+            if not y.callsKey(s.body.all(), o):
                 return false
         else if s = is_.doStep:
             if (
-                not y.callsKey(s.body.all(), out)
-                or not y.callsKey(s.steps.all(), out)
+                not y.callsKey(s.body.all(), o)
+                or not y.callsKey(s.steps.all(), o)
             ):
                 return false
         else if s = is_.doBlock:
-            if not y.callsKey(s.body.all(), out):
+            if not y.callsKey(s.body.all(), o):
                 return false
         else if s = is_.doDefer:
-            if not y.callsKey(s.body.all(), out):
+            if not y.callsKey(s.body.all(), o):
                 return false
         else if s = is_.doBreak:
-            if v = s.value if not y.valCallsKey(v, out):
+            if v = s.value if not y.valCallsKey(v, o):
                 return false
         else if s = is_.doYield:
-            if not y.valCallsKey(s.value, out):
+            if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doReturn:
-            if v = s.value if not y.valCallsKey(v, out):
+            if v = s.value if not y.valCallsKey(v, o):
                 return false
         else if s = is_.doTail:
-            if not y.valCallsKey(s.value, out):
+            if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doThrow:
-            if not y.valCallsKey(s.value, out):
+            if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doLocal:
             if s.value == null:
                 return false
 
-            if v = s.value if not y.valCallsKey(v, out):
+            if v = s.value if not y.valCallsKey(v, o):
                 return false
         else if s = is_.doNames:
-            if not y.valCallsKey(s.value, out):
+            if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doAssign:
-            if not y.valCallsKey(s.to, out) or not y.valCallsKey(s.value, out):
+            if not y.valCallsKey(s.to, o) or not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doChange:
-            if not y.valCallsKey(s.to, out) or not y.valCallsKey(s.value, out):
+            if not y.valCallsKey(s.to, o) or not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doSay:
-            if not y.valCallsKey(s.value, out):
+            if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doOtherwise:
-            if (
-                not y.valCallsKey(s.value, out)
-                or not y.callsKey(s.body.all(), out)
-            ):
+            if not y.valCallsKey(s.value, o) or not y.callsKey(s.body.all(), o):
                 return false
 
-            if then = s.then if not y.callsKey([then], out):
+            if then = s.then if not y.callsKey([then], o):
                 return false
 
     return true
 
 
-fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
+fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
     if y.isDouble(v.t):
         return false
 
@@ -945,54 +948,43 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
             ):
                 return false
 
-            out.append("B:")
-            out.append(said(num(id)))
-            out.pushBack(';')
+            _ = o.out("B:").out(id).outChar(';')
         else if f = y.byInst[x.id]:
-            if f.owner != null:
-                out.append("M:")
-                out.append(f.name)
-                out.pushBack(';')
-            else:
-                out.append("F:")
-                out.append(f.name)
-                out.pushBack(';')
+            _ = o.out(block if f.owner != null break "M:" else break "F:")
+                .out(f.name)
+                .outChar(';')
         else:
             return false
     else if x = is_.vConstruct:
         if f = y.byInst[x.id]:
-            out.append("C:")
+            _ = o.out("C:")
 
             if cls = f.owner:
-                out.append(cls.name)
-                out.pushBack('.')
+                _ = o.out(cls.name).outChar('.')
 
-            out.append(f.name)
-            out.pushBack(';')
+            _ = o.out(f.name).outChar(';')
         else:
             return false
     else if x = is_.vNewConstruct:
         if f = y.byInst[x.id]:
-            out.append("C:")
+            _ = o.out("C:")
 
             if cls = f.owner:
-                out.append(cls.name)
-                out.pushBack('.')
+                _ = o.out(cls.name).outChar('.')
 
-            out.append(f.name)
-            out.pushBack(';')
+            _ = o.out(f.name).outChar(';')
         else:
             return false
     else if x = is_.vLambda:
-        if not y.callsKey(x.body.all(), out):
+        if not y.callsKey(x.body.all(), o):
             return false
     else if x = is_.vBlock:
-        if not y.callsKey(x.body.all(), out):
+        if not y.callsKey(x.body.all(), o):
             return false
-    else if x = is_.vLater if not y.valCallsKey(x, out):
+    else if x = is_.vLater if not y.valCallsKey(x, o):
         return false
 
-    for a in v.of if not y.valCallsKey(a, out):
+    for a in v.of if not y.valCallsKey(a, o):
         return false
 
     return true
@@ -1133,27 +1125,19 @@ fn plan(y: *mut Py):
         groups: Vec<*mut PyFn>
 
         for inst in grp.of:
-            owner = y.ownerOf(inst)
-            ctor  = owner != null and inst.fn_.name.is("construct")
-
-            ck: Buffer
-
-            hasKey = y.callsKey(inst.body.all(), &ck)
+            owner  = y.ownerOf(inst)
+            ctor   = owner != null and inst.fn_.name.is("construct")
+            ck     = y.callsKey(inst.body.all())
             merged = false
 
-            if hasKey block done for g in groups:
+            if keyStr = ck block done for g in groups:
                 if (
                     g.poly
                     and g.owner == owner
                     and g.ctor == ctor
                     and y.sameSignature(g.of, inst)
                 ):
-                    gk: Buffer
-
-                    if (
-                        y.callsKey(g.of.body.all(), &gk)
-                        and gk.all().same(ck.all())
-                    ):
+                    if gk = y.callsKey(g.of.body.all()) if gk.same(keyStr):
                         g.insts.pushBack(inst)
 
                         y.byInst[inst.id] = g
@@ -1167,7 +1151,7 @@ fn plan(y: *mut Py):
                     owner = owner
                     ctor  = ctor
                     name  = ""
-                    poly  = hasKey
+                    poly  = ck != null
 
                 pf.insts.pushBack(inst)
 
@@ -1734,31 +1718,24 @@ fn inPython(s: []u8) -> Str:
         block if s.has('\'') and not s.has('"') break '"' else break '\''
     )
 
-    b: Buffer
+    return fmtStr fn(o):
+        _ = o.outChar('b').outChar(quote)
 
-    b.pushBack('b')
-    b.pushBack(quote)
+        for x in s:
+            if x == quote or x == '\\':
+                _ = o.outChar('\\').outChar(x)
+            else if x == '\n':
+                _ = o.out("\\n")
+            else if x == '\r':
+                _ = o.out("\\r")
+            else if x == '\t':
+                _ = o.out("\\t")
+            else if x >= ' ' and x < 127:
+                _ = o.outChar(x)
+            else:
+                _ = o.out("\\x").outHex(x, 2)
 
-    for x in s:
-        if x == quote or x == '\\':
-            b.pushBack('\\')
-            b.pushBack(x)
-        else if x == '\n':
-            b.append("\\n")
-        else if x == '\r':
-            b.append("\\r")
-        else if x == '\t':
-            b.append("\\t")
-        else if x >= ' ' and x < 127:
-            b.pushBack(x)
-        else:
-            b.append("\\x")
-            b.pushBack("0123456789abcdef"[x >> 4])
-            b.pushBack("0123456789abcdef"[x & 15])
-
-    b.pushBack(quote)
-
-    return Str(b.all())
+        _ = o.outChar(quote)
 
 
 fn onFunction(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
@@ -3926,15 +3903,14 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> Str:
     return "object = None"
 
 
-fn part(b: *mut Buffer, lines: []Str):
+fn part(o: *mut Fmt, lines: []Str) throws:
     if not lines.size():
         return
 
-    b.append("\n\n")
+    _ = o.out("\n\n")
 
     for line in lines:
-        b.append(line)
-        b.append("\n")
+        _ = o.out(line).nl()
 
 
 fn emitIfaceImpl(y: *mut Py, impl: *IfaceImpl) throws:
@@ -4006,23 +3982,25 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
 
     b: Buffer
 
-    b.append(PY_RUNTIME)
-    b.part([filled("# ---- % ----", [name])])
+    o = Fmt(&b)
+    _ = o.out(PY_RUNTIME)
+
+    o.part([filled("# ---- % ----", [name])])
 
     for cls in y.classList:
         y.lines.clear()
         y.emitClass(cls)
-        b.part(y.lines.all())
+        o.part(y.lines.all())
 
     for impl in y.ifaceImpls:
         y.lines.clear()
         y.emitIfaceImpl(impl)
-        b.part(y.lines.all())
+        o.part(y.lines.all())
 
     for pf in y.freeFns:
         y.lines.clear()
         y.emitFn(pf, 0)
-        b.part(y.lines.all())
+        o.part(y.lines.all())
 
     // Globals in dependency order.
     for g in y.globalList:
@@ -4037,9 +4015,9 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
         y.say("G.% = %", [y.own(g.name), val])
         y.globals.append(y.lines.all())
 
-    b.part(y.globals.all())
+    o.part(y.globals.all())
 
-    b.part(
+    o.part(
         ["if __name__ == \"__main__\":", filled("    run_(%)", [mainPf.name])]
     )
 

@@ -2767,16 +2767,17 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
         if title = titleOf(s):
             out.prosed(&prose, most)
 
-            ruler: Buffer
+            used = 9 + title.width()
+            pad  = block if most > used break most - used else break usize(0)
 
-            ruler.append("// ---- ")
-            ruler.append(title)
-            ruler.append(" ")
-
-            while ruler.all().width() < most:
-                ruler.pushBack('-')
-
-            out.pushBack(Str(ruler.all()))
+            out.pushBack(
+                fmtStr(
+                    fn(o) _ = o.out("// ---- ")
+                        .out(title)
+                        .outChar(' ')
+                        .outRepeat('-', pad)
+                )
+            )
         else if s.size() == 2 or s.begins("//  ") or s.begins(BUILDING.all()):
             out.prosed(&prose, most)
             out.pushBack(line)

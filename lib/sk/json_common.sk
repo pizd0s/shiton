@@ -217,78 +217,67 @@ fn parseJson(text: Str) throws -> JsonValue return parseJson(text.all())
 // ---- JSON serializer --------------------------------------------------------
 
 
-const JSON_HEX = "0123456789abcdef"
-
-
-fn writeJsonString(out: *mut Buffer, text: []u8):
-    out.pushBack('"')
-
-    hex = JSON_HEX.all()
+fn writeJsonString(f: *mut Fmt, text: []u8) throws:
+    _ = f.outChar('"')
 
     for ch in text:
         if ch == '"' or ch == '\\':
-            out.pushBack('\\')
-            out.pushBack(ch)
+            _ = f.outChar('\\').outChar(ch)
         else if ch == '\n':
-            out.append("\\n")
+            _ = f.out("\\n")
         else if ch == '\r':
-            out.append("\\r")
+            _ = f.out("\\r")
         else if ch == '\t':
-            out.append("\\t")
+            _ = f.out("\\t")
         else if ch == 0x08:
-            out.append("\\b")
+            _ = f.out("\\b")
         else if ch == 0x0c:
-            out.append("\\f")
+            _ = f.out("\\f")
         else if ch < 0x20:
-            out.append("\\u00")
-            out.pushBack(hex[usize(ch >> 4)])
-            out.pushBack(hex[usize(ch & 15)])
+            _ = f.out("\\u00").outHex(ch, 2)
         else:
-            out.pushBack(ch)
+            _ = f.outChar(ch)
 
-    out.pushBack('"')
+    _ = f.outChar('"')
 
 
-fn writeJson(out: *mut Buffer, v: JsonValue):
+fn writeJson(f: *mut Fmt, v: JsonValue) throws:
     if v.nil != null:
-        out.append("null")
-    else if f = v.flag:
-        out.append(toStr(f))
+        _ = f.out("null")
+    else if flag = v.flag:
+        _ = f.out(flag)
     else if n = v.num:
-        out.append(n)
+        _ = f.out(n)
     else if s = v.str:
-        writeJsonString(out, s.all())
+        writeJsonString(f, s.all())
     else if arr = v.items:
-        out.pushBack('[')
+        _ = f.outChar('[')
 
         for i in range(arr.size()):
             if i:
-                out.pushBack(',')
+                _ = f.outChar(',')
 
-            writeJson(out, arr[i])
+            writeJson(f, arr[i])
 
-        out.pushBack(']')
+        _ = f.outChar(']')
     else if obj = v.obj:
-        out.pushBack('{')
-
+        _     = f.outChar('{')
         first = true
 
         for k, child in obj:
             if not first:
-                out.pushBack(',')
+                _ = f.outChar(',')
 
             first = false
 
-            writeJsonString(out, k.all())
-            out.pushBack(':')
-            writeJson(out, child)
+            writeJsonString(f, k.all())
 
-        out.pushBack('}')
+            _ = f.outChar(':')
+
+            writeJson(f, child)
+
+        _ = f.outChar('}')
 
 
-fn formatJson(v: JsonValue) -> Str:
-    b: Buffer
-
-    writeJson(&b, v)
-
-    return Str(b.all())
+fn output(f: *mut Fmt, v: JsonValue) throws writeJson(f, v)
+fn formatJson(v: JsonValue) -> Str return fmtStr(fn(f) _ = f.out(v))

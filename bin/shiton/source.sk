@@ -43,13 +43,7 @@ struct Wrong:
     text: Str
 
 
-fn what(w: *Wrong) -> Str:
-    b: Buffer
-
-    b.append(w)
-
-    return Str(b.all())
-
+fn what(w: *Wrong) -> Str return fmtStr(fn(f) _ = f.out(w))
 
 // The error of a place, which who finds it throws.
 fn error(at: *Token, what: Str) -> Wrong return Wrong(at, what)
@@ -108,70 +102,64 @@ fn filled(what: Str, of: []Str) -> Str return filled([what], of)
 
 
 fn filled(what: []Str, of: []Str) -> Str:
-    made: Buffer
+    return fmtStr fn(f):
+        at = usize(0)
 
-    at = usize(0)
+        for part in what for letter in part.all():
+            if letter != '%':
+                _ = f.outChar(letter)
+            else:
+                _ = f.out(of[at])
 
-    for part in what for letter in part.all():
-        if letter != '%':
-            made.pushBack(letter)
-        else:
-            made.append(of[at].all())
-
-            at += 1
-
-    return Str(made.all())
+                at += 1
 
 
 // Words with others in the place of each %.
 fn filled(what: Str, a: []u8, b: []u8, d: []u8) -> Str:
-    made: Buffer
+    return fmtStr fn(f):
+        at = 0
 
-    at = 0
+        for letter in what.all():
+            if letter != '%':
+                _ = f.outChar(letter)
+            else:
+                _ = f.out(
+                    block
+                    if at == 0
+                    break a
+                    else
+                    if at == 1
+                    break b
+                    else
+                    break d
+                )
 
-    for letter in what.all():
-        if letter != '%':
-            made.pushBack(letter)
-        else:
-            made.append(
-                block if at == 0 break a else if at == 1 break b else break d
-            )
-
-            at += 1
-
-    return Str(made.all())
+                at += 1
 
 
 fn quoted(s: []u8) -> Str:
-    by = block if s.has('\'') and not s.has('"') break "\"" else break "'"
+    by = block if s.has('\'') and not s.has('"'):
+        break u8('"')
+    else:
+        break u8('\'')
 
-    made: Buffer
-
-    made.append(by)
-    made.append(s)
-    made.append(by)
-
-    return Str(made.all())
+    return fmtStr(fn(f) _ = f.outChar(by).out(s).outChar(by))
 
 
 // What is said of an error. A type's name is put after an article without a
 // look at it: one that is said with a vowel has an "an".
-fn append(b: *mut Buffer, w: *Wrong):
-    b.append(w.at.path.all())
+fn output(f: *mut Fmt, w: *Wrong) throws:
+    _ = f.out(w.at.path)
 
     // What a command says is in no line.
     if w.at.line:
-        b.append(":")
-        b.append(w.at.line)
-        b.append(":")
-        b.append(w.at.column)
+        _ = f.outChar(':').out(w.at.line).outChar(':').out(w.at.column)
 
-    b.append(": ")
-
+    _ = f.out(": ")
     s = w.text.all()
 
     for i in range(s.size()):
-        b.pushBack(s[i])
+        _ = f.outChar(s[i])
 
         if (
             s[i] == 'a'
@@ -180,7 +168,7 @@ fn append(b: *mut Buffer, w: *Wrong):
             and s[i + 1] == ' '
             and isVowel(s[i + 2], s[i + 3])
         ):
-            b.pushBack('n')
+            _ = f.outChar('n')
 
 
 fn isVowel(first: u8, second: u8) -> bool:

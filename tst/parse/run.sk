@@ -40,30 +40,15 @@ fn onBool(s: *mut JsonTraceSink, v: bool) -> bool:
 
 
 fn onNumber(s: *mut JsonTraceSink, raw: []u8) -> bool:
-    b: Buffer
-
-    b.append("num:")
-    b.append(raw)
-
-    return s.stepEvent(Str(b.all()))
+    return s.stepEvent(fmtStr(fn(f) _ = f.out("num:").out(raw)))
 
 
 fn onString(s: *mut JsonTraceSink, text: []u8) -> bool:
-    b: Buffer
-
-    b.append("str:")
-    b.append(text)
-
-    return s.stepEvent(Str(b.all()))
+    return s.stepEvent(fmtStr(fn(f) _ = f.out("str:").out(text)))
 
 
 fn onKey(s: *mut JsonTraceSink, key: []u8) -> bool:
-    b: Buffer
-
-    b.append("key:")
-    b.append(key)
-
-    return s.stepEvent(Str(b.all()))
+    return s.stepEvent(fmtStr(fn(f) _ = f.out("key:").out(key)))
 
 
 fn onArrayBegin(s: *mut JsonTraceSink) -> bool return s.stepEvent("[")
@@ -96,32 +81,22 @@ fn stepToml(s: *mut TomlTraceSink, tag: Str) -> bool:
 
 
 fn onTable(s: *mut TomlTraceSink, path: []Str, isArray: bool) -> bool:
-    b: Buffer
+    tag = fmtStr fn(f):
+        _ = f.out(block if isArray break "[[" else break "[")
+            .out(".".join(path))
+            .out(block if isArray break "]]" else break "]")
 
-    b.append(block if isArray break "[[" else break "[")
-    b.append(".".join(path))
-    b.append(block if isArray break "]]" else break "]")
-
-    return s.stepToml(Str(b.all()))
+    return s.stepToml(tag)
 
 
 fn onKey(s: *mut TomlTraceSink, path: []Str) -> bool:
-    b: Buffer
-
-    b.append("k:")
-    b.append(".".join(path))
-
-    return s.stepToml(Str(b.all()))
+    return s.stepToml(fmtStr(fn(f) _ = f.out("k:").out(".".join(path))))
 
 
 fn onScalar(s: *mut TomlTraceSink, kind: u8, text: []u8) -> bool:
-    b: Buffer
-
-    b.append(tomlTypeName(kind))
-    b.pushBack(':')
-    b.append(text)
-
-    return s.stepToml(Str(b.all()))
+    return s.stepToml(
+        fmtStr(fn(f) _ = f.out(tomlTypeName(kind)).outChar(':').out(text))
+    )
 
 
 fn onArrayBegin(s: *mut TomlTraceSink) -> bool return s.stepToml("[")

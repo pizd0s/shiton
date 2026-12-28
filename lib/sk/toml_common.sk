@@ -503,62 +503,63 @@ fn normalizeTomlFloat(text: Str) -> Str:
     return text
 
 
-fn writeTomlTagged(out: *mut Buffer, kind: Str, val: Str):
-    out.append("{\"type\":")
-    writeJsonString(out, kind.all())
-    out.append(",\"value\":")
-    writeJsonString(out, val.all())
-    out.pushBack('}')
+fn writeTomlTagged(f: *mut Fmt, kind: Str, val: Str) throws:
+    _ = f.out("{\"type\":")
+
+    writeJsonString(f, kind.all())
+
+    _ = f.out(",\"value\":")
+
+    writeJsonString(f, val.all())
+
+    _ = f.outChar('}')
 
 
-fn writeTomlTestJson(out: *mut Buffer, v: TomlValue):
+fn writeTomlTestJson(f: *mut Fmt, v: TomlValue) throws:
     if s = v.str:
-        writeTomlTagged(out, "string", s)
+        writeTomlTagged(f, "string", s)
     else if n = v.int_:
-        writeTomlTagged(out, "integer", toStr(n))
-    else if f = v.floatText:
-        writeTomlTagged(out, "float", normalizeTomlFloat(f))
+        writeTomlTagged(f, "integer", toStr(n))
+    else if flt = v.floatText:
+        writeTomlTagged(f, "float", normalizeTomlFloat(flt))
     else if b = v.flag:
-        writeTomlTagged(out, "bool", toStr(b))
+        writeTomlTagged(f, "bool", toStr(b))
     else if dt = v.datetime:
-        writeTomlTagged(out, "datetime", dt)
+        writeTomlTagged(f, "datetime", dt)
     else if dtl = v.datetimeLocal:
-        writeTomlTagged(out, "datetime-local", dtl)
+        writeTomlTagged(f, "datetime-local", dtl)
     else if dl = v.dateLocal:
-        writeTomlTagged(out, "date-local", dl)
+        writeTomlTagged(f, "date-local", dl)
     else if tl = v.timeLocal:
-        writeTomlTagged(out, "time-local", tl)
+        writeTomlTagged(f, "time-local", tl)
     else if arr = v.items:
-        out.pushBack('[')
+        _ = f.outChar('[')
 
         for i in range(arr.size()):
             if i:
-                out.pushBack(',')
+                _ = f.outChar(',')
 
-            writeTomlTestJson(out, arr[i])
+            writeTomlTestJson(f, arr[i])
 
-        out.pushBack(']')
+        _ = f.outChar(']')
     else if tbl = v.table:
-        out.pushBack('{')
-
+        _     = f.outChar('{')
         first = true
 
         for k, child in tbl:
             if not first:
-                out.pushBack(',')
+                _ = f.outChar(',')
 
             first = false
 
-            writeJsonString(out, k.all())
-            out.pushBack(':')
-            writeTomlTestJson(out, child)
+            writeJsonString(f, k.all())
 
-        out.pushBack('}')
+            _ = f.outChar(':')
+
+            writeTomlTestJson(f, child)
+
+        _ = f.outChar('}')
 
 
 fn formatTomlTestJson(v: TomlValue) -> Str:
-    b: Buffer
-
-    writeTomlTestJson(&b, v)
-
-    return Str(b.all())
+    return fmtStr(fn(f) writeTomlTestJson(f, v))

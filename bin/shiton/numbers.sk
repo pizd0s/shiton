@@ -24,22 +24,14 @@ fn isLess(a: Num, b: Num) -> bool:
         return a.size < b.size
 
 
-fn append(b: *mut Buffer, n: u64):
-    if n > 9:
-        b.append(n / 10)
-
-    b.pushBack('0' + u8(n % 10))
-
-
-fn said(n: Num) -> Str:
-    b: Buffer
-
+fn output(f: *mut Fmt, n: Num) throws:
     if n.below:
-        b.append("-")
+        _ = f.outChar('-')
 
-    b.append(n.size)
+    _ = f.out(n.size)
 
-    return Str(b.all())
+
+fn said(n: Num) -> Str return fmtStr(fn(f) _ = f.out(n))
 
 
 // Whether a number is one of a type.

@@ -304,9 +304,12 @@ def test_real_repo_json_files(skrun, shiton, libsk, tmp):
     return readAll(Reader(&f))
 
 
+fn dumpDoc(out: *mut Fmt, doc: JsonValue) throws out.out(doc).nl().flush()
+
+
 @entry
 fn main(args: []Str) -> i32:
-    out = File(c.STDOUT_FILENO)
+    out = sysO()
 
     for i in range(usize(1), args.size()):
         raw = readAllPath(args[i]) else return 1
@@ -316,12 +319,7 @@ fn main(args: []Str) -> i32:
 
             return 1
 
-        buf: Buffer
-
-        writeJson(&buf, doc)
-        buf.pushBack('\\n')
-
-        writeAll(Writer(&out), buf.all()) else return 1
+        dumpDoc(&out, doc) else return 1
 
     return 0
 """

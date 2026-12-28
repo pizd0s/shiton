@@ -349,66 +349,60 @@ fn says(t: *Type, letter: Str) -> bool:
 // ---- how one is said --------------------------------------------------------
 
 
-fn said(t: *Type) -> Str:
-    b: Buffer
-
-    b.append(t)
-
-    return Str(b.all())
+fn said(t: *Type) -> Str return fmtStr(fn(f) _ = f.out(t))
 
 
-fn append(b: *mut Buffer, t: *Type):
+fn output(f: *mut Fmt, t: *Type) throws:
     if t.kind == IS_POINTER:
-        b.append(block if t.changes break "*mut " else break "*")
-        b.append(t.to())
+        _ = f.out(block if t.changes break "*mut " else break "*").out(t.to())
     else if t.isSlice():
-        b.append(block if t.sliceMut() break "[]mut " else break "[]")
-        b.append(t.to())
+        _ = f.out(block if t.sliceMut() break "[]mut " else break "[]")
+            .out(t.to())
     else if t.kind == IS_ARRAY:
-        b.append("[")
-        b.append(t.count)
-        b.append("]")
-        b.append(t.to())
+        _ = f.outChar('[').out(t.count).outChar(']').out(t.to())
     else if t.kind == IS_MAYBE:
-        b.append("?")
-        b.append(t.to())
+        _ = f.outChar('?').out(t.to())
     else if t.kind == IS_TUPLE:
-        b.append("(")
-        b.listed(t.of.all())
-        b.append(")")
+        _ = f.outChar('(')
+
+        f.listed(t.of.all())
+
+        _ = f.outChar(')')
     else if item = t.iterated():
-        b.append(block if t.throws_ break "TryIter<" else break "Iter<")
-        b.append(item)
-        b.append(">")
+        _ = f.out(block if t.throws_ break "TryIter<" else break "Iter<")
+            .out(item)
+            .outChar('>')
     else if t.kind == IS_FUNCTION:
-        b.append(block if t.isFnOfC() break "c.fn(" else break "fn(")
-        b.listed(t.takes())
+        _ = f.out(block if t.isFnOfC() break "c.fn(" else break "fn(")
+
+        f.listed(t.takes())
 
         if t.count:
-            b.append(block if t.of.size() > 1 break ", ..." else break "...")
+            _ = f.out(block if t.of.size() > 1 break ", ..." else break "...")
 
-        b.append(block if t.throws_ break ") throws" else break ")")
+        _ = f.out(block if t.throws_ break ") throws" else break ")")
 
         if t.to() != nothing():
-            b.append(" -> ")
-            b.append(t.to())
+            _ = f.out(" -> ").out(t.to())
     else if t.kind == IS_LAMBDA:
-        b.append("a function")
+        _ = f.out("a function")
     else:
-        b.append(t.name)
+        _ = f.out(t.name)
 
         if t.of.size():
-            b.append("<")
-            b.listed(t.of.all())
-            b.append(">")
+            _ = f.outChar('<')
+
+            f.listed(t.of.all())
+
+            _ = f.outChar('>')
 
 
-fn listed(b: *mut Buffer, all: []*Type):
+fn listed(f: *mut Fmt, all: []*Type) throws:
     for i in range(all.size()):
         if i:
-            b.append(", ")
+            _ = f.out(", ")
 
-        b.append(all[i])
+        _ = f.out(all[i])
 
 
 // With an article, but for what is none of a type.

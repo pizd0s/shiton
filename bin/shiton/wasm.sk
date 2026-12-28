@@ -1045,91 +1045,74 @@ fn wrongOf(p: *Placed, v: u32, what: Str) -> Wrong:
 //         return v6
 
 
-fn append(b: *mut Buffer, what: Str, of: []Str) b.append(filled(what, of))
-
-
-fn append(b: *mut Buffer, m: *Module):
+fn output(o: *mut Fmt, m: *Module) throws:
     for i in range(m.data.size()):
         d = m.data[i]
 
-        b.append(
-            "% d% % size % align %",
-            [
-                block if d.changes break "var" else break "const",
-                said(num(i)),
-                d.name,
-                said(num(d.size)),
-                said(num(d.align))
-            ]
-        )
+        _ = o.out(block if d.changes break "var" else break "const")
+            .out(" d")
+            .out(i)
+            .outChar(' ')
+            .out(d.name)
+            .out(" size ")
+            .out(d.size)
+            .out(" align ")
+            .out(d.align)
 
         if d.bytes.size():
-            b.append(" = ")
-            b.append(inText(d.bytes.all()))
+            _ = o.out(" = ").out(inText(d.bytes.all()))
 
         for link in d.links:
-            of = block if link.code:
-                break m.funcs[link.of].name
+            _ = o.outChar(' ').out(link.at).out(": ")
+
+            if link.code:
+                _ = o.out(m.funcs[link.of].name)
             else:
-                break filled("d%", [said(num(link.of))])
+                _ = o.outChar('d').out(link.of)
 
-            b.append(
-                " %: % + %",
-                [said(num(link.at)), of, said(num(link.more))]
-            )
+            _ = o.out(" + ").out(link.more)
 
-        b.append("\n")
+        _ = o.nl()
 
     for f in m.funcs:
-        b.append("\n")
-        b.append(m, f)
+        _ = o.nl()
+
+        o.emitIr(m, f)
 
 
 fn inText(s: []u8) -> Str:
-    b: Buffer
+    return fmtStr fn(o):
+        _ = o.outChar('"')
 
-    b.append("\"")
+        for x in s:
+            if x >= ' ' and x < 127 and x != '"' and x != '\\':
+                _ = o.outChar(x)
+            else:
+                _ = o.outChar('\\').outHex(x, 2)
 
-    for x in s:
-        if x >= ' ' and x < 127 and x != '"' and x != '\\':
-            b.pushBack(x)
-        else:
-            b.append("\\")
-            b.pushBack(hexed(x >> 4))
-            b.pushBack(hexed(x & 15))
-
-    b.append("\"")
-
-    return Str(b.all())
-
-
-fn hexed(n: u8) -> u8 return (block if n < 10 break '0' else break 'a' - 10) + n
+        _ = o.outChar('"')
 
 
 fn kindsOf(all: []u8) -> Str:
-    b: Buffer
+    return fmtStr fn(o):
+        for i in range(all.size()):
+            if i:
+                _ = o.out(", ")
 
-    for i in range(all.size()):
-        b.append(block if i == 0 break "" else break ", ")
-        b.append(KIND_NAMES[all[i]])
-
-    return Str(b.all())
+            _ = o.out(KIND_NAMES[all[i]])
 
 
-fn append(b: *mut Buffer, m: *Module, f: *mut Func):
-    b.append(
-        "% %(%)",
-        [
-            block if f.known break "fn" else break "extern fn",
-            f.name,
-            kindsOf(f.shape.takes.all())
-        ]
-    )
+fn emitIr(o: *mut Fmt, m: *Module, f: *mut Func) throws:
+    _ = o.out(block if f.known break "fn " else break "extern fn ")
+        .out(f.name)
+        .outChar('(')
+        .out(kindsOf(f.shape.takes.all()))
+        .outChar(')')
 
     if f.shape.gives.size():
-        b.append(" -> %", [kindsOf(f.shape.gives.all())])
+        _ = o.out(" -> ").out(kindsOf(f.shape.gives.all()))
 
-    b.append("\n")
+    _ = o.nl()
 
     if not f.known:
         return
@@ -1137,10 +1120,15 @@ fn append(b: *mut Buffer, m: *Module, f: *mut Func):
     for i in range(f.slots.size()):
         s = f.slots[i]
 
-        b.append(
-            "    s% % size % align %\n",
-            [said(num(i)), s.name, said(num(s.size)), said(num(s.align))]
-        )
+        _ = o.out("    s")
+            .out(i)
+            .outChar(' ')
+            .out(s.name)
+            .out(" size ")
+            .out(s.size)
+            .out(" align ")
+            .out(s.align)
+            .nl()
 
     g = graph(f)
 
@@ -1152,41 +1140,44 @@ fn append(b: *mut Buffer, m: *Module, f: *mut Func):
         break p.of.all()
 
     if of == null:
-        b.append("    // not right\n")
+        _ = o.out("    // not right\n")
 
         for v in range(1, f.vals.size()) if f.vals[v].place == NOWHERE:
-            b.line(m, f, v)
+            o.lineIr(m, f, v)
 
     for i in range(g.order.size()):
         x = g.order[i]
-
-        b.append("b%", [said(num(x.id))])
+        _ = o.outChar('b').out(x.id)
 
         for j in range(x.params.size()):
             v = x.params[j]
 
-            b.append(block if j == 0 break "(" else break ", ")
-            b.append("v%: ", [said(num(v))])
-            b.append(KIND_NAMES[f.vals[v].kind])
+            _ = o.out(block if j == 0 break "(v" else break ", v")
+                .out(v)
+                .out(": ")
+                .out(KIND_NAMES[f.vals[v].kind])
 
-        b.append(block if x.params.size() != 0 break ")" else break "")
-        b.append(block if x.cold break " cold:\n" else break ":\n")
+        if x.params.size():
+            _ = o.outChar(')')
 
+        _   = o.out(block if x.cold break " cold:\n" else break ":\n")
         all = block if every = of break every[i].all() else break x.does.all()
 
         for v in all:
-            b.line(m, f, v)
+            o.lineIr(m, f, v)
 
-        b.end(f, x)
+        o.endIr(f, x)
 
 
-fn line(b: *mut Buffer, m: *Module, f: *Func, v: u32):
+fn lineIr(o: *mut Fmt, m: *Module, f: *Func, v: u32) throws:
     if f.vals[v].op == OP_CONST:
         return
 
-    b.append("    ")
-    b.append(m, f, v)
-    b.append("\n")
+    _ = o.out("    ")
+
+    o.emitIr(m, f, v)
+
+    _ = o.nl()
 
 
 // A value where it is used: a const is itself there.
@@ -1194,24 +1185,24 @@ fn named(f: *Func, v: u32) -> Str:
     x = f.vals[v]
 
     if x.op != OP_CONST:
-        return filled("v%", [said(num(v))])
+        return fmtStr(fn(o) _ = o.outChar('v').out(v))
 
     if x.kind == W32:
         return said(int(I32).wrapped(num(x.n)))
 
     if x.kind == W64:
-        return filled("%:w64", [said(int(I64).wrapped(num(x.n)))])
+        return fmtStr(fn(o) _ = o.out(int(I64).wrapped(num(x.n))).out(":w64"))
 
-    return filled("%:%", [said(num(x.n)), KIND_NAMES[x.kind]])
+    return fmtStr(fn(o) _ = o.out(x.n).outChar(':').out(KIND_NAMES[x.kind]))
 
 
 fn named(f: *Func, all: []u32) -> Str:
-    of: Vec<Str>
+    return fmtStr fn(o):
+        for i in range(all.size()):
+            if i:
+                _ = o.out(", ")
 
-    for v in all:
-        of.pushBack(f.named(v))
-
-    return of.all().listed()
+            _ = o.out(f.named(all[i]))
 
 
 // Whether an op is of a type of its own, which is not that of what it takes.
@@ -1219,91 +1210,87 @@ fn isTyped(op: u32) -> bool:
     return op >= OP_SUM and op <= OP_FIT or op == OP_LOAD or op == OP_STORE
 
 
-fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
+fn emitIr(o: *mut Fmt, m: *Module, f: *Func, v: u32) throws:
     x  = f.vals[v]
     op = u32(x.op)
 
     if x.kind != NOTHING:
-        b.append("v% = ", [said(num(v))])
+        _ = o.outChar('v').out(v).out(" = ")
 
-    b.append(DOES[op].name)
+    _ = o.out(DOES[op].name)
 
     if isTyped(op):
-        b.append(".")
-        b.append(STORED[x.of].name)
+        _ = o.outChar('.').out(STORED[x.of].name)
 
-    n = said(num(x.n))
-
-    first = block if op == OP_CODE or op == OP_CALL:
-        break m.funcs[u32(x.n)].name
+    if op == OP_CODE or op == OP_CALL:
+        _ = o.outChar(' ').out(m.funcs[u32(x.n)].name)
     else if op == OP_SLOT:
-        break filled("s%", [n])
+        _ = o.out(" s").out(x.n)
     else if op == OP_DATA:
-        break filled("d%", [n])
-    else:
-        break ""
-
-    b.append(block if first.all().size() != 0 break " %" else break "", [first])
+        _ = o.out(" d").out(x.n)
 
     args = f.named(f.argsOf(v))
 
-    brackets = block if op == OP_CALL:
-        break "(%)"
+    if op == OP_CALL:
+        _ = o.outChar('(').out(args).outChar(')')
     else if x.count != 0:
-        break " %"
-    else:
-        break ""
-
-    b.append(brackets, [args])
+        _ = o.outChar(' ').out(args)
 
     if op == OP_MORE or op == OP_ITEM:
-        b.append(", %", [n])
+        _ = o.out(", ").out(x.n)
     else if op == OP_THROUGH:
-        b.append(" of form %", [n])
+        _ = o.out(" of form ").out(x.n)
     else if op == OP_AT or isTyped(op) and op != OP_FIT and x.n:
-        b.append(" + %", [said(int(I32).wrapped(num(x.n)))])
+        _ = o.out(" + ").out(int(I32).wrapped(num(x.n)))
     else if op == OP_FIT:
-        b.append(" from %", [STORED[u32(x.n)].name])
+        _ = o.out(" from ").out(STORED[u32(x.n)].name)
     else if op == OP_SURE:
-        b.append(", %", [HELP_NAMES[u32(x.n)]])
+        _ = o.out(", ").out(HELP_NAMES[u32(x.n)])
 
     if x.line:
-        b.append(" // %", [said(num(x.line))])
+        _ = o.out(" // ").out(x.line)
 
 
-fn append(b: *mut Buffer, f: *Func, e: *Edge):
-    b.append("b%", [said(num(e.to.id))])
+fn emitIr(o: *mut Fmt, f: *Func, e: *Edge) throws:
+    _ = o.outChar('b').out(e.to.id)
 
     if e.gives.size():
-        b.append("(%)", [f.named(e.gives.all())])
+        _ = o.outChar('(').out(f.named(e.gives.all())).outChar(')')
 
 
-fn end(b: *mut Buffer, f: *Func, x: *Basic):
-    b.append("    ")
+fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
+    _ = o.out("    ")
 
     if x.end == JUMPS:
-        b.append("jump ")
-        b.append(f, x.to[0])
-    else if x.end == BRANCHES:
-        b.append("if % ", [f.named(x.test)])
-        b.append(f, x.to[0])
-        b.append(" else ")
-        b.append(f, x.to[1])
-    else if x.end == RETURNS:
-        b.append("return ")
-        b.append(f.named(x.gives.all()))
-    else if x.end == TAILS:
-        b.append("tail f%(", [said(num(x.test))])
-        b.append(f.named(x.gives.all()))
-        b.append(")")
-    else if x.end == TAILS_BY:
-        b.append("tail_by %(", [said(num(x.test))])
-        b.append(f.named(x.gives.all()))
-        b.append(")")
-    else:
-        b.append(block if x.end == STOPS break "stop" else break "no end")
+        _ = o.out("jump ")
 
-    b.append("\n")
+        o.emitIr(f, x.to[0])
+    else if x.end == BRANCHES:
+        _ = o.out("if ").out(f.named(x.test)).outChar(' ')
+
+        o.emitIr(f, x.to[0])
+
+        _ = o.out(" else ")
+
+        o.emitIr(f, x.to[1])
+    else if x.end == RETURNS:
+        _ = o.out("return ").out(f.named(x.gives.all()))
+    else if x.end == TAILS:
+        _ = o.out("tail f")
+            .out(x.test)
+            .outChar('(')
+            .out(f.named(x.gives.all()))
+            .outChar(')')
+    else if x.end == TAILS_BY:
+        _ = o.out("tail_by ")
+            .out(f.named(x.test))
+            .outChar('(')
+            .out(f.named(x.gives.all()))
+            .outChar(')')
+    else:
+        _ = o.out(block if x.end == STOPS break "stop" else break "no end")
+
+    _ = o.nl()
 
 
 // ==== whether the IR is right ================================================
@@ -11747,11 +11734,7 @@ fn asWasm(p: *mut Program, name: Str, said_: bool) throws -> Str:
     m.saved()
 
     if said_:
-        b: Buffer
-
-        b.append(m)
-
-        return Str(b.all())
+        return fmtStr(fn(o) _ = o.out(m))
 
     verify(m)
     m.needs()

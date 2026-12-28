@@ -1019,14 +1019,9 @@ fn bindInitHeaders(
         h.clang.pushBack("-I")
         h.clang.pushBack(root)
 
-    src: Buffer
-
-    for hdr in headers:
-        src.append("#include <")
-        src.append(hdr)
-        src.append(">\n")
-
-    h.source = Str(src.all())
+    h.source = fmtStr fn(o):
+        for hdr in headers:
+            _ = o.out("#include <").out(hdr).out(">\n")
 
     return h
 
@@ -1838,31 +1833,28 @@ fn bindUnescapeC(s: []u8) -> Vec<u32>:
 fn bindFormatFloat(raw: Str, neg: bool) -> Str:
     s = raw.all()
 
-    b: Buffer
+    return fmtStr fn(o):
+        if neg and (not s.size() or s[0] != '-'):
+            _ = o.outChar('-')
 
-    if neg and (not s.size() or s[0] != '-'):
-        b.pushBack('-')
+        hasDot = false
+        hasExp = false
 
-    hasDot = false
-    hasExp = false
+        for ch in s:
+            if ch == 'E':
+                _ = o.outChar('e')
 
-    for ch in s:
-        if ch == 'E':
-            b.pushBack('e')
-
-            hasExp = true
-        else:
-            if ch == '.':
-                hasDot = true
-            else if ch == 'e':
                 hasExp = true
+            else:
+                if ch == '.':
+                    hasDot = true
+                else if ch == 'e':
+                    hasExp = true
 
-            b.pushBack(ch)
+                _ = o.outChar(ch)
 
-    if not hasDot and not hasExp:
-        b.append(".0")
-
-    return Str(b.all())
+        if not hasDot and not hasExp:
+            _ = o.out(".0")
 
 
 fn bindConstant(
@@ -2034,33 +2026,31 @@ fn bindAsk(h: *mut BindHeaders) throws:
         ):
             wanted.pushBack(name)
 
-    src: Buffer
+    src = fmtStr fn(o):
+        _ = o.out(h.source)
 
-    src.append(h.source)
+        for i in range(wanted.size()):
+            name = wanted[i]
 
-    for i in range(wanted.size()):
-        idx  = toStr(i)
-        name = wanted[i]
-
-        src.append("__auto_type sk_is_")
-        src.append(idx)
-        src.append(" = (")
-        src.append(name)
-        src.append(");\nenum { sk_int_")
-        src.append(idx)
-        src.append(" = (")
-        src.append(name)
-        src.append(") };\nenum { sk_ptr_")
-        src.append(idx)
-        src.append(" = (unsigned long)(")
-        src.append(name)
-        src.append(") };\n")
+            _ = o.out("__auto_type sk_is_")
+                .out(i)
+                .out(" = (")
+                .out(name)
+                .out(");\nenum { sk_int_")
+                .out(i)
+                .out(" = (")
+                .out(name)
+                .out(") };\nenum { sk_ptr_")
+                .out(i)
+                .out(" = (unsigned long)(")
+                .out(name)
+                .out(") };\n")
 
     types: HashMap<usize, Str>
     values: HashMap<usize, JsonValue>
     numbers: HashMap<Str, BindInt>
 
-    nodes = h.bindTree(Str(src.all()), true)
+    nodes = h.bindTree(src, true)
 
     for node in nodes:
         kind = bindJStr(node, "kind").orElse("")
@@ -2139,49 +2129,33 @@ fn bindRead(h: *mut BindHeaders) throws:
 // ---- JSON serialization (matching c.py's one-name-per-line format) ----------
 
 
-fn bindWriteHex4(out: *mut Buffer, v: u32):
-    hex = JSON_HEX.all()
-
-    out.pushBack(hex[usize((v >> 12) & 15)])
-    out.pushBack(hex[usize((v >> 8) & 15)])
-    out.pushBack(hex[usize((v >> 4) & 15)])
-    out.pushBack(hex[usize(v & 15)])
-
-
-fn bindWriteCp(out: *mut Buffer, cp: u32):
+fn bindWriteCp(o: *mut Fmt, cp: u32) throws:
     if cp == '"' or cp == '\\':
-        out.pushBack('\\')
-        out.pushBack(u8(cp))
+        _ = o.outChar('\\').outChar(u8(cp))
     else if cp == '\n':
-        out.append("\\n")
+        _ = o.out("\\n")
     else if cp == '\r':
-        out.append("\\r")
+        _ = o.out("\\r")
     else if cp == '\t':
-        out.append("\\t")
+        _ = o.out("\\t")
     else if cp == 0x08:
-        out.append("\\b")
+        _ = o.out("\\b")
     else if cp == 0x0c:
-        out.append("\\f")
+        _ = o.out("\\f")
     else if cp < 0x20 or cp >= 0x7f:
         if cp <= 0xffff:
-            out.append("\\u")
-            bindWriteHex4(out, cp)
+            _ = o.out("\\u").outHex(cp, 4)
         else:
             adj = cp - 0x10000
             hi  = 0xd800 + (adj >> 10)
             lo  = 0xdc00 + (adj & 0x3ff)
-
-            out.append("\\u")
-            bindWriteHex4(out, hi)
-            out.append("\\u")
-            bindWriteHex4(out, lo)
+            _   = o.out("\\u").outHex(hi, 4).out("\\u").outHex(lo, 4)
     else:
-        out.pushBack(u8(cp))
+        _ = o.outChar(u8(cp))
 
 
-fn bindWriteJStr(out: *mut Buffer, s: Str):
-    out.pushBack('"')
-
+fn bindWriteJStr(o: *mut Fmt, s: Str) throws:
+    _     = o.outChar('"')
     bytes = s.all()
     i     = usize(0)
 
@@ -2189,13 +2163,13 @@ fn bindWriteJStr(out: *mut Buffer, s: Str):
         b0 = bytes[i]
 
         if b0 < 0x80:
-            bindWriteCp(out, u32(b0))
+            bindWriteCp(o, u32(b0))
 
             i += 1
         else if (b0 & 0xe0) == 0xc0 and i + 1 < bytes.size():
             cp = (u32(b0 & 0x1f) << 6) | u32(bytes[i + 1] & 0x3f)
 
-            bindWriteCp(out, cp)
+            bindWriteCp(o, cp)
 
             i += 2
         else if (b0 & 0xf0) == 0xe0 and i + 2 < bytes.size():
@@ -2205,7 +2179,7 @@ fn bindWriteJStr(out: *mut Buffer, s: Str):
                 | u32(bytes[i + 2] & 0x3f)
             )
 
-            bindWriteCp(out, cp)
+            bindWriteCp(o, cp)
 
             i += 3
         else if (b0 & 0xf8) == 0xf0 and i + 3 < bytes.size():
@@ -2216,319 +2190,331 @@ fn bindWriteJStr(out: *mut Buffer, s: Str):
                 | u32(bytes[i + 3] & 0x3f)
             )
 
-            bindWriteCp(out, cp)
+            bindWriteCp(o, cp)
 
             i += 4
         else:
-            bindWriteCp(out, u32(b0))
+            bindWriteCp(o, u32(b0))
 
             i += 1
 
-    out.pushBack('"')
+    _ = o.outChar('"')
 
 
-fn bindWriteCps(out: *mut Buffer, cps: []u32):
-    out.pushBack('"')
+fn bindWriteCps(o: *mut Fmt, cps: []u32) throws:
+    _ = o.outChar('"')
 
     for cp in cps:
-        bindWriteCp(out, cp)
+        bindWriteCp(o, cp)
 
-    out.pushBack('"')
+    _ = o.outChar('"')
 
 
-fn bindWriteType(out: *mut Buffer, t: BindType):
+fn bindWriteType(o: *mut Fmt, t: BindType) throws:
     if p = t.prim:
-        bindWriteJStr(out, p)
+        bindWriteJStr(o, p)
     else if s = t.struct_:
-        out.append("[\"struct\", ")
-        bindWriteJStr(out, s)
-        out.pushBack(']')
-    else if pt = t.ptr:
-        out.append(
-            block if pt.isConst break "[\"*\", " else break "[\"*mut\", "
-        )
+        _ = o.out("[\"struct\", ")
 
-        bindWriteType(out, pt.elem)
-        out.pushBack(']')
+        bindWriteJStr(o, s)
+
+        _ = o.outChar(']')
+    else if pt = t.ptr:
+        _ = o.out(block if pt.isConst break "[\"*\", " else break "[\"*mut\", ")
+
+        bindWriteType(o, pt.elem)
+
+        _ = o.outChar(']')
     else if a = t.arr:
-        out.append("[\"[]\", ")
+        _ = o.out("[\"[]\", ")
 
         if a.hasCount:
-            out.append(toStr(a.count))
+            _ = o.out(a.count)
         else:
-            out.append("null")
+            _ = o.out("null")
 
-        out.append(", ")
-        bindWriteType(out, a.elem)
-        out.pushBack(']')
+        _ = o.out(", ")
+
+        bindWriteType(o, a.elem)
+
+        _ = o.outChar(']')
     else if f = t.fn_:
-        out.append("[\"fn\", [")
+        _ = o.out("[\"fn\", [")
 
         for i in range(f.params.size()):
             if i:
-                out.append(", ")
+                _ = o.out(", ")
 
-            bindWriteType(out, f.params[i])
+            bindWriteType(o, f.params[i])
 
-        out.append("], ")
-        bindWriteType(out, f.result)
+        _ = o.out("], ")
+
+        bindWriteType(o, f.result)
 
         if f.variadic:
-            out.append(", \"...\"")
+            _ = o.out(", \"...\"")
 
-        out.pushBack(']')
+        _ = o.outChar(']')
 
 
 fn bindSortedKeys(keys: *mut Vec<Str>) keys.all().sort(bindStrLess)
 
 
 fn bindWritten(h: *BindHeaders) -> Str:
-    out: Buffer
+    return fmtStr fn(o):
+        _ = o.out("{\n\"consts\": {\n")
 
-    out.append("{\n")
+        // 1. consts
+        ckeys: Vec<Str>
 
-    // 1. consts
-    out.append("\"consts\": {\n")
+        for k, _ in h.consts:
+            ckeys.pushBack(k)
 
-    ckeys: Vec<Str>
+        bindSortedKeys(&ckeys)
 
-    for k, _ in h.consts:
-        ckeys.pushBack(k)
+        for i in range(ckeys.size()):
+            if i:
+                _ = o.out(",\n")
 
-    bindSortedKeys(&ckeys)
+            k = ckeys[i]
 
-    for i in range(ckeys.size()):
-        if i:
-            out.append(",\n")
+            if cv = h.consts[k]:
+                bindWriteJStr(o, k)
 
-        k = ckeys[i]
+                _ = o.out(": [")
 
-        if cv = h.consts[k]:
-            bindWriteJStr(&out, k)
-            out.append(": [")
-            bindWriteType(&out, cv.ty)
-            out.append(", ")
+                bindWriteType(o, cv.ty)
 
-            if cps = cv.val.str_:
-                bindWriteCps(&out, cps.all())
-            else if flt = cv.val.flt:
-                out.append(flt)
-            else if num = cv.val.num:
-                out.append(bindFormatInt(num))
+                _ = o.out(", ")
 
-            out.pushBack(']')
+                if cps = cv.val.str_:
+                    bindWriteCps(o, cps.all())
+                else if flt = cv.val.flt:
+                    _ = o.out(flt)
+                else if num = cv.val.num:
+                    _ = o.out(bindFormatInt(num))
 
-    out.append("\n},\n")
+                _ = o.outChar(']')
 
-    // 2. values
-    out.append("\"values\": {\n")
+        _ = o.out("\n},\n\"values\": {\n")
 
-    vkeys: Vec<Str>
+        // 2. values
+        vkeys: Vec<Str>
 
-    for k, _ in h.values:
-        vkeys.pushBack(k)
+        for k, _ in h.values:
+            vkeys.pushBack(k)
 
-    bindSortedKeys(&vkeys)
+        bindSortedKeys(&vkeys)
 
-    for i in range(vkeys.size()):
-        if i:
-            out.append(",\n")
+        for i in range(vkeys.size()):
+            if i:
+                _ = o.out(",\n")
 
-        k = vkeys[i]
+            k = vkeys[i]
 
-        if vv = h.values[k]:
-            bindWriteJStr(&out, k)
-            out.append(": {")
-            bindWriteJStr(&out, vv.kind)
-            out.append(": ")
-            bindWriteJStr(&out, vv.name)
-            out.pushBack('}')
+            if vv = h.values[k]:
+                bindWriteJStr(o, k)
 
-    out.append("\n},\n")
+                _ = o.out(": {")
 
-    // 3. functions
-    out.append("\"functions\": {\n")
+                bindWriteJStr(o, vv.kind)
 
-    fkeys: Vec<Str>
+                _ = o.out(": ")
 
-    for k, _ in h.functions:
-        fkeys.pushBack(k)
+                bindWriteJStr(o, vv.name)
 
-    bindSortedKeys(&fkeys)
+                _ = o.outChar('}')
 
-    for i in range(fkeys.size()):
-        if i:
-            out.append(",\n")
+        _ = o.out("\n},\n\"functions\": {\n")
 
-        k = fkeys[i]
+        // 3. functions
+        fkeys: Vec<Str>
 
-        if fv = h.functions[k]:
-            bindWriteJStr(&out, k)
-            out.append(": {\"params\": [")
+        for k, _ in h.functions:
+            fkeys.pushBack(k)
 
-            for j in range(fv.params.size()):
-                if j:
-                    out.append(", ")
+        bindSortedKeys(&fkeys)
 
-                out.pushBack('[')
-                bindWriteJStr(&out, fv.params[j].name)
-                out.append(", ")
-                bindWriteType(&out, fv.params[j].ty)
-                out.pushBack(']')
+        for i in range(fkeys.size()):
+            if i:
+                _ = o.out(",\n")
 
-            out.append("], \"result\": ")
-            bindWriteType(&out, fv.result)
+            k = fkeys[i]
 
-            if fv.variadic:
-                out.append(", \"variadic\": true")
+            if fv = h.functions[k]:
+                bindWriteJStr(o, k)
 
-            if fv.never:
-                out.append(", \"never\": true")
+                _ = o.out(": {\"params\": [")
 
-            if fv.inline_:
-                out.append(", \"inline\": true")
+                for j in range(fv.params.size()):
+                    if j:
+                        _ = o.out(", ")
 
-            if fv.twice:
-                out.append(", \"twice\": true")
+                    _ = o.outChar('[')
 
-            if sym = fv.symbol:
-                out.append(", \"symbol\": ")
-                bindWriteJStr(&out, sym)
+                    bindWriteJStr(o, fv.params[j].name)
 
-            out.pushBack('}')
+                    _ = o.out(", ")
 
-    out.append("\n},\n")
+                    bindWriteType(o, fv.params[j].ty)
 
-    // 4. vars
-    out.append("\"vars\": {\n")
+                    _ = o.outChar(']')
 
-    varkeys: Vec<Str>
+                _ = o.out("], \"result\": ")
 
-    for k, _ in h.vars:
-        varkeys.pushBack(k)
+                bindWriteType(o, fv.result)
 
-    bindSortedKeys(&varkeys)
+                if fv.variadic:
+                    _ = o.out(", \"variadic\": true")
 
-    for i in range(varkeys.size()):
-        if i:
-            out.append(",\n")
+                if fv.never:
+                    _ = o.out(", \"never\": true")
 
-        k = varkeys[i]
+                if fv.inline_:
+                    _ = o.out(", \"inline\": true")
 
-        if vt = h.vars[k]:
-            bindWriteJStr(&out, k)
-            out.append(": ")
-            bindWriteType(&out, vt)
+                if fv.twice:
+                    _ = o.out(", \"twice\": true")
 
-    out.append("\n},\n")
+                if sym = fv.symbol:
+                    _ = o.out(", \"symbol\": ")
 
-    // 5. structs & 6. opaque
-    skeys: Vec<Str>
-    okeys: Vec<Str>
+                    bindWriteJStr(o, sym)
 
-    for k, entry in h.structs if entry.own:
-        if entry.def != null:
-            skeys.pushBack(k)
-        else:
-            okeys.pushBack(k)
+                _ = o.outChar('}')
 
-    bindSortedKeys(&skeys)
-    bindSortedKeys(&okeys)
-    out.append("\"structs\": {\n")
+        _ = o.out("\n},\n\"vars\": {\n")
 
-    for i in range(skeys.size()):
-        if i:
-            out.append(",\n")
+        // 4. vars
+        varkeys: Vec<Str>
 
-        k = skeys[i]
+        for k, _ in h.vars:
+            varkeys.pushBack(k)
 
-        if entry = h.structs[k] if sd = entry.def:
-            bindWriteJStr(&out, k)
-            out.append(": {\"size\": ")
-            out.append(toStr(sd.size))
-            out.append(", \"align\": ")
-            out.append(toStr(sd.align))
-            out.append(", \"fields\": [")
+        bindSortedKeys(&varkeys)
 
-            for j in range(sd.fields.size()):
-                if j:
-                    out.append(", ")
+        for i in range(varkeys.size()):
+            if i:
+                _ = o.out(",\n")
 
-                fld = sd.fields[j]
+            k = varkeys[i]
 
-                out.pushBack('[')
-                bindWriteJStr(&out, fld.name)
-                out.append(", ")
-                bindWriteType(&out, fld.ty)
-                out.append(", ")
-                out.append(toStr(fld.at))
+            if vt = h.vars[k]:
+                bindWriteJStr(o, k)
 
-                if fld.isBits:
-                    out.append(", ")
-                    out.append(toStr(fld.width))
+                _ = o.out(": ")
 
-                out.pushBack(']')
+                bindWriteType(o, vt)
 
-            out.append("]}")
+        _ = o.out("\n},\n")
 
-    out.append("\n},\n")
-    out.append("\"opaque\": [\n")
+        // 5. structs & 6. opaque
+        skeys: Vec<Str>
+        okeys: Vec<Str>
 
-    for i in range(okeys.size()):
-        if i:
-            out.append(",\n")
+        for k, entry in h.structs if entry.own:
+            if entry.def != null:
+                skeys.pushBack(k)
+            else:
+                okeys.pushBack(k)
 
-        bindWriteJStr(&out, okeys[i])
+        bindSortedKeys(&skeys)
+        bindSortedKeys(&okeys)
 
-    out.append("\n],\n")
+        _ = o.out("\"structs\": {\n")
 
-    // 7. types
-    out.append("\"types\": {\n")
+        for i in range(skeys.size()):
+            if i:
+                _ = o.out(",\n")
 
-    tkeys: Vec<Str>
+            k = skeys[i]
 
-    for k, _ in h.owned:
-        tkeys.pushBack(k)
+            if entry = h.structs[k] if sd = entry.def:
+                bindWriteJStr(o, k)
 
-    bindSortedKeys(&tkeys)
+                _ = o.out(": {\"size\": ")
+                    .out(sd.size)
+                    .out(", \"align\": ")
+                    .out(sd.align)
+                    .out(", \"fields\": [")
 
-    for i in range(tkeys.size()):
-        if i:
-            out.append(",\n")
+                for j in range(sd.fields.size()):
+                    if j:
+                        _ = o.out(", ")
 
-        k = tkeys[i]
+                    fld = sd.fields[j]
+                    _   = o.outChar('[')
 
-        if qt = h.types[k]:
-            bindWriteJStr(&out, k)
-            out.append(": ")
-            bindWriteType(&out, qt.ty)
+                    bindWriteJStr(o, fld.name)
 
-    out.append("\n},\n")
+                    _ = o.out(", ")
 
-    // 8. absent
-    out.append("\"absent\": {\n")
+                    bindWriteType(o, fld.ty)
 
-    akeys: Vec<Str>
+                    _ = o.out(", ").out(fld.at)
 
-    for k, _ in h.absent:
-        akeys.pushBack(k)
+                    if fld.isBits:
+                        _ = o.out(", ").out(fld.width)
 
-    bindSortedKeys(&akeys)
+                    _ = o.outChar(']')
 
-    for i in range(akeys.size()):
-        if i:
-            out.append(",\n")
+                _ = o.out("]}")
 
-        k = akeys[i]
+        _ = o.out("\n},\n\"opaque\": [\n")
 
-        if msg = h.absent[k]:
-            bindWriteJStr(&out, k)
-            out.append(": ")
-            bindWriteJStr(&out, msg)
+        for i in range(okeys.size()):
+            if i:
+                _ = o.out(",\n")
 
-    out.append("\n}\n}\n")
+            bindWriteJStr(o, okeys[i])
 
-    return Str(out.all())
+        _ = o.out("\n],\n\"types\": {\n")
+
+        // 7. types
+        tkeys: Vec<Str>
+
+        for k, _ in h.owned:
+            tkeys.pushBack(k)
+
+        bindSortedKeys(&tkeys)
+
+        for i in range(tkeys.size()):
+            if i:
+                _ = o.out(",\n")
+
+            k = tkeys[i]
+
+            if qt = h.types[k]:
+                bindWriteJStr(o, k)
+
+                _ = o.out(": ")
+
+                bindWriteType(o, qt.ty)
+
+        _ = o.out("\n},\n\"absent\": {\n")
+
+        // 8. absent
+        akeys: Vec<Str>
+
+        for k, _ in h.absent:
+            akeys.pushBack(k)
+
+        bindSortedKeys(&akeys)
+
+        for i in range(akeys.size()):
+            if i:
+                _ = o.out(",\n")
+
+            k = akeys[i]
+
+            if msg = h.absent[k]:
+                bindWriteJStr(o, k)
+
+                _ = o.out(": ")
+
+                bindWriteJStr(o, msg)
+
+        _ = o.out("\n}\n}\n")
 
 
 // ---- CLI entry point --------------------------------------------------------

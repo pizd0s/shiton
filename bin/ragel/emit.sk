@@ -10,23 +10,28 @@ struct ActionFlags:
     usesBreak: bool
 
 
-fn emitShiton(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables) -> Str:
-    out: Buffer
-
+fn emitShiton(
+    o: *mut Fmt,
+    spec: *MachineSpec,
+    d: *Dfa,
+    tbl: *CompressedTables
+) throws:
     for chunk in spec.chunks:
         if not chunk.isWrite:
-            out.append(chunk.text)
+            _ = o.out(chunk.text)
         else if chunk.writeKind == WRITE_DATA:
-            emitData(&out, spec, d, tbl)
+            emitData(o, spec, d, tbl)
         else if chunk.writeKind == WRITE_INIT:
-            emitInit(&out, spec, d, chunk.indent)
+            emitInit(o, spec, d, chunk.indent)
         else if chunk.writeKind == WRITE_EXEC:
             if d.isScanner:
-                emitScannerExec(&out, spec, d, tbl, chunk.indent)
+                emitScannerExec(o, spec, d, tbl, chunk.indent)
             else:
-                emitGeneralExec(&out, spec, d, tbl, chunk.indent)
+                emitGeneralExec(o, spec, d, tbl, chunk.indent)
 
-    return Str(out.all())
+
+fn emitShiton(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables) -> Str:
+    return fmtStr(fn(o) emitShiton(o, spec, d, tbl))
 
 
 fn elemTypeName(maxVal: u32) -> Str:
@@ -46,11 +51,6 @@ fn maxOf(xs: []u32) -> u32:
         m = max(m, x)
 
     return m
-
-
-fn appendSpaces(b: *mut Buffer, count: usize):
-    for _ in range(count):
-        b.pushBack(' ')
 
 
 struct ConstDecl:
@@ -118,7 +118,7 @@ fn rewrapArray(d: ConstDecl) -> ConstDecl:
     return ConstDecl(d.name, rhs, true)
 
 
-fn emitAllConsts(out: *mut Buffer, decls: []ConstDecl):
+fn emitAllConsts(o: *mut Fmt, decls: []ConstDecl) throws:
     small: Vec<ConstDecl>
     large: Vec<ConstDecl>
 
@@ -151,22 +151,17 @@ fn emitAllConsts(out: *mut Buffer, decls: []ConstDecl):
             width = max(width, it.name.size())
 
         for it in small:
-            out.append("const ")
-            out.append(it.name)
-            out.appendSpaces(width - it.name.size())
-            out.append(" = ")
-            out.append(it.rhs)
-            out.pushBack('\n')
+            _ = o.out("const ")
+                .outLeft(it.name, width)
+                .out(" = ")
+                .out(it.rhs)
+                .nl()
 
     for i in range(large.size()):
         if i > 0 or small.size():
-            out.append("\n\n")
+            _ = o.out("\n\n")
 
-        out.append("const ")
-        out.append(large[i].name)
-        out.append(" = ")
-        out.append(large[i].rhs)
-        out.pushBack('\n')
+        _ = o.out("const ").out(large[i].name).out(" = ").out(large[i].rhs).nl()
 
 
 fn pfx(spec: *MachineSpec, suffix: Str) -> Str:
@@ -183,11 +178,11 @@ fn indentMore(indent: Str) -> Str:
 
 
 fn emitData(
-    out: *mut Buffer,
+    o: *mut Fmt,
     spec: *MachineSpec,
     d: *Dfa,
     tbl: *CompressedTables
-):
+) throws:
     decls: Vec<ConstDecl>
 
     decls.pushBack(
@@ -276,7 +271,7 @@ fn emitData(
                 formatArrayDecl(pfx(spec, "ERR_ACT"), d.errAct.all())
             )
 
-    emitAllConsts(out, decls.all())
+    emitAllConsts(o, decls.all())
 
 
 fn scanActionFlags(spec: *MachineSpec, d: *Dfa) -> ActionFlags:
@@ -341,7 +336,7 @@ fn scanBodyFlags(src: []u8, fl: *mut ActionFlags):
             at += 1
 
 
-fn emitInit(out: *mut Buffer, spec: *MachineSpec, d: *Dfa, indent: Str):
+fn emitInit(o: *mut Fmt, spec: *MachineSpec, d: *Dfa, indent: Str) throws:
     fl = scanActionFlags(spec, d)
 
     if d.isScanner:
@@ -351,51 +346,46 @@ fn emitInit(out: *mut Buffer, spec: *MachineSpec, d: *Dfa, indent: Str):
         te  = spec.exprTe()
         w   = max(max(cs.size(), act.size()), max(ts.size(), te.size()))
 
-        emitAlignedAssign(out, indent, cs, w, pfx(spec, "START"))
-        emitAlignedAssign(out, indent, act, w, "0")
-        emitAlignedAssign(out, indent, ts, w, "0")
-        emitAlignedAssign(out, indent, te, w, "0")
+        emitAlignedAssign(o, indent, cs, w, pfx(spec, "START"))
+        emitAlignedAssign(o, indent, act, w, "0")
+        emitAlignedAssign(o, indent, ts, w, "0")
+        emitAlignedAssign(o, indent, te, w, "0")
     else if fl.usesCall:
         cs  = spec.exprCs()
         top = spec.exprTop()
         w   = max(cs.size(), top.size())
 
-        emitAlignedAssign(out, indent, cs, w, pfx(spec, "START"))
-        emitAlignedAssign(out, indent, top, w, "0")
+        emitAlignedAssign(o, indent, cs, w, pfx(spec, "START"))
+        emitAlignedAssign(o, indent, top, w, "0")
     else:
-        out.append(indent)
-        out.append(spec.exprCs())
-        out.append(" = ")
-        out.append(pfx(spec, "START"))
-        out.pushBack('\n')
+        _ = o.out(indent)
+            .out(spec.exprCs())
+            .out(" = ")
+            .out(pfx(spec, "START"))
+            .nl()
 
 
 fn emitAlignedAssign(
-    out: *mut Buffer,
+    o: *mut Fmt,
     indent: Str,
     lhs: Str,
     width: usize,
     rhs: Str
-):
-    out.append(indent)
-    out.append(lhs)
-    out.appendSpaces(width - lhs.size())
-    out.append(" = ")
-    out.append(rhs)
-    out.pushBack('\n')
+) throws:
+    _ = o.out(indent).outLeft(lhs, width).out(" = ").out(rhs).nl()
 
 
 // ---- Action body macro expansion & re-indentation ---------------------------
 
 
 fn emitExpandedBody(
-    out: *mut Buffer,
+    o: *mut Fmt,
     spec: *MachineSpec,
     body: Str,
     indent: Str,
     isScanner: bool,
     usesHold: bool
-):
+) throws:
     // Split body into lines, compute minimum non-empty indentation, expand
     // macros.
     rawLines: Vec<[]u8>
@@ -423,43 +413,38 @@ fn emitExpandedBody(
         line = rawLines[i]
 
         if not line.strip().size():
-            out.pushBack('\n')
+            _ = o.nl()
         else:
             lead = usize(0)
 
             while lead < line.size() and line[lead] == ' ':
                 lead += 1
 
-            extra = usize(0)
+            extra = block if lead > minInd:
+                break lead - minInd
+            else:
+                break usize(0)
 
-            if lead > minInd:
-                extra = lead - minInd
-
-            content = line.lstrip()
-
-            subInd: Buffer
-
-            subInd.append(indent)
-            subInd.appendSpaces(extra)
+            subInd = fmtStr(fn(f) _ = f.out(indent).outRepeat(' ', extra))
 
             emitExpandedLine(
-                out,
+                o,
                 spec,
-                content,
-                Str(subInd.all()),
+                line.lstrip(),
+                subInd,
                 isScanner,
                 usesHold
             )
 
 
 fn emitExpandedLine(
-    out: *mut Buffer,
+    o: *mut Fmt,
     spec: *MachineSpec,
     src: []u8,
     indent: Str,
     isScanner: bool,
     usesHold: bool
-):
+) throws:
     // Strip optional trailing ';' common in Ragel actions.
     clean = src.rstrip()
 
@@ -469,19 +454,16 @@ fn emitExpandedLine(
     // Handle single-line "if cond: fbreak" cleanly into canonical two-line
     // form.
     if clean.ends(": fbreak") or clean.ends(": fbreak;"):
-        colonPos = clean.size() - 8
-
-        if clean.ends(": fbreak;"):
-            colonPos = clean.size() - 9
+        colonPos = block if clean.ends(": fbreak;"):
+            break clean.size() - 9
+        else:
+            break clean.size() - 8
 
         head = expandTokens(spec, clean.part(0, colonPos), isScanner)
-
-        out.append(indent)
-        out.append(head)
-        out.append(":\n")
+        _    = o.out(indent).out(head).out(":\n")
 
         emitSingleStmt(
-            out,
+            o,
             spec,
             "fbreak".all(),
             indentMore(indent),
@@ -498,7 +480,7 @@ fn emitExpandedLine(
         s = st.strip()
 
         if s.size():
-            emitSingleStmt(out, spec, s, indent, isScanner, usesHold)
+            emitSingleStmt(o, spec, s, indent, isScanner, usesHold)
 
 
 fn splitTopSemi(src: []u8) -> Vec<[]u8>:
@@ -548,191 +530,163 @@ fn splitTopSemi(src: []u8) -> Vec<[]u8>:
 
 
 fn emitSingleStmt(
-    out: *mut Buffer,
+    o: *mut Fmt,
     spec: *MachineSpec,
     s: []u8,
     indent: Str,
     isScanner: bool,
     usesHold: bool
-):
+) throws:
     if s.is("fbreak"):
         if not isScanner:
             if usesHold:
-                out.append(indent)
-                out.append("if not ragelHold_:\n")
-                out.append(indent)
-                out.append("    ")
-                out.append(spec.varP)
-                out.append(" += 1\n\n")
+                _ = o.out(indent)
+                    .out("if not ragelHold_:\n")
+                    .out(indent)
+                    .out("    ")
+                    .out(spec.varP)
+                    .out(" += 1\n\n")
             else:
-                out.append(indent)
-                out.append(spec.varP)
-                out.append(" += 1\n\n")
+                _ = o.out(indent).out(spec.varP).out(" += 1\n\n")
 
-        out.append(indent)
-        out.append("break ragelExec_\n")
+        _ = o.out(indent).out("break ragelExec_\n")
 
         return
 
     if s.is("fhold"):
-        out.append(indent)
-        out.append("ragelHold_ = true\n")
+        _ = o.out(indent).out("ragelHold_ = true\n")
 
         return
 
-    if s.begins("fgoto ") and not isScanner:
+    if (s.begins("fgoto ") or s.begins("fnext ")) and not isScanner:
         target = Str(s.rest(6).strip())
 
-        out.append(indent)
-        out.append(spec.exprCs())
-        out.append(" = ")
-        out.append(pfxEn(spec, target))
-        out.pushBack('\n')
-
-        return
-
-    if s.begins("fnext ") and not isScanner:
-        target = Str(s.rest(6).strip())
-
-        out.append(indent)
-        out.append(spec.exprCs())
-        out.append(" = ")
-        out.append(pfxEn(spec, target))
-        out.pushBack('\n')
+        _ = o.out(indent)
+            .out(spec.exprCs())
+            .out(" = ")
+            .out(pfxEn(spec, target))
+            .nl()
 
         return
 
     if s.begins("fcall ") and not isScanner:
         target = Str(s.rest(6).strip())
 
-        out.append(indent)
-        out.append(spec.exprStack())
-        out.pushBack('[')
-        out.append(spec.exprTop())
-        out.append("] = ragelNextSt_\n")
-        out.append(indent)
-        out.append(spec.exprTop())
-        out.append(" += 1\n")
-        out.append(indent)
-        out.append(spec.exprCs())
-        out.append(" = ")
-        out.append(pfxEn(spec, target))
-        out.pushBack('\n')
+        _ = o.out(indent)
+            .out(spec.exprStack())
+            .outChar('[')
+            .out(spec.exprTop())
+            .out("] = ragelNextSt_\n")
+            .out(indent)
+            .out(spec.exprTop())
+            .out(" += 1\n")
+            .out(indent)
+            .out(spec.exprCs())
+            .out(" = ")
+            .out(pfxEn(spec, target))
+            .nl()
 
         return
 
     if s.is("fret") and not isScanner:
-        out.append(indent)
-        out.append(spec.exprTop())
-        out.append(" -= 1\n")
-        out.append(indent)
-        out.append(spec.exprCs())
-        out.append(" = ")
-        out.append(spec.exprStack())
-        out.pushBack('[')
-        out.append(spec.exprTop())
-        out.append("]\n")
+        _ = o.out(indent)
+            .out(spec.exprTop())
+            .out(" -= 1\n")
+            .out(indent)
+            .out(spec.exprCs())
+            .out(" = ")
+            .out(spec.exprStack())
+            .outChar('[')
+            .out(spec.exprTop())
+            .out("]\n")
 
         return
 
     if s.begins("fexec "):
         expr = expandTokens(spec, s.rest(6).strip(), isScanner)
-
-        out.append(indent)
-        out.append(spec.varP)
-        out.append(" = ")
-        out.append(expr)
-        out.pushBack('\n')
+        _    = o.out(indent).out(spec.varP).out(" = ").out(expr).nl()
 
         if not isScanner:
-            out.append(indent)
-            out.append("ragelHold_ = true\n")
+            _ = o.out(indent).out("ragelHold_ = true\n")
 
         return
 
-    out.append(indent)
-    out.append(expandTokens(spec, s, isScanner))
-    out.pushBack('\n')
+    _ = o.out(indent).out(expandTokens(spec, s, isScanner)).nl()
 
 
 fn expandTokens(spec: *MachineSpec, src: []u8, isScanner: bool) -> Str:
-    b: Buffer
+    return fmtStr fn(o):
+        at = usize(0)
 
-    at = usize(0)
+        while at < src.size():
+            ch = src[at]
 
-    while at < src.size():
-        ch = src[at]
+            if ch == '"' or ch == '\'':
+                q = ch
+                _ = o.outChar(ch)
 
-        if ch == '"' or ch == '\'':
-            q = ch
-
-            b.pushBack(ch)
-
-            at += 1
-
-            block sDone while at < src.size():
-                if src[at] == '\\' and at + 1 < src.size():
-                    b.pushBack(src[at])
-                    b.pushBack(src[at + 1])
-
-                    at += 2
-                else if src[at] == q:
-                    b.pushBack(src[at])
-
-                    at += 1
-
-                    break sDone
-                else:
-                    b.pushBack(src[at])
-
-                    at += 1
-        else if ch == '/' and at + 1 < src.size() and src[at + 1] == '/':
-            b.append(src.rest(at))
-
-            at = src.size()
-        else if isIdentStart(ch):
-            start = at
-
-            at += 1
-
-            while at < src.size() and isIdentCont(src[at]):
                 at += 1
 
-            word = src.part(start, at - start)
+                block sDone while at < src.size():
+                    if src[at] == '\\' and at + 1 < src.size():
+                        _ = o.outChar(src[at]).outChar(src[at + 1])
 
-            // Do not replace field accesses like "parser.ts".
-            prevDot = start > 0 and src[start - 1] == '.'
+                        at += 2
+                    else if src[at] == q:
+                        _ = o.outChar(src[at])
 
-            if not prevDot and word.is("fc"):
-                if isScanner:
-                    b.append(spec.varData)
-                    b.pushBack('[')
-                    b.append(spec.varP)
-                    b.pushBack(']')
+                        at += 1
+
+                        break sDone
+                    else:
+                        _ = o.outChar(src[at])
+
+                        at += 1
+            else if ch == '/' and at + 1 < src.size() and src[at + 1] == '/':
+                _ = o.out(src.rest(at))
+
+                at = src.size()
+            else if isIdentStart(ch):
+                start = at
+
+                at += 1
+
+                while at < src.size() and isIdentCont(src[at]):
+                    at += 1
+
+                word = src.part(start, at - start)
+
+                // Do not replace field accesses like "parser.ts".
+                prevDot = start > 0 and src[start - 1] == '.'
+
+                if not prevDot and word.is("fc"):
+                    if isScanner:
+                        _ = o.out(spec.varData)
+                            .outChar('[')
+                            .out(spec.varP)
+                            .outChar(']')
+                    else:
+                        _ = o.out("ragelCh_")
+                else if not prevDot and word.is("fpc"):
+                    _ = o.out(spec.varP)
                 else:
-                    b.append("ragelCh_")
-            else if not prevDot and word.is("fpc"):
-                b.append(spec.varP)
+                    _ = o.out(word)
             else:
-                b.append(word)
-        else:
-            b.pushBack(ch)
+                _ = o.outChar(ch)
 
-            at += 1
-
-    return Str(b.all())
+                at += 1
 
 
 // ---- Scanner exec emitter ---------------------------------------------------
 
 
 fn emitScannerExec(
-    out: *mut Buffer,
+    o: *mut Fmt,
     spec: *MachineSpec,
     d: *Dfa,
     tbl: *CompressedTables,
     indent: Str
-):
+) throws:
     cs     = spec.exprCs()
     act    = spec.exprAct()
     ts     = spec.exprTs()
@@ -751,60 +705,59 @@ fn emitScannerExec(
     pAcc   = pfx(spec, "ACCEPT")
 
     // Align ts = p before loop if starting cleanly at START.
-    out.append(indent)
-    out.append("if ")
-    out.append(cs)
-    out.append(" == ")
-    out.append(pStart)
-    out.append(" and ")
-    out.append(act)
-    out.append(" == 0:\n")
-    out.append(ind1)
-    out.append(ts)
-    out.append(" = ")
-    out.append(p)
-    out.append("\n\n")
-    out.append(indent)
-    out.append("block ragelExec_ loop:\n")
-    out.append(ind1)
-    out.append("ragelRule_ = u32(0)\n\n")
+    _ = o.out(indent)
+        .out("if ")
+        .out(cs)
+        .out(" == ")
+        .out(pStart)
+        .out(" and ")
+        .out(act)
+        .out(" == 0:\n")
+        .out(ind1)
+        .out(ts)
+        .out(" = ")
+        .out(p)
+        .out("\n\n")
+        .out(indent)
+        .out("block ragelExec_ loop:\n")
+        .out(ind1)
+        .out("ragelRule_ = u32(0)\n\n")
 
     // EOF branch: flush pending backtrack match or exit cleanly.
-    out.append(ind1)
-    out.append("if ")
-    out.append(p)
-    out.append(" >= ")
-    out.append(pe)
-    out.append(":\n")
-    out.append(ind2)
-    out.append("if ")
-    out.append(act)
-    out.append(" == 0:\n")
-    out.append(ind3)
-    out.append("if ")
-    out.append(cs)
-    out.append(" == ")
-    out.append(pStart)
-    out.append(":\n")
-    out.append(ind3)
-    out.append("    ")
-    out.append(ts)
-    out.append(" = ")
-    out.append(pe)
-    out.append("\n\n")
-    out.append(ind3)
-    out.append("break ragelExec_\n\n")
+    _ = o.out(ind1)
+        .out("if ")
+        .out(p)
+        .out(" >= ")
+        .out(pe)
+        .out(":\n")
+        .out(ind2)
+        .out("if ")
+        .out(act)
+        .out(" == 0:\n")
+        .out(ind3)
+        .out("if ")
+        .out(cs)
+        .out(" == ")
+        .out(pStart)
+        .out(":\n")
+        .out(ind3)
+        .out("    ")
+        .out(ts)
+        .out(" = ")
+        .out(pe)
+        .out("\n\n")
+        .out(ind3)
+        .out("break ragelExec_\n\n")
 
     w1 = max(max(cs.size(), p.size()), max(usize(10), act.size()))
 
-    emitAlignedAssign(out, ind2, cs, w1, pStart)
-    emitAlignedAssign(out, ind2, p, w1, te)
-    emitAlignedAssign(out, ind2, "ragelRule_", w1, act)
-    emitAlignedAssign(out, ind2, act, w1, "0")
+    emitAlignedAssign(o, ind2, cs, w1, pStart)
+    emitAlignedAssign(o, ind2, p, w1, te)
+    emitAlignedAssign(o, ind2, "ragelRule_", w1, act)
+    emitAlignedAssign(o, ind2, act, w1, "0")
 
     // Step branch: read byte, map equivalence class, lookup next state.
-    out.append(ind1)
-    out.append("else:\n")
+    _ = o.out(ind1).out("else:\n")
 
     clsRhs = fmtStr fn(f):
         _ = f.out("usize(")
@@ -822,79 +775,76 @@ fn emitScannerExec(
         pCheck = pfx(spec, "CHECK")
         pNext  = pfx(spec, "NEXT")
 
-        out.append(ind2)
-        out.append("ragelCls_  = ")
-        out.append(clsRhs)
-        out.pushBack('\n')
-        out.append(ind2)
-        out.append("ragelRow_  = u32(")
-        out.append(pRow)
-        out.pushBack('[')
-        out.append(cs)
-        out.append("])\n")
-        out.append(ind2)
-        out.append("ragelSlot_ = usize(")
-        out.append(pBase)
-        out.append("[ragelRow_]) + ragelCls_\n\n")
-        out.append(ind2)
-        out.append("ragelNext_ = block if u32(")
-        out.append(pCheck)
-        out.append("[ragelSlot_]) == ragelRow_ + 1:\n")
-        out.append(ind3)
-        out.append("break u32(")
-        out.append(pNext)
-        out.append("[ragelSlot_])\n")
-        out.append(ind2)
-        out.append("else:\n")
-        out.append(ind3)
-        out.append("break u32(")
-        out.append(pDef)
-        out.append("[ragelRow_])\n\n")
+        _ = o.out(ind2)
+            .out("ragelCls_  = ")
+            .out(clsRhs)
+            .nl()
+            .out(ind2)
+            .out("ragelRow_  = u32(")
+            .out(pRow)
+            .outChar('[')
+            .out(cs)
+            .out("])\n")
+            .out(ind2)
+            .out("ragelSlot_ = usize(")
+            .out(pBase)
+            .out("[ragelRow_]) + ragelCls_\n\n")
+            .out(ind2)
+            .out("ragelNext_ = block if u32(")
+            .out(pCheck)
+            .out("[ragelSlot_]) == ragelRow_ + 1:\n")
+            .out(ind3)
+            .out("break u32(")
+            .out(pNext)
+            .out("[ragelSlot_])\n")
+            .out(ind2)
+            .out("else:\n")
+            .out(ind3)
+            .out("break u32(")
+            .out(pDef)
+            .out("[ragelRow_])\n\n")
     else if tbl.useRowDedup:
         pRow   = pfx(spec, "ROW")
         pTrans = pfx(spec, "TRANS")
 
-        out.append(ind2)
-        out.append("ragelCls_  = ")
-        out.append(clsRhs)
-        out.pushBack('\n')
-        out.append(ind2)
-        out.append("ragelRow_  = usize(")
-        out.append(pRow)
-        out.pushBack('[')
-        out.append(cs)
-        out.append("])\n")
-        out.append(ind2)
-        out.append("ragelIdx_  = ragelRow_ * ")
-        out.append(pClss)
-        out.append(" + ragelCls_\n")
-        out.append(ind2)
-        out.append("ragelNext_ = u32(")
-        out.append(pTrans)
-        out.append("[ragelIdx_])\n\n")
+        _ = o.out(ind2)
+            .out("ragelCls_  = ")
+            .out(clsRhs)
+            .nl()
+            .out(ind2)
+            .out("ragelRow_  = usize(")
+            .out(pRow)
+            .outChar('[')
+            .out(cs)
+            .out("])\n")
+            .out(ind2)
+            .out("ragelIdx_  = ragelRow_ * ")
+            .out(pClss)
+            .out(" + ragelCls_\n")
+            .out(ind2)
+            .out("ragelNext_ = u32(")
+            .out(pTrans)
+            .out("[ragelIdx_])\n\n")
     else:
         pTrans = pfx(spec, "TRANS")
 
-        out.append(ind2)
-        out.append("ragelCls_  = ")
-        out.append(clsRhs)
-        out.pushBack('\n')
-        out.append(ind2)
-        out.append("ragelIdx_  = usize(")
-        out.append(cs)
-        out.append(") * ")
-        out.append(pClss)
-        out.append(" + ragelCls_\n")
-        out.append(ind2)
-        out.append("ragelNext_ = u32(")
-        out.append(pTrans)
-        out.append("[ragelIdx_])\n\n")
+        _ = o.out(ind2)
+            .out("ragelCls_  = ")
+            .out(clsRhs)
+            .nl()
+            .out(ind2)
+            .out("ragelIdx_  = usize(")
+            .out(cs)
+            .out(") * ")
+            .out(pClss)
+            .out(" + ragelCls_\n")
+            .out(ind2)
+            .out("ragelNext_ = u32(")
+            .out(pTrans)
+            .out("[ragelIdx_])\n\n")
 
     // Leaf fast path: ragelNext_ > INNER -> immediate emit without backtrack!
-    out.append(ind2)
-    out.append("if ragelNext_ > ")
-    out.append(pInner)
-    out.append(":\n")
+    _ = o.out(ind2).out("if ragelNext_ > ").out(pInner).out(":\n")
 
     wLeaf = max(
         max(te.size(), p.size()),
@@ -902,79 +852,71 @@ fn emitScannerExec(
     )
 
     emitAlignedAssign(
-        out,
+        o,
         ind3,
         te,
         wLeaf,
         fmtStr(fn(f) _ = f.out(p).out(" + 1"))
     )
 
-    emitAlignedAssign(out, ind3, p, wLeaf, te)
-    emitAlignedAssign(out, ind3, cs, wLeaf, pStart)
+    emitAlignedAssign(o, ind3, p, wLeaf, te)
+    emitAlignedAssign(o, ind3, cs, wLeaf, pStart)
 
     emitAlignedAssign(
-        out,
+        o,
         ind3,
         "ragelRule_",
         wLeaf,
         fmtStr(fn(f) _ = f.out("ragelNext_ - ").out(pInner))
     )
 
-    emitAlignedAssign(out, ind3, act, wLeaf, "0")
+    emitAlignedAssign(o, ind3, act, wLeaf, "0")
 
     // Inner state advance.
-    out.append(ind2)
-    out.append("else if ragelNext_ != 0:\n")
-
+    _    = o.out(ind2).out("else if ragelNext_ != 0:\n")
     wAdv = max(cs.size() + 1, p.size() + 1)
 
-    emitAlignedAssign(out, ind3, cs, wAdv, "ragelNext_")
-    out.append(ind3)
-    out.append(p)
-    out.appendSpaces(wAdv - p.size() - 1)
-    out.append(" += 1\n\n")
-    out.append(ind3)
-    out.append("ragelAcc_ = u32(")
-    out.append(pAcc)
-    out.pushBack('[')
-    out.append(cs)
-    out.append("])\n")
-    out.append("\n")
-    out.append(ind3)
-    out.append("if ragelAcc_ != 0:\n")
+    emitAlignedAssign(o, ind3, cs, wAdv, "ragelNext_")
+
+    _ = o.out(ind3)
+        .outLeft(p, wAdv - 1)
+        .out(" += 1\n\n")
+        .out(ind3)
+        .out("ragelAcc_ = u32(")
+        .out(pAcc)
+        .outChar('[')
+        .out(cs)
+        .out("])\n\n")
+        .out(ind3)
+        .out("if ragelAcc_ != 0:\n")
 
     wSave = max(act.size(), te.size())
     ind4  = indentMore(ind3)
 
-    emitAlignedAssign(out, ind4, act, wSave, "ragelAcc_")
-    emitAlignedAssign(out, ind4, te, wSave, p)
+    emitAlignedAssign(o, ind4, act, wSave, "ragelAcc_")
+    emitAlignedAssign(o, ind4, te, wSave, p)
 
     // Backtrack to longest saved match.
-    out.append(ind2)
-    out.append("else if ")
-    out.append(act)
-    out.append(" != 0:\n")
-    emitAlignedAssign(out, ind3, cs, w1, pStart)
-    emitAlignedAssign(out, ind3, p, w1, te)
-    emitAlignedAssign(out, ind3, "ragelRule_", w1, act)
-    emitAlignedAssign(out, ind3, act, w1, "0")
+    _ = o.out(ind2).out("else if ").out(act).out(" != 0:\n")
+
+    emitAlignedAssign(o, ind3, cs, w1, pStart)
+    emitAlignedAssign(o, ind3, p, w1, te)
+    emitAlignedAssign(o, ind3, "ragelRule_", w1, act)
+    emitAlignedAssign(o, ind3, act, w1, "0")
 
     // Error state.
-    out.append(ind2)
-    out.append("else:\n")
-    out.append(ind3)
-    out.append(cs)
-    out.append(" = ")
-    out.append(pErr)
-    out.append("\n\n")
-    out.append(ind3)
-    out.append("break ragelExec_\n")
+    _ = o.out(ind2)
+        .out("else:\n")
+        .out(ind3)
+        .out(cs)
+        .out(" = ")
+        .out(pErr)
+        .out("\n\n")
+        .out(ind3)
+        .out("break ragelExec_\n")
 
     // Single action dispatch point for matched tokens (code 1 = no-op!).
-    out.append("\n")
-    out.append(ind1)
-    out.append("if ragelRule_ != 0:\n")
-
+    _          = o.nl().out(ind1).out("if ragelRule_ != 0:\n")
     hasActions = d.ruleActionId.size() > 2
 
     if hasActions:
@@ -984,20 +926,17 @@ fn emitScannerExec(
             aid = d.ruleActionId[code]
 
             if aid >= 0:
-                out.append(ind2)
-
-                if firstRule:
-                    out.append("if ragelRule_ == ")
-
-                    firstRule = false
+                kw = block if firstRule:
+                    break "if ragelRule_ == "
                 else:
-                    out.append("else if ragelRule_ == ")
+                    break "else if ragelRule_ == "
 
-                out.append(toStr(code))
-                out.append(":\n")
+                firstRule = false
+
+                _ = o.out(ind2).out(kw).out(code).out(":\n")
 
                 emitExpandedBody(
-                    out,
+                    o,
                     spec,
                     spec.actions[u32(aid)].body,
                     ind3,
@@ -1005,25 +944,21 @@ fn emitScannerExec(
                     false
                 )
 
-        out.pushBack('\n')
+        _ = o.nl()
 
-    out.append(ind2)
-    out.append(ts)
-    out.append(" = ")
-    out.append(p)
-    out.pushBack('\n')
+    _ = o.out(ind2).out(ts).out(" = ").out(p).nl()
 
 
 // ---- General FSM exec emitter -----------------------------------------------
 
 
 fn emitGeneralExec(
-    out: *mut Buffer,
+    o: *mut Fmt,
     spec: *MachineSpec,
     d: *Dfa,
     tbl: *CompressedTables,
     indent: Str
-):
+) throws:
     fl     = scanActionFlags(spec, d)
     cs     = spec.exprCs()
     p      = spec.varP
@@ -1038,41 +973,41 @@ fn emitGeneralExec(
     hasEof = any(x != 0 for x in d.eofAct)
     hasErr = any(x != 0 for x in d.errAct)
 
-    out.append(indent)
-    out.append("block ragelExec_ while ")
-    out.append(p)
-    out.append(" < ")
-    out.append(pe)
-    out.append(":\n")
-    out.append(ind1)
-    out.append("if ")
-    out.append(cs)
-    out.append(" == ")
-    out.append(pErr)
-    out.append(":\n")
-    out.append(ind2)
-    out.append("break ragelExec_\n\n")
+    _ = o.out(indent)
+        .out("block ragelExec_ while ")
+        .out(p)
+        .out(" < ")
+        .out(pe)
+        .out(":\n")
+        .out(ind1)
+        .out("if ")
+        .out(cs)
+        .out(" == ")
+        .out(pErr)
+        .out(":\n")
+        .out(ind2)
+        .out("break ragelExec_\n\n")
 
     if fl.usesCh:
-        out.append(ind1)
-        out.append("ragelCh_  = ")
-        out.append(data)
-        out.pushBack('[')
-        out.append(p)
-        out.append("]\n")
-        out.append(ind1)
-        out.append("ragelCls_ = usize(")
-        out.append(pCls)
-        out.append("[ragelCh_])\n")
+        _ = o.out(ind1)
+            .out("ragelCh_  = ")
+            .out(data)
+            .outChar('[')
+            .out(p)
+            .out("]\n")
+            .out(ind1)
+            .out("ragelCls_ = usize(")
+            .out(pCls)
+            .out("[ragelCh_])\n")
     else:
-        out.append(ind1)
-        out.append("ragelCls_ = usize(")
-        out.append(pCls)
-        out.pushBack('[')
-        out.append(data)
-        out.pushBack('[')
-        out.append(p)
-        out.append("]])\n")
+        _ = o.out(ind1)
+            .out("ragelCls_ = usize(")
+            .out(pCls)
+            .outChar('[')
+            .out(data)
+            .outChar('[')
+            .out(p)
+            .out("]])\n")
 
     if tbl.useComb:
         pRow   = pfx(spec, "ROW")
@@ -1081,113 +1016,113 @@ fn emitGeneralExec(
         pCheck = pfx(spec, "CHECK")
         pNext  = pfx(spec, "NEXT")
 
-        out.append(ind1)
-        out.append("ragelRow_  = u32(")
-        out.append(pRow)
-        out.pushBack('[')
-        out.append(cs)
-        out.append("])\n")
-        out.append(ind1)
-        out.append("ragelSlot_ = usize(")
-        out.append(pBase)
-        out.append("[ragelRow_]) + ragelCls_\n")
-        out.append(ind1)
-        out.append("ragelHit_  = u32(")
-        out.append(pCheck)
-        out.append("[ragelSlot_]) == ragelRow_ + 1\n\n")
-        out.append(ind1)
-        out.append("ragelNextSt_ = block if ragelHit_:\n")
-        out.append(ind2)
-        out.append("break u32(")
-        out.append(pNext)
-        out.append("[ragelSlot_])\n")
-        out.append(ind1)
-        out.append("else:\n")
-        out.append(ind2)
-        out.append("break u32(")
-        out.append(pDef)
-        out.append("[ragelRow_])\n")
+        _ = o.out(ind1)
+            .out("ragelRow_  = u32(")
+            .out(pRow)
+            .outChar('[')
+            .out(cs)
+            .out("])\n")
+            .out(ind1)
+            .out("ragelSlot_ = usize(")
+            .out(pBase)
+            .out("[ragelRow_]) + ragelCls_\n")
+            .out(ind1)
+            .out("ragelHit_  = u32(")
+            .out(pCheck)
+            .out("[ragelSlot_]) == ragelRow_ + 1\n\n")
+            .out(ind1)
+            .out("ragelNextSt_ = block if ragelHit_:\n")
+            .out(ind2)
+            .out("break u32(")
+            .out(pNext)
+            .out("[ragelSlot_])\n")
+            .out(ind1)
+            .out("else:\n")
+            .out(ind2)
+            .out("break u32(")
+            .out(pDef)
+            .out("[ragelRow_])\n")
 
         if tbl.hasTransAct:
             pDefA = pfx(spec, "DEF_ACT")
             pAct  = pfx(spec, "ACT")
 
-            out.append("\n")
-            out.append(ind1)
-            out.append("ragelAct_ = block if ragelHit_:\n")
-            out.append(ind2)
-            out.append("break u32(")
-            out.append(pAct)
-            out.append("[ragelSlot_])\n")
-            out.append(ind1)
-            out.append("else:\n")
-            out.append(ind2)
-            out.append("break u32(")
-            out.append(pDefA)
-            out.append("[ragelRow_])\n")
+            _ = o.nl()
+                .out(ind1)
+                .out("ragelAct_ = block if ragelHit_:\n")
+                .out(ind2)
+                .out("break u32(")
+                .out(pAct)
+                .out("[ragelSlot_])\n")
+                .out(ind1)
+                .out("else:\n")
+                .out(ind2)
+                .out("break u32(")
+                .out(pDefA)
+                .out("[ragelRow_])\n")
     else if tbl.useRowDedup:
         pRow   = pfx(spec, "ROW")
         pTrans = pfx(spec, "TRANS")
 
-        out.append(ind1)
-        out.append("ragelRow_    = usize(")
-        out.append(pRow)
-        out.pushBack('[')
-        out.append(cs)
-        out.append("])\n")
-        out.append(ind1)
-        out.append("ragelIdx_    = ragelRow_ * ")
-        out.append(pClss)
-        out.append(" + ragelCls_\n")
-        out.append(ind1)
-        out.append("ragelNextSt_ = u32(")
-        out.append(pTrans)
-        out.append("[ragelIdx_])\n")
+        _ = o.out(ind1)
+            .out("ragelRow_    = usize(")
+            .out(pRow)
+            .outChar('[')
+            .out(cs)
+            .out("])\n")
+            .out(ind1)
+            .out("ragelIdx_    = ragelRow_ * ")
+            .out(pClss)
+            .out(" + ragelCls_\n")
+            .out(ind1)
+            .out("ragelNextSt_ = u32(")
+            .out(pTrans)
+            .out("[ragelIdx_])\n")
 
         if tbl.hasTransAct:
-            out.append(ind1)
-            out.append("ragelAct_    = u32(")
-            out.append(pfx(spec, "ACT"))
-            out.append("[ragelIdx_])\n")
+            _ = o.out(ind1)
+                .out("ragelAct_    = u32(")
+                .out(pfx(spec, "ACT"))
+                .out("[ragelIdx_])\n")
     else:
         pTrans = pfx(spec, "TRANS")
 
-        out.append(ind1)
-        out.append("ragelIdx_    = usize(")
-        out.append(cs)
-        out.append(") * ")
-        out.append(pClss)
-        out.append(" + ragelCls_\n")
-        out.append(ind1)
-        out.append("ragelNextSt_ = u32(")
-        out.append(pTrans)
-        out.append("[ragelIdx_])\n")
+        _ = o.out(ind1)
+            .out("ragelIdx_    = usize(")
+            .out(cs)
+            .out(") * ")
+            .out(pClss)
+            .out(" + ragelCls_\n")
+            .out(ind1)
+            .out("ragelNextSt_ = u32(")
+            .out(pTrans)
+            .out("[ragelIdx_])\n")
 
         if tbl.hasTransAct:
-            out.append(ind1)
-            out.append("ragelAct_    = u32(")
-            out.append(pfx(spec, "ACT"))
-            out.append("[ragelIdx_])\n")
+            _ = o.out(ind1)
+                .out("ragelAct_    = u32(")
+                .out(pfx(spec, "ACT"))
+                .out("[ragelIdx_])\n")
 
-    out.pushBack('\n')
+    _ = o.nl()
 
     if hasErr:
-        out.append(ind1)
-        out.append("if ragelNextSt_ == 0:\n")
-        out.append(ind2)
-        out.append("ragelErr_ = u32(")
-        out.append(pfx(spec, "ERR_ACT"))
-        out.pushBack('[')
-        out.append(cs)
-        out.append("])\n")
-        out.append(ind2)
-        out.append(cs)
-        out.append(" = ")
-        out.append(pErr)
-        out.append("\n\n")
+        _ = o.out(ind1)
+            .out("if ragelNextSt_ == 0:\n")
+            .out(ind2)
+            .out("ragelErr_ = u32(")
+            .out(pfx(spec, "ERR_ACT"))
+            .outChar('[')
+            .out(cs)
+            .out("])\n")
+            .out(ind2)
+            .out(cs)
+            .out(" = ")
+            .out(pErr)
+            .out("\n\n")
 
         emitActSeqDispatch(
-            out,
+            o,
             spec,
             d,
             "ragelErr_",
@@ -1197,20 +1132,16 @@ fn emitGeneralExec(
             false
         )
 
-        out.append(ind2)
-        out.append("break ragelExec_\n\n")
+        _ = o.out(ind2).out("break ragelExec_\n\n")
 
     if fl.usesHold:
-        out.append(ind1)
-        out.append("ragelHold_ = false\n")
+        _ = o.out(ind1).out("ragelHold_ = false\n")
 
-    out.append(ind1)
-    out.append(cs)
-    out.append(" = ragelNextSt_\n\n")
+    _ = o.out(ind1).out(cs).out(" = ragelNextSt_\n\n")
 
     if tbl.hasTransAct:
         emitActSeqDispatch(
-            out,
+            o,
             spec,
             d,
             "ragelAct_",
@@ -1220,40 +1151,38 @@ fn emitGeneralExec(
             fl.usesHold
         )
 
-        out.pushBack('\n')
+        _ = o.nl()
 
     if fl.usesHold:
-        out.append(ind1)
-        out.append("if not ragelHold_:\n")
-        out.append(ind2)
-        out.append(p)
-        out.append(" += 1\n")
+        _ = o.out(ind1)
+            .out("if not ragelHold_:\n")
+            .out(ind2)
+            .out(p)
+            .out(" += 1\n")
     else:
-        out.append(ind1)
-        out.append(p)
-        out.append(" += 1\n")
+        _ = o.out(ind1).out(p).out(" += 1\n")
 
     if hasEof:
-        out.append("\n")
-        out.append(indent)
-        out.append("if ")
-        out.append(p)
-        out.append(" == ")
-        out.append(eof)
-        out.append(" and ")
-        out.append(cs)
-        out.append(" != ")
-        out.append(pErr)
-        out.append(":\n")
-        out.append(ind1)
-        out.append("ragelEof_ = u32(")
-        out.append(pfx(spec, "EOF_ACT"))
-        out.pushBack('[')
-        out.append(cs)
-        out.append("])\n\n")
+        _ = o.nl()
+            .out(indent)
+            .out("if ")
+            .out(p)
+            .out(" == ")
+            .out(eof)
+            .out(" and ")
+            .out(cs)
+            .out(" != ")
+            .out(pErr)
+            .out(":\n")
+            .out(ind1)
+            .out("ragelEof_ = u32(")
+            .out(pfx(spec, "EOF_ACT"))
+            .outChar('[')
+            .out(cs)
+            .out("])\n\n")
 
         emitActSeqDispatch(
-            out,
+            o,
             spec,
             d,
             "ragelEof_",
@@ -1265,7 +1194,7 @@ fn emitGeneralExec(
 
 
 fn emitActSeqDispatch(
-    out: *mut Buffer,
+    o: *mut Fmt,
     spec: *MachineSpec,
     d: *Dfa,
     varName: Str,
@@ -1273,7 +1202,7 @@ fn emitActSeqDispatch(
     usedTable: []u32,
     isNoAdvance: bool,
     usesHold: bool
-):
+) throws:
     ind1 = indentMore(indent)
     ind2 = indentMore(ind1)
 
@@ -1285,34 +1214,27 @@ fn emitActSeqDispatch(
     if not used.size():
         return
 
-    out.append(indent)
-    out.append("if ")
-    out.append(varName)
-    out.append(" != 0:\n")
-
+    _     = o.out(indent).out("if ").out(varName).out(" != 0:\n")
     first = true
 
     for seqId in range(u32(1), u32(d.actSeqs.size())) if used.has(seqId):
         seq = d.actSeqs[seqId].all()
 
         if seq.size():
-            out.append(ind1)
+            kw = block if first break "if " else break "else if "
 
-            if first:
-                out.append("if ")
+            first = false
 
-                first = false
-            else:
-                out.append("else if ")
-
-            out.append(varName)
-            out.append(" == ")
-            out.append(toStr(seqId))
-            out.append(":\n")
+            _ = o.out(ind1)
+                .out(kw)
+                .out(varName)
+                .out(" == ")
+                .out(seqId)
+                .out(":\n")
 
             for aid in seq:
                 emitExpandedBody(
-                    out,
+                    o,
                     spec,
                     spec.actions[aid].body,
                     ind2,

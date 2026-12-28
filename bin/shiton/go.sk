@@ -86,13 +86,7 @@ fn no(at: *Token, what: Str, of: Str) -> Wrong:
 
 
 fn say(g: *mut Go, what: Str):
-    b: Buffer
-
-    for _ in range(g.deep):
-        b.pushBack('\t')
-
-    b.append(what)
-    g.lines.pushBack(Str(b.all()))
+    g.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat('\t', g.deep).out(what)))
 
 
 fn say(g: *mut Go, what: Str, of: Str) g.say(filled(what, [of]))
@@ -183,15 +177,16 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
     if kind == IS_TUPLE:
         b: Buffer
 
-        b.append("struct{")
+        o = Fmt(&b)
+        _ = o.out("struct{")
 
         for i in range(t.of.size()):
-            b.append(block if i == 0 break "a" else break "; a")
-            b.append(i)
-            b.append(" ")
-            b.append(g.goType(t.of[i]))
+            _ = o.out(block if i == 0 break "a" else break "; a")
+                .out(i)
+                .outChar(' ')
+                .out(g.goType(t.of[i]))
 
-        b.append("}")
+        _ = o.outChar('}')
 
         return Str(b.all())
 
@@ -207,16 +202,17 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
 
         b: Buffer
 
-        b.append("func(")
-
+        o      = Fmt(&b)
+        _      = o.out("func(")
         takes_ = t.takes()
 
         for i in range(takes_.size()):
-            b.append(block if i == 0 break "" else break ", ")
-            b.append(g.goType(takes_[i]))
+            if i:
+                _ = o.out(", ")
 
-        b.append(") ")
-        b.append(g.goType(g.p.gives(t)))
+            _ = o.out(g.goType(takes_[i]))
+
+        _ = o.out(") ").out(g.goType(g.p.gives(t)))
 
         return Str(b.all().rstrip())
 
@@ -637,24 +633,18 @@ fn onEmbed(_: *mut Go, x: Str, _: *mut Value) throws -> Str:
 
 // A string as Go has it: a byte that is no letter of ASCII is \xNN there.
 fn inGo(s: []u8) -> Str:
-    b: Buffer
+    return fmtStr fn(o):
+        _ = o.outChar('"')
 
-    b.append("\"")
+        for x in s:
+            if x == '"' or x == '\\':
+                _ = o.outChar('\\').outChar(x)
+            else if x >= ' ' and x < 127:
+                _ = o.outChar(x)
+            else:
+                _ = o.out("\\x").outHex(x, 2)
 
-    for x in s:
-        if x == '"' or x == '\\':
-            b.pushBack('\\')
-            b.pushBack(x)
-        else if x >= ' ' and x < 127:
-            b.pushBack(x)
-        else:
-            b.append("\\x")
-            b.pushBack("0123456789abcdef"[x >> 4])
-            b.pushBack("0123456789abcdef"[x & 15])
-
-    b.append("\"")
-
-    return Str(b.all())
+        _ = o.outChar('"')
 
 
 fn onFunction(g: *mut Go, x: *mut Instance, _: *mut Value) throws -> Str:
@@ -707,11 +697,11 @@ fn onGlobal(g: *mut Go, x: *mut Global_, _: *mut Value) throws -> Str:
 
     b: Buffer
 
-    b.append(filled("var % %", [name, g.goType(t)]))
+    o = Fmt(&b)
+    _ = o.out("var ").out(name).outChar(' ').out(g.goType(t))
 
     if v = of.value:
-        b.append(" = ")
-        b.append(g.go(v))
+        _ = o.out(" = ").out(g.go(v))
 
     g.globals.pushBack(Str(b.all()))
 
@@ -1049,36 +1039,36 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
 
     b: Buffer
 
-    b.append(g.goType(t))
-    b.append("{")
+    o = Fmt(&b)
+    _ = o.out(g.goType(t)).outChar('{')
 
     if t.kind == IS_UNION:
         if which.size():
-            b.append("tag__: ")
-            b.append(which[0].index)
-            b.append(", ")
-            b.append(g.own(which[0].name))
-            b.append(": ")
-            b.append(all.of[0])
+            _ = o.out("tag__: ")
+                .out(which[0].index)
+                .out(", ")
+                .out(g.own(which[0].name))
+                .out(": ")
+                .out(all.of[0])
 
-        b.append("}")
+        _ = o.outChar('}')
 
         return Str(b.all())
 
     for i in range(which.size()):
         part_ = which[i]
 
-        b.append(block if i == 0 break "" else break ", ")
+        if i:
+            _ = o.out(", ")
 
         if part_.isNamed():
-            b.append(g.own(part_.name))
+            _ = o.out(g.own(part_.name))
         else:
-            b.append(part_.index)
+            _ = o.out(part_.index)
 
-        b.append(": ")
-        b.append(all.of[i])
+        _ = o.out(": ").out(all.of[i])
 
-    b.append("}")
+    _ = o.outChar('}')
 
     return Str(b.all())
 
@@ -1528,22 +1518,13 @@ fn made(g: *mut Go, head: Str, steps: []Act, t: *Type) throws -> Str:
     swap(&defers, &g.defers)
     swap(&was, &g.lines)
 
-    b: Buffer
+    return fmtStr fn(o):
+        _ = o.outChar('(').out(head).out(" {\n")
 
-    b.append("(")
-    b.append(head)
-    b.append(" {\n")
+        for line in was:
+            _ = o.out(line).nl()
 
-    for line in was:
-        b.append(line)
-        b.append("\n")
-
-    for _ in range(g.deep):
-        b.append("\t")
-
-    b.append("})")
-
-    return Str(b.all())
+        _ = o.outRepeat('\t', g.deep).out("})")
 
 
 // Go is told that the end of a function that gives something is never come to.
@@ -1570,17 +1551,18 @@ fn lastly(g: *mut Go, t: *Type):
 fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> Str:
     b: Buffer
 
+    o = Fmt(&b)
+
     for i in range(types.size()):
-        b.append(block if i == 0 break "" else break ", ")
+        if i:
+            _ = o.out(", ")
 
         name = "_"
 
         if x = vars[i]:
             name = g.local(x)
 
-        b.append(name)
-        b.append(" ")
-        b.append(g.goType(types[i]))
+        _ = o.out(name).outChar(' ').out(g.goType(types[i]))
 
     return Str(b.all())
 
@@ -2437,29 +2419,22 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
             else:
                 g.structOf(t, of.name)
 
-    b: Buffer
+    return fmtStr fn(o):
+        _ = o.out(GO_RUNTIME).nl()
 
-    b.append(GO_RUNTIME)
-    b.append("\n")
+        for line in g.lines:
+            _ = o.out(line).nl()
 
-    for line in g.lines:
-        b.append(line)
-        b.append("\n")
+        if g.ifaceDecls.size():
+            _ = o.nl()
 
-    if g.ifaceDecls.size():
-        b.append("\n")
+            for line in g.ifaceDecls:
+                _ = o.out(line).nl()
 
-        for line in g.ifaceDecls:
-            b.append(line)
-            b.append("\n")
+        _ = o.nl()
 
-    b.append("\n")
-
-    for line in g.globals:
-        b.append(line)
-        b.append("\n")
-
-    return Str(b.all())
+        for line in g.globals:
+            _ = o.out(line).nl()
 
 
 fn ifaceOf(g: *mut Go, t: *Type, name: Str) throws:

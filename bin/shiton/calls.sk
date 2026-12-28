@@ -1539,29 +1539,28 @@ fn unchosen(
     if fns.size() == 1 and not typed_:
         k.misgiven(name, at, given_, on, fns[0])
 
-    b: Buffer
+    said_ = fmtStr fn(o):
+        first = true
 
-    for v in given_ if v.is.vMade == null:
-        if b.size():
-            b.append(", ")
+        for v in given_ if v.is.vMade == null:
+            if not first:
+                _ = o.out(", ")
 
-        b.append(v.t)
+            first = false
 
-    said_ = Str(b.all())
+            _ = o.out(v.t)
 
-    b.clear()
-
-    for f in fns:
-        b.append("\n    ")
-        b.append(said(f))
+    list_ = fmtStr fn(o):
+        for f in fns:
+            _ = o.out("\n    ").out(said(f))
 
     if fit.size():
         throw at.error(
             "each of these takes (%), and none is of less than the others%",
-            [said_, Str(b.all())]
+            [said_, list_]
         )
 
-    throw at.error("none of these takes (%)%", [said_, Str(b.all())])
+    throw at.error("none of these takes (%)%", [said_, list_])
 
 
 // What is wrong with what the one function there is of a name is given.
