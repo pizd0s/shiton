@@ -1302,6 +1302,7 @@ STYLE_SHORT = {
     "fn fromC(text: *u8, extra: usize) -> []u8:\n    unsafe return Span(text, c.strlen(text) + extra)\n": "fn fromC(text: *u8, extra: usize) -> []u8 unsafe:\n    return Span(text, c.strlen(text) + extra)\n",
     "fn f() -> usize:\n    x = block:\n        unsafe:\n            break cast<usize>(p)\n    return x\n": "fn f() -> usize:\n    x = block unsafe break cast<usize>(p)\n\n    return x\n",
     "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            unsafe:\n                break c.open(p, 0)\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else unsafe break c.open(p, 0)\n\n    return x\n",
+    "struct File:\n    fd: i32\nconst:\n    _ = Reader(new File)\n    assert(sizeof(u64) == 8)\n": "struct File:\n    fd: i32\n\n\nconst:\n    _ = Reader(new File)\n\n    assert(sizeof(u64) == 8)\n",
 }
 UNSTYLED = {
     "fn f()": "1:7: ':' is needed here, not the end of a line",
@@ -1532,6 +1533,24 @@ FLAGS = [
     ("", "fn f():\n    when u8 == 8:\n        return", "2:16: a when asks of a type that has a name"),
     ("", "fn f():\n    when u8 == Nobody:\n        return", "2:16: no type is named Nobody"),
     ("", "fn f():\n    when sizeof(Node) == 8:\n        return", "2:23: a when asks what the compiler knows: a flag, sk.wasm, a const, the size of a number's type, or which type one is"),
+    # Compile-time const: blocks and assert(...).
+    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckOk:\n    n: u32\n\nfn ping(x: *mut CheckOk) -> u32 return x.n\n\nconst:\n    _ = CheckR(new CheckOk)\n    x: CheckOk\n    _ = CheckR(&x)\n    assert(sizeof(u64) == 8)\n    assert(sizeof(u32) == 4, \"u32 is 4 bytes\")\n    assert(CheckOk == CheckOk)\n    when false:\n        assert(false, \"not taken\")\n    f = fn(a: u32) -> u32 return a + 1\n    _ = f(1)", None),
+    ("", "interface CheckR:\n    fn ping(r: *mut CheckR) -> u32\n\nstruct CheckBad:\n    n: u32\n\nconst:\n    _ = CheckR(new CheckBad)", "8:9: this is a CheckBad, and a CheckR is needed, by ping(r: CheckR) -> u32"),
+    ("", "const:\n    return", "2:5: a const block does not return"),
+    ("", "fn g() return\n\nconst:\n    tail g()", "4:5: a const block has no tail call"),
+    ("", "const:\n    yield 1", "2:5: a const block does not yield"),
+    ("", "const:\n    throw 1", "2:5: const does not say it throws"),
+    ("", "@cold\nconst:\n    assert(true)", "2:1: @cold is of a function"),
+    ("", "const:\n    assert(false)", "2:5: assert failed"),
+    ("", "const:\n    assert(1 + 1 == 3, \"bad math\")", "2:5: assert failed: bad math"),
+    ("", "const:\n    assert(true, 123)", "2:18: assert's message is a string"),
+    ("", "const:\n    assert()", "2:5: assert takes a condition, and an optional message string"),
+    ("", "const:\n    x = assert(true)\n    _ = x", "2:9: assert is a statement, not a value"),
+    ("", "fn assert(ok: bool) _ = ok", "1:4: assert is there already"),
+    ("", "fn f(n: u32):\n    assert(n > 0)", "2:14: assert asks what the compiler knows: a flag, sk.wasm, a const, the size of a number's type, or which type one is"),
+    ("", "fn onlyWide(x: T) -> T:\n    assert(sizeof(T) == 8, \"need 64-bit\")\n    return x\n\nfn g():\n    _ = onlyWide(u64(1))", None),
+    ("", "fn onlyWide(x: T) -> T:\n    assert(sizeof(T) == 8, \"need 64-bit\")\n    return x\n\nfn g():\n    _ = onlyWide(u32(1))", "2:5: assert failed: need 64-bit\n    in onlyWide of T = u32, text:6:9"),
+    ("", "fn badGen(x: T) -> T return x.nope\n\nconst:\n    _ = badGen(u32(1))", "1:31: a u32 has no nope\n    in badGen of T = u32, text:4:9"),
     # Where it is, and what it is no name for.
     ("", "fn f(n: ?*Node):\n    when m = n:\n        return", "2:5: a when names nothing: what it asks the compiler knows"),
     ("", "when sk.no:\n    fn f() return", "1:1: a when is in a function: which files are of a program their first lines say, // sk:build"),

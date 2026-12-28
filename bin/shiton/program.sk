@@ -36,24 +36,25 @@ struct Var:
 // or what gives a for's items, which says no result. depth is the scope depth
 // at which it is made, and closes whether it captures an outer variable.
 struct Frame:
-    name:     Str
-    result:   ?*Type
-    throws_:  bool
-    deferred: bool
-    inUnsafe: bool
-    gather:   bool
-    depth:    u32
-    closes:   bool
-    escapes:  bool
-    named:    bool
-    vars:     Vec<*mut Var>
-    body:     Vec<Act>
-    leaves:   bool // whether its end is not come to
-    puts:     ?*mut DoYield
-    bare:     ?*Token
-    returns:  Vec<*mut DoReturn>
-    yields:   Vec<*mut DoYield>
-    tails:    Vec<Tails>
+    name:       Str
+    result:     ?*Type
+    throws_:    bool
+    deferred:   bool
+    inUnsafe:   bool
+    gather:     bool
+    constBlock: bool
+    depth:      u32
+    closes:     bool
+    escapes:    bool
+    named:      bool
+    vars:       Vec<*mut Var>
+    body:       Vec<Act>
+    leaves:     bool // whether its end is not come to
+    puts:       ?*mut DoYield
+    bare:       ?*Token
+    returns:    Vec<*mut DoReturn>
+    yields:     Vec<*mut DoYield>
+    tails:      Vec<Tails>
 
 
 // A block that is left by a break: whether there is one. What it gives, if it
@@ -373,8 +374,13 @@ fn checked(
         if struct_ = item.is.struct_ for i in range(struct_.fields.size()):
             struct_.fields[i].name.isNamed()
 
-    for item in *items if not item.is.function and not item.is.enum_:
-        p.named(&item)
+    for item in *items:
+        if (
+            not item.is.function
+            and not item.is.enum_
+            and not item.is.constBlock
+        ):
+            p.named(&item)
 
     for item in *items if enum_ = item.is.enum_:
         p.enumerated(enum_)
@@ -402,6 +408,11 @@ fn checked(
             field = &record.fields[i]
 
             p.sound(p.typeOf(field, new Letters), field.name)
+
+    p.checkAll()
+
+    for item in *items if cb = item.is.constBlock:
+        p.checkConst(cb.body)
 
     p.checkAll()
 
@@ -650,6 +661,22 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
 
         finishOne(w) else:
             throw w.x.blamed()
+
+
+fn checkConst(p: *mut Program, body: *Body) throws:
+    k = new Checker:
+        p       = p
+        letters = new Letters
+
+    first = frameOf("const", nothing(), false)
+
+    first.constBlock = true
+
+    k.frames.pushBack(first)
+
+    acts: Vec<Act>
+
+    _ = k.block_(body, &acts)
 
 
 // The steps of all the functions there are, of those they call, and of what
@@ -905,6 +932,7 @@ fn isOfLanguage(name: Str) -> bool:
         name.is("wrap")
         or name.is("cast")
         or name.is("embed")
+        or name.is("assert")
         or wrapping(name) != null
     )
 

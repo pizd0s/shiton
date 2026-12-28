@@ -3359,6 +3359,22 @@ struct IfaceMem:
     failOn: i32
 
 
+const:
+    _ = ReadWriteCloser(new IfaceMem)
+    _ = IfaceSizer(new IfaceMem)
+    _ = IfaceNamed(new IfaceMem)
+
+    assert(sizeof(u64) == 8)
+    assert(sizeof(u8) == 1, "u8 must be 1 byte")
+    assert(IfaceMem == IfaceMem and u8 != u16, "type equality")
+
+    when false:
+        assert(false, "unreachable branch")
+
+    // Compile-time only: must never run at runtime.
+    abort()
+
+
 fn read(m: *mut IfaceMem, buf: []mut u8) throws -> usize:
     if m.failOn != 0:
         throw m.failOn

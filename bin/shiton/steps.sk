@@ -147,27 +147,30 @@ fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
         to_.pushBack(asAct(DoSay(asValue(kLocal(x), x.t, at)), at))
 
 
-// Whether what a when asks is so. What decides it alone is all that is looked
-// at: sk.wasm and sizeof(T) == 4.
-fn knows(k: *mut Checker, e: *Expr) throws -> bool:
+// Whether what a when or assert asks is so. What decides it alone is all that
+// is looked at: sk.wasm and sizeof(T) == 4.
+fn knows(k: *mut Checker, e: *Expr) throws -> bool return k.knows(e, "a when")
+
+
+fn knows(k: *mut Checker, e: *Expr, who: Str) throws -> bool:
     if of = e.is.within:
-        return k.knows(&of.of)
+        return k.knows(&of.of, who)
 
     if of = e.is.unary if of.op.is("not"):
-        return not k.knows(&of.of)
+        return not k.knows(&of.of, who)
 
     if of = e.is.binary:
         if of.op.is("and"):
-            return k.knows(&of.left) and k.knows(&of.right)
+            return k.knows(&of.left, who) and k.knows(&of.right, who)
 
         if of.op.is("or"):
-            return k.knows(&of.left) or k.knows(&of.right)
+            return k.knows(&of.left, who) or k.knows(&of.right, who)
 
         if k.isType(&of.left) or k.isType(&of.right):
             if not of.op.is("==") and not of.op.is("!="):
-                throw e.at.error("of two types a when asks == or !=")
+                throw e.at.error("of two types % asks == or !=", who)
 
-            is_ = k.typeSaid(&of.left) == k.typeSaid(&of.right)
+            is_ = k.typeSaid(&of.left, who) == k.typeSaid(&of.right, who)
 
             return is_ == of.op.is("==")
 
@@ -176,9 +179,10 @@ fn knows(k: *mut Checker, e: *Expr) throws -> bool:
     n = v.known else:
         throw e.at.error(
             [
-                "a when asks what the compiler knows: a flag, sk.wasm, a ",
-                "const, the size of a number's type, or which type one is"
-            ]
+                "% asks what the compiler knows: a flag, sk.wasm, a const, ",
+                "the size of a number's type, or which type one is"
+            ],
+            who
         )
 
     return not n.isZero()
@@ -198,15 +202,38 @@ fn isType(k: *Checker, e: *Expr) -> bool:
     )
 
 
-fn typeSaid(k: *mut Checker, e: *Expr) throws -> *Type:
+fn typeSaid(k: *mut Checker, e: *Expr, who: Str) throws -> *Type:
     of = e.is.name else:
-        throw e.at.error("a when asks of a type that has a name")
+        throw e.at.error("% asks of a type that has a name", who)
 
     none: Vec<Shape>
 
     named_ = asShape(new Named(of.name, none), e.at)
 
     return k.p.typeOf(&named_, k.letters)
+
+
+fn asserted(k: *mut Checker, e: *Call, at: *Token) throws:
+    args = &e.args.of
+
+    if e.types.size() or args.size() < 1 or args.size() > 2:
+        throw at.error(
+            "assert takes a condition, and an optional message string"
+        )
+
+    msg: ?Str
+
+    if args.size() == 2:
+        if not args[1].isString():
+            throw args[1].at.error("assert's message is a string")
+
+        msg = args[1].at.string()
+
+    if not k.knows(&args[0], "assert"):
+        if text = msg:
+            throw at.error("assert failed: %", text)
+
+        throw at.error("assert failed")
 
 
 // ---- the others -------------------------------------------------------------
@@ -489,6 +516,9 @@ fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
 
     if frame.deferred:
         throw at.error("a defer does not yield")
+
+    if frame.constBlock:
+        throw at.error("a const block does not yield")
 
     if frame.gather:
         v = k.value(&s.value).some()
@@ -938,6 +968,9 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
     if frame.deferred:
         throw at.error("a defer does not return")
 
+    if frame.constBlock:
+        throw at.error("a const block does not return")
+
     e = s.value else:
         if t = frame.result if t != nothing() and not k.isYielding():
             throw at.error("% gives a %", [frame.name, said(t)])
@@ -1014,6 +1047,9 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
 
     if frame.deferred:
         throw at.error("a defer has no tail call")
+
+    if frame.constBlock:
+        throw at.error("a const block has no tail call")
 
     if frame.gather:
         throw at.error("what a for gives yields: no call is the last")
@@ -1377,8 +1413,17 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
 
 fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
-    if s.value.unwrapped().is.index != null:
+    e = s.value.unwrapped()
+
+    if e.is.index != null:
         throw at.error("this says nothing by itself")
+
+    if call = e.is.call if call.name.is("assert"):
+        k.asserted(call, e.at)
+
+        empty: Vec<Act>
+
+        return done(asAct(new DoBlock("_", null, empty), at))
 
     v = k.value(&s.value, null, PENDING)
 

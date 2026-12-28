@@ -1281,6 +1281,9 @@ fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.name.is("embed"):
         return k.embedded(e, at)
 
+    if e.name.is("assert"):
+        throw at.error("assert is a statement, not a value")
+
     return k.wrapsOf(e, at)
 
 

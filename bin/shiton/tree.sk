@@ -927,13 +927,18 @@ struct Global:
     said:     Said
 
 
+struct ConstBlock:
+    body: *Body
+
+
 union ItemIs:
-    function: *mut Function
-    struct_:  *mut Struct
-    iface:    *mut Interface
-    enum_:    *mut Enum
-    alias:    *mut Alias
-    global:   *mut Global
+    function:   *mut Function
+    struct_:    *mut Struct
+    iface:      *mut Interface
+    enum_:      *mut Enum
+    alias:      *mut Alias
+    global:     *mut Global
+    constBlock: *mut ConstBlock
 
 
 // What a file is of: at is its name, or an enum's word.
@@ -977,3 +982,9 @@ fn asItem(of: *mut Global, at: *Token, first: *Token) -> Item:
     return Item(at, first):
         ItemIs:
             global = of
+
+
+fn asItem(of: *mut ConstBlock, at: *Token, first: *Token) -> Item:
+    return Item(at, first):
+        ItemIs:
+            constBlock = of

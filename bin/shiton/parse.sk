@@ -1544,6 +1544,9 @@ fn item(p: *mut Parser) throws -> Item:
         if constant and noted.intrinsic != null:
             throw at.error("@intrinsic is not of a const")
 
+        if constant and p.sees(":"):
+            return asItem(new ConstBlock(p.under(false, false)), at, first)
+
         name   = p.name()
         global = new Global(constant, null, null, noted)
 

@@ -2076,7 +2076,7 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
 
         return false
 
-    if item.is.iface != null:
+    if item.is.iface != null or item.is.constBlock != null:
         return true
 
     return item.is.enum_ != null
@@ -2253,6 +2253,17 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
         if e.members.size():
             y.columned(e.members[e.members.size() - 1].name)
+
+    if cb = item.is.constBlock:
+        o.add("const")
+
+        all: Links
+
+        l = all.link(&o)
+
+        l.body = cb.body
+
+        y.linked(&all, 0, line, "", 0, false, false)
 
     if alias = item.is.alias:
         ko: Pieces

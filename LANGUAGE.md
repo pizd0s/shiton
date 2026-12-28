@@ -903,10 +903,18 @@ fn chosen():
 
     when sk.wasm if width(u16(1)) == 4:
         need(how.is("wasm"))
+
+    assert(sizeof(u64) == 8, "u64 is 8 bytes")
 ```
 
 - It asks for a flag, `sk.wasm`, for a `const`, for the size of a type, and
   whether two types are one. In a way not taken nobody looks at names or types.
+- `assert(cond)` and `assert(cond, "message")` check any compile-time condition
+  understood by `when` (both inside functions and in top-level `const:` blocks)
+  and emit no runtime code.
+- Top-level `const:` blocks are type-checked at compile time and never emitted
+  or executed at runtime — useful for static assertions and verifying duck-typed
+  interface conformance right next to a type (`_ = Reader(new File)`).
 - `// sk:build wasm and not host`, as the first line of a file, says of which
   programs the file is. `--flag NAME` raises a flag.
 - `embed("told.bin")` is the bytes of a file, in the program.
@@ -1062,6 +1070,11 @@ interface Sizer:
 struct PrefixReader:
     head:   BytesReader
     closed: bool
+
+
+const:
+    _ = Sizer(new PrefixReader)
+    _ = ReadCloser(new PrefixReader)
 
 
 fn read(r: *mut PrefixReader, buf: []mut u8) -> usize return r.head.read(buf)
@@ -1354,13 +1367,17 @@ fn main(args: []Str) -> i32:
 - One of a type with a `*T` in it gives that first, `x.at = p`, before anything
   else.
 
-### `when`
+### `when`, `const:`, and `assert`
 
 - What is after a `when` that leaves is its other way. There is no `when` around
   a function: that is two files with a `// sk:build` each.
 - The compiler raises `go`, `python`, or `wasm` by what it makes, and `wasi`
   when no `--c` (or `.a` with C names) says what C has. A flag that nobody
   raised is false.
+- A top-level `const:` block is checked by the type checker (with no `return`,
+  `tail`, `yield`, or uncaught `throw`) and discarded before code generation;
+  `assert(cond)` / `assert(cond, "msg")` fails compilation if a compile-time
+  condition is false.
 
 ### Memory
 

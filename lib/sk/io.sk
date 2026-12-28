@@ -59,6 +59,11 @@ fn write(b: *mut Buffer, data: []u8) -> usize:
     return data.size()
 
 
+const:
+    _ = Reader(new BytesReader)
+    _ = Writer(new Buffer())
+
+
 const IO_BUF_SIZE = 16384
 
 
