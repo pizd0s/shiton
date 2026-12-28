@@ -1,0 +1,233 @@
+// sk:build wasm
+
+
+// GC bump allocator and shadow stack frames for wasm targets.
+// Relies on 4 host imports (c.gc_new, c.gc_room, c.gc_collect, c.gc_manual)
+// supplied by either the built-in WASI runtime (shiton_gc) or a custom target
+// overlay (e.g. a kernel ABI).
+
+
+// Shared heap state between wasm code and the host GC runtime.
+// The compiler links roots into KEPT_HEAP.roots; field offsets are fixed.
+struct Heap:
+    top:   usize
+    end:   usize
+    stack: usize
+    limit: usize
+    roots: usize
+    items: usize
+    count: usize
+    errno: i32
+
+
+@intrinsic("gc.heap")
+var KEPT_HEAP: Heap
+
+
+// Object header directly preceding every heap allocation.
+struct Kept:
+    map:  usize
+    size: usize
+
+
+// Bump-allocates zeroed heap memory, falling back to the host GC when full.
+@intrinsic("gc.new")
+@unsafe
+@inline
+fn newKept(size: usize, map: ?*u8) -> *mut Kept:
+    at  = KEPT_HEAP.top
+    all = wrapAdd(size, 15) & 0xffff_fff8
+
+    if wrapSub(KEPT_HEAP.end, at) < all or size > 0x4000_0000:
+        return moreKept(size, map)
+
+    KEPT_HEAP.top        = at + all
+    *cast<*mut Kept>(at) = Kept(cast<usize>(map), size)
+
+    made = cast<*mut u8>(at + 8)
+
+    rawZero(made, size)
+
+    return cast<*mut Kept>(made)
+
+
+@intrinsic("gc.more")
+@unsafe
+@cold
+fn moreKept(size: usize, map: ?*u8) -> *mut Kept:
+    made = c.gc_new(size, map) else:
+        stopped("out of memory")
+
+    return cast<*mut Kept>(made)
+
+
+struct KeptMap:
+    each:  usize
+    count: usize
+
+
+struct KeptFrame:
+    map:  usize
+    last: usize
+
+
+// Pushes a GC shadow frame on the slow path.
+@intrinsic("gc.pushed")
+@unsafe
+@cold
+fn pushed(map: *KeptMap) -> *mut u8:
+    last = KEPT_HEAP.stack
+
+    if wrapAdd(KEPT_HEAP.limit, map.each) > last:
+        moreRoom(map.each)
+
+    at = wrapSub(KEPT_HEAP.stack, map.each)
+
+    *cast<*mut KeptFrame>(at) = KeptFrame(cast<usize>(map), last)
+    KEPT_HEAP.stack           = at
+
+    return cast<*mut u8>(at)
+
+
+// Marks 4 KiB write-barrier card bytes (addresses 0..64 KiB) covering [to,
+// to+size).
+@intrinsic("gc.marked")
+@unsafe
+@cold
+fn marked(to: *u8, size: usize):
+    if size:
+        at = cast<usize>(to)
+
+        for page in range(at >> 12, (wrapAdd(at, size - 1) >> 12) + 1):
+            *cast<*mut u8>(page & 0xffff) = 1
+
+
+@intrinsic("gc.room")
+@unsafe
+@cold
+fn moreRoom(size: usize) c.gc_room(cast<*mut u8>(&KEPT_HEAP), size)
+
+
+// Allocates a resized Array<T> backing block, copying min(had, count) items.
+@intrinsic("gc.resizedArray")
+@unsafe
+fn resizedArray(
+    at: ?*mut Kept,
+    had: usize,
+    count: usize,
+    size: usize,
+    map: ?*u8
+) -> ?*mut Kept:
+    if not count:
+        return null
+
+    if size and count > 0x4000_0000 / size:
+        stopped("out of memory")
+
+    total     = count * size
+    copyBytes = min(count, had) * size
+    atTop     = KEPT_HEAP.top
+    all       = wrapAdd(total, 15) & 0xffff_fff8
+
+    if wrapSub(KEPT_HEAP.end, atTop) >= all and total <= 0x4000_0000:
+        KEPT_HEAP.top           = atTop + all
+        *cast<*mut Kept>(atTop) = Kept(cast<usize>(map), total)
+
+        made = cast<*mut u8>(atTop + 8)
+
+        if copyBytes:
+            rawCopy(made, cast<?*u8>(at), copyBytes)
+
+        if total > copyBytes:
+            rawZero(cast<*mut u8>(atTop + 8 + copyBytes), total - copyBytes)
+
+        return cast<*mut Kept>(made)
+
+    more = moreKept(total, map)
+
+    if copyBytes:
+        rawCopy(cast<*mut u8>(more), cast<?*u8>(at), copyBytes)
+
+    return more
+
+
+// Allocates a flat Fam<H, T> block with `count` tail items of `size` bytes at
+// `tailOff`, copying H and min(had, count) tail items and zeroing the rest.
+@intrinsic("gc.resizedFam")
+@unsafe
+fn resizedFam(
+    at: ?*mut Kept,
+    had: usize,
+    count: usize,
+    tailOff: usize,
+    size: usize,
+    map: ?*u8
+) -> ?*mut Kept:
+    if not count:
+        return null
+
+    if tailOff > 0x4000_0000 or size and count > (0x4000_0000 - tailOff) / size:
+        stopped("out of memory")
+
+    total     = tailOff + count * size
+    copyBytes = usize(0)
+
+    if old = at:
+        oldSize = (*cast<*Kept>(cast<usize>(old) - 8)).size
+
+        copyBytes = min(tailOff + min(count, had) * size, oldSize)
+
+    atTop = KEPT_HEAP.top
+    all   = wrapAdd(total, 15) & 0xffff_fff8
+
+    if wrapSub(KEPT_HEAP.end, atTop) >= all and total <= 0x4000_0000:
+        KEPT_HEAP.top           = atTop + all
+        *cast<*mut Kept>(atTop) = Kept(cast<usize>(map), total)
+
+        made = cast<*mut u8>(atTop + 8)
+
+        if copyBytes:
+            rawCopy(made, cast<?*u8>(at), copyBytes)
+
+        if total > copyBytes:
+            rawZero(cast<*mut u8>(atTop + 8 + copyBytes), total - copyBytes)
+
+        return cast<*mut Kept>(made)
+
+    more = moreKept(total, map)
+
+    if copyBytes:
+        rawCopy(cast<*mut u8>(more), cast<?*u8>(at), copyBytes)
+
+    return more
+
+
+var GC_MARK: usize
+
+
+fn gcManual(on: bool) unsafe:
+    c.gc_manual(block if on break u32(1) else break u32(0))
+
+
+@cold
+fn gcCollect():
+    unsafe c.gc_collect(0)
+
+    GC_MARK = KEPT_HEAP.top
+
+
+@cold
+fn gcCollectAll():
+    unsafe c.gc_collect(1)
+
+    GC_MARK = KEPT_HEAP.top
+
+
+@inline
+fn gcCollectIf(bytes: usize):
+    if KEPT_HEAP.top < GC_MARK or KEPT_HEAP.top - GC_MARK >= bytes:
+        gcCollect()
+
+
+@intrinsic("rt.ended")
+fn ended_(status: i32) leave(status)

@@ -1,0 +1,51 @@
+// sk:build wasi
+
+
+// Open file descriptor wrapper implementing Reader, Writer, and Closer on WASI.
+
+
+struct File:
+    fd: i32
+
+
+fn read(f: *mut File, buf: []mut u8) throws -> usize:
+    if not buf.size():
+        return 0
+
+    iov = c.wasi_iovec:
+        buf     = buf.items()
+        buf_len = buf.size()
+
+    n: u32
+
+    err = block unsafe break c.fd_read(f.fd, &iov, 1, &n)
+
+    if err != 0:
+        throw err
+
+    return usize(n)
+
+
+fn write(f: *mut File, bytes: []u8) throws -> usize:
+    if not bytes.size():
+        return 0
+
+    iov = c.wasi_ciovec:
+        buf     = bytes.items()
+        buf_len = bytes.size()
+
+    n: u32
+
+    err = block unsafe break c.fd_write(f.fd, &iov, 1, &n)
+
+    if err != 0:
+        throw err
+
+    return usize(n)
+
+
+fn close(f: *mut File):
+    if f.fd >= 0:
+        unsafe _ = c.fd_close(f.fd)
+
+        f.fd = -1

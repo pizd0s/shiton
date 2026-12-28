@@ -1,0 +1,20 @@
+// sk:build wasi
+
+
+// Clocks in nanoseconds on WASI.
+
+
+fn now() -> u64:
+    t: u64
+
+    unsafe _ = c.clock_time_get(c.WASI_CLOCK_REALTIME, 1, &t)
+
+    return t
+
+
+fn uptime() -> u64:
+    t: u64
+
+    unsafe _ = c.clock_time_get(c.WASI_CLOCK_MONOTONIC, 1, &t)
+
+    return t

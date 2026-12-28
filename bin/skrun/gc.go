@@ -1,0 +1,1047 @@
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"math"
+	"math/bits"
+	"sync"
+	"unsafe"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+)
+
+// Generational and compacting GC host ("shiton_gc") for Shiton wasm modules
+// running on wazero. Mirrors the Heap / Kept / card-mark / tagged-union / FAM
+// protocol emitted by bin/shiton/wasm.sk and lib/sk/gc_wasm.sk.
+
+const (
+	heapTop   = 0
+	heapEnd   = 4
+	heapStack = 8
+	heapLimit = 12
+	heapRoots = 16
+	heapSaid  = 32
+
+	pageSize      = 65536
+	keptHead      = 8
+	keptYoung     = 128 << 10
+	keptYoungMost = 2 << 20
+	keptLeast     = 2 << 20
+	keptStack     = 32 << 10
+	keptSpare     = 4 << 10
+	keptPage      = 12
+	keptMarks     = 64 << 10
+	keptTodo      = 64 << 10
+
+	keptTagged = uint32(1 << 31)
+	keptFam    = uint32(1 << 30)
+	keptWide   = uint32(1 << 31)
+)
+
+type gcFatal struct {
+	msg string
+}
+
+func (e *gcFatal) Error() string { return e.msg }
+
+type KeptStack struct {
+	low, high uint32
+}
+
+type GC struct {
+	chaos        bool
+	chaosInPlace bool
+	memLimit     uint64
+
+	mod    api.Module
+	at     uint32
+	low    uint32
+	young  uint32
+	limit  uint32
+	whole  bool
+	manual bool
+	times  uint32
+	stacks []KeptStack
+	starts []uint32
+}
+
+func (g *GC) register(ctx context.Context, rt wazero.Runtime) error {
+	_, err := rt.NewHostModuleBuilder("shiton_gc").
+		NewFunctionBuilder().
+		WithGoModuleFunction(api.GoModuleFunc(g.hostNew), []api.ValueType{api.ValueTypeI32, api.ValueTypeI32}, []api.ValueType{api.ValueTypeI32}).
+		Export("gc_new").
+		NewFunctionBuilder().
+		WithGoModuleFunction(api.GoModuleFunc(g.hostRoom), []api.ValueType{api.ValueTypeI32, api.ValueTypeI32}, nil).
+		Export("gc_room").
+		NewFunctionBuilder().
+		WithGoModuleFunction(api.GoModuleFunc(g.hostCollect), []api.ValueType{api.ValueTypeI32}, nil).
+		Export("gc_collect").
+		NewFunctionBuilder().
+		WithGoModuleFunction(api.GoModuleFunc(g.hostManual), []api.ValueType{api.ValueTypeI32}, nil).
+		Export("gc_manual").
+		Instantiate(ctx)
+	return err
+}
+
+func (g *GC) fail(msg string) {
+	panic(&gcFatal{msg: msg})
+}
+
+func (g *GC) broken() {
+	g.fail("gc: the heap is broken")
+}
+
+func (g *GC) mem() []byte {
+	m := g.mod.Memory()
+	b, ok := m.Read(0, m.Size())
+	if !ok {
+		g.broken()
+	}
+	return b
+}
+
+func (g *GC) ensure(end uint64) bool {
+	if end > math.MaxUint32 || (g.memLimit > 0 && end > g.memLimit) {
+		return false
+	}
+	m := g.mod.Memory()
+	cur := uint64(m.Size())
+	if end <= cur {
+		return true
+	}
+	needPages := (end - cur + pageSize - 1) / pageSize
+	if needPages > math.MaxUint32 {
+		return false
+	}
+	_, ok := m.Grow(uint32(needPages))
+	return ok
+}
+
+func (g *GC) u32(at uint32) uint32 {
+	b := g.mem()
+	if uint64(at)+4 > uint64(len(b)) {
+		g.broken()
+	}
+	return binary.LittleEndian.Uint32(b[at:])
+}
+
+func (g *GC) put32(at, v uint32) {
+	b := g.mem()
+	if uint64(at)+4 > uint64(len(b)) {
+		g.broken()
+	}
+	binary.LittleEndian.PutUint32(b[at:], v)
+}
+
+func keptSize(size uint32) uint64 {
+	return keptHead + (uint64(size)+7)&^7
+}
+
+func keptMost(old uint32) uint32 {
+	return min(max(old, keptYoung), keptYoungMost)
+}
+
+func (g *GC) begin(mod api.Module, at, size uint32) {
+	g.mod = mod
+	hb := mod.ExportedGlobal("__heap_base")
+	if hb == nil {
+		g.fail("gc: not a program with a GC")
+	}
+	base := uint32(hb.Get())
+	if base < keptMarks {
+		g.fail("gc: not a program with a GC")
+	}
+	low := (uint64(base) + 7) &^ 7
+	if !g.ensure(low) {
+		g.fail("out of memory")
+	}
+	if uint64(at)+heapSaid > uint64(len(g.mem())) {
+		g.broken()
+	}
+	g.at = at
+	g.low = uint32(low)
+	g.young = uint32(low)
+	g.moreStack(uint64(size))
+	g.nursery(g.young)
+	g.limit = g.young + keptLeast
+}
+
+func (g *GC) keptTop() uint32 {
+	if g.mod == nil {
+		g.fail("gc: not a program with a GC")
+	}
+	top := g.u32(g.at + heapTop)
+	if top < g.young || top&7 != 0 || uint64(top) > uint64(len(g.mem())) {
+		g.broken()
+	}
+	return top
+}
+
+func (g *GC) hostNew(_ context.Context, mod api.Module, stack []uint64) {
+	g.mod = mod
+	size := uint32(stack[0])
+	of := uint32(stack[1])
+	stack[0] = uint64(g.gcNew(size, of))
+}
+
+func (g *GC) hostRoom(_ context.Context, mod api.Module, stack []uint64) {
+	at := uint32(stack[0])
+	size := uint32(stack[1])
+	g.gcRoom(mod, at, size)
+}
+
+func (g *GC) hostCollect(_ context.Context, mod api.Module, stack []uint64) {
+	g.mod = mod
+	whole := uint32(stack[0])
+	g.collect(0, whole != 0)
+	g.nursery(g.young)
+}
+
+func (g *GC) hostManual(_ context.Context, mod api.Module, stack []uint64) {
+	g.mod = mod
+	g.manual = uint32(stack[0]) != 0
+}
+
+func (g *GC) gcNew(size, of uint32) uint32 {
+	if size > 1<<30 {
+		g.fail("out of memory")
+	}
+	need := keptSize(size)
+	if !g.manual {
+		g.collect(need, false)
+	}
+	at := g.keptTop()
+	end := uint64(at) + need
+	if end > math.MaxUint32 || !g.ensure(end) {
+		g.collect(need, true)
+		at = g.keptTop()
+		end = uint64(at) + need
+		if end > math.MaxUint32 || !g.ensure(end) {
+			g.fail("out of memory")
+		}
+	}
+	mem := g.mem()
+	b := mem[at : at+uint32(need)]
+	binary.LittleEndian.PutUint32(b, of)
+	binary.LittleEndian.PutUint32(b[4:], size)
+	clear(b[keptHead:])
+	if !g.manual && at == g.young && need > keptYoung/4 {
+		g.holds(at, uint32(end))
+	}
+	g.nursery(uint32(end))
+	return at + keptHead
+}
+
+func (g *GC) nursery(top uint32) {
+	most := keptMost(g.young - g.low)
+	end := uint64(g.young) + uint64(most)
+	if end < uint64(top)+keptYoung/4 {
+		if g.manual {
+			step := min(max(uint64(top-g.young), uint64(512<<10)), 4<<20)
+			end = uint64(top) + step
+		} else {
+			end = uint64(top) + keptYoung/4
+		}
+	}
+	if g.chaos {
+		end = uint64(top)
+	}
+	for cur := uint64(g.mod.Memory().Size()); !g.ensure(end); {
+		if end = uint64(top) + (end-uint64(top))/2; end < cur+pageSize {
+			end = cur
+			break
+		}
+	}
+	end32 := uint32(min(end, math.MaxUint32) &^ 7)
+	g.put32(g.at+heapTop, top)
+	g.put32(g.at+heapEnd, end32)
+}
+
+func (g *GC) holds(at, end uint32) {
+	g.starts = covers(g.starts, at, end)
+	g.young = end
+}
+
+func covers(starts []uint32, at, end uint32) []uint32 {
+	for page := (uint64(at) + 1<<keptPage - 1) >> keptPage; page<<keptPage < uint64(end); page++ {
+		for uint64(len(starts)) <= page {
+			starts = append(starts, 0)
+		}
+		starts[page] = at
+	}
+	return starts
+}
+
+func (g *GC) gcRoom(mod api.Module, at, size uint32) {
+	if g.mod == nil {
+		g.begin(mod, at, size)
+		return
+	}
+	g.mod = mod
+	n := g.stackOf(g.u32(g.at + heapStack))
+	if n < 0 {
+		g.broken()
+	}
+	if s := g.stacks[n]; uint64(g.u32(g.at+heapStack)) >= uint64(s.low)+keptSpare+uint64(size) {
+		g.put32(g.at+heapLimit, s.low+keptSpare)
+		return
+	}
+	if n+1 < len(g.stacks) {
+		if s := g.stacks[n+1]; uint64(s.high-s.low) >= uint64(size)+keptSpare {
+			g.useStack(s)
+			return
+		}
+	}
+	g.stacks = g.stacks[:n+1]
+	g.moreStack(uint64(size))
+	g.whole = true
+	g.put32(g.at+heapTop, g.young)
+	g.put32(g.at+heapEnd, g.young)
+}
+
+func (g *GC) stackOf(at uint32) int {
+	for n := len(g.stacks) - 1; n >= 0; n-- {
+		if s := g.stacks[n]; at >= s.low && at <= s.high && at&7 == 0 {
+			return n
+		}
+	}
+	return -1
+}
+
+func (g *GC) useStack(s KeptStack) {
+	g.put32(g.at+heapStack, s.high)
+	g.put32(g.at+heapLimit, s.low+keptSpare)
+}
+
+func (g *GC) moreStack(size uint64) {
+	room := uint64(keptStack)
+	for _, s := range g.stacks {
+		room += 2 * uint64(s.high-s.low)
+	}
+	room = (max(room, size+2*keptSpare) + 7) &^ 7
+	at := g.young
+	if len(g.stacks) > 0 {
+		at = g.keptTop()
+		m := collection{g: g, from: g.mem(), top: at}
+		for x := g.young; x < at; {
+			end := x + m.sizeAt(x)
+			g.holds(x, end)
+			x = end
+		}
+	}
+	end := uint64(at) + keptHead + room
+	if end > math.MaxUint32 || !g.ensure(end) {
+		g.fail("out of memory")
+	}
+	g.put32(at, 0)
+	g.put32(at+4, uint32(room))
+	g.holds(at, uint32(end))
+	s := KeptStack{at + keptHead, uint32(end)}
+	g.stacks = append(g.stacks, s)
+	g.useStack(s)
+}
+
+// ---- collection -------------------------------------------------------------
+
+type keptLine struct {
+	lives  uint64
+	before uint32
+}
+
+type collection struct {
+	g        *GC
+	from, to []byte
+	own      []byte
+	least    uint32
+	top      uint32
+	base     uint32
+	next     uint32
+	frames   []uint32
+	starts   []uint32
+	fresh    []uint32
+	stacks   []KeptStack
+	lasts    []uint32
+	went     []uint32
+
+	marks, tells bool
+	todo         []uint32
+	missed       uint32
+	lines        []keptLine
+}
+
+var keptSpares = sync.Pool{New: func() any { return new([]byte) }}
+
+func (g *GC) collect(need uint64, whole bool) {
+	top := g.keptTop()
+	g.times++
+	whole = whole || g.whole || uint64(g.young)+need > uint64(g.limit)
+	if g.chaos {
+		whole = whole || g.times%4 == 0
+	}
+	if whole {
+		g.collectAll(top, need)
+	} else if top > g.young {
+		g.collectYoung(top)
+	}
+}
+
+func (g *GC) collectYoung(top uint32) {
+	spare := keptSpares.Get().(*[]byte)
+	if len(*spare) < keptYoung {
+		*spare = make([]byte, keptYoung)
+	}
+	mem := g.mem()
+	m := collection{
+		g: g, from: mem, to: *spare, own: mem,
+		least: g.young, top: top, base: g.young, next: g.young, starts: g.starts,
+	}
+	m.chain()
+	m.roots()
+	for _, f := range m.frames {
+		m.points(&m.from, get32(mem, f), f, get32(mem, get32(mem, f)))
+	}
+	m.noted()
+	m.lives()
+	if m.next > g.young {
+		copy(mem[g.young:], m.to[:m.next-g.young])
+	}
+	marks := min((uint64(len(mem))+1<<keptPage-1)>>keptPage, keptMarks)
+	clear(mem[:marks])
+	*spare = m.to
+	if len(*spare) <= keptYoungMost {
+		keptSpares.Put(spare)
+	}
+	g.starts, g.young = m.starts, m.next
+	g.put32(g.at+heapTop, g.young)
+}
+
+func (g *GC) collectAll(top uint32, _ uint64) {
+	mem := g.mem()
+	m := collection{g: g, from: mem, own: mem, least: g.low, top: top}
+	m.chain()
+	stack, more := m.stack()
+	g.ensure(uint64(top) + more)
+	mem = g.mem()
+	m.from = mem
+	m.own = mem
+
+	if !g.chaosInPlace {
+		// Copy-compact into a fresh buffer, then write back into linear memory.
+		bufLen := uint64(top-g.low) + more
+		to := make([]byte, bufLen)
+		m.to = to
+		m.base = g.low
+		m.settle(stack)
+		m.roots()
+		m.lives()
+		if !g.ensure(uint64(m.next)) {
+			g.fail("out of memory")
+		}
+		mem = g.mem()
+		copy(mem[g.low:], m.to[:m.next-g.low])
+		if m.next < top {
+			clear(mem[m.next:top])
+		}
+	} else {
+		m.to = mem
+		m.slide(stack)
+	}
+
+	clear(mem[:keptMarks])
+	g.starts, g.young, g.whole = m.starts, m.next, false
+	g.limit = uint32(min(uint64(m.next)+uint64(max(m.next-g.low, keptLeast)), math.MaxUint32))
+	g.put32(g.at+heapTop, g.young)
+}
+
+func get32(b []byte, at uint32) uint32 {
+	return binary.LittleEndian.Uint32(b[at:])
+}
+
+func put32(b []byte, at, v uint32) {
+	binary.LittleEndian.PutUint32(b[at:], v)
+}
+
+func (m *collection) sizeAt(at uint32) uint32 {
+	if uint64(at)+keptHead > uint64(m.top) {
+		m.g.broken()
+	}
+	size := keptSize(get32(m.from, at+4))
+	if uint64(at)+size > uint64(m.top) {
+		m.g.broken()
+	}
+	return uint32(size)
+}
+
+func (m *collection) chain() {
+	f := get32(m.from, m.g.at+heapStack)
+	n := m.g.stackOf(f)
+	if n < 0 {
+		m.g.broken()
+	}
+	for {
+		s := m.g.stacks[n]
+		for f < s.high {
+			of := get32(m.from, f)
+			if s.high-f < keptHead || uint64(of)+8 > uint64(m.g.low) {
+				m.g.broken()
+			}
+			size := get32(m.own, of)
+			if size < keptHead || size&7 != 0 || size > s.high-f {
+				m.g.broken()
+			}
+			m.frames = append(m.frames, f)
+			f += size
+		}
+		if n == 0 {
+			return
+		}
+		if len(m.frames) == 0 {
+			m.g.broken()
+		}
+		f = get32(m.from, m.frames[len(m.frames)-1]+4)
+		was := m.g.stackOf(f)
+		if was < 0 || was >= n {
+			m.g.broken()
+		}
+		n = was
+	}
+}
+
+func (m *collection) stack() (room, more uint64) {
+	used, had := uint64(0), uint64(0)
+	m.stacks, m.lasts = m.g.stacks, make([]uint32, len(m.g.stacks))
+	for n, s := range m.stacks {
+		had += keptHead + uint64(s.high-s.low)
+		m.lasts[n] = s.high
+	}
+	for _, f := range m.frames {
+		n := m.g.stackOf(f)
+		m.lasts[n] = min(m.lasts[n], f)
+	}
+	for n, s := range m.stacks {
+		used += uint64(s.high - m.lasts[n])
+	}
+	room = max(keptStack, 2*used+2*keptSpare)
+	return room, max(keptHead+room, had) - had
+}
+
+func (m *collection) settle(room uint64) {
+	g := m.g
+	end := uint64(g.low) + keptHead + room
+	at := uint32(end)
+	m.went = make([]uint32, len(m.stacks))
+	for n, s := range m.stacks {
+		m.went[n] = at - s.high
+		at -= s.high - m.lasts[n]
+		copy(m.to[at-m.base:], m.from[m.lasts[n]:s.high])
+	}
+	put32(m.to, g.low-m.base, 0)
+	put32(m.to, g.low-m.base+4, uint32(room))
+	m.starts = covers(nil, g.low, uint32(end))
+	m.next = uint32(end)
+	for _, f := range m.frames {
+		now := f + m.went[g.stackOf(f)]
+		size := get32(m.own, get32(m.to, now-m.base))
+		put32(m.to, now-m.base+4, now+size)
+		m.points(&m.to, get32(m.to, now-m.base), now-m.base, size)
+	}
+	g.stacks = []KeptStack{{g.low + keptHead, uint32(end)}}
+	put32(m.own, g.at+heapStack, at)
+	put32(m.own, g.at+heapLimit, g.stacks[0].low+keptSpare)
+}
+
+func (m *collection) roots() {
+	at := get32(m.own, m.g.at+heapRoots)
+	if at == 0 {
+		return
+	}
+	low := uint64(m.g.low)
+	if uint64(at)+4 > low {
+		m.g.broken()
+	}
+	raw := get32(m.own, at)
+	count := raw &^ keptTagged
+	if uint64(at)+4+4*uint64(count) > low {
+		m.g.broken()
+	}
+	for n := range count {
+		x := get32(m.own, at+4+4*n)
+		if uint64(x)+4 > low {
+			m.g.broken()
+		}
+		m.point(&m.own, x&^1, x&1 != 0)
+	}
+	if raw&keptTagged == 0 {
+		return
+	}
+	pos := uint64(at) + 4 + 4*uint64(count)
+	if pos+4 > low {
+		m.g.broken()
+	}
+	tagCount := get32(m.own, uint32(pos))
+	pos += 4
+	if pos+16*uint64(tagCount) > low {
+		m.g.broken()
+	}
+	tags := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
+	for i := 0; i < len(tags); i += 4 {
+		if sub, subAt := m.tagged(m.own, 0, m.g.low, tags[i:i+4]); sub != 0 {
+			m.points(&m.own, sub, subAt, get32(m.own, sub))
+		}
+	}
+}
+
+func (m *collection) noted() {
+	marks := m.own[:keptMarks]
+	end := (uint64(m.least) + 1<<keptPage - 1) >> keptPage
+	for page := uint64(m.g.low) >> keptPage; page < end; {
+		if page&7 == 0 && page+8 <= end && binary.LittleEndian.Uint64(marks[page%keptMarks:]) == 0 {
+			page += 8
+			continue
+		}
+		if marks[page%keptMarks] != 0 {
+			m.page(uint32(page))
+		}
+		page++
+	}
+}
+
+func (m *collection) page(page uint32) {
+	from := max(page<<keptPage, m.g.low)
+	end := uint32(min(uint64(page+1)<<keptPage, uint64(m.least)))
+	at := m.g.low
+	if from > at {
+		at = m.g.starts[page]
+	}
+	for at < end {
+		size := m.sizeAt(at)
+		if of := get32(m.from, at); of != 0 {
+			m.part(of, at+keptHead, get32(m.from, at+4), from, end)
+		}
+		at += size
+	}
+}
+
+func (m *collection) part(of, at, size, from, end uint32) {
+	if tailOff, headMap, tailMap, ok := m.fam(of); ok {
+		if headMap != 0 {
+			headSize := m.famHeadSize(headMap, tailOff, size)
+			if at < end && at+headSize > from {
+				m.part(headMap, at, headSize, from, end)
+			}
+		}
+		if tailMap != 0 && size > tailOff {
+			if at+tailOff < end && at+size > from {
+				m.part(tailMap, at+tailOff, size-tailOff, from, end)
+			}
+		}
+		return
+	}
+	each, leaves, tags := m.leaves(of)
+	if at < from {
+		n := (from - at) / each * each
+		if n >= size {
+			return
+		}
+		at, size = at+n, size-n
+	}
+	for ; size >= each && at < end; size -= each {
+		for _, x := range leaves {
+			off := x &^ 1
+			if off >= each {
+				m.g.broken()
+			}
+			if at+off >= from && at+off < end {
+				m.point(&m.from, at+off, x&1 != 0)
+			}
+		}
+		for i := 0; i < len(tags); i += 4 {
+			if sub, subAt := m.tagged(m.from, at, each, tags[i:i+4]); sub != 0 {
+				m.part(sub, subAt, get32(m.own, sub), from, end)
+			}
+		}
+		at += each
+	}
+}
+
+func (m *collection) lives() {
+	at := m.base
+	if m.went != nil {
+		at = m.g.stacks[0].high
+	}
+	for at < m.next {
+		size := get32(m.to, at-m.base+4)
+		if of := get32(m.to, at-m.base); of != 0 {
+			m.points(&m.to, of, at-m.base+keptHead, size)
+		}
+		at += uint32(keptSize(size))
+	}
+}
+
+func (m *collection) fam(of uint32) (uint32, uint32, uint32, bool) {
+	low := uint64(m.g.low)
+	if of&3 != 0 || uint64(of)+8 > low {
+		m.g.broken()
+	}
+	raw := get32(m.own, of+4)
+	if raw&keptFam == 0 {
+		return 0, 0, 0, false
+	}
+	if raw != keptFam || uint64(of)+16 > low {
+		m.g.broken()
+	}
+	return get32(m.own, of), get32(m.own, of+8), get32(m.own, of+12), true
+}
+
+func (m *collection) famHeadSize(headMap, tailOff, size uint32) uint32 {
+	low := uint64(m.g.low)
+	if headMap&3 != 0 || uint64(headMap)+8 > low || get32(m.own, headMap+4)&keptFam != 0 {
+		m.g.broken()
+	}
+	headSize := get32(m.own, headMap)
+	if headSize > tailOff || headSize > size {
+		m.g.broken()
+	}
+	return headSize
+}
+
+func (m *collection) leaves(of uint32) (uint32, []uint32, []uint32) {
+	low := uint64(m.g.low)
+	if of&3 != 0 || uint64(of)+8 > low {
+		m.g.broken()
+	}
+	each, raw := get32(m.own, of), get32(m.own, of+4)
+	if raw&keptFam != 0 {
+		m.g.broken()
+	}
+	count := raw &^ keptTagged
+	if each < 4 || count > each/4 || uint64(of)+8+4*uint64(count) > low {
+		m.g.broken()
+	}
+	flat := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[of])), 2+count)[2:]
+	if raw&keptTagged == 0 {
+		return each, flat, nil
+	}
+	pos := uint64(of) + 8 + 4*uint64(count)
+	if pos+4 > low {
+		m.g.broken()
+	}
+	tagCount := get32(m.own, uint32(pos))
+	pos += 4
+	if pos+16*uint64(tagCount) > low {
+		m.g.broken()
+	}
+	return each, flat, unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
+}
+
+func (m *collection) tagged(in []byte, at, each uint32, d []uint32) (uint32, uint32) {
+	tagOff := d[0] &^ keptWide
+	wide := d[0]&keptWide != 0
+	payOff, variants, table := d[1], d[2], d[3]
+	tagSize := uint32(1)
+	if wide {
+		tagSize = 2
+	}
+	if uint64(tagOff)+uint64(tagSize) > uint64(each) || payOff > each || variants == 0 {
+		m.g.broken()
+	}
+	if table&3 != 0 || uint64(table)+4*uint64(variants) > uint64(m.g.low) {
+		m.g.broken()
+	}
+	var tag uint32
+	if wide {
+		tag = uint32(binary.LittleEndian.Uint16(in[at+tagOff:]))
+	} else {
+		tag = uint32(in[at+tagOff])
+	}
+	if tag >= variants {
+		m.g.broken()
+	}
+	sub := get32(m.own, table+4*tag)
+	if sub == 0 {
+		return 0, 0
+	}
+	if sub&3 != 0 || uint64(sub)+8 > uint64(m.g.low) {
+		m.g.broken()
+	}
+	if uint64(payOff)+uint64(get32(m.own, sub)) > uint64(each) {
+		m.g.broken()
+	}
+	return sub, at + payOff
+}
+
+func (m *collection) points(in *[]byte, of, at, size uint32) {
+	if tailOff, headMap, tailMap, ok := m.fam(of); ok {
+		if headMap != 0 {
+			headSize := m.famHeadSize(headMap, tailOff, size)
+			m.points(in, headMap, at, headSize)
+		}
+		if tailMap != 0 && size > tailOff {
+			m.points(in, tailMap, at+tailOff, size-tailOff)
+		}
+		return
+	}
+	each, leaves, tags := m.leaves(of)
+	for ; size >= each; size -= each {
+		for _, x := range leaves {
+			off := x &^ 1
+			if off >= each {
+				m.g.broken()
+			}
+			if to := get32(*in, at+off); to-m.least <= m.top-m.least {
+				m.point(in, at+off, x&1 != 0)
+			}
+		}
+		for i := 0; i < len(tags); i += 4 {
+			if sub, subAt := m.tagged(*in, at, each, tags[i:i+4]); sub != 0 {
+				m.points(in, sub, subAt, get32(m.own, sub))
+			}
+		}
+		at += each
+	}
+}
+
+func (m *collection) point(in *[]byte, at uint32, anywhere bool) {
+	to := get32(*in, at)
+	if to < m.least+keptHead || to > m.top {
+		return
+	}
+	if m.tells {
+		put32(*in, at, m.now(to))
+		return
+	}
+	thing := to - keptHead
+	if !anywhere {
+		if to&7 != 0 {
+			m.g.broken()
+		}
+	} else {
+		if m.went != nil {
+			if n := m.framed(to); n >= 0 {
+				put32(*in, at, to+m.went[n])
+				return
+			}
+		}
+		thing = m.thingOf(to)
+	}
+	if m.marks {
+		m.mark(thing)
+		return
+	}
+	dst := m.moved(thing) + to - thing
+	put32(*in, at, dst)
+}
+
+func (m *collection) framed(to uint32) int {
+	for n, s := range m.stacks {
+		if to >= s.low && to <= s.high {
+			return n
+		}
+	}
+	return -1
+}
+
+func (m *collection) thingOf(to uint32) uint32 {
+	at, page := m.g.low, (to-keptHead)>>keptPage
+	if to-keptHead < m.g.young {
+		if page > m.g.low>>keptPage {
+			at = m.g.starts[page]
+		}
+	} else {
+		if at = m.g.young; page > at>>keptPage {
+			if m.fresh == nil {
+				m.parse()
+			}
+			at = m.fresh[page-m.g.young>>keptPage]
+		}
+	}
+	for {
+		next := at + m.sizeAt(at)
+		if uint64(next)+keptHead > uint64(to) {
+			return at
+		}
+		at = next
+	}
+}
+
+func (m *collection) parse() {
+	first := m.g.young >> keptPage
+	m.fresh = make([]uint32, m.top>>keptPage-first+1)
+	for at := m.g.young; at < m.top; {
+		end := at + m.sizeAt(at)
+		for page := (at-1)>>keptPage + 1; page <= (end-1)>>keptPage; page++ {
+			m.fresh[page-first] = at
+		}
+		at = end
+	}
+}
+
+func (m *collection) moved(at uint32) uint32 {
+	of := get32(m.from, at)
+	if of&1 != 0 {
+		return of &^ 1
+	}
+	size, to := m.sizeAt(at), m.next
+	if uint64(to-m.base)+uint64(size) > uint64(len(m.to)) {
+		grow := max(uint64(to-m.base)+uint64(size), uint64(len(m.to))*2, keptYoung)
+		buf := make([]byte, grow)
+		copy(buf, m.to[:to-m.base])
+		m.to = buf
+	}
+	copy(m.to[to-m.base:], m.from[at:at+size])
+	put32(m.from, at, to|1)
+	if (to-1)>>keptPage != (to+size-1)>>keptPage {
+		m.starts = covers(m.starts, to, to+size)
+	}
+	m.next += size
+	return to
+}
+
+// ---- sliding compaction in place --------------------------------------------
+
+func (m *collection) slide(room uint64) {
+	g := m.g
+	m.next, m.missed, m.marks = g.low, math.MaxUint32, true
+	stacks := m.pieces(room)
+	m.roots()
+	for _, f := range m.frames {
+		of := get32(m.own, f)
+		m.points(&m.own, of, f, get32(m.own, of))
+	}
+	m.look()
+	for m.missed != math.MaxUint32 {
+		at := m.missed
+		m.missed = math.MaxUint32
+		for ; at < m.top; at += m.sizeAt(at) {
+			if of := get32(m.from, at); of&1 != 0 && of != 1 {
+				m.looks(at)
+				m.look()
+			}
+		}
+	}
+	m.lay()
+	m.marks, m.tells = false, true
+	m.roots()
+	for n, f := range m.frames {
+		of := get32(m.own, f)
+		size := get32(m.own, of)
+		last := f + size
+		if n+1 < len(m.frames) {
+			last = m.frames[n+1]
+		}
+		m.points(&m.own, of, f, size)
+		put32(m.own, f+4, m.now(last))
+	}
+	for n, s := range stacks {
+		stacks[n] = KeptStack{m.now(s.low), m.now(s.high)}
+	}
+	g.stacks = stacks
+	put32(m.own, g.at+heapStack, m.now(get32(m.own, g.at+heapStack)))
+	put32(m.own, g.at+heapLimit, stacks[len(stacks)-1].low+keptSpare)
+	m.down()
+}
+
+func (m *collection) pieces(room uint64) []KeptStack {
+	var stacks []KeptStack
+	for n, s := range m.stacks {
+		if n == 0 || m.lasts[n] != s.high {
+			put32(m.own, s.low-keptHead, 1)
+			stacks = append(stacks, s)
+		}
+	}
+	if s := &stacks[len(stacks)-1]; uint64(s.high-s.low) > room {
+		low := s.high - uint32(room)
+		put32(m.own, s.low-keptHead, 0)
+		put32(m.own, s.low-4, low-keptHead-s.low)
+		put32(m.own, low-keptHead, 1)
+		put32(m.own, low-4, uint32(room))
+		s.low = low
+	}
+	return stacks
+}
+
+func (m *collection) mark(at uint32) {
+	of := get32(m.from, at)
+	if of&1 != 0 {
+		return
+	}
+	put32(m.from, at, of|1)
+	if of == 0 {
+		return
+	}
+	if len(m.todo) < keptTodo {
+		m.todo = append(m.todo, at)
+	} else {
+		m.missed = min(m.missed, at)
+	}
+}
+
+func (m *collection) looks(at uint32) {
+	m.sizeAt(at)
+	m.points(&m.from, get32(m.from, at)&^1, at+keptHead, get32(m.from, at+4))
+}
+
+func (m *collection) look() {
+	for len(m.todo) > 0 {
+		at := m.todo[len(m.todo)-1]
+		m.todo = m.todo[:len(m.todo)-1]
+		m.looks(at)
+	}
+}
+
+func (m *collection) lay() {
+	low := m.g.low
+	m.lines = make([]keptLine, (m.top-low)>>9+1)
+	for at := low; at < m.top; {
+		end := at
+		for end < m.top && get32(m.from, end)&1 == 0 {
+			end += m.sizeAt(end)
+		}
+		if end > at {
+			put32(m.from, at, 0)
+			put32(m.from, at+4, end-at-keptHead)
+			at = end
+			continue
+		}
+		size := m.sizeAt(at)
+		for x, end := (at-low)>>3, (at+size-low)>>3; x < end; {
+			n := min(64-x&63, end-x)
+			m.lines[x>>6].lives |= (uint64(1)<<n - 1) << (x & 63)
+			x += n
+		}
+		m.starts = covers(m.starts, m.next, m.next+size)
+		m.next += size
+		at += size
+	}
+	before := low
+	for n := range m.lines {
+		m.lines[n].before = before
+		before += 8 * uint32(bits.OnesCount64(m.lines[n].lives))
+	}
+}
+
+func (m *collection) now(to uint32) uint32 {
+	x := to - keptHead - m.g.low
+	line := &m.lines[x>>9]
+	return line.before + 8*uint32(bits.OnesCount64(line.lives&(1<<(x>>3&63)-1))) + x&7 + keptHead
+}
+
+func (m *collection) down() {
+	next := m.g.low
+	for at := next; at < m.top; {
+		size := m.sizeAt(at)
+		if of := get32(m.from, at); of&1 != 0 {
+			put32(m.from, at, of-1)
+			if of != 1 {
+				m.points(&m.from, of-1, at+keptHead, get32(m.from, at+4))
+			}
+			if next != at {
+				copy(m.from[next:], m.from[at:at+size])
+			}
+			next += size
+		}
+		at += size
+	}
+}

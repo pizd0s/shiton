@@ -1,0 +1,75 @@
+{
+"consts": {
+"EACCES": ["i32", 2],
+"EAGAIN": ["i32", 6],
+"EBADF": ["i32", 8],
+"EEXIST": ["i32", 20],
+"EFAULT": ["i32", 21],
+"EINTR": ["i32", 27],
+"EINVAL": ["i32", 28],
+"EIO": ["i32", 29],
+"EISDIR": ["i32", 31],
+"ENAMETOOLONG": ["i32", 37],
+"ENOENT": ["i32", 44],
+"ENOMEM": ["i32", 48],
+"ENOTDIR": ["i32", 54],
+"EPERM": ["i32", 63],
+"ERANGE": ["i32", 68],
+"O_APPEND": ["i32", 1024],
+"O_CLOEXEC": ["i32", 524288],
+"O_CREAT": ["i32", 64],
+"O_RDONLY": ["i32", 0],
+"O_RDWR": ["i32", 2],
+"O_TRUNC": ["i32", 512],
+"O_WRONLY": ["i32", 1],
+"STDERR_FILENO": ["i32", 2],
+"STDIN_FILENO": ["i32", 0],
+"STDOUT_FILENO": ["i32", 1],
+"WASI_CLOCK_MONOTONIC": ["u32", 1],
+"WASI_CLOCK_REALTIME": ["u32", 0],
+"WASI_FD_APPEND": ["u32", 1],
+"WASI_LOOKUP_SYMLINK_FOLLOW": ["u32", 1],
+"WASI_O_CREAT": ["u32", 1],
+"WASI_O_DIRECTORY": ["u32", 2],
+"WASI_O_EXCL": ["u32", 4],
+"WASI_O_TRUNC": ["u32", 8]
+},
+"values": {
+
+},
+"functions": {
+"args_get": {"params": [["argv", ["*mut", "u32"]], ["argv_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"args_sizes_get": {"params": [["argc", ["*mut", "u32"]], ["argv_buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"clock_time_get": {"params": [["id", "u32"], ["precision", "u64"], ["time", ["*mut", "u64"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"environ_get": {"params": [["environ", ["*mut", "u32"]], ["environ_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"environ_sizes_get": {"params": [["count", ["*mut", "u32"]], ["buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"fd_close": {"params": [["fd", "i32"]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"fd_prestat_dir_name": {"params": [["fd", "i32"], ["path", ["*mut", "u8"]], ["path_len", "u32"]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"fd_prestat_get": {"params": [["fd", "i32"], ["buf", ["*mut", ["struct", "wasi_prestat"]]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"fd_read": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_iovec"]]], ["iovs_len", "u32"], ["nread", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"fd_write": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_ciovec"]]], ["iovs_len", "u32"], ["nwritten", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"gc_collect": {"params": [["full", "u32"]], "result": "void", "module": "shiton_gc", "collects": true},
+"gc_manual": {"params": [["on", "u32"]], "result": "void", "module": "shiton_gc"},
+"gc_new": {"params": [["size", "u32"], ["map", ["*", "u8"]]], "result": ["*mut", "u8"], "module": "shiton_gc", "collects": true},
+"gc_room": {"params": [["heap", ["*mut", "u8"]], ["size", "u32"]], "result": "void", "module": "shiton_gc"},
+"path_open": {"params": [["dirfd", "i32"], ["dirflags", "u32"], ["path", ["*", "u8"]], ["path_len", "u32"], ["oflags", "u32"], ["fs_rights_base", "u64"], ["fs_rights_inheriting", "u64"], ["fdflags", "u32"], ["opened_fd", ["*mut", "i32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
+"proc_exit": {"params": [["rval", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1"}
+},
+"vars": {
+
+},
+"structs": {
+"wasi_ciovec": {"size": 8, "align": 4, "fields": [["buf", ["*", "u8"], 0], ["buf_len", "u32", 4]]},
+"wasi_iovec": {"size": 8, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4]]},
+"wasi_prestat": {"size": 8, "align": 4, "fields": [["tag", "u8", 0], ["name_len", "u32", 4]]}
+},
+"opaque": [
+
+],
+"types": {
+
+},
+"absent": {
+
+}
+}

@@ -1,0 +1,336 @@
+// sk:build wasi
+
+
+// OS primitives for wasm programs running on WASI preview1 + shiton_gc.
+
+
+var WASI_CWD_FD  = i32(-1)
+var WASI_ROOT_FD = i32(-1)
+var WASI_CWD: Str
+var WASI_INIT: bool
+
+// Baseline WASI file rights (read, seek, tell, write, filestat, sync, etc.).
+const WASI_RIGHTS_READ  = u64(0x26_0026)
+const WASI_RIGHTS_WRITE = u64(0x66_0065)
+const WASI_RIGHTS_RW    = WASI_RIGHTS_READ | WASI_RIGHTS_WRITE
+
+
+fn wasiInitPaths():
+    if WASI_INIT:
+        return
+
+    WASI_INIT = true
+
+    fd = i32(3)
+
+    block done loop:
+        ps: c.wasi_prestat
+
+        err = block unsafe break c.fd_prestat_get(fd, &ps)
+
+        if err != 0:
+            break done
+
+        if ps.tag == 0:
+            name: Buffer
+
+            name.resize(ps.name_len)
+
+            ok = true
+
+            if ps.name_len:
+                err2 = block unsafe:
+                    break c.fd_prestat_dir_name(fd, name.at(0), ps.name_len)
+
+                if err2 != 0:
+                    ok = false
+
+            if ok:
+                s = name.all()
+
+                while s.size() and s[s.size() - 1] == 0:
+                    s = s.part(0, s.size() - 1)
+
+                if s.is(".") and WASI_CWD_FD < 0:
+                    WASI_CWD_FD = fd
+                else if (s.is("/") or not s.size()) and WASI_ROOT_FD < 0:
+                    WASI_ROOT_FD = fd
+
+        fd += 1
+
+    if WASI_CWD_FD >= 0 or WASI_ROOT_FD < 0:
+        return
+
+    count: u32
+    bufSize: u32
+
+    err = block unsafe break c.environ_sizes_get(&count, &bufSize)
+
+    if err != 0 or not count or not bufSize:
+        return
+
+    ptrs: Vec<u32>
+    buf: Buffer
+
+    ptrs.resize(count)
+    buf.resize(bufSize)
+
+    err2 = block unsafe break c.environ_get(ptrs.at(0), buf.at(0))
+
+    if err2 != 0:
+        return
+
+    base = block unsafe break cast<usize>(buf.at(0))
+
+    for i in range(count):
+        off = usize(ptrs[i] - u32(base))
+        end = off
+
+        while end < buf.size() and buf[end] != 0:
+            end += 1
+
+        entry = buf.part(off, end - off)
+
+        if entry.begins("PWD="):
+            WASI_CWD = Str(entry.rest(4))
+
+            return
+
+
+fn leave(status: i32) -> Never unsafe c.proc_exit(status)
+fn abort() -> Never unsafe c.proc_exit(134)
+
+
+fn wasiStderr(bytes: []u8):
+    if not bytes.size():
+        return
+
+    iov = c.wasi_ciovec:
+        buf     = bytes.items()
+        buf_len = bytes.size()
+
+    written: u32
+
+    unsafe _ = c.fd_write(c.STDERR_FILENO, &iov, 1, &written)
+
+
+fn said(what: Str, text: Str):
+    wasiStderr(what.all())
+    wasiStderr(text.all())
+    wasiStderr("\n".all())
+
+
+fn saidOf(n: u32):
+    room: [10]u8
+
+    wasiStderr(n.digitsIn(room.all()))
+
+
+fn fatal(text: Str) -> Never:
+    said("", text)
+    leave(1)
+
+
+fn fatal(text: Str, number: i32) -> Never:
+    wasiStderr(text.all())
+    wasiStderr((block if number < 0 break " -" else break " ").all())
+
+    saidOf(
+        wrap<u32>(
+            block if number < 0 break wrapSub(0, number) else break number
+        )
+    )
+
+    said("", "")
+    leave(1)
+
+
+@intrinsic("trap.outside")
+fn outside(at: usize, count: usize) -> Never:
+    wasiStderr("sk: ".all())
+    saidOf(at)
+    wasiStderr(" of ".all())
+    saidOf(count)
+    said("", "")
+    abort()
+
+
+fn words(e: Errno) -> Str:
+    if e == c.EACCES:
+        return "Permission denied"
+
+    if e == c.EAGAIN:
+        return "Resource temporarily unavailable"
+
+    if e == c.EBADF:
+        return "Bad file descriptor"
+
+    if e == c.EEXIST:
+        return "File exists"
+
+    if e == c.EFAULT:
+        return "Bad address"
+
+    if e == c.EINTR:
+        return "Interrupted system call"
+
+    if e == c.EINVAL:
+        return "Invalid argument"
+
+    if e == c.EIO:
+        return "I/O error"
+
+    if e == c.EISDIR:
+        return "Is a directory"
+
+    if e == c.ENAMETOOLONG:
+        return "File name too long"
+
+    if e == c.ENOENT:
+        return "No such file or directory"
+
+    if e == c.ENOMEM:
+        return "Cannot allocate memory"
+
+    if e == c.ENOTDIR:
+        return "Not a directory"
+
+    if e == c.EPERM:
+        return "Operation not permitted"
+
+    if e == c.ERANGE:
+        return "Numerical result out of range"
+
+    return "I/O error"
+
+
+fn isAgain() -> bool return false
+
+
+fn onWriteZero() throws:
+    throw c.EIO
+
+
+fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
+    s = path.all()
+
+    if not s.size():
+        throw c.ENOENT
+
+    wasiInitPaths()
+
+    dirfd = i32(3)
+    rel   = s
+
+    joined: Buffer
+
+    if s[0] == '/':
+        dirfd = block if WASI_ROOT_FD >= 0 break WASI_ROOT_FD else break i32(3)
+
+        while rel.size() and rel[0] == '/':
+            rel = rel.rest(1)
+
+        if not rel.size():
+            rel = ".".all()
+    else if WASI_CWD_FD >= 0:
+        dirfd = WASI_CWD_FD
+    else if WASI_ROOT_FD >= 0 and WASI_CWD.size():
+        dirfd = WASI_ROOT_FD
+
+        cwd = WASI_CWD.all()
+
+        while cwd.size() and cwd[0] == '/':
+            cwd = cwd.rest(1)
+
+        if cwd.size():
+            joined.append(cwd)
+            joined.pushBack('/')
+
+        joined.append(s)
+
+        rel = joined.all()
+
+    oflags = u32(0)
+
+    if flags & c.O_CREAT:
+        oflags = oflags | c.WASI_O_CREAT
+
+    if flags & c.O_TRUNC:
+        oflags = oflags | c.WASI_O_TRUNC
+
+    fdflags = u32(0)
+
+    if flags & c.O_APPEND:
+        fdflags = fdflags | c.WASI_FD_APPEND
+
+    mode = flags & 3
+
+    rights = block if mode == c.O_WRONLY:
+        break WASI_RIGHTS_WRITE
+    else if mode == c.O_RDWR:
+        break WASI_RIGHTS_RW
+    else:
+        break WASI_RIGHTS_READ
+
+    fd: i32
+
+    err = block unsafe:
+        break c.path_open(
+            dirfd,
+            c.WASI_LOOKUP_SYMLINK_FOLLOW,
+            rel.items(),
+            rel.size(),
+            oflags,
+            rights,
+            rights,
+            fdflags,
+            &fd
+        )
+
+    if err != 0:
+        throw err
+
+    return fd
+
+
+@intrinsic("rt.started")
+fn started() -> []Str:
+    when sk.wasm unsafe moreRoom(0)
+
+    argc: u32
+    bufSize: u32
+
+    err = block unsafe break c.args_sizes_get(&argc, &bufSize)
+
+    if err != 0 or not argc:
+        return []
+
+    ptrs: Vec<u32>
+    buf: Buffer
+
+    ptrs.resize(argc)
+    buf.resize(bufSize)
+
+    if bufSize:
+        err2 = block unsafe break c.args_get(ptrs.at(0), buf.at(0))
+
+        if err2 != 0:
+            return []
+
+        base = block unsafe break cast<usize>(buf.at(0))
+
+        for i in range(argc):
+            ptrs[i] -= u32(base)
+
+    out: Vec<Str>
+
+    for i in range(argc):
+        off = usize(ptrs[i])
+        end = off
+
+        while end < buf.size() and buf[end] != 0:
+            end += 1
+
+        out.pushBack(Str(buf.part(off, end - off)))
+
+    return out.all()

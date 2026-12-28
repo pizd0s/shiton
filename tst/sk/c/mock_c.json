@@ -1,0 +1,65 @@
+{
+"consts": {
+"EINVAL": ["i32", 28],
+"ENOENT": ["i32", 44],
+"EPOLLIN": ["u32", 1],
+"MAP_FAILED": [["*mut", "u8"], 4294967295],
+"M_PI": ["f64", 3.141592653589793],
+"O_CLOEXEC": ["i32", 524288],
+"O_CREAT": ["i32", 64],
+"O_RDONLY": ["i32", 0],
+"O_TRUNC": ["i32", 512],
+"O_WRONLY": ["i32", 1],
+"SIG_IGN": [["*mut", ["fn", ["i32"], "void"]], 4294967294],
+"STDERR_FILENO": ["i32", 2],
+"STDOUT_FILENO": ["i32", 1]
+},
+"values": {
+"errno": {"at": "__errno_location"}
+},
+"functions": {
+"__errno_location": {"params": [], "result": ["*mut", "i32"], "module": "env"},
+"abort": {"params": [], "result": "void", "never": true, "module": "env"},
+"abs": {"params": [["x", "i32"]], "result": "i32", "module": "env"},
+"close": {"params": [["fd", "i32"]], "result": "i32", "module": "env"},
+"dprintf": {"params": [["fd", "i32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true, "module": "env"},
+"exit": {"params": [["status", "i32"]], "result": "void", "never": true, "module": "env"},
+"fclose": {"params": [["f", ["*mut", ["struct", "__sFILE"]]]], "result": "i32", "module": "env"},
+"fopen": {"params": [["path", ["*", "char"]], ["mode", ["*", "char"]]], "result": ["*mut", ["struct", "__sFILE"]], "module": "env"},
+"fork": {"params": [], "result": "i32", "module": "env"},
+"getpid": {"params": [], "result": "i32", "module": "env"},
+"inet_ntoa": {"params": [["addr", ["struct", "in_addr"]]], "result": ["*mut", "char"], "module": "env"},
+"memchr": {"params": [["of", ["*", "u8"]], ["byte", "i32"], ["count", "u32"]], "result": ["*mut", "u8"], "module": "env"},
+"memset": {"params": [["to", ["*mut", "u8"]], ["byte", "i32"], ["count", "u32"]], "result": ["*mut", "u8"], "module": "env"},
+"open": {"params": [["path", ["*", "char"]], ["flags", "i32"]], "result": "i32", "variadic": true, "module": "env"},
+"printf": {"params": [["form", ["*", "char"]]], "result": "i32", "variadic": true, "module": "env"},
+"qsort": {"params": [["base", ["*mut", "u8"]], ["count", "u32"], ["size", "u32"], ["cmp", ["*mut", ["fn", [["*", "u8"], ["*", "u8"]], "i32"]]]], "result": "void", "module": "env"},
+"read": {"params": [["fd", "i32"], ["to", ["*mut", "u8"]], ["count", "u32"]], "result": "i32", "module": "env"},
+"strerror": {"params": [["error", "i32"]], "result": ["*mut", "char"], "module": "env"},
+"strlen": {"params": [["text", ["*", "char"]]], "result": "u32", "module": "env"},
+"write": {"params": [["fd", "i32"], ["of", ["*", "u8"]], ["count", "u32"]], "result": "i32", "module": "env"}
+},
+"vars": {
+
+},
+"structs": {
+"HEADER": {"size": 12, "align": 4, "fields": [["id", "u32", 0, 16], ["rd", "u32", 16, 1], ["tc", "u32", 17, 1], ["aa", "u32", 18, 1], ["opcode", "u32", 19, 4], ["qr", "u32", 23, 1], ["rcode", "u32", 24, 4], ["cd", "u32", 28, 1], ["ad", "u32", 29, 1], ["unused", "u32", 30, 1], ["ra", "u32", 31, 1], ["qdcount", "u32", 32, 16], ["ancount", "u32", 48, 16], ["nscount", "u32", 64, 16], ["arcount", "u32", 80, 16]]},
+"epoll_data": {"size": 8, "align": 8, "fields": [["ptr", ["*mut", "u8"], 0], ["fd", "i32", 0], ["u32", "u32", 0], ["u64", "u64", 0]]},
+"epoll_event": {"size": 16, "align": 8, "fields": [["events", "u32", 0], ["data", ["struct", "epoll_data"], 8]]},
+"in_addr": {"size": 4, "align": 4, "fields": [["s_addr", "u32", 0]]},
+"inotify_event": {"size": 16, "align": 4, "fields": [["wd", "i32", 0], ["mask", "u32", 4], ["cookie", "u32", 8], ["len", "u32", 12], ["name", ["[]", null, "char"], 16]]},
+"iovec": {"size": 8, "align": 4, "fields": [["iov_base", ["*mut", "u8"], 0], ["iov_len", "u32", 4]]},
+"stat": {"size": 112, "align": 8, "fields": [["st_dev", "u64", 0], ["st_ino", "u64", 8], ["st_mode", "u32", 16], ["st_nlink", "u32", 20], ["st_uid", "u32", 24], ["st_gid", "u32", 28], ["st_rdev", "u64", 32], ["st_size", "i64", 40], ["st_blksize", "i32", 48], ["__pad0", "i32", 52], ["st_blocks", "i64", 56], ["st_atim", ["struct", "timespec"], 64], ["st_mtim", ["struct", "timespec"], 80], ["st_ctim", ["struct", "timespec"], 96]]},
+"timespec": {"size": 16, "align": 8, "fields": [["tv_sec", "i64", 0], ["tv_nsec", "i32", 8]]}
+},
+"opaque": [
+"__sFILE"
+],
+"types": {
+"FILE": ["struct", "__sFILE"],
+"pid_t": "i32"
+},
+"absent": {
+"S_ISDIR": "a macro of arguments"
+}
+}

@@ -1,0 +1,8 @@
+// sk:build not wasm
+
+
+// No-op GC control hooks for targets with a native runtime GC (Go, Python).
+fn gcManual(_: bool) return
+fn gcCollect() return
+fn gcCollectAll() return
+fn gcCollectIf(_: usize) return
