@@ -1138,9 +1138,8 @@ fn toErr(
 
         if got = k.fitted(of, v.srcT, false):
             payload = block if v.boxed:
-                boxed = asValue(kNew(new VNew), pointer(v.srcT, true), at).with(
-                    got
-                )
+                boxed = asValue(kNew(new VNew), pointer(v.srcT, true), at)
+                    .with(got)
 
                 break k.given(boxed, v.fieldT, at)
             else:

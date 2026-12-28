@@ -49,7 +49,9 @@ fn first():
   zeros. A name nobody reads is an error, but for `_`.
 - `x.f(a)` is `f(x, a)`, with `&x` when `f` wants a pointer (a temporary `x` is
   materialized into a local for `*T` / `*mut T` / `[]T` receivers). There are no
-  methods and no inheritance.
+  methods and no inheritance. A deeper line beginning with `.` continues the
+  previous line, so chained calls wrap cleanly without outer parentheses
+  (`f.out(a)\n    .out(b)\n    .nl()`).
 - A program is its files, compiled together, with no modules. A library is files
   too.
 

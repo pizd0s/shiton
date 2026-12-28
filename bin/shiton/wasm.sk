@@ -1020,10 +1020,8 @@ fn line(p: *mut Placed, at: u32):
 fn wrongOf(p: *Placed, v: u32, what: Str) -> Wrong:
     f = p.g.f
 
-    return placeOf(f.file, f.vals[v].line).error(
-        "IR: v% of % %",
-        [said(num(v)), f.name, what]
-    )
+    return placeOf(f.file, f.vals[v].line)
+        .error("IR: v% of % %", [said(num(v)), f.name, what])
 
 
 // ==== the IR as text =========================================================
@@ -1333,9 +1331,8 @@ fn error(c_: *Verifier, what: Str, of: []Str) -> Wrong:
     all.pushBack(c_.f.name)
     all.append(of)
 
-    return placeOf(c_.f.file, c_.line).error(
-        filled(["IR: %: ", what].all(), all.all())
-    )
+    return placeOf(c_.f.file, c_.line)
+        .error(filled(["IR: %: ", what].all(), all.all()))
 
 
 fn kind(c_: *Verifier, v: u32) throws -> u32:
@@ -8623,9 +8620,8 @@ fn saved(m: *mut Module) throws:
 
     // A program ends by these anywhere, and nothing is ready for a collection.
     for h in m.helps if h != NOWHERE and m.collects[h]:
-        throw nowhere(m.funcs[h].name).error(
-            "the end of a program makes nothing"
-        )
+        throw nowhere(m.funcs[h].name)
+            .error("the end of a program makes nothing")
 
     for i in range(m.funcs.size()) if m.funcs[i].known:
         f = m.funcs[i]

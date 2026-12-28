@@ -22,8 +22,11 @@ const STEP  = 4
 // one line, or has the end of a line at each GAP of its own.
 enum:
     WORDS
-    GAP    // these words, or none, on one line; else the end of a line
-    MARK   // a bracket there is only when what is in it is on lines of its own
+    GAP      // these words, or none, on one line; else the end of a line
+    TRY_GAP  // a line break + deeper only if the next group fits on one line
+    TRY_LESS // matches TRY_GAP
+    // a bracket there is only when what is in it is on lines of its own
+    MARK
     DEEPER // to its LESS, each line begins deeper
     LESS
     GROUP
@@ -90,7 +93,7 @@ fn fits(o: *Pieces, from: usize, most: usize) -> bool:
         else if p.kind == CLOSE:
             deep -= block if flat break 1 else break 0
             flat  = flat and deep > 0
-        else if p.kind == GAP and not flat:
+        else if (p.kind == GAP or p.kind == TRY_GAP) and not flat:
             return true
         else if not flat or p.kind != MARK:
             count = p.text.all().width()
@@ -108,11 +111,28 @@ fn spaces(b: *mut Buffer, count: usize):
         b.pushBack(' ')
 
 
+// How wide the words before the next gap are (e.g. ".method(").
+fn nextPrefixWidth(o: *Pieces, from: usize) -> usize:
+    w = usize(0)
+
+    for i in range(from, o.size()):
+        p = o[i]
+
+        if p.kind == GAP or p.kind == TRY_GAP:
+            return w
+
+        if p.kind == WORDS:
+            w += p.text.all().width()
+
+    return w
+
+
 // The lines of a text that begins at a depth, after what its first line begins
 // with.
 fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<Str>:
     lines: Vec<Str>
     line: Buffer
+    pushed: Vec<bool>
 
     depth = from
 
@@ -139,6 +159,29 @@ fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<Str>:
             lines.pushBack(Str(line.all()))
             line.clear()
             line.spaces(depth)
+        else if p.kind == TRY_GAP:
+            if flat:
+                pushed.pushBack(false)
+            else:
+                fitsNext = (
+                    depth + STEP <= WIDTH
+                    and o.fits(i + 1, WIDTH - (depth + STEP))
+                )
+
+                tooWide = line.all().width() + o.nextPrefixWidth(i + 1) > WIDTH
+
+                if fitsNext or tooWide:
+                    depth += STEP
+
+                    pushed.pushBack(true)
+                    lines.pushBack(Str(line.all()))
+                    line.clear()
+                    line.spaces(depth)
+                else:
+                    pushed.pushBack(false)
+        else if p.kind == TRY_LESS:
+            if did = pushed.pop() if did:
+                depth -= STEP
         else if p.kind == GROUP:
             deep += 1
 
@@ -286,29 +329,180 @@ fn express(o: *mut Pieces, e: *Gather):
             o.header(&e.heads[i])
 
 
+struct ChainStep:
+    call:   ?*Call
+    count:  usize
+    parens: bool
+    field:  ?*Field
+    index:  ?*Index
+
+
+fn unwindChain(start: Expr, rev: *mut Vec<ChainStep>) -> Expr:
+    cur = start
+
+    loop:
+        if cal = cur.is.call:
+            if on = cal.on:
+                rev.pushBack(
+                    ChainStep(cal, cal.args.of.size(), true, null, null)
+                )
+
+                cur = on
+            else:
+                return cur
+        else if f = cur.is.field:
+            rev.pushBack(ChainStep(null, 0, false, f, null))
+
+            cur = f.of
+        else if x = cur.is.index:
+            rev.pushBack(ChainStep(null, 0, false, null, x))
+
+            cur = x.of
+        else:
+            return cur
+
+
+fn emitChainStep(o: *mut Pieces, step_: *ChainStep):
+    if cal = step_.call:
+        o.add(".")
+        o.add(cal.name)
+        o.typesOf(&cal.types)
+
+        if step_.parens:
+            o.given(cal.args.of.part(0, step_.count))
+    else if f = step_.field:
+        o.add(".")
+        o.add(f.name)
+    else if x = step_.index:
+        o.listed("[", 1, "]") fn(_) o.express(&x.index)
+
+
+fn emitChain(o: *mut Pieces, base: *Expr, rev: *Vec<ChainStep>) -> bool:
+    n = rev.size()
+
+    steps: Vec<ChainStep>
+
+    for i in range(n):
+        steps.pushBack(rev[n - 1 - i])
+
+    seenCall = base.is.call != null
+
+    splits: Vec<usize>
+
+    for j in range(n) if steps[j].call != null:
+        if not seenCall:
+            seenCall = true
+        else:
+            splits.pushBack(j)
+
+    if not splits.size():
+        return false
+
+    o.mark(GROUP)
+    o.express(base)
+
+    for j in range(splits[0]):
+        o.emitChainStep(&steps[j])
+
+    if splits.size() == 1:
+        o.mark(TRY_GAP)
+        o.mark(GROUP)
+
+        for j in range(splits[0], n):
+            o.emitChainStep(&steps[j])
+
+        o.mark(CLOSE)
+        o.mark(TRY_LESS)
+    else:
+        o.mark(DEEPER)
+
+        for k in range(splits.size()):
+            lo = splits[k]
+            hi = block if k + 1 < splits.size() break splits[k + 1] else break n
+
+            o.mark(GAP)
+
+            for j in range(lo, hi):
+                o.emitChainStep(&steps[j])
+
+        o.mark(LESS)
+
+    o.mark(CLOSE)
+
+    return true
+
+
+fn isChain(e: *Expr) -> bool:
+    rev: Vec<ChainStep>
+
+    base     = unwindChain(*e, &rev)
+    seenCall = base.is.call != null
+    i        = rev.size()
+
+    while i > 0:
+        i -= 1
+
+        if rev[i].call != null:
+            if not seenCall:
+                seenCall = true
+            else:
+                return true
+
+    return false
+
+
 fn express(o: *mut Pieces, e: *Field):
+    rev: Vec<ChainStep>
+
+    rev.pushBack(ChainStep(null, 0, false, e, null))
+
+    base = unwindChain(e.of, &rev)
+
+    if o.emitChain(&base, &rev):
+        return
+
     o.express(&e.of)
     o.add(".")
     o.add(e.name)
 
 
 fn express(o: *mut Pieces, e: *Index):
+    rev: Vec<ChainStep>
+
+    rev.pushBack(ChainStep(null, 0, false, null, e))
+
+    base = unwindChain(e.of, &rev)
+
+    if o.emitChain(&base, &rev):
+        return
+
     o.express(&e.of)
     o.listed("[", 1, "]") fn(_) o.express(&e.index)
 
 
-fn express(o: *mut Pieces, e: *Call) o.called(e, e.args.of.size())
+fn express(o: *mut Pieces, e: *Call) o.called(e, e.args.of.size(), true)
 
 
 // A call with as many of what it is given.
-fn called(o: *mut Pieces, e: *Call, count: usize):
+fn called(o: *mut Pieces, e: *Call, count: usize, parens: bool):
     if on = e.on:
+        rev: Vec<ChainStep>
+
+        rev.pushBack(ChainStep(e, count, parens, null, null))
+
+        base = unwindChain(on, &rev)
+
+        if o.emitChain(&base, &rev):
+            return
+
         o.express(&on)
         o.add(".")
 
     o.add(e.name)
     o.typesOf(&e.types)
-    o.given(e.args.of.part(0, count))
+
+    if parens:
+        o.given(e.args.of.part(0, count))
 
 
 // What a call is given: brackets of its own are not around what a for gives
@@ -437,6 +631,27 @@ fn whole(o: *mut Pieces, e: *Expr):
         o.express(e)
 
 
+// An expression in a block header (if/while/for): brackets around a wrapped
+// binary or method chain keep the ':' clear of the indented body.
+fn wholeHeader(o: *mut Pieces, e: *Expr):
+    if inner = e.is.within if ending(&inner.of) == null:
+        o.wholeHeader(&inner.of)
+
+        return
+
+    long = e.is.binary != null or isChain(e)
+
+    if unary = e.is.unary if unary.op.is("not"):
+        long = unary.of.is.binary != null or isChain(&unary.of)
+
+    if long:
+        o.bracketed(e)
+    else if g = e.is.giving:
+        o.givingHead(&g)
+    else:
+        o.express(e)
+
+
 // What a block's header says, up to its colon.
 fn header(o: *mut Pieces, s: *Step):
     if if_ = s.is.if_:
@@ -447,12 +662,12 @@ fn header(o: *mut Pieces, s: *Step):
             o.add(name.text)
             o.add(" = ")
 
-        o.whole(&if_.test)
+        o.wholeHeader(&if_.test)
     else if for_ = s.is.for_:
         o.add("for ")
         o.names(&for_.names)
         o.add(" in ")
-        o.whole(&for_.of)
+        o.wholeHeader(&for_.of)
     else if block_ = s.is.block_:
         o.block_(block_.name)
     else if s.is.defer_ != null:
@@ -466,7 +681,7 @@ fn header(o: *mut Pieces, s: *Step):
     else if loop_ = s.is.loop_:
         if test = loop_.test:
             o.add("while ")
-            o.whole(&test)
+            o.wholeHeader(&test)
         else:
             o.add("loop")
 
@@ -1077,15 +1292,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
 
         first = call.args.of.size() - call.args.under
 
-        if first:
-            o.called(call, first)
-        else:
-            if on = call.on:
-                o.express(&on)
-                o.add(".")
-
-            o.add(call.name)
-            o.typesOf(&call.types)
+        o.called(call, first, first > 0)
 
     if some = args:
         all.link(&o).args = some
@@ -2700,9 +2907,8 @@ fn inStyle(path: Str, was: []u8) throws:
     if at < want.size():
         throw notInStyle(path, number + 1, want.rest(at))
 
-    throw placeOf(path, number + 1).error(
-        "a file ends with the end of a line, and no empty one"
-    )
+    throw placeOf(path, number + 1)
+        .error("a file ends with the end of a line, and no empty one")
 
 
 // want is what is to be there, from that line on.

@@ -858,6 +858,8 @@ WRONG = {
     "struct Bad:\n    n: u32\n\nfn f(ok: bool) -> Result<u32, Bad>:\n    if ok:\n        return resultOk<u32, Bad>(42)\n    return resultErr<u32, Bad>(Bad(9))\n\nfn g(ok: bool) -> u32:\n    return f(ok) else e:\n        return e.n": None,
     "struct Bad:\n    n: u32\n\nfn f(ok: bool) -> Result<u32, Bad>:\n    if ok:\n        return resultOk<u32, Bad>(42)\n    return resultErr<u32, Bad>(Bad(9))\n\nfn g(ok: bool) -> u32:\n    return f(ok) else e:\n        return e.missing": "11:18: a Bad has no missing",
     "union U:\n    a: u32\n    b: Str\n\nstruct Vis\n\nfn visitValue(_: Vis, _: Str, x: u32) -> u32 return x\n\nfn f(u: U) -> u32 return u.visit(Vis())": "9:28: none of these takes (Vis, Str, Str)\n    visitValue(_: What, _: Str, x: T) -> Str\n    visitValue(_: Vis, _: Str, x: u32) -> u32",
+    # Dot-continuation in lexer (with else, return, multi-line args, and chain).
+    "fn f() throws -> Str:\n    b: Buffer\n    Fmt(&b)\n        .out(\"alpha\")\n        .out(\n            block if true break \"-\" else break \"+\"\n        )\n        .out(\"beta\")\n        .flush() else e:\n        throw e\n    return Str(b.all())": None,
 }
 
 # What a file has, and what the style makes of it.
@@ -946,12 +948,8 @@ fn g(
 ) throws -> (u64, u64):
     while g(first, second, third, fourth) step i += 1:
         if first.what(second, third) == null if a:
-            first.second(third, fourth).fifth(
-                first.second,
-                third.fourth,
-                fifth,
-                sixth
-            )
+            first.second(third, fourth)
+                .fifth(first.second, third.fourth, fifth, sixth)
 
             x = (
                 first
@@ -1317,6 +1315,56 @@ STYLE_SHORT = {
     "fn f() -> usize:\n    x = block:\n        unsafe:\n            break cast<usize>(p)\n    return x\n": "fn f() -> usize:\n    x = block unsafe break cast<usize>(p)\n\n    return x\n",
     "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            unsafe:\n                break c.open(p, 0)\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else unsafe break c.open(p, 0)\n\n    return x\n",
     "struct File:\n    fd: i32\nconst:\n    _ = Reader(new File)\n    assert(sizeof(u64) == 8)\n": "struct File:\n    fd: i32\n\n\nconst:\n    _ = Reader(new File)\n\n    assert(sizeof(u64) == 8)\n",
+    # Method-chain wrapping with dot continuation.
+    "fn f():\n    _ = a.out(\"alpha\").out(\"beta\").out(\"gamma\").out(\"delta\").out(\"epsilon\").out(\"zeta\").nl()\n": (
+        "fn f():\n"
+        "    _ = a.out(\"alpha\")\n"
+        "        .out(\"beta\")\n"
+        "        .out(\"gamma\")\n"
+        "        .out(\"delta\")\n"
+        "        .out(\"epsilon\")\n"
+        "        .out(\"zeta\")\n"
+        "        .nl()\n"
+    ),
+    "fn f():\n    sysE().out(\"alpha\").out(\"beta\").out(\"gamma\").out(\"delta\").out(\"epsilon\").nl().flush() else e:\n        handle(e)\n": (
+        "fn f():\n"
+        "    sysE()\n"
+        "        .out(\"alpha\")\n"
+        "        .out(\"beta\")\n"
+        "        .out(\"gamma\")\n"
+        "        .out(\"delta\")\n"
+        "        .out(\"epsilon\")\n"
+        "        .nl()\n"
+        "        .flush() else e:\n"
+        "        handle(e)\n"
+    ),
+    "fn f():\n    _ = a.out(\"x\")\n        .out(\"y\")\n        .nl() // tail\n": "fn f():\n    _ = a.out(\"x\").out(\"y\").nl() // tail\n",
+    "fn f():\n    throw p.now().error(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\")\n": (
+        "fn f():\n"
+        "    throw p.now().error(\n"
+        "        \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n"
+        "        \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n"
+        "    )\n"
+    ),
+    "fn f():\n    _ = f.out(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\").out(value)\n": (
+        "fn f():\n"
+        "    _ = f.out(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")\n"
+        "        .out(value)\n"
+    ),
+    "fn f():\n    if a.first(x).second(y).third(z).fourth(w).fifth(u).sixth(v).seventh(t).eighth(s):\n        g()\n": (
+        "fn f():\n"
+        "    if (\n"
+        "        a.first(x)\n"
+        "            .second(y)\n"
+        "            .third(z)\n"
+        "            .fourth(w)\n"
+        "            .fifth(u)\n"
+        "            .sixth(v)\n"
+        "            .seventh(t)\n"
+        "            .eighth(s)\n"
+        "    ):\n"
+        "        g()\n"
+    ),
 }
 UNSTYLED = {
     "fn f()": "1:7: ':' is needed here, not the end of a line",
@@ -1331,6 +1379,7 @@ UNSTYLED = {
     "fn f()) return\n": "1:7: ')' closes nothing",
     "fn f() return g(1, // one\n    2)\n": "1:20: a comment within brackets: it goes above the line, or after its end",
     "fn f() return g(1,\n    // one\n    2)\n": "2:5: a comment within brackets: it goes above the line, or after its end",
+    "fn f():\n    _ = a.out(1) // mid\n        .out(2)\n": "2:18: a comment within a continued line: it goes above the line, or after its end",
     "fn f() return a < b < d\n": "1:21: a comparison of a comparison: say which with and",
     "fn f() return a > > b\n": "1:19: a name is needed here, not '>'",
     "x = 1\n": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'x'",

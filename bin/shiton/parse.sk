@@ -183,11 +183,8 @@ fn ends(p: *mut Parser) throws:
         else:
             break "a line"
 
-        throw p.now().error(
-            "% ends here, not with %",
-            what.all(),
-            said(p.now()).all()
-        )
+        throw p.now()
+            .error("% ends here, not with %", what.all(), said(p.now()).all())
 
     p.takes(NEWLINE)
 
@@ -257,9 +254,8 @@ fn ofC(p: *mut Parser) throws -> Str:
 // sk.NAME, a flag of the compilation.
 fn flag(p: *mut Parser) throws -> Str:
     if not p.ahead(1).says("."):
-        throw p.now().error(
-            "sk is what the flags of the compiler are said by, sk.wasm"
-        )
+        throw p.now()
+            .error("sk is what the flags of the compiler are said by, sk.wasm")
 
     p.i += 2
 
@@ -433,9 +429,8 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
         )
 
         if binds == COMPARES and p.now().binds == COMPARES:
-            throw p.now().error(
-                "a comparison of a comparison: say which with and"
-            )
+            throw p.now()
+                .error("a comparison of a comparison: say which with and")
 
 
 fn touch(a: *Token, b: *Token) -> bool:

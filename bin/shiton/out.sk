@@ -104,9 +104,8 @@ fn wayIn(p: *mut Program, name: Str) throws -> *mut Instance:
 
 
 fn noWayIn(name: Str) -> Wrong:
-    return placeOf(name, 1).error(
-        "no way in: a program has an @entry fn(args: []Str) -> i32"
-    )
+    return placeOf(name, 1)
+        .error("no way in: a program has an @entry fn(args: []Str) -> i32")
 
 
 // Whether a function of a type may be one made in a call.

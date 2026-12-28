@@ -4609,12 +4609,21 @@ fn runFmtTests() throws:
     // 5. Fmt chaining on rvalue over plain Writer (auto-creates BufWriter)
     plain: CountingSink
 
-    Fmt(&plain).out("x=").out(42).out(" hex=").outHex(0x1a).out(" HEX=").outHEX(
-        0x1a,
-        4
-    ).out(" bin=").outBin(u8(5), 4).out(" oct=").outOct(u32(63)).out(
-        " dec="
-    ).outDec(u32(7), 3).nl().flush()
+    Fmt(&plain)
+        .out("x=")
+        .out(42)
+        .out(" hex=")
+        .outHex(0x1a)
+        .out(" HEX=")
+        .outHEX(0x1a, 4)
+        .out(" bin=")
+        .outBin(u8(5), 4)
+        .out(" oct=")
+        .outOct(u32(63))
+        .out(" dec=")
+        .outDec(u32(7), 3)
+        .nl()
+        .flush()
 
     need(plain.writes == 1, 4612)
 
@@ -4629,14 +4638,24 @@ fn runFmtTests() throws:
 
     pt = FmtPoint(-3, 7)
 
-    Fmt(&buf).out(i64(-9223372036854775807 - 1)).outChar(' ').out(true).outChar(
-        ' '
-    ).out(false).outChar(' ').out(&pt).outChar(' ').out(FmtQuoted("hi")).out(
-        " "
-    ).out(Err("boom")).out(" [").outLeft("ab", 5).out("|").outRight(
-        "cd",
-        4
-    ).out("]").flush()
+    Fmt(&buf)
+        .out(i64(-9223372036854775807 - 1))
+        .outChar(' ')
+        .out(true)
+        .outChar(' ')
+        .out(false)
+        .outChar(' ')
+        .out(&pt)
+        .outChar(' ')
+        .out(FmtQuoted("hi"))
+        .out(" ")
+        .out(Err("boom"))
+        .out(" [")
+        .outLeft("ab", 5)
+        .out("|")
+        .outRight("cd", 4)
+        .out("]")
+        .flush()
 
     need(
         buf.all().is(

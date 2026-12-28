@@ -2074,9 +2074,8 @@ fn bindAsk(h: *mut BindHeaders) throws:
             ):
                 if idx = parseU64Base(nname.all().rest(6), 10):
                     if tyObj = node["type"]:
-                        qtype = bindJStr(tyObj, "desugaredQualType").orElse(
-                            bindJStr(tyObj, "qualType").orElse("")
-                        )
+                        qtype = bindJStr(tyObj, "desugaredQualType")
+                            .orElse(bindJStr(tyObj, "qualType").orElse(""))
 
                         types[usize(idx)] = qtype
 

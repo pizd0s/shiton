@@ -545,16 +545,20 @@ fn testTomlCore():
 
     when sk.python:
         need(
-            doc.get("dt").orElse(doc).asDatetime().orElse("").is(
-                "1979-05-27T07:32:00+00:00"
-            ),
+            doc.get("dt")
+                .orElse(doc)
+                .asDatetime()
+                .orElse("")
+                .is("1979-05-27T07:32:00+00:00"),
             "toml dt py"
         )
     else:
         need(
-            doc.get("dt").orElse(doc).asDatetime().orElse("").is(
-                "1979-05-27 07:32:00Z"
-            ),
+            doc.get("dt")
+                .orElse(doc)
+                .asDatetime()
+                .orElse("")
+                .is("1979-05-27 07:32:00Z"),
             "toml dt"
         )
 
@@ -602,9 +606,13 @@ fn testTomlCore():
     need(items.size() == 2, "toml aot len")
 
     need(
-        items.get(1).orElse(doc).get("name").orElse(doc).asStr().orElse("").is(
-            "two"
-        ),
+        items.get(1)
+            .orElse(doc)
+            .get("name")
+            .orElse(doc)
+            .asStr()
+            .orElse("")
+            .is("two"),
         "toml aot 1"
     )
 

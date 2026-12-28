@@ -1256,9 +1256,11 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
             else:
                 _ = f.outChar(
                     block if pruned.isFinal[s] break '1' else break '0'
-                ).outChar(':').out(pruned.eofAct[s]).outChar(':').out(
-                    pruned.errAct[s]
                 )
+                    .outChar(':')
+                    .out(pruned.eofAct[s])
+                    .outChar(':')
+                    .out(pruned.errAct[s])
 
                 for ci in range(nC):
                     ta = pruned.transAct[usize(s) * usize(nC) + usize(ci)]

@@ -25,24 +25,37 @@ fn fileExists(path: Str) -> bool:
 fn printStats(spec: *MachineSpec, d: *Dfa, tbl: *CompressedTables) throws:
     f = sysE()
 
-    _ = f.out("ragel: ").out(spec.name).out(" (").out(
-        block if d.isScanner break "scanner" else break "fsm"
-    ).out("): nfa=").out(d.statNfaStates).out(" dfa=").out(
-        d.statRawDfaStates
-    ).out(" min=").out(d.statMinDfaStates)
+    _ = f.out("ragel: ")
+        .out(spec.name)
+        .out(" (")
+        .out(block if d.isScanner break "scanner" else break "fsm")
+        .out("): nfa=")
+        .out(d.statNfaStates)
+        .out(" dfa=")
+        .out(d.statRawDfaStates)
+        .out(" min=")
+        .out(d.statMinDfaStates)
 
     if d.isScanner:
-        _ = f.out(" leafFolded=").out(d.statLeafFolded).out(" inner=").out(
-            d.innerStates
-        )
+        _ = f.out(" leafFolded=")
+            .out(d.statLeafFolded)
+            .out(" inner=")
+            .out(d.innerStates)
 
-    f.out(" classes=").out(d.statInitClasses).out("->").out(d.numClasses).out(
-        " rows="
-    ).out(tbl.numRows).out(" flat=").out(tbl.flatBytes).out("B comb=").out(
-        tbl.combBytes
-    ).out("B chosen=").out(
-        block if tbl.useComb break "comb" else break "flat"
-    ).nl().flush()
+    f.out(" classes=")
+        .out(d.statInitClasses)
+        .out("->")
+        .out(d.numClasses)
+        .out(" rows=")
+        .out(tbl.numRows)
+        .out(" flat=")
+        .out(tbl.flatBytes)
+        .out("B comb=")
+        .out(tbl.combBytes)
+        .out("B chosen=")
+        .out(block if tbl.useComb break "comb" else break "flat")
+        .nl()
+        .flush()
 
 
 fn runRagel(args: []Str) throws:

@@ -807,9 +807,13 @@ fn emitScannerExec(
     out.append("else:\n")
 
     clsRhs = fmtStr fn(f):
-        _ = f.out("usize(").out(pCls).outChar('[').out(data).outChar('[').out(
-            p
-        ).out("]])")
+        _ = f.out("usize(")
+            .out(pCls)
+            .outChar('[')
+            .out(data)
+            .outChar('[')
+            .out(p)
+            .out("]])")
 
     if tbl.useComb:
         pRow   = pfx(spec, "ROW")

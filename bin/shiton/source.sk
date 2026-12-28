@@ -260,12 +260,14 @@ fn knowAll():
 
 
 struct Lexer:
-    path:     Str
-    tokens:   Vec<*Token>
-    comments: Vec<Comment>
-    depths:   Vec<usize>
-    brackets: Vec<*Token>
-    line:     u32
+    path:       Str
+    tokens:     Vec<*Token>
+    comments:   Vec<Comment>
+    depths:     Vec<usize>
+    brackets:   Vec<*Token>
+    line:       u32
+    canDot:     bool
+    dotComment: ?*Token
 
 
 struct TokSpan:
@@ -365,16 +367,24 @@ fn comment(l: *mut Lexer, t: *Token, own: bool) throws:
         )
 
 
-// The tokens of a line, and its comment. What is in brackets goes on over
-// lines.
+// The tokens of a line, and its comment. What is in brackets, or a deeper line
+// beginning with '.', goes on from the line before it.
 fn read(l: *mut Lexer, line: []u8) throws:
     at = line.while_(fn(b) return b == ' ')
 
     if at == line.size():
+        if not l.brackets.size():
+            l.canDot     = false
+            l.dotComment = null
+
         return
 
     if line.rest(at).begins("//"):
         l.comment(l.token(COMMENT, line.rest(at).rstrip(), at + 1), true)
+
+        if not l.brackets.size():
+            l.canDot     = false
+            l.dotComment = null
 
         return
 
@@ -382,10 +392,28 @@ fn read(l: *mut Lexer, line: []u8) throws:
         throw l.wrongAt(at + 1, "a tab: a line is indented by spaces")
 
     if not l.brackets.size():
-        l.indented(at)
+        if line[at] == '.' and at > l.depths[l.depths.size() - 1]:
+            if cm = l.dotComment:
+                throw cm.error(
+                    "a comment within a continued line: it goes above the %",
+                    "line, or after its end"
+                )
+
+            if (
+                l.canDot
+                and l.tokens.size()
+                and l.tokens[l.tokens.size() - 1].kind == NEWLINE
+            ):
+                l.tokens.cut(l.tokens.size() - 1)
+            else:
+                l.indented(at)
+        else:
+            l.indented(at)
 
     // How many bytes of what was before are no characters of their own.
     more = usize(0)
+
+    lineComment: ?*Token
 
     while at < line.size():
         s           = line.rest(at)
@@ -405,6 +433,8 @@ fn read(l: *mut Lexer, line: []u8) throws:
 
         if kind == COMMENT:
             l.comment(t, false)
+
+            lineComment = t
         else if kind != SPACE:
             l.bracket(t)
             l.tokens.pushBack(t)
@@ -413,6 +443,15 @@ fn read(l: *mut Lexer, line: []u8) throws:
             more += count - s.part(0, count).width()
 
     if not l.brackets.size():
+        last = l.tokens[l.tokens.size() - 1]
+
+        l.canDot = lineComment == null and not last.says(":")
+
+        l.dotComment = block if not last.says(":"):
+            break lineComment
+        else:
+            break null
+
         l.put(NEWLINE, line.size() + 1)
 
 

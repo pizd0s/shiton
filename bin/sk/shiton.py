@@ -3041,6 +3041,8 @@ class Lexer(Struct_):
     depths: object = None
     brackets: object = None
     line: int = 0
+    canDot: bool = False
+    dotComment: object = None
 
     def wrongAt(self, column, what):
         return self.wrongAt_2(column, what, b'')
@@ -3059,15 +3061,30 @@ class Lexer(Struct_):
     def read(self, line):
         at = while_(line, unnamed_2)
         if at == len(line):
+            if len_vec_(Field_(self, 'brackets')) == 0:
+                self.canDot = False
+                self.dotComment = None
             return
         if line[at:].startswith(b'//'):
             self.comment(self.token(7, rstrip(line[at:]), at + 1), True)
+            if len_vec_(Field_(self, 'brackets')) == 0:
+                self.canDot = False
+                self.dotComment = None
             return
         if line[at] == 9:
             raise Thrown_(Err('wrong', self.wrongAt(at + 1, b'a tab: a line is indented by spaces')))
         if len_vec_(Field_(self, 'brackets')) == 0:
-            self.indented(at)
+            if line[at] == 46 and at > Field_(self, 'depths').v[len_vec_(Field_(self, 'depths')) - 1]:
+                if (cm := self.dotComment) is not None:
+                    raise Thrown_(Err('wrong', cm.error_2(b'a comment within a continued line: it goes above the %', b'line, or after its end')))
+                if self.canDot and len_vec_(Field_(self, 'tokens')) != 0 and Field_(self, 'tokens').v[len_vec_(Field_(self, 'tokens')) - 1].kind == 10:
+                    cut_vec_(Field_(self, 'tokens'), len_vec_(Field_(self, 'tokens')) - 1)
+                else:
+                    self.indented(at)
+            else:
+                self.indented(at)
         more = 0
+        lineComment = None
         while at < len(line):
             s = line[at:]
             column = at + 1 - more
@@ -3081,6 +3098,7 @@ class Lexer(Struct_):
             t = self.token(kind, rstrip(s[:count]), column)
             if kind == 7:
                 self.comment(t, False)
+                lineComment = t
             elif kind != 6:
                 self.bracket(t)
                 push_vec_(Field_(self, 'tokens'), t)
@@ -3088,6 +3106,9 @@ class Lexer(Struct_):
                 _t_39 = count - width(s[:count])
                 more += _t_39
         if len_vec_(Field_(self, 'brackets')) == 0:
+            last = Field_(self, 'tokens').v[len_vec_(Field_(self, 'tokens')) - 1]
+            self.canDot = lineComment is None and not last.says(b':')
+            self.dotComment = lineComment if not last.says(b':') else None
             self.put(10, len(line) + 1)
 
     def comment(self, t, own):

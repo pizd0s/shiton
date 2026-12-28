@@ -11,9 +11,12 @@ struct ParseError:
 
 fn what(e: *ParseError) -> Str:
     return fmtStr fn(f):
-        _ = f.out("line ").out(e.line).outChar(':').out(e.column).out(": ").out(
-            e.message
-        )
+        _ = f.out("line ")
+            .out(e.line)
+            .outChar(':')
+            .out(e.column)
+            .out(": ")
+            .out(e.message)
 
 
 fn parseHexDigit(ch: u8) -> u32:

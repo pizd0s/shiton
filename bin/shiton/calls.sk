@@ -670,9 +670,8 @@ fn visitUnion(
         else:
             break uLocal
 
-        test = asValue(kVariant(u32(i)), maybe(fields.types[i]), errAt).with(
-            uRead
-        )
+        test = asValue(kVariant(u32(i)), maybe(fields.types[i]), errAt)
+            .with(uRead)
 
         cv = branchCalls[i]
 
@@ -1162,15 +1161,15 @@ fn isNamedSo(
                 else if of.kind == IS_LETTER and f.instances.size():
                     k.p.ensureResolved(f.instances[0], at)
 
-                    if function(f.result, f.params.all(), f.throws_).unified(
-                        of,
-                        asCopy
+                    if (
+                        function(f.result, f.params.all(), f.throws_)
+                            .unified(of, asCopy)
                     ):
                         fits_  = asCopy
                         count += 1
-            else if function(f.result, f.params.all(), f.throws_).unified(
-                of,
-                asCopy
+            else if (
+                function(f.result, f.params.all(), f.throws_)
+                    .unified(of, asCopy)
             ):
                 fits_  = asCopy
                 count += 1
