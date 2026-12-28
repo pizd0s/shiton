@@ -46,12 +46,12 @@ fn fails(n: u32) throws -> u32 return half(half(n))
 // ---- the most specific of a name --------------------------------------------
 
 
-fn what(n: u32) -> u32 return 1
-fn what(n: u64) -> u32 return 2
-fn what(p: *T) -> u32 return 3
-fn what(p: *mut Line) -> u32 return 4
-fn what(p: *Pair<T>) -> u32 return 5
-fn what(x: T, y: T) -> u32 return 6
+fn pick(n: u32) -> u32 return 1
+fn pick(n: u64) -> u32 return 2
+fn pick(p: *T) -> u32 return 3
+fn pick(p: *mut Line) -> u32 return 4
+fn pick(p: *Pair<T>) -> u32 return 5
+fn pick(x: T, y: T) -> u32 return 6
 fn sum(p: *Pair<T>) -> T return p.first + p.second
 fn last(_: u32, _: u32, x: u32) -> u32 return x
 
@@ -63,12 +63,12 @@ fn overloads():
     pair  = Pair(small, small + 1)
     fixed = block unsafe break cast<*Line>(&line)
 
-    need(small.what() == 1, 1)
-    need(large.what() == 2, 2)
-    need(what(&small) == 3 and fixed.what() == 3, 3)
-    need(line.what() == 4, 4)
-    need(pair.what() == 5, 5)
-    need(what(small, 7) == 6, 6)
+    need(small.pick() == 1, 1)
+    need(large.pick() == 2, 2)
+    need(pick(&small) == 3 and fixed.pick() == 3, 3)
+    need(line.pick() == 4, 4)
+    need(pair.pick() == 5, 5)
+    need(pick(small, 7) == 6, 6)
     need(pair.sum() == 3, 7)
     need(small.last(2, 3) == 3, 8)
 
@@ -252,7 +252,7 @@ fn containers():
 
 fn passes(n: u32) throws -> u32:
     got = fails(n) else e:
-        if e == 33:
+        if e.errno() == 33:
             throw 44
 
         throw e
@@ -269,7 +269,7 @@ fn errors():
     why = i32(0)
 
     passes(6) else e:
-        why = e
+        why = e.errno()
 
     need(why == 44, 41)
 
@@ -478,7 +478,7 @@ fn yields():
     GONE = 0
 
     sumTo(5, 3) else e:
-        why = e
+        why = e.errno()
 
     // One of each upto that began: the outer, and those of 0..4.
     need(good == 10 and why == 7 and GONE == 6, 84)
@@ -487,7 +487,7 @@ fn yields():
         fatal("it throws")
 
     lastHalf(20) else e:
-        why = e
+        why = e.errno()
 
     need(three == 103 and why == 33, 85)
 
@@ -516,12 +516,12 @@ fn lists():
     why = i32(0)
 
     got = halved(&twice) else e:
-        fatal("it throws", e)
+        fatal("it throws", e.errno())
 
     need(got.size() == 4 and got[0] == 2, 95)
 
     halved(&got) else e:
-        why = e
+        why = e.errno()
 
     need(why == 33 and got.size() == 4, 96)
 
@@ -589,7 +589,7 @@ fn makes():
 
     // A defer inside a throwing construct runs when it throws.
     Bag(7) else e:
-        why = e
+        why = e.errno()
 
     need(why == 33 and GONE == 1, 103)
 
@@ -719,7 +719,7 @@ fn loudly(items: TryIter<u32>) throws -> u32:
         row = [u32(2), 5]
 
         GONE += row.works() else e:
-            GONE += u32(e)
+            GONE += u32(e.errno())
 
             break done
 
@@ -796,14 +796,14 @@ fn functions():
     need(good == 20 and GONE == 11, 127)
 
     odd.throwsBy() else e:
-        why = e
+        why = e.errno()
 
     need(why == 33 and GONE == 22, 128)
 
     kept = Vec([u32(1)])
 
     odd.keeps(&kept) else e:
-        why = e + 1
+        why = e.errno() + 1
 
     need(why == 34 and kept.size() == 1 and GONE == 122, 129)
 
@@ -814,7 +814,7 @@ fn functions():
 
     // Its own error is not one of what it goes through.
     totalOrThrow(upto(9), 5) else e:
-        why = e
+        why = e.errno()
 
     need(why == 7, 131)
 
@@ -826,7 +826,7 @@ fn functions():
     need(six == 11 and GONE == 1, 134)
 
     odd.works() else e:
-        why = e + 2
+        why = e.errno() + 2
 
     need(why == 35 and GONE == 2, 135)
 
@@ -834,7 +834,7 @@ fn functions():
     GONE = 0
 
     odd.louder() else e:
-        why = e + 3
+        why = e.errno() + 3
 
     need(why == 36 and GONE == 34, 136)
 
@@ -881,7 +881,7 @@ fn times(n: u32, what: fn() throws) throws:
 
 fn tried(what: fn(n: u32) throws -> u32) -> i32:
     what(5) else e:
-        return e
+        return e.errno()
 
     return 0
 
@@ -998,7 +998,7 @@ fn deferMore():
     err = i32(0)
 
     deferThrow(&log, true) else e:
-        err = e
+        err = e.errno()
 
     need(err == 7 and log.size() == 2 and log[0] == 2 and log[1] == 1, 1733)
 
@@ -1188,11 +1188,11 @@ fn unnamed():
 
     need(six == 7 and GONE == 2, 174)
 
-    evens.thrower(3) else e block _ why = e
+    evens.thrower(3) else e block _ why = e.errno()
 
     need(why == 33 and GONE == 3, 175)
 
-    odds.firstBad() else e block _ why = e + 1
+    odds.firstBad() else e block _ why = e.errno() + 1
 
     need(why == 34 and GONE == 4, 176)
 
@@ -1203,7 +1203,7 @@ fn unnamed():
     evens[1] = 60
     evens[2] = 6
 
-    evens.thrower(2) else e block _ why = e
+    evens.thrower(2) else e block _ why = e.errno()
 
     need(why == 44 and GONE == 7, 178)
 
@@ -1328,7 +1328,7 @@ fn blocks():
     why = 0
 
     named(9) else e:
-        why = e
+        why = e.errno()
 
     need(why == 9, 229)
 
@@ -1690,7 +1690,7 @@ fn summed(of: TryIter<u32>, most: u32) throws -> u32:
 // Its else takes any error from summed() or what it iterates over.
 fn summedOr(of: TryIter<u32>, most: u32) -> u32:
     all = summed(of, most) else e:
-        return u32(e) * 100
+        return u32(e.errno()) * 100
 
     return all
 
@@ -1725,7 +1725,7 @@ fn sums(which: u32) throws -> u32:
 
 fn sumOf(which: u32) -> u32:
     all = sums(which) else e:
-        return u32(e) + 1000
+        return u32(e.errno()) + 1000
 
     return all
 
@@ -1791,7 +1791,7 @@ fn orders():
     was = GONE
 
     ends(3) else e:
-        why = e
+        why = e.errno()
 
     need(why == i32(was + 10) * 100 + 1 and GONE == was + 21, 302)
 
@@ -1924,10 +1924,10 @@ fn small7(n: u32) -> u32:
 // What it gives, or an error of its own; and what may be none is given on.
 fn twiceHalf(n: u32) throws -> ?u32:
     return halfOf(n) else e:
-        if e == 5:
+        if e.errno() == 5:
             return null
 
-        throw e * 2
+        throw e.errno() * 2
 
 
 // An error there may be is thrown.
@@ -1956,7 +1956,7 @@ fn heldOr(by: u32) -> u32:
     defer GONE += 1
 
     return countedOf(by) else e:
-        return u32(e) * 10
+        return u32(e.errno()) * 10
 
 
 fn elses():
@@ -2029,7 +2029,7 @@ fn elses():
 
     maybe_ = block:
         break halfOf(3) else e:
-            break (block if e == 3 break null else break small(1))
+            break (block if e.errno() == 3 break null else break small(1))
 
     need(maybe_ == null, 103)
 
@@ -2050,7 +2050,7 @@ fn elses():
 
     why = block:
         twiceHalf(7) else e:
-            break e
+            break e.errno()
 
         break 0
 
@@ -2058,7 +2058,7 @@ fn elses():
 
     why = block:
         passed(6) else e:
-            break e
+            break e.errno()
 
         break 0
 
@@ -3297,13 +3297,13 @@ fn mapIndexing():
     errPut = i32(0)
 
     setFallible(&fs, 2, 66) else e:
-        errPut = e
+        errPut = e.errno()
 
     fv = fs[1] else fatal("fs[1]")
 
     errGet = block:
         _ = fs[2] else e:
-            break e
+            break e.errno()
 
         break i32(0)
 
@@ -3486,7 +3486,7 @@ fn interfaces():
 
     err = block:
         _ = readAll(Reader(&bad)) else e:
-            break e
+            break e.errno()
 
         break i32(0)
 
@@ -4089,6 +4089,107 @@ fn stdlibExtras():
     need("+1".number() == null and "12a".number() == null, 3101)
 
 
+struct CustomFail:
+    code: u32
+    note: Str
+
+
+fn what(f: *CustomFail) -> Str:
+    b: Buffer
+
+    b.append(f.note)
+    b.append("#")
+    b.append(toStr(f.code))
+
+    return Str(b.all())
+
+
+const:
+    _ = Fail(new CustomFail)
+
+
+fn throwKind(which: u32) throws -> u32:
+    if which == 1:
+        throw c.ENOENT
+
+    if which == 2:
+        throw "bad config"
+
+    if which == 3:
+        throw Fail(new CustomFail(404, "missing"))
+
+    return which * 10
+
+
+fn rethrowKind(which: u32) throws -> u32:
+    return throwKind(which) else e:
+        throw e
+
+
+fn checkRes(n: u32) -> Result<u32, CustomFail>:
+    if n == 0:
+        return resultErr<u32, CustomFail>(CustomFail(7, "zero"))
+
+    return resultOk<u32, CustomFail>(n + 1)
+
+
+fn resultsAndErrs():
+    // Errno variant
+    gotCode = i32(0)
+    gotWhat = ""
+
+    rethrowKind(1) else e:
+        gotCode = e.errno()
+        gotWhat = e.what()
+
+    need(gotCode == c.ENOENT and gotWhat.size() > 0, 3200)
+
+    // Str variant
+    gotMsg = ""
+
+    rethrowKind(2) else e:
+        need(e.code == null and e.errno() == 0, 3201)
+
+        gotMsg = e.what()
+
+    need(gotMsg.is("bad config"), 3202)
+
+    // Fail interface variant
+    gotFail = ""
+
+    rethrowKind(3) else e:
+        need(e.code == null and e.msg == null and e.of != null, 3203)
+
+        gotFail = e.what()
+
+    need(gotFail.is("missing#404"), 3204)
+
+    // Success path
+    ok = rethrowKind(4) else fatal("ok path")
+
+    need(ok == 40, 3205)
+
+    // Err itself satisfies Fail (e.g. wrapping/passing as Fail)
+    e1 = Err("wrapped")
+    f1 = Fail(&e1)
+
+    need(f1.what().is("wrapped"), 3206)
+
+    // Result<T, E> with duck-typed else e:
+    rOk = checkRes(5) else fatal("result ok")
+
+    need(rOk == 6, 3207)
+
+    resCode = u32(0)
+    resWhat = ""
+
+    checkRes(0) else e:
+        resCode = e.code
+        resWhat = e.what()
+
+    need(resCode == 7 and resWhat.is("zero#7"), 3208)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -4124,3 +4225,4 @@ fn common(which: u32):
     pythonic()
     fams()
     stdlibExtras()
+    resultsAndErrs()

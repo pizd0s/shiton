@@ -5,17 +5,98 @@
 
 type Buffer = Vec<u8>
 
-// Why there is no value: what is thrown.
+// Why there is no value: raw OS/kernel errno code.
 type Errno = i32
 
 
+// Interface for rich structured errors carried inside Err / Error<T>.
+interface Fail:
+    fn what(e: *Fail) -> Str
+
+
+// Error payload carried by `throws` and bound by `else e:`.
+union Err:
+    code: Errno
+    msg:  Str
+    of:   Fail
+
+
+@inline
+fn construct(e: *mut Err, code: Errno):
+    *e = Err:
+        code = code
+
+
+@inline
+fn construct(e: *mut Err, msg: Str):
+    *e = Err:
+        msg = msg
+
+
+@inline
+fn construct(e: *mut Err, of: Fail):
+    *e = Err:
+        of = of
+
+
+fn what(e: Err) -> Str:
+    if c_ = e.code:
+        return words(c_)
+
+    if m = e.msg:
+        return m
+
+    if f = e.of:
+        return f.what()
+
+    return ""
+
+
+fn words(e: Err) -> Str return e.what()
+fn errno(e: Err) -> Errno return e.code.orElse(0)
+
+
+const:
+    _ = Fail(new Err)
+
+
+// Typed result union for domain-specific errors; works directly with `else e:`.
+union Result<T, E>:
+    err: E
+    ok:  T
+
+
+@inline
+fn resultOk<T, E>(v: T) -> Result<T, E>:
+    return Result<T, E>:
+        ok = v
+
+
+@inline
+fn resultErr<T, E>(e: E) -> Result<T, E>:
+    return Result<T, E>:
+        err = e
+
+
+@inline
+fn value(r: *Result<T, E>) -> ?T return r.ok
+
+
+@inline
+fn error(r: *Result<T, E>) -> E:
+    return r.err else fatal("result has no error")
+
+
 // What a function gives that throws: fn f() throws -> T is fn f() -> Error<T>
-// to who calls it, and Error<Unit> when it gives Unit. An else is of any type
-// that has a value() like this one's; one that names why asks error() too.
+// to who calls it, and Error<Unit> when it gives Unit. Flat 4-variant union
+// (one tag, 12B on wasm for T <= 8B): zero-alloc for Errno and Str literals,
+// and extensible via Fail.
 @intrinsic("error")
 union Error<T>:
-    why: Errno
-    got: T
+    code: Errno
+    msg:  Str
+    of:   Fail
+    got:  T
 
 
 @intrinsic("error.ok")
@@ -27,9 +108,21 @@ fn errorOk(v: T) -> Error<T>:
 
 @intrinsic("error.why")
 @inline
-fn errorWhy<T>(why: Errno) -> Error<T>:
+fn errorWhy<T>(why: Err) -> Error<T>:
+    if c_ = why.code:
+        return Error<T>:
+            code = c_
+
+    if m = why.msg:
+        return Error<T>:
+            msg = m
+
+    if f = why.of:
+        return Error<T>:
+            of = f
+
     return Error<T>:
-        why = why
+        code = 0
 
 
 // What there is; null when there is only why.
@@ -38,9 +131,21 @@ fn value(e: *Error<T>) -> ?T return e.got
 
 
 @inline
-fn error(e: *Error<T>) -> Errno:
-    return e.why else:
-        return 0
+fn error(e: *Error<T>) -> Err:
+    if c_ = e.code:
+        return Err:
+            code = c_
+
+    if m = e.msg:
+        return Err:
+            msg = m
+
+    if f = e.of:
+        return Err:
+            of = f
+
+    return Err:
+        code = 0
 
 
 // The digits of a number, at the end of the room there is.

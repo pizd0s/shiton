@@ -340,7 +340,7 @@ fn deeper(depth: *mut u32, what: fn()):
 
 
 fn tried(times: u32, what: fn(turn: u32) throws -> u32) throws -> u32:
-    why = 0
+    why: Err
 
     for turn in range(times) block next:
         got = what(turn) else e:
@@ -599,9 +599,9 @@ fn errors():
         parsed("GET / x 512".all()) else e:
             break e
 
-        break 0
+        break Err(0)
 
-    need(why == c.ERANGE)
+    need(why.errno() == c.ERANGE)
 ```
 
 The calls of `asked` need no mark, for the type of `parsed` says that it throws.
@@ -1162,9 +1162,9 @@ fn ofC():
 
         defer unsafe _ = c.fd_close(fd)
 
-        break 0
+        break Err(0)
 
-    need(why == c.ENOENT)
+    need(why.errno() == c.ENOENT)
 
     t: u64
 
@@ -1317,12 +1317,14 @@ fn main(args: []Str) -> i32:
   `Unit()`) when it has none. Recursive functions whose result is used before
   they finish state `-> T`, and `-> Never` is always written explicitly.
 - `fn f() throws -> T` returns the `@intrinsic("error")` type (`Error<T>` in
-  `core.sk`), constructed via `@intrinsic("error.ok")` / `@intrinsic("error.why")`
-  and read via `value(&e) -> ?T` and `error(&e) -> Errno` (`core.sk` defines
-  `Error<T>` as a tagged `union`, though any `struct` or `union` implementing
-  those hooks and methods works). Any type with `value` (and `error`, when named)
-  works with `else`. A throwing yielding function or comprehension produces
-  `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
+  `core.sk`), a flat 4-variant `union` (`code: Errno | msg: Str | of: Fail | got: T`),
+  constructed via `@intrinsic("error.ok")` / `@intrinsic("error.why")`. `throw`
+  accepts an `Err` directly or any value constructible into `Err` (`Errno`, `Str`,
+  or `Fail` interface with `fn what(*Fail) -> Str`), and `else e:` binds `e: Err`
+  (with `e.code`, `e.msg`, `e.of`, `e.errno()`, and `e.what()`). Any type with
+  `value(&r) -> ?T` and `error(&r) -> E` — notably `Result<T, E>` in `core.sk` —
+  works directly with `else e:`, binding `e` with type `E`. A throwing yielding
+  function or comprehension produces `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
 
 ### Blocks and `defer`
 

@@ -15,7 +15,7 @@ import time
 import tomllib
 
 
-class Err(Exception):
+class Thrown_(Exception):
     def __init__(self, why):
         self.why = why
 

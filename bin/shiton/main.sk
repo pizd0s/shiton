@@ -188,7 +188,7 @@ fn areAsked(o: *Options) throws:
 
 
 // Says an error: where it is in a file, or why there is no file.
-fn saidOf(path: Str, e: Errno):
+fn saidOf(path: Str, e: Err):
     said_: Buffer
 
     if error = WRONG:
@@ -196,7 +196,7 @@ fn saidOf(path: Str, e: Errno):
     else:
         said_.append(path)
         said_.append(": ")
-        said_.append(words(e))
+        said_.append(e.what())
 
     said("", Str(said_.all()))
 
@@ -222,7 +222,7 @@ fn program(args: []Str, emit: bool) throws:
     if emit and o.to == null:
         e = placeOf("shiton cc", 0).error("missing -o OUT")
 
-        saidOf("shiton", e)
+        saidOf("shiton", Err(e))
 
         throw e
 

@@ -1088,6 +1088,39 @@ fn step_(k: *mut Checker, s: *Throw, at: *Token) throws -> Done:
     return k.throws_(k.value(&s.value), at)
 
 
+fn toThrown(
+    k: *mut Checker,
+    of: *mut Value,
+    want: *Type,
+    at: *Token
+) throws -> *mut Value:
+    if got = k.fitted(of, want, true):
+        return got
+
+    if want.isRecord():
+        makers = k.p.makersOf(want.name)
+        fns    = new Fns
+
+        for f in makers.of if not f.fields and not f.throws_:
+            fns.of.pushBack(f)
+
+        if fns.of.size():
+            given_ = [asValue(kMade(want), pointer(want, true), at), of.some()]
+            one_   = k.choice(want.name, at, fns, given_.all(), null, [])
+
+            got = asValue(
+                kConstruct(k.p.instance(one_.f, one_.letters, at)),
+                want,
+                at
+            )
+
+            got.of.append(one_.values.all().rest(1))
+
+            return got
+
+    return k.given(of, want, at)
+
+
 fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
     if k.frame().deferred:
         throw at.error("a defer does not throw")
@@ -1095,7 +1128,7 @@ fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
     if not k.flies():
         throw at.error("% does not say it throws", k.frame().name)
 
-    v = k.given(of, int(I32), of.at)
+    v = k.toThrown(of, k.p.thrownType(), of.at)
 
     return Done(asAct(DoThrow(v), at), true)
 
@@ -1471,8 +1504,8 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
         if may:
             throw name.error("null says nothing of why it is")
 
-        x   = k.fresh(name, int(I32))
         why = k.errorOf(asked, name)
+        x   = k.fresh(name, why.t)
 
         made.body.pushBack(asAct(DoLocal(x, why), name))
 
@@ -1588,13 +1621,13 @@ fn errorOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
             said(x.t.behind())
         )
 
-    if got.throws_ or got.isYielding():
+    if got.throws_ or got.isYielding() or got.t == nothing():
         throw at.error(
-            "an else asks for an i32, and this is a %",
+            "an else asks for a value, and this is a %",
             said(callee_(got).fn_)
         )
 
-    return k.given(got, int(I32), at)
+    return got.some()
 
 
 fn callee_(v: *Value) -> *mut Instance:

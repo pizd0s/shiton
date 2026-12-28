@@ -45,6 +45,14 @@ fn errorOf(p: *Program, says_: *Type) -> *Type:
     return compound(IS_UNION, "Error", [says_])
 
 
+// What type `throw` carries (parameter type of @intrinsic("error.why")).
+fn thrownType(p: *Program) -> *Type:
+    if f = p.hookFn(INT_HOOK_ERROR_WHY) if f.params.size():
+        return f.params[0]
+
+    return int(I32)
+
+
 // What one of a function's type gives.
 fn gives(p: *Program, t: *Type) -> *Type:
     if t.throws_:

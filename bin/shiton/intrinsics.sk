@@ -1072,7 +1072,8 @@ fn hookFnFits(p: *Program, f: *Fn, got: u32) -> bool:
         return (
             f.letters.size() == 1
             and n == 1
-            and f.params[0] == int(I32)
+            and f.params[0] != nothing()
+            and f.params[0].kind != IS_LETTER
             and p.isTypeInt(res, INT_HOOK_ERROR)
             and res.of[0].kind == IS_LETTER
         )

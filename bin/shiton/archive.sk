@@ -269,14 +269,14 @@ fn buildArchive(args: []Str) throws:
     out = outPath else:
         e = placeOf("shiton ar", 0).error("missing -o OUT.a")
 
-        saidOf("shiton", e)
+        saidOf("shiton", Err(e))
 
         throw e
 
     if not rawPaths.size():
         e = placeOf("shiton ar", 0).error("no input files")
 
-        saidOf("shiton", e)
+        saidOf("shiton", Err(e))
 
         throw e
 
@@ -307,7 +307,7 @@ fn buildArchive(args: []Str) throws:
         if entries[j - 1].name.same(entries[j].name):
             e = placeOf(entries[j].name, 0).error("duplicate archive entry")
 
-            saidOf("shiton", e)
+            saidOf("shiton", Err(e))
 
             throw e
 

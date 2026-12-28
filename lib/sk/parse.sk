@@ -8,22 +8,25 @@ struct ParseError:
     message: Str
 
 
-union Parsed<T>:
-    err: ParseError
-    ok:  T
+fn what(e: *ParseError) -> Str:
+    b: Buffer
+
+    b.append("line ")
+    b.append(toStr(e.line))
+    b.append(":")
+    b.append(toStr(e.column))
+    b.append(": ")
+    b.append(e.message)
+
+    return Str(b.all())
 
 
-fn value(p: *Parsed<T>) -> ?T return p.ok
+const:
+    _ = Fail(new ParseError)
 
 
-fn parseOk(v: T) -> Parsed<T>:
-    return Parsed<T>:
-        ok = v
-
-
-fn parseErr<T>(line: u32, column: u32, message: Str) -> Parsed<T>:
-    return Parsed<T>:
-        err = ParseError(line, column, message)
+fn parseErr<T>(line: u32, column: u32, message: Str) -> Result<T, ParseError>:
+    return resultErr<T, ParseError>(ParseError(line, column, message))
 
 
 fn parseHexDigit(ch: u8) -> u32:

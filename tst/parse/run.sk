@@ -419,10 +419,19 @@ fn testJsonInvalid():
 
     mustFailJsonBytes(tooDeep.all(), "json too deep")
 
-    // Line/column error location check.
+    // Line/column error location check (both via .err and typed else e:).
     e = parseJson("{\n  \"a\": @\n}").err else fatal("expected json error")
 
     need(e.line == 2 and e.column == 8, "json error line/col")
+
+    peLine = u32(0)
+    peWhat = ""
+
+    parseJson("{\n  \"a\": @\n}") else pe:
+        peLine = pe.line
+        peWhat = Fail(&pe).what()
+
+    need(peLine == 2 and peWhat.begins("line 2:8:"), "json else ParseError")
 
 
 // ---- TOML tests -------------------------------------------------------------

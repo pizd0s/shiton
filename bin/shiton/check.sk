@@ -152,6 +152,11 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
     x = k.of else:
         return
 
+    maybeLacks = k.p.lacks(t)
+
+    lacks_ = maybeLacks else:
+        return
+
     f = x.fn_
 
     first = f.names[0] else:
@@ -162,24 +167,32 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 
     left: Vec<Str>
 
-    for i in range(fields.names.size()) if k.p.lacks(fields.types[i]):
+    if t.kind == IS_UNION:
+        if fields.names.size():
+            left.pushBack(fields.names[0])
+    else for i in range(fields.names.size()) if k.p.lacks(fields.types[i]):
         left.pushBack(fields.names[i])
 
     if not left.size():
         return
 
-    lacks_ = k.p.lacks(t).orElse("")
-
     for i in range(body.steps.size()) if left.size():
         s = &body.steps[i]
 
         block next:
-            if of = s.is.assign_ if of.op.is("=") if field = of.to.is.field:
-                if to_ = field.of.is.name if to_.name.same(name):
-                    if not of.value.mentions(name):
-                        left.only fn(y) return not same(*y, field.name)
+            if of = s.is.assign_ if of.op.is("="):
+                if field = of.to.is.field:
+                    if to_ = field.of.is.name if to_.name.same(name):
+                        if not of.value.mentions(name):
+                            left.only fn(y) return not same(*y, field.name)
 
-                        break next
+                            break next
+                else if star = of.to.is.unary if star.op.is("*"):
+                    if to_ = star.of.is.name if to_.name.same(name):
+                        if not of.value.mentions(name):
+                            left.clear()
+
+                            break next
 
             if s.mentions(name) or s.mentions(null):
                 throw s.first.error(

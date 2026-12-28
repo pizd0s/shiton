@@ -6,8 +6,8 @@
 //
 // Structs and unions are dataclasses/subclasses of Struct_/Union_ with their
 // own methods attached directly. Vec<T> is list (bytearray for Buffer), Map is
-// dict, Str and []u8 are bytes, and throws lowers directly to raise Err(e) /
-// try ... except Err (run before errors.sk's unthrown()).
+// dict, Str and []u8 are bytes, and throws lowers directly to raise Thrown_(e)
+// / try ... except Thrown_ (run before errors.sk's unthrown()).
 
 
 // Names a program's identifier must not collide with in Python.
@@ -43,7 +43,7 @@ const PY_WORDS = [
     "ord os pass pow print property quit raise range repr return",
     "reversed round set setattr slice sorted staticmethod str sum super",
     "sys threading time try tuple type vars while with yield zip",
-    "dataclass Err G Struct_ Union_ Box_ Field_ Item_ Iter_ run_",
+    "dataclass Thrown_ G Struct_ Union_ Box_ Field_ Item_ Iter_ run_",
     "signed_ quot_ rem_ copy_ set_ swap_ swap_box_",
     "filled_ len_vec_ vec_all_ buf_all_ bytes_vec_ part_vec_ part_buf_",
     "part_bytes_ push_vec_ push_buf_ extend_vec_ extend_buf_ pop_vec_",
@@ -667,7 +667,8 @@ fn reachSteps(y: *mut Py, all: []Act) throws:
 
             y.reachVal(v.of[0])
 
-            if other.body.all().errorBind(loc.named):
+            if ev = other.body.all().errorBind(loc.named):
+                y.reachType(ev.t)
                 y.reachSteps(other.body.all().rest(1))
             else:
                 y.reachSteps(other.body.all())
@@ -3279,13 +3280,18 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
     if ev = errVar:
         en = y.named("err")
 
-        y.say("except Err as %:", en)
+        y.say("except Thrown_ as %:", en)
 
         y.deep += 1
 
+        whyExpr = block if y.isThing(ev.t):
+            break filled("%.why.copy()", [en])
+        else:
+            break filled("%.why", [en])
+
         y.say(
-            block if ev.boxed break "% = Box_(%.why)" else break "% = %.why",
-            [y.target(ev), en]
+            block if ev.boxed break "% = Box_(%)" else break "% = %",
+            [y.target(ev), whyExpr]
         )
 
         y.homes[ev.id] = y.frame
@@ -3294,7 +3300,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
 
         y.deep -= 1
     else:
-        y.say("except Err:")
+        y.say("except Thrown_:")
         y.under(other.body.all(), [])
 
     if gotName != null if then = other.then:
@@ -3331,7 +3337,7 @@ fn doStep(y: *mut Py, act: *Act) throws:
     else if s = is_.doTail:
         y.doTail(&s)
     else if s = is_.doThrow:
-        y.say("raise Err(%)", y.py(s.value))
+        y.say("raise Thrown_(%)", y.given(s.value))
     else if s = is_.doLocal:
         y.doLocal(&s)
     else if s = is_.doNames:

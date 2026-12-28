@@ -387,9 +387,10 @@ fn unions() throws:
     when sk.wasm:
         need(sizeof(Unit) == 0, 300)
         need(sizeof(?Unit) == 1, 301)
-        need(sizeof(Error<Unit>) == 8, 302)
-        need(sizeof(Error<u32>) == 8, 303)
-        need(sizeof(Error<*Node>) == 8, 304)
+        need(sizeof(Err) == 12, 302)
+        need(sizeof(Error<Unit>) == 12, 302)
+        need(sizeof(Error<u32>) == 12, 303)
+        need(sizeof(Error<*Node>) == 12, 304)
         need(sizeof(Tree) == 8, 305)
 
     sum = new Sum
@@ -518,7 +519,7 @@ fn unions() throws:
             begin = 10
 
     more.say(&to) else e:
-        need(e == c.EINVAL, 38)
+        need(e.errno() == c.EINVAL, 38)
 
         return
 
@@ -1142,6 +1143,6 @@ fn main(args: []Str) -> i32:
     interfacesGC()
 
     unions() else e:
-        return e
+        return e.errno()
 
     return 0

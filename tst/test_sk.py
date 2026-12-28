@@ -273,8 +273,8 @@ WRONG = {
     "fn f(n: ?Unit):\n    if n:\n        node(1)": None,
     "fn f(n: ?Never):\n    node(1)": "1:9: a ? is of what may be there: nothing is a Never",
     "fn f(n: ?void):\n    node(1)": "1:10: no type is named void",
-    "fn two(a: u32) throws -> (u32, u32):\n    if a == 0:\n        throw 5\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else e:\n        return u32(e)\n    return x + y": None,
-    "fn two(a: u32) throws -> (u32, u32):\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else e:\n        node(u64(e))\n    return x + y": "5:5: this else goes on, and there is no x then: it returns, throws or breaks",
+    "fn two(a: u32) throws -> (u32, u32):\n    if a == 0:\n        throw 5\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else e:\n        return u32(e.errno())\n    return x + y": None,
+    "fn two(a: u32) throws -> (u32, u32):\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else e:\n        node(u64(e.errno()))\n    return x + y": "5:5: this else goes on, and there is no x then: it returns, throws or breaks",
     "fn two(a: u32) -> (u32, u32):\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else:\n        return 0\n    return x + y": "5:12: this neither throws nor may be none: there is no else",
     "fn one(a: u32) throws -> u32:\n    return a\n\nfn f(a: u32) -> u32:\n    x = one(a) else:\n        return 0\n    return x": None,
     "type Pair<T> = (T, T)\n\nfn f(p: Pair<u32>) -> u32:\n    a, b = p\n    return a + b": None,
@@ -311,7 +311,7 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    if a return 1\n    else return 2": None,
     "fn f(a: u32) -> u32:\n    for i in range(a) if i > 3 return i\n    return 0": None,
     "fn f(a: u32, p: *mut u32):\n    if a block _ *p = 1": None,
-    "fn f(a: u32) -> u32:\n    x = fails(a) else return 0\n    fails(a) else e return u32(e)\n    fails(a) else node(1)\n    return x": None,
+    "fn f(a: u32) -> u32:\n    x = fails(a) else return 0\n    fails(a) else e return u32(e.errno())\n    fails(a) else node(1)\n    return x": None,
     "fn f(a: u32) -> u32 return a": None,
     "fn f(a: u32):\n    if a node(1)": "2:10: ':' is needed here, not 'node': what goes on from this begins with a word, as block _ is",
     "fn f(a: u32, p: *mut u32):\n    if a *p = 1": "2:13: ':' is needed here, not '=': what goes on from this begins with a word, as block _ is",
@@ -844,6 +844,12 @@ WRONG = {
     "@unsafe\ninterface BadUnsafe:\n    fn m(x: *BadUnsafe)": "2:1: @unsafe is of a function",
     "interface ReadOnly:\n    fn ro(x: *ReadOnly) -> usize\n\nstruct MutOnly:\n    n: u32\n\nfn ro(m: *mut MutOnly) -> usize return m.n\n\nfn f():\n    x = MutOnly(1)\n    _ = ReadOnly(&x)": "11:9: none of these takes (*MutOnly)\n    ro(m: *mut MutOnly) -> u32\n    ro(x: ReadOnly) -> u32",
     "interface GenI<T>:\n    fn put(g: *mut GenI<T>, v: T)\n\nfn f():\n    x = u32(1)\n    _ = GenI(&x)": "6:9: GenI is of 1 types, not of 0",
+    # Generalized Err / Fail / Result<T, E> and typed else e:.
+    "fn f() throws:\n    throw \"boom\"\n\nfn g() -> Str:\n    f() else e:\n        return e.what()\n    return \"\"": None,
+    "struct MyFail:\n    n: u32\n\nfn what(m: *MyFail) -> Str return \"my\"\n\nfn f() throws:\n    throw Fail(new MyFail(1))\n\nfn g() -> Str:\n    f() else e:\n        return e.what()\n    return \"\"": None,
+    "fn f() throws:\n    throw true": "2:11: none of these takes (bool)\n    construct(e: *mut Err, code: i32)\n    construct(e: *mut Err, msg: Str)\n    construct(e: *mut Err, of: Fail)",
+    "struct Bad:\n    n: u32\n\nfn f(ok: bool) -> Result<u32, Bad>:\n    if ok:\n        return resultOk<u32, Bad>(42)\n    return resultErr<u32, Bad>(Bad(9))\n\nfn g(ok: bool) -> u32:\n    return f(ok) else e:\n        return e.n": None,
+    "struct Bad:\n    n: u32\n\nfn f(ok: bool) -> Result<u32, Bad>:\n    if ok:\n        return resultOk<u32, Bad>(42)\n    return resultErr<u32, Bad>(Bad(9))\n\nfn g(ok: bool) -> u32:\n    return f(ok) else e:\n        return e.missing": "11:18: a Bad has no missing",
 }
 
 # What a file has, and what the style makes of it.

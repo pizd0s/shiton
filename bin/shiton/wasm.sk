@@ -4895,6 +4895,13 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
     w.giving(call.t, result, to_, v.escapes) fn():
         args: Vec<u32>
 
+        into = block if w.lay(result).size != 0:
+            break w.reach(w.turn.into)
+        else:
+            break u32(0)
+
+        away_ = w.away(&args, result, into)
+
         for i in range(held.size()):
             p   = w.reach(held[i])
             t   = call.of[i].t
@@ -4912,12 +4919,7 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
 
         w.giveFrom(&args, put_.v, w.lay(iterOf(call.t).takes()[0]))
 
-        into = block if w.lay(result).size != 0:
-            break w.reach(w.turn.into)
-        else:
-            break u32(0)
-
-        got = w.called(w.giver(of), args.all(), result, into)
+        got = w.called(w.giver(of), args.all(), result, away_)
 
         if got:
             w.putAs(into, result, got)
@@ -5635,10 +5637,19 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     putT   = iterOf(t).takes()[0]
     body_  = w.now.f.slot("body", 8, 4, w.pointAt(4, 1))
     out    = w.now.f.slot("out", 4, 4)
+    result = block if err = s.err break err.t else break nothing()
+
+    into = block if err = s.err:
+        sp = w.spots[err.id] else fatal("shiton: a for error of nowhere")
+
+        break w.reach(sp)
+    else:
+        break u32(0)
 
     args: Vec<u32>
 
     from  = u32(0)
+    away_ = u32(0)
     maker = w.now
 
     outs: Vec<*mut Exit>
@@ -5647,8 +5658,11 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
 
     if given_:
         from = w.where(v)
-    else for of in v.of:
-        w.give(&args, of)
+    else:
+        away_ = w.away(&args, result, into)
+
+        for of in v.of:
+            w.give(&args, of)
 
     w.store(out, 0, IN_U32, w.number(0))
 
@@ -5668,23 +5682,17 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     if maker != w.now:
         fatal("shiton: a body of another")
 
-    result = block if err = s.err break err.t else break nothing()
-
-    into = block if err = s.err:
-        sp = w.spots[err.id] else fatal("shiton: a for error of nowhere")
-
-        break w.reach(sp)
-    else:
-        break u32(0)
-
     if given_:
         all: Vec<u32>
 
         w.giveFrom(&all, from, w.lay(v.t))
+
+        away_ = w.away(&all, result, into)
+
         w.giveFrom(&all, body_, w.lay(putT))
 
         form_ = w.formOf(true, v.t.takes(), result, false)
-        got   = w.through(form_, all.all(), result, into)
+        got   = w.through(form_, all.all(), result, away_)
 
         if got:
             w.putAs(into, result, got)
@@ -5693,7 +5701,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
 
         call = x else fatal("shiton: a for of what gives nothing")
 
-        got = w.called(w.giver(call), args.all(), result, into)
+        got = w.called(w.giver(call), args.all(), result, away_)
 
         if got:
             w.putAs(into, result, got)
