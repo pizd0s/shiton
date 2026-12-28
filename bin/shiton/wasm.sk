@@ -2038,10 +2038,8 @@ fn sized(s: *mut Shape_, sizes: JsonValue):
     k = u32(0)
 
     for i in range(kinds.size() + 1):
-        while k < arr.size() and arr[k].mustArr()[0].count() == i:
+        while k < arr.size() and arr[k].mustArr()[0].count() == i step k += 1:
             s.takes.pushBack(W32)
-
-            k += 1
 
         if i < kinds.size():
             s.takes.pushBack(kinds[i])
@@ -2235,7 +2233,7 @@ fn fillUnionTable(
         start = 1
         tagAt = tagBase + of.innerTags
 
-    for i in range(start, count):
+    for i in range(start, count) step tagAt += 1:
         ft    = fields.types[i]
         shift = block if shifted break of.payAt else break u32(0)
         all   = &Points()
@@ -2246,8 +2244,6 @@ fn fillUnionTable(
             m_ = w.m.mapOf(shift + w.lay(ft).size, all)
 
             d.link(tagAt * 4, false, m_)
-
-        tagAt += 1
 
 
 fn unionTable(w: *mut Low, t: *Type) throws -> u32:
@@ -2394,10 +2390,8 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
     if all.tags.size():
         at = 8 + all.of.size() * 4 + 4
 
-        for tag in all.tags:
+        for tag in all.tags step at += 16:
             d.link(at + 12, false, tag.table)
-
-            at += 16
 
     m.maps[key] = m.data.size() - 1
 
@@ -2737,10 +2731,8 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
         w.spots[x.id] = w.spot(p)
 
         if of.few:
-            for leaf in of.leaves:
+            for leaf in of.leaves step n += 1:
                 w.store(p, leaf.at, leaf.of, params[n])
-
-                n += 1
 
             return n
 
@@ -2761,10 +2753,8 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
 
         w.now.b = w.now.entry
 
-        for leaf in of.leaves:
+        for leaf in of.leaves step n += 1:
             w.store(p, leaf.at, leaf.of, params[n])
-
-            n += 1
 
         w.now.b = was
 
@@ -2904,12 +2894,10 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
 
     i = usize(0)
 
-    while i < w.todo.size():
+    while i < w.todo.size() step i += 1:
         of = w.todo[i]
 
         w.body(&of)
-
-        i += 1
 
     w.rooted()
 
@@ -3851,9 +3839,8 @@ fn put(d: *mut Datum, at: u32, size: u32, n: u64):
 
     left_ = n
 
-    for i in range(size):
+    for i in range(size) step left_ >>= 8:
         d.bytes[at + i] = wrap<u8>(left_)
-        left_           = left_ >> 8
 
 
 fn link(d: *mut Datum, at: u32, code: bool, of: u32):
@@ -4443,9 +4430,8 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
 
         for i in range(args.size() + 1):
             while k < arr.size() and arr[k].mustArr()[0].count() == i:
-                given_.pushBack(w.number(arr[k].mustArr()[1].count()))
-
-                k += 1
+                step k += 1:
+                    given_.pushBack(w.number(arr[k].mustArr()[1].count()))
 
             if i < args.size():
                 given_.pushBack(args[i])
@@ -6782,7 +6768,7 @@ fn edges(g: *Graph) -> Vec<Vec<u32>>:
 fn held(k: *mut Maker, r: u32, i: u32) -> u32:
     x = i
 
-    loop:
+    loop step x = k.g.over[x]:
         if v = k.now[x][r]:
             k.now[i][r] = v
 
@@ -6791,8 +6777,6 @@ fn held(k: *mut Maker, r: u32, i: u32) -> u32:
         // Nobody wrote it: it is whatever.
         if not x:
             return k.f.const_(STORED[k.regs[r].of].kind, 0)
-
-        x = k.g.over[x]
 
 
 // ---- whose the frame is -----------------------------------------------------
@@ -6940,9 +6924,8 @@ fn whereOf(k: *mut Maker, v: u32, more: u64) -> Where_:
     a  = k.sameAs(v)
     at = wrap<u32>(more)
 
-    while f.vals[a].op == OP_AT:
+    while f.vals[a].op == OP_AT step a = k.sameAs(f.vals[a].args[0]):
         at = wrapAdd(at, wrap<u32>(f.vals[a].n))
-        a  = k.sameAs(f.vals[a].args[0])
 
     if f.vals[a].op == OP_SLOT:
         return Where_(u32(f.vals[a].n) + 1, 0, at)
@@ -7219,14 +7202,12 @@ fn isFact(k: *Maker, op: u32, a: u32, b: u32) -> bool:
     key = fact(op, a, b)
     i   = k.at
 
-    for _ in irange(64):
+    for _ in irange(64) step i = k.g.over[i]:
         if k.facts[i].has(key):
             return true
 
         if not i:
             return false
-
-        i = k.g.over[i]
 
     return false
 
@@ -7335,14 +7316,12 @@ fn top(k: *Maker, v: u32) -> u64:
     if x.op == OP_LONG:
         return k.top(x.args[0])
 
-    for _ in irange(64):
+    for _ in irange(64) step i = k.g.over[i]:
         if n = k.tops[i][v]:
             most_ = min(most_, n)
 
         if not i:
             return most_
-
-        i = k.g.over[i]
 
     return most_
 
@@ -10155,13 +10134,11 @@ fn shareLocals(w: *mut WasmWriter):
 
         at = w.loops[i]
 
-        while at:
+        while at step at = w.outer[at - 1]:
             h = at - 1
 
             if i > loopEnd[h]:
                 loopEnd[h] = i
-
-            at = w.outer[h]
 
     // Bucket far values by start block `lo[v]` (counting sort in O(nb +
     // nvals)).
@@ -10198,7 +10175,7 @@ fn shareLocals(w: *mut WasmWriter):
     for b0 in range(nb):
         v = head[b0]
 
-        while v != 0:
+        while v != 0 step v = next[v]:
             wk  = wasmOf(f.kindOf(v))
             idx = u32(wk - WASM_F64)
             loc = NOWHERE
@@ -10217,7 +10194,6 @@ fn shareLocals(w: *mut WasmWriter):
                 poolEnd[idx].pushBack(hi[v])
 
             w.local[v] = loc + 1
-            v          = next[v]
 
 
 // The local of a value that is made now.
@@ -11323,13 +11299,11 @@ fn depth(w: *WasmWriter, e: *Edge, from: u32) -> u32:
     back = to_ <= from
     n    = u32(0)
 
-    loop:
+    loop step n += 1:
         x = w.around[w.around.size() - 1 - n]
 
         if x.to == to_ and x.loop_ == back:
             return n
-
-        n += 1
 
 
 fn goes(w: *mut WasmWriter, e: *Edge, from: u32):

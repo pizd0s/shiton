@@ -23,17 +23,12 @@ fn memSame(a: []u8, b: []u8) -> bool:
     i = usize(0)
 
     if pa = a.items() if pb = b.items() unsafe:
-        while i + 8 <= n:
+        while i + 8 <= n step i += 8:
             if *cast<*u64>(offset(pa, i)) != *cast<*u64>(offset(pb, i)):
                 return false
 
-            i += 8
-
-        while i < n:
-            if *offset(pa, i) != *offset(pb, i):
-                return false
-
-            i += 1
+        while i < n step i += 1 if *offset(pa, i) != *offset(pb, i):
+            return false
 
     return true
 

@@ -23,7 +23,7 @@ fn wasiInitPaths():
 
     fd = i32(3)
 
-    block done loop:
+    block done loop step fd += 1:
         ps  = c.wasi_prestat()
         err = block unsafe break c.fd_prestat_get(fd, &ps)
 
@@ -54,8 +54,6 @@ fn wasiInitPaths():
                     WASI_CWD_FD = fd
                 else if (s.is("/") or not s.size()) and WASI_ROOT_FD < 0:
                     WASI_ROOT_FD = fd
-
-        fd += 1
 
     if WASI_CWD_FD >= 0 or WASI_ROOT_FD < 0:
         return

@@ -1559,7 +1559,7 @@ fn insert(y: *mut Styler, at: usize, rows: *Vec<?*mut Row>):
 // The comments that are not said yet, before a line and as deep as what it is
 // of: each is said once the body ends.
 fn waiting(y: *mut Styler, line: u32, column: u32) -> Comment:
-    loop:
+    loop step y.next += 1:
         comment = y.comment() else:
             return
 
@@ -1567,8 +1567,6 @@ fn waiting(y: *mut Styler, line: u32, column: u32) -> Comment:
             return
 
         yield comment
-
-        y.next += 1
 
 
 // The comments on lines of their own before a line, those as deep as what it is
@@ -2340,11 +2338,9 @@ fn item(y: *mut Styler, item: *Item, small: bool):
     o    = Pieces()
 
     if f = item.is.function:
-        for attribute in attributes(f):
+        for attribute in attributes(f) step line = y.after(line):
             o.add(attribute)
             y.line(line, &o, false)
-
-            line = y.after(line)
 
         o.named(item, f)
 
@@ -2361,11 +2357,9 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             y.line(line, &o, small)
 
     if s = item.is.struct_:
-        for attribute in attributes(s):
+        for attribute in attributes(s) step line = y.after(line):
             o.add(attribute)
             y.line(line, &o, false)
-
-            line = y.after(line)
 
         o.add(block if s.isUnion break "union " else break "struct ")
         o.add(item.at.text)
@@ -2441,11 +2435,9 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         y.linked(&all, 0, line, "", 0, false, false)
 
     if alias = item.is.alias:
-        for attribute in attributes(alias):
+        for attribute in attributes(alias) step line = y.after(line):
             o.add(attribute)
             y.line(line, &o, false)
-
-            line = y.after(line)
 
         if alias.said.errorName != null:
             o.add("type ")
@@ -2474,11 +2466,9 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             y.rows.pushBack(r)
 
     if global = item.is.global:
-        for attribute in attributes(global):
+        for attribute in attributes(global) step line = y.after(line):
             o.add(attribute)
             y.line(line, &o, false)
-
-            line = y.after(line)
 
         o.add(block if global.constant break "const " else break "var ")
         o.add(item.at.text)

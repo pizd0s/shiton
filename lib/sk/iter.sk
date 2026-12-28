@@ -175,10 +175,8 @@ fn fold(s: []T, init: A, combine: fn(acc: A, x: T) -> A) -> A:
 fn enumerate(items: Iter<T>, start: usize) -> (usize, T):
     i = start
 
-    for x in items:
+    for x in items step i += 1:
         yield (i, x)
-
-        i += 1
 
 
 fn enumerate(items: Iter<T>) -> (usize, T):
@@ -219,25 +217,21 @@ fn zip(a: *Vec<A>, b: *Vec<B>) -> (A, B):
 fn zip(a: Iter<A>, b: []B) -> (A, B):
     i = usize(0)
 
-    for x in a:
+    for x in a step i += 1:
         if i >= b.size():
             return
 
         yield (x, b[i])
 
-        i += 1
-
 
 fn zip(a: []A, b: Iter<B>) -> (A, B):
     i = usize(0)
 
-    for y in b:
+    for y in b step i += 1:
         if i >= a.size():
             return
 
         yield (a[i], y)
-
-        i += 1
 
 
 fn zip(a: Iter<A>, b: *Vec<B>) -> (A, B):

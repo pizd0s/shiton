@@ -105,14 +105,12 @@ fn bindRfindBytes(hay: []u8, needle: []u8) -> ?usize:
 
     i = hay.size() - needle.size()
 
-    loop:
+    loop step i -= 1:
         if same(hay.part(i, needle.size()), needle):
             return i
 
         if i == 0:
             return null
-
-        i -= 1
 
 
 fn bindLastWord(s: []u8) -> []u8:
@@ -584,14 +582,12 @@ fn bindMatchNamelessAt(s: []u8, start: usize) -> ?BindNamelessHit:
 fn bindFindNameless(s: []u8, from: usize) -> ?BindNamelessHit:
     i = from
 
-    while i < s.size():
+    while i < s.size() step i += 1:
         ch = s[i]
 
         if ch == 's' or ch == 'u' or ch == 'e':
             if hit = bindMatchNamelessAt(s, i):
                 return hit
-
-        i += 1
 
     return null
 
@@ -700,10 +696,8 @@ fn qualifiers(s: *mut BindSpelled) -> bool:
     isConst = false
 
     while s.sees("const") or s.sees("volatile") or s.sees("restrict"):
-        if s.sees("const"):
+        step s.at += 1 if s.sees("const"):
             isConst = true
-
-        s.at += 1
 
     return isConst
 
@@ -1705,12 +1699,11 @@ fn bindUnescapeC(s: []u8) -> Vec<u32>:
                 val = u32(0)
                 j   = i + 2
 
-                block hexLoop while j < s.size():
+                block hexLoop while j < s.size() step j += 1:
                     d = bindHexVal(s[j]) else:
                         break hexLoop
 
-                    val  = val * 16 + d
-                    j   += 1
+                    val = val * 16 + d
 
                 if j > i + 2:
                     out.pushBack(val)
@@ -1725,8 +1718,8 @@ fn bindUnescapeC(s: []u8) -> Vec<u32>:
                 while (
                     j < s.size() and j < i + 4 and s[j] >= '0' and s[j] <= '7'
                 ):
-                    val  = val * 8 + u32(s[j] - '0')
-                    j   += 1
+                    step j += 1:
+                        val = val * 8 + u32(s[j] - '0')
 
                 out.pushBack(val)
 
@@ -2507,12 +2500,11 @@ fn runBind(args: []Str) throws:
     tars    = Vec<Str>()
 
     while i + 1 < args.size() and (args[i].is("--of") or args[i].is("--with")):
-        if args[i].is("--of"):
-            ownIdx = tars.size()
+        step i += 2:
+            if args[i].is("--of"):
+                ownIdx = tars.size()
 
-        tars.pushBack(args[i + 1])
-
-        i += 2
+            tars.pushBack(args[i + 1])
 
     headers = args.rest(i)
     work    = tempDir("shiton-bind-")

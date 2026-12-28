@@ -129,14 +129,12 @@ fn packArchive(entries: []ArEntry) -> Buffer:
 
     off = indexSize
 
-    for e in entries:
+    for e in entries step off += u32(e.data.size()):
         b.pushU32Le(e.kind)
         b.pushU32Le(u32(e.name.size()))
         b.pushU32Le(off)
         b.pushU32Le(u32(e.data.size()))
         b.append(e.name)
-
-        off += u32(e.data.size())
 
     for e in entries:
         b.append(e.data)

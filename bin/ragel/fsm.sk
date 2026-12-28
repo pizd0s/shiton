@@ -427,10 +427,8 @@ fn epsReachableTo(n: *Nfa, states: []u32, targets: []u32) -> HashMap<u32, bool>:
 
     at = usize(0)
 
-    while at < work.size():
+    while at < work.size() step at += 1:
         cur = work[at]
-
-        at += 1
 
         if preds = rev.find(cur) for p in *preds if not reach.has(p):
             reach[p] = true
@@ -988,7 +986,7 @@ fn subsetConstruct(n: *Nfa, entries: []EntryInfo, isScanner: bool) -> Dfa:
 
     cur = usize(1)
 
-    while cur < work.size():
+    while cur < work.size() step cur += 1:
         clos = work[cur].all()
 
         for ci in range(numCls):
@@ -1036,8 +1034,6 @@ fn subsetConstruct(n: *Nfa, entries: []EntryInfo, isScanner: bool) -> Dfa:
 
                 dfa.trans[slot]    = nextSid
                 dfa.transAct[slot] = acts.internActSeq(tActs.all())
-
-        cur += 1
 
     dfa.actSeqs          = acts.seqs
     dfa.statRawDfaStates = dfa.numStates
@@ -1138,10 +1134,8 @@ fn pruneDeadStates(d: *Dfa) -> Dfa:
 
     at = usize(0)
 
-    while at < work.size():
+    while at < work.size() step at += 1:
         cur = work[at]
-
-        at += 1
 
         for pred in rev[cur] if not live[pred]:
             live[pred] = true
@@ -1159,9 +1153,8 @@ fn pruneDeadStates(d: *Dfa) -> Dfa:
         remap[d.startState] = 1
         nextId              = 2
 
-    for s in range(u32(1), nSt) if live[s] and remap[s] == 0:
-        remap[s]  = nextId
-        nextId   += 1
+    for s in range(u32(1), nSt) if live[s] and remap[s] == 0 step nextId += 1:
+        remap[s] = nextId
 
     return remapDfa(d, remap.all(), nextId)
 
@@ -1310,11 +1303,10 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
 
     wAt = usize(0)
 
-    while wAt < worklist.size():
+    while wAt < worklist.size() step wAt += 1:
         splitter = worklist[wAt]
 
-        wAt              += 1
-        inWork[splitter]  = false
+        inWork[splitter] = false
 
         // Copy splitter member list because splitting may not mutate splitter,
         // or could if splitter splits itself.
@@ -1392,8 +1384,8 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
         nextId                 = 2
 
     for b in range(u32(1), u32(blocks.size())) if blockToNew[b] == 0:
-        blockToNew[b]  = nextId
-        nextId        += 1
+        step nextId += 1:
+            blockToNew[b] = nextId
 
     remap = Vec<u32>()
 
@@ -1445,8 +1437,8 @@ fn foldScannerLeaves(d: *Dfa) -> Dfa:
         nextId              = 2
 
     for s in range(u32(1), nSt) if not isLeaf[s] and remap[s] == 0:
-        remap[s]  = nextId
-        nextId   += 1
+        step nextId += 1:
+            remap[s] = nextId
 
     nInner = nextId - 1
 
@@ -1757,7 +1749,7 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
         base = u32(0)
 
         if ex.size():
-            block found loop:
+            block found loop step base += 1:
                 fits = true
 
                 block checkLoop for ci in ex:
@@ -1770,8 +1762,6 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
 
                 if fits:
                     break found
-
-                base += 1
 
             need_ = usize(base + nC)
 

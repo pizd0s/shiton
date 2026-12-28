@@ -333,11 +333,8 @@ fn merge(g: *mut EscFn, nodes: []u32) -> u32:
     first = u32(NODE_NONE)
     count = u32(0)
 
-    for n in nodes if n != NODE_NONE:
-        if count == 0:
-            first = n
-
-        count += 1
+    for n in nodes if n != NODE_NONE step count += 1 if count == 0:
+        first = n
 
     if count <= 1:
         return first
@@ -1250,10 +1247,8 @@ fn analyzeEscapes(p: *mut Program) throws:
 
     i = usize(0)
 
-    while i < e.order.size():
+    while i < e.order.size() step i += 1:
         e.buildFn(e.order[i])
-
-        i += 1
 
     changed = true
 

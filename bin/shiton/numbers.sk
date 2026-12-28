@@ -192,7 +192,7 @@ fn number(at: *Token) throws -> Num:
     count   = 0
     isOctal = true
 
-    for b in digits if b != '_':
+    for b in digits if b != '_' step count += 1:
         x = digit(b)
 
         if x >= base:
@@ -201,10 +201,9 @@ fn number(at: *Token) throws -> Num:
         if n > (u64(0xffff_ffff_ffff_ffff) - x) / base:
             throw at.error("a number too large for the compiler")
 
-        n        = n * base + x
-        octal    = wrapAdd(wrapMul(octal, 8), u64(x))
-        isOctal  = isOctal and x < 8
-        count   += 1
+        n       = n * base + x
+        octal   = wrapAdd(wrapMul(octal, 8), u64(x))
+        isOctal = isOctal and x < 8
 
     if s[0] == '0' and base == 10 and count > 1:
         if not isOctal:

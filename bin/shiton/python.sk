@@ -481,9 +481,8 @@ fn reachType(y: *mut Py, t: *Type) throws:
         name = base
         n    = u32(2)
 
-        while y.classNames.has(name):
-            name  = filled("%_%", [base, said(num(n))])
-            n    += 1
+        while y.classNames.has(name) step n += 1:
+            name = filled("%_%", [base, said(num(n))])
 
         y.classNames[name] = true
 
@@ -1012,9 +1011,8 @@ fn nameGroup(
             cand  = filled("%_%", [base, tname])
             n     = u32(2)
 
-            while used.has(cand):
-                cand  = filled("%_%_%", [base, tname, said(num(n))])
-                n    += 1
+            while used.has(cand) step n += 1:
+                cand = filled("%_%_%", [base, tname, said(num(n))])
 
             f.name     = cand
             used[cand] = true
@@ -1029,9 +1027,8 @@ fn nameGroup(
             if not isMethod and used.has(cand) and i == 0:
                 cand = filled("%_1", [base])
 
-            while used.has(cand):
-                cand  = filled("%_%", [base, said(num(n))])
-                n    += 1
+            while used.has(cand) step n += 1:
+                cand = filled("%_%", [base, said(num(n))])
 
         group[i].name = cand
         used[cand]    = true

@@ -39,10 +39,8 @@ fn byteSetRange(lo: u8, hi: u8) -> ByteSet:
 
     i = u32(lo)
 
-    while i <= u32(hi):
+    while i <= u32(hi) step i += 1:
         s.add(u8(i))
-
-        i += 1
 
     return s
 
