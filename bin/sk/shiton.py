@@ -4688,25 +4688,49 @@ class Program(Struct_):
         for x in (Field_(letters, 'types').v or ()):
             if (t := x) is not None:
                 push_vec_(types, t)
-        fields = Fn(name=name, at=record.at, result=nothing(), fields=True)
-        extend_vec_(Field_(fields, 'letters'), vec_all_(Field_(record, 'types')))
-        push_vec_(Field_(fields, 'names'), None)
         kind_ = 5 if record.isUnion else 4
-        push_vec_(Field_(fields, 'params'), compound(kind_, name, vec_all_(types)).pointer(True))
-        for i in range(len_vec_(Field_(record, 'fields'))):
-            field = Field_(record, 'fields').v[i]
-            push_vec_(Field_(fields, 'names'), field.name)
-            push_vec_(Field_(fields, 'params'), self.typeOf_7(field, letters))
-        right = not record.foreign and not record.isUnion
+        selfT = compound(kind_, name, vec_all_(types))
+        selfP = selfT.pointer(True)
         if (layout := record.layout) is not None:
-            right = layout.plain
-        for f in (Field_(of, 'of').v or ()):
-            if self.takesAll(fields, f) and self.takesAll(f, fields):
-                right = False
-        if right:
-            push_vec_(Field_(of, 'of'), fields)
+            opaqueC = layout.opaque
+        else:
+            opaqueC = False
+        if not opaqueC:
+            right = not record.foreign and not record.isUnion and len_vec_(Field_(record, 'fields')) > 0
+            if (layout := record.layout) is not None:
+                right = layout.plain and len_vec_(Field_(record, 'fields')) > 0
+            if right:
+                fields = Fn(name=name, at=record.at, result=nothing(), maker=1)
+                extend_vec_(Field_(fields, 'letters'), vec_all_(Field_(record, 'types')))
+                push_vec_(Field_(fields, 'names'), None)
+                push_vec_(Field_(fields, 'params'), selfP)
+                for i in range(len_vec_(Field_(record, 'fields'))):
+                    field = Field_(record, 'fields').v[i]
+                    push_vec_(Field_(fields, 'names'), field.name)
+                    push_vec_(Field_(fields, 'params'), self.typeOf_7(field, letters))
+                self.addAutoMaker(of, fields)
+            if self.lacks(selfT) is None:
+                zero = Fn(name=name, at=record.at, result=nothing(), maker=2)
+                extend_vec_(Field_(zero, 'letters'), vec_all_(Field_(record, 'types')))
+                push_vec_(Field_(zero, 'names'), None)
+                push_vec_(Field_(zero, 'params'), selfP)
+                self.addAutoMaker(of, zero)
+            copy__ = Fn(name=name, at=record.at, result=nothing(), maker=3)
+            extend_vec_(Field_(copy__, 'letters'), vec_all_(Field_(record, 'types')))
+            push_vec_(Field_(copy__, 'names'), None)
+            push_vec_(Field_(copy__, 'names'), None)
+            push_vec_(Field_(copy__, 'params'), selfP)
+            push_vec_(Field_(copy__, 'params'), selfT)
+            self.addAutoMaker(of, copy__)
         put_map_(Field_(self, 'makes'), name, of)
         return of
+
+    def addAutoMaker(self, of, cand):
+        for f in (Field_(of, 'of').v or ()):
+            if f.maker == 0:
+                if self.takesAll(cand, f) and self.takesAll(f, cand):
+                    return
+        push_vec_(Field_(of, 'of'), cand)
 
     def errorOf(self, says_):
         if (rec := self.hookRecord(79)) is not None:
@@ -6114,7 +6138,7 @@ class Fn(Struct_):
     result: object = None
     throws_: bool = False
     yields: bool = False
-    fields: bool = False
+    maker: int = 0
     foreign: bool = False
     unsafe_: bool = False
     inferred: bool = False
@@ -6123,16 +6147,23 @@ class Fn(Struct_):
     intrinsic: int = 0
     instances: object = None
 
+    def autoRank(self):
+        if self.maker == 0:
+            return 0
+        if self.maker == 1:
+            return 1
+        return 2
+
     def said(self):
         def _fn_122(o):
             _u_123 = o.out(self.name).outChar(40)
-            start = 1 if self.fields else 0
+            start = 1 if self.maker != 0 else 0
             for i in range(start, len_vec_(Field_(self, 'params'))):
                 if i > start:
                     _u_124 = o.out(b', ')
                 if (name := Field_(self, 'names').v[i]) is not None:
-                    _u_125 = o.out(name.text)
-                _u_126 = o.out(b': ').out_8(Field_(self, 'params').v[i])
+                    _u_125 = o.out(name.text).out(b': ')
+                _u_126 = o.out_8(Field_(self, 'params').v[i])
             _u_127 = o.out(b') throws' if self.throws_ else b')')
             if self.result is not nothing():
                 _u_128 = o.out(b' -> ').out_8(self.result)
@@ -6787,6 +6818,9 @@ class Checker(Struct_):
         return all_
 
     def matches(self, v, of, letters, said_):
+        return self.matches_2(v, of, letters, said_, False)
+
+    def matches_2(self, v, of, letters, said_, widen):
         t = v.t
         if (made := v.is_.get('vMade')) is not None:
             if (x := made.of) is not None:
@@ -6804,9 +6838,9 @@ class Checker(Struct_):
                             return False
                         if (puts := lam.puts) is None:
                             fatal(b'shiton: a for that gives nothing')
-                        return self.matches(puts.value, to_, letters, None)
+                        return self.matches_2(puts.value, to_, letters, None, widen)
         if of.kind == 8 and (t.kind == 13 or t.kind == 15):
-            return self.matches(v, of.to(), letters, None)
+            return self.matches_2(v, of.to(), letters, None, widen)
         if of.kind == 12:
             was = letters.get(of.name)
             if (x := was) is not None:
@@ -6816,7 +6850,7 @@ class Checker(Struct_):
             if t.kind == 13 or t.kind == 14 or t.kind == 15 or t.kind == 16:
                 if (x := was) is not None:
                     if settled:
-                        return self.fitted(v, x, False) is not None
+                        return self.fitted(v, x, widen) is not None
                 is_ = t.kind == 13 and (was is not None or not letters.has(of.name))
                 letters.put(of.name, None)
                 if is_:
@@ -6831,7 +6865,8 @@ class Checker(Struct_):
             if (x := was) is not None:
                 if (names := said_) is not None:
                     if says(names, of.name):
-                        return t.relaxed(x, Letters())
+                        if t.relaxed(x, Letters()):
+                            return True
         if t.kind == 13:
             return v.suits(of)
         if t.kind == 14:
@@ -6841,11 +6876,15 @@ class Checker(Struct_):
             if not array_ and (not of.isSlice() or of.sliceMut()):
                 return False
             for item in (Field_(v, 'of').v or ()):
-                if not self.matches(item, of.to(), letters, None):
+                if not self.matches_2(item, of.to(), letters, None, widen):
                     return False
             return True
         if (named_ := v.is_.get('vNamed')) is not None:
             return self.isNamedSo(named_, of.there(), letters, v.at)
+        if widen:
+            to_ = of.replaced(letters).there()
+            if t.kind == 0 and to_.kind == 0 and t.widens(to_):
+                return True
         return t.relaxed(of, letters)
 
     def isNamedSo(self, name, of, letters, at):
@@ -7385,6 +7424,15 @@ class Checker(Struct_):
         self.fitting(fns, vec_all_(all_), types, False, fit)
         if on is not None and len_vec_(fit) == 0:
             self.fitting(fns, vec_all_(all_), types, True, fit)
+        if len_vec_(fit) > 1:
+            bestRank = fit.v[0].f.autoRank()
+            for one_ in (fit.v or ()):
+                bestRank = min(bestRank, one_.f.autoRank())
+            kept = Box_(None)
+            for one_ in (fit.v or ()):
+                if one_.f.autoRank() == bestRank:
+                    push_vec_(kept, one_)
+            swap_box_(fit, kept)
         best = None
         count = 0
         for one_ in (fit.v or ()):
@@ -7422,7 +7470,7 @@ class Checker(Struct_):
         for i in range(len_vec_(Field_(got, 'values'))):
             v = Field_(got, 'values').v[i]
             t = Field_(got.f, 'params').v[i].replaced(got.letters)
-            push_vec_(given_, self.given_2(v, t, v.at, got.f.fields))
+            push_vec_(given_, self.given_2(v, t, v.at, got.f.maker == 1))
         return Choice(f=got.f, letters=got.letters, values=given_.v, materialize=0)
 
     def fitting(self, fns, args, types, on, to_):
@@ -7453,8 +7501,9 @@ class Checker(Struct_):
                 if values.v[i].is_.get('vMade') is None:
                     for name in of.lettersOf():
                         push_vec_(names, name)
+        widen = f.maker == 1
         for i in range(len_vec_(values)):
-            if not self.matches(values.v[i], Field_(f, 'params').v[i], letters, names):
+            if not self.matches_2(values.v[i], Field_(f, 'params').v[i], letters, names, widen):
                 return None
         for t in (Field_(letters, 'types').v or ()):
             if t is None:
@@ -7860,7 +7909,7 @@ class Checker(Struct_):
             makers = self.p.makersOf(want.name)
             fns = Fns()
             for f in (Field_(makers, 'of').v or ()):
-                if not f.fields and not f.throws_:
+                if f.maker == 0 and not f.throws_:
                     push_vec_(Field_(fns, 'of'), f)
             if len_vec_(Field_(fns, 'of')) != 0:
                 given_ = [kMade(want).asValue(want.pointer(True), at), of.some()]
@@ -8909,78 +8958,48 @@ class Checker(Struct_):
         record = self.p.record(name)
         kind_ = 5 if record.isUnion else 4
         plain_ = compound(kind_, name, [])
-        closed = self.p.isClosed(plain_, at)
-        makers = self.p.makersOf(name)
-        fns = Fns()
-        for f in (Field_(makers, 'of').v or ()):
-            if not f.fields or not closed:
-                push_vec_(Field_(fns, 'of'), f)
+        if (t := said_) is not None:
+            target = t
+        elif len_vec_(Field_(record, 'types')) == 0:
+            target = plain_
+        else:
+            target = None
+        if (t := target) is not None:
+            self.p.sound(t, at)
         given_ = Box_(None)
         push_vec_(given_, kMade(said_).asValue(orElse(said_, plain_).pointer(True), at))
         for i in range(len_vec_(Field_(args, 'of'))):
             push_vec_(given_, self.value(Field_(args, 'of').v[i]).some())
-        count = len_vec_(Field_(args, 'of'))
         if record.intrinsic == 78:
-            if count == 0:
-                self.p.zeroed(plain_, at, filled_5(b'%() is given no value', [name]))
-                return VWhole().kWhole().asValue(plain_, at)
-            if count == 1:
+            if len_vec_(Field_(args, 'of')) == 1:
                 return self.toErr(given_.v[1], plain_, at, False)
-            raise Thrown_(Err('wrong', at.error_7(b'% takes 0 or 1 argument, not %', [name, num_1(count).said()])))
-        if count == 0:
-            hasZeroCtor = False
-            for f in (Field_(fns, 'of').v or ()):
-                if not f.fields and len_vec_(Field_(f, 'params')) == 1:
-                    hasZeroCtor = True
-            if not hasZeroCtor:
-                if said_ is None and len_vec_(Field_(record, 'types')) != 0:
-                    raise Thrown_(Err('wrong', at.error_7(b'% is of % types, not of 0', [name, num_1(len_vec_(Field_(record, 'types'))).said()])))
-                return self.zeroValue(orElse(said_, plain_), at)
-        if count == 1:
-            if (t := said_) is not None:
-                copyT = t
-            elif len_vec_(Field_(record, 'types')) == 0:
-                copyT = plain_
-            else:
-                copyT = None
-            if (t := copyT) is not None:
-                hasOneCtor = False
-                for f in (Field_(fns, 'of').v or ()):
-                    if not f.fields and len_vec_(Field_(f, 'params')) == 2:
-                        hasOneCtor = True
-                if not hasOneCtor:
-                    if (got := self.fitted(given_.v[1], t, False)) is not None:
-                        return kAs().asValue(t, at).with_(got)
+        closed = self.p.isClosed(plain_, at)
+        makers = self.p.makersOf(name)
+        fns = Fns()
+        for f in (Field_(makers, 'of').v or ()):
+            ok = f.maker != 1 or not closed
+            if ok and f.maker == 2:
+                if (t := target) is not None:
+                    ok = self.p.lacks(t) is None
+            if ok:
+                push_vec_(Field_(fns, 'of'), f)
         if len_vec_(Field_(fns, 'of')) == 0:
             raise Thrown_(Err('wrong', at.error_7(b'%(...) is of a construct(x: *mut %, ...), and there is none', [name, name])))
-        first = Field_(fns, 'of').v[0]
-        alone = len_vec_(Field_(fns, 'of')) == 1 and first.fields
-        if alone and count != len_vec_(Field_(first, 'params')) - 1:
-            raise Thrown_(Err('wrong', at.error_7(b'% has % fields, not %', [name, num_1(len_vec_(Field_(first, 'params')) - 1).said(), num_1(count).said()])))
-        values = Box_(None)
-        letters = Letters()
-        f = first
-        of = None
-        if alone and (said_ is not None or len_vec_(Field_(first, 'letters')) == 0):
-            t = orElse(said_, plain_)
-            of = t
-            fields = self.p.fieldsOf(t)
-            for i in range(count):
-                v = given_.v[i + 1]
-                push_vec_(values, self.given(v, Field_(fields, 'types').v[i], v.at))
-        else:
-            one_ = self.choice_2(name, at, fns, vec_all_(given_), None, [])
-            f = one_.f
-            letters = one_.letters
-            extend_vec_(values, vec_all_(Field_(one_, 'values'))[1:])
-        made = orElse(said_, orElse(of, Field_(f, 'params').v[0].to().replaced(letters)))
+        one_ = self.choice_2(name, at, fns, vec_all_(given_), None, [])
+        f = one_.f
+        letters = one_.letters
+        made = orElse(said_, Field_(f, 'params').v[0].to().replaced(letters))
         self.p.sound(made, at)
-        if f.fields:
+        if f.maker == 2:
+            return self.zeroValue(made, at)
+        if f.maker == 3:
+            return kAs().asValue(made, at).with_(Field_(one_, 'values').v[1])
+        if f.maker == 1:
             got = kMake().asValue(made, at)
-            extend_vec_(Field_(got, 'of'), vec_all_(values))
+            extend_vec_(Field_(got, 'of'), vec_all_(Field_(one_, 'values'))[1:])
             return got
         got = self.p.instance(f, letters, at).kConstruct().asValue(made, at)
-        extend_vec_(Field_(got, 'of'), vec_all_(values))
+        extend_vec_(Field_(got, 'of'), vec_all_(Field_(one_, 'values'))[1:])
         got.throws_ = f.throws_
         return got
 

@@ -1176,7 +1176,7 @@ fn toThrown(
         makers = k.p.makersOf(want.name)
         fns    = &Fns()
 
-        for f in makers.of if not f.fields and not f.throws_:
+        for f in makers.of if f.maker == MAKER_NONE and not f.throws_:
             fns.of.pushBack(f)
 
         if fns.of.size():

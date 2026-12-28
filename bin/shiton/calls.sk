@@ -278,9 +278,8 @@ fn partAt(k: *mut Checker, t: *Type, index: *Expr, at: *Token) throws -> u32:
     )
 
 
-// T(a, b): a T of zeros, and what construct(&x, a, b) makes of it; or a value
-// of all its fields, which is a construct no one has to write. t is none when
-// the types T is of are not said.
+// T(a, b): resolved through overload resolution across user construct(...)
+// functions and auto constructors (fieldwise, zero, copy).
 fn madeOf(
     k: *mut Checker,
     name: Str,
@@ -291,12 +290,16 @@ fn madeOf(
     record = k.p.record(name)
     kind_  = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
     plain_ = compound(kind_, name, [])
-    closed = k.p.isClosed(plain_, at)
-    makers = k.p.makersOf(name)
-    fns    = &Fns()
 
-    for f in makers.of if not f.fields or not closed:
-        fns.of.pushBack(f)
+    target = block -> ?*Type if t = said_:
+        break t
+    else if not record.types.size():
+        break plain_
+    else:
+        break null
+
+    if t = target:
+        k.p.sound(t, at)
 
     given_: Vec<*mut Value>
 
@@ -307,53 +310,21 @@ fn madeOf(
     for i in range(args.of.size()):
         given_.pushBack(k.value(&args.of[i]).some())
 
-    count = args.of.size()
+    if record.intrinsic == INT_HOOK_ERR if args.of.size() == 1:
+        return k.toErr(given_[1], plain_, at, false)
 
-    if record.intrinsic == INT_HOOK_ERR:
-        if count == 0:
-            k.p.zeroed(plain_, at, filled("%() is given no value", [name]))
+    closed = k.p.isClosed(plain_, at)
+    makers = k.p.makersOf(name)
+    fns    = &Fns()
 
-            return asValue(kWhole(&VWhole()), plain_, at)
+    for f in makers.of:
+        ok = f.maker != MAKER_FIELDS or not closed
 
-        if count == 1:
-            return k.toErr(given_[1], plain_, at, false)
+        if ok and f.maker == MAKER_ZERO if t = target:
+            ok = k.p.lacks(t) == null
 
-        throw at.error(
-            "% takes 0 or 1 argument, not %",
-            [name, said(num(count))]
-        )
-
-    if count == 0:
-        hasZeroCtor = false
-
-        for f in fns.of if not f.fields and f.params.size() == 1:
-            hasZeroCtor = true
-
-        if not hasZeroCtor:
-            if said_ == null and record.types.size():
-                throw at.error(
-                    "% is of % types, not of 0",
-                    [name, said(num(record.types.size()))]
-                )
-
-            return k.zeroValue(said_.orElse(plain_), at)
-
-    if count == 1:
-        copyT = block -> ?*Type if t = said_:
-            break t
-        else if not record.types.size():
-            break plain_
-        else:
-            break null
-
-        if t = copyT:
-            hasOneCtor = false
-
-            for f in fns.of if not f.fields and f.params.size() == 2:
-                hasOneCtor = true
-
-            if not hasOneCtor if got = k.fitted(given_[1], t, false):
-                return asValue(kAs(), t, at).with(got)
+        if ok:
+            fns.of.pushBack(f)
 
     if not fns.of.size():
         throw at.error(
@@ -361,55 +332,29 @@ fn madeOf(
             [name, name]
         )
 
-    first = fns.of[0]
-    alone = fns.of.size() == 1 and first.fields
-
-    if alone and count != first.params.size() - 1:
-        throw at.error(
-            "% has % fields, not %",
-            [name, said(num(first.params.size() - 1)), said(num(count))]
-        )
-
-    values: Vec<*mut Value>
-
-    letters = &Letters()
-    f       = first
-
-    of: ?*Type
-
-    if alone and (said_ != null or not first.letters.size()):
-        t = said_.orElse(plain_)
-
-        of = t
-
-        fields = k.p.fieldsOf(t)
-
-        for i in range(count):
-            v = given_[i + 1]
-
-            values.pushBack(k.given(v, fields.types[i], v.at))
-    else:
-        one_ = k.choice(name, at, fns, given_.all(), null, [])
-
-        f       = one_.f
-        letters = one_.letters
-
-        values.append(one_.values.all().rest(1))
-
-    made = said_.orElse(of.orElse(f.params[0].to().replaced(letters)))
+    one_    = k.choice(name, at, fns, given_.all(), null, [])
+    f       = one_.f
+    letters = one_.letters
+    made    = said_.orElse(f.params[0].to().replaced(letters))
 
     k.p.sound(made, at)
 
-    if f.fields:
+    if f.maker == MAKER_ZERO:
+        return k.zeroValue(made, at)
+
+    if f.maker == MAKER_COPY:
+        return asValue(kAs(), made, at).with(one_.values[1])
+
+    if f.maker == MAKER_FIELDS:
         got = asValue(kMake(), made, at)
 
-        got.of.append(values.all())
+        got.of.append(one_.values.all().rest(1))
 
         return got
 
     got = asValue(kConstruct(k.p.instance(f, letters, at)), made, at)
 
-    got.of.append(values.all())
+    got.of.append(one_.values.all().rest(1))
 
     got.throws_ = f.throws_
 
@@ -1077,6 +1022,17 @@ fn matches(
     letters: *mut Letters,
     said_: ?*Vec<Str>
 ) throws -> bool:
+    return k.matches(v, of, letters, said_, false)
+
+
+fn matches(
+    k: *mut Checker,
+    v: *mut Value,
+    of: *Type,
+    letters: *mut Letters,
+    said_: ?*Vec<Str>,
+    widen: bool
+) throws -> bool:
     t = v.t
 
     if made = v.is.vMade:
@@ -1098,10 +1054,10 @@ fn matches(
 
             puts = lam.puts else fatal("shiton: a for that gives nothing")
 
-            return k.matches(puts.value, to_, letters, null)
+            return k.matches(puts.value, to_, letters, null, widen)
 
     if of.kind == IS_MAYBE and (t.kind == IS_NUMBER or t.kind == IS_LIST):
-        return k.matches(v, of.to(), letters, null)
+        return k.matches(v, of.to(), letters, null, widen)
 
     if of.kind == IS_LETTER:
         was     = letters[of.name]
@@ -1115,7 +1071,7 @@ fn matches(
         ):
             // Another argument is to say it; an i32 when all are numbers.
             if x = was if settled:
-                return k.fitted(v, x, false) != null
+                return k.fitted(v, x, widen) != null
 
             is_ = (
                 t.kind == IS_NUMBER
@@ -1141,7 +1097,8 @@ fn matches(
             return true
 
         if x = was if names = said_ if names.says(of.name):
-            return t.relaxed(x, &Letters())
+            if t.relaxed(x, &Letters()):
+                return true
 
     if t.kind == IS_NUMBER:
         return v.suits(of)
@@ -1155,13 +1112,19 @@ fn matches(
         if not array_ and (not of.isSlice() or of.sliceMut()):
             return false
 
-        for item in v.of if not k.matches(item, of.to(), letters, null):
+        for item in v.of if not k.matches(item, of.to(), letters, null, widen):
             return false
 
         return true
 
     if named_ = v.is.vNamed:
         return k.isNamedSo(named_, of.there(), letters, v.at)
+
+    if widen:
+        to_ = of.replaced(letters).there()
+
+        if t.kind == IS_INT and to_.kind == IS_INT and t.widens(to_):
+            return true
 
     return t.relaxed(of, letters)
 
@@ -1424,6 +1387,19 @@ fn choice(
     if on != null and not fit.size():
         k.fitting(fns, all.all(), types, true, &fit)
 
+    if fit.size() > 1:
+        bestRank = fit[0].f.autoRank()
+
+        for one_ in fit:
+            bestRank = min(bestRank, one_.f.autoRank())
+
+        kept: Vec<*mut Choice>
+
+        for one_ in fit if one_.f.autoRank() == bestRank:
+            kept.pushBack(one_)
+
+        swap(&fit, &kept)
+
     best: ?*mut Choice
 
     count = 0
@@ -1486,7 +1462,7 @@ fn choice(
         v = got.values[i]
         t = got.f.params[i].replaced(got.letters)
 
-        given_.pushBack(k.given(v, t, v.at, got.f.fields))
+        given_.pushBack(k.given(v, t, v.at, got.f.maker == MAKER_FIELDS))
 
     return &Choice(got.f, got.letters, given_, MAT_NONE)
 
@@ -1542,8 +1518,10 @@ fn fits(
             for name in of.lettersOf():
                 names.pushBack(name)
 
+    widen = f.maker == MAKER_FIELDS
+
     for i in range(values.size()):
-        if not k.matches(values[i], f.params[i], letters, &names):
+        if not k.matches(values[i], f.params[i], letters, &names, widen):
             return null
 
     for t in letters.types if not t:

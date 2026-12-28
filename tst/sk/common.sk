@@ -2502,6 +2502,28 @@ struct TreeNode:
 var SAVED_SLICE: []u32
 var SAVED_FN: ?fn() -> u32
 
+
+struct AutoBox<T>:
+    val: T
+
+
+fn construct(b: *mut AutoBox<u32>) b.val = 42
+
+
+struct AutoPref:
+    n: u32
+
+
+fn construct(p: *mut AutoPref, x: T):
+    _ = x
+
+    p.n = 99
+
+
+struct AutoWrap<T>:
+    val: T
+
+
 fn boxVal(x: T) -> *mut T return &T(x)
 
 
@@ -2682,6 +2704,14 @@ fn unified():
     zGen  = zeroVal(Dual(9, 9))
     zGenP = zeroBox(Dual(9, 9))
     new   = u32(77)
+    abU   = AutoBox<u32>()
+    abI   = AutoBox<i64>()
+    ap0   = AutoPref()
+    ap1   = AutoPref(u32(7))
+    ap2   = AutoPref(ap0)
+    aw1   = AutoWrap(u32(9))
+    aw2   = AutoWrap(aw1)
+    awCp  = AutoWrap<u32>(aw1)
 
     need(
         zNum == 0
@@ -2695,7 +2725,14 @@ fn unified():
         and zGen.b == 0
         and zGenP.a == 0
         and zGenP.b == 0
-        and new == 77,
+        and new == 77
+        and abU.val == 42
+        and abI.val == 0
+        and ap0.n == 0
+        and ap1.n == 99
+        and ap2.n == 99
+        and aw2.val.val == 9
+        and awCp.val == 9,
         179
     )
 

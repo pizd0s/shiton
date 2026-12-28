@@ -179,8 +179,15 @@ struct ErrorVariant:
     boxed:  bool
 
 
-// A function as it is written: its types may have letters. One of all the
-// fields of a T is T(a, b): its names are those of the fields.
+enum:
+    MAKER_NONE
+    MAKER_FIELDS
+    MAKER_ZERO
+    MAKER_COPY
+
+
+// A function as it is written: its types may have letters. Auto constructors
+// of a T (fields, zero, copy) carry maker != MAKER_NONE.
 struct Fn:
     name:      Str
     at:        *Token
@@ -191,7 +198,7 @@ struct Fn:
     result:    *Type
     throws_:   bool
     yields:    bool
-    fields:    bool
+    maker:     u32
     foreign:   bool
     unsafe_:   bool
     inferred:  bool
@@ -199,6 +206,18 @@ struct Fn:
     ifaceSlot: u32
     intrinsic: u32
     instances: Vec<*mut Instance>
+
+
+// Overload quality rank (lower is better): user-written functions and
+// constructs beat auto constructors, and fieldwise beats zero/copy.
+fn autoRank(f: *Fn) -> u32:
+    if f.maker == MAKER_NONE:
+        return 0
+
+    if f.maker == MAKER_FIELDS:
+        return 1
+
+    return 2
 
 
 // A flattened method of an interface (own or inherited from an embed).
@@ -290,17 +309,21 @@ struct Instance:
 
 fn said(f: *Fn) -> Str:
     return fmtStr fn(o):
-        _     = o.out(f.name).outChar('(')
-        start = block if f.fields break usize(1) else break usize(0)
+        _ = o.out(f.name).outChar('(')
+
+        start = block if f.maker != MAKER_NONE:
+            break usize(1)
+        else:
+            break usize(0)
 
         for i in range(start, f.params.size()):
             if i > start:
                 _ = o.out(", ")
 
             if name = f.names[i]:
-                _ = o.out(name.text)
+                _ = o.out(name.text).out(": ")
 
-            _ = o.out(": ").out(f.params[i])
+            _ = o.out(f.params[i])
 
         _ = o.out(block if f.throws_ break ") throws" else break ")")
 
@@ -1953,8 +1976,16 @@ fn zeroed(p: *mut Program, t: *Type, at: *Token, what: Str) throws:
         throw at.error("%: there is no % of zeros, %", [what, said(t), why])
 
 
-// What makes a T of T(a, b): the functions construct of it, and the one of all
-// its fields, unless one of those takes the same.
+fn addAutoMaker(p: *Program, of: *mut Fns, cand: *mut Fn):
+    for f in of.of if f.maker == MAKER_NONE:
+        if p.takesAll(cand, f) and p.takesAll(f, cand):
+            return
+
+    of.of.pushBack(cand)
+
+
+// What makes a T of T(...): user construct(...) overloads, plus auto
+// constructors (fieldwise, default zero when zero-initializable, and copy).
 fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
     if known_ = p.makes[name]:
         return known_
@@ -1972,35 +2003,68 @@ fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
     for x in letters.types if t = x:
         types.pushBack(t)
 
-    fields = &Fn:
-        name   = name
-        at     = record.at
-        result = nothing()
-        fields = true
-
-    fields.letters.append(record.types.all())
-    fields.names.pushBack(null)
-
     kind_ = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
+    selfT = compound(kind_, name, types.all())
+    selfP = pointer(selfT, true)
 
-    fields.params.pushBack(pointer(compound(kind_, name, types.all()), true))
+    opaqueC = block if layout = record.layout:
+        break layout.opaque
+    else:
+        break false
 
-    for i in range(record.fields.size()):
-        field = &record.fields[i]
+    if not opaqueC:
+        right = (
+            not record.foreign
+            and not record.isUnion
+            and record.fields.size() > 0
+        )
 
-        fields.names.pushBack(field.name)
-        fields.params.pushBack(p.typeOf(field, letters))
+        if layout = record.layout:
+            right = layout.plain and record.fields.size() > 0
 
-    right = not record.foreign and not record.isUnion
+        if right:
+            fields = &Fn:
+                name   = name
+                at     = record.at
+                result = nothing()
+                maker  = MAKER_FIELDS
 
-    if layout = record.layout:
-        right = layout.plain
+            fields.letters.append(record.types.all())
+            fields.names.pushBack(null)
+            fields.params.pushBack(selfP)
 
-    for f in of.of if p.takesAll(fields, f) and p.takesAll(f, fields):
-        right = false
+            for i in range(record.fields.size()):
+                field = &record.fields[i]
 
-    if right:
-        of.of.pushBack(fields)
+                fields.names.pushBack(field.name)
+                fields.params.pushBack(p.typeOf(field, letters))
+
+            p.addAutoMaker(of, fields)
+
+        if p.lacks(selfT) == null:
+            zero = &Fn:
+                name   = name
+                at     = record.at
+                result = nothing()
+                maker  = MAKER_ZERO
+
+            zero.letters.append(record.types.all())
+            zero.names.pushBack(null)
+            zero.params.pushBack(selfP)
+            p.addAutoMaker(of, zero)
+
+        copy_ = &Fn:
+            name   = name
+            at     = record.at
+            result = nothing()
+            maker  = MAKER_COPY
+
+        copy_.letters.append(record.types.all())
+        copy_.names.pushBack(null)
+        copy_.names.pushBack(null)
+        copy_.params.pushBack(selfP)
+        copy_.params.pushBack(selfT)
+        p.addAutoMaker(of, copy_)
 
     p.makes[name] = of
 
