@@ -5490,21 +5490,31 @@ class Value(Struct_):
             return call
         return None
 
-    def received(self, of):
+    def received(self, of, mat):
         t = self.t
         if of.kind == 12 or t.kind == 8:
             return self
         if of.kind == 7 and t.kind != 7:
-            if self.place and (self.changes or not of.changes):
-                return self.address(self.at)
+            if self.place:
+                if self.changes or not of.changes:
+                    return self.address(self.at)
+                return None
+            if self.canMaterialize():
+                mat.v = 1
+                return kAddress().asValue(t.pointer(True), self.at).with_(self)
             return None
         if of.isSlice() and (t.kind == 9 or t.kind == 7):
             array_ = self.behind(self.at) if t.kind == 7 else self
-            if array_.t.kind != 9 or not array_.place:
+            if array_.t.kind != 9:
                 return None
-            _u_66 = array_.address(self.at)
-            s = array_.t.to().slice_(array_.changes)
-            return kSlice().asValue(s, self.at).with_(array_)
+            if array_.place:
+                _u_66 = array_.address(self.at)
+                s = array_.t.to().slice_(array_.changes)
+                return kSlice().asValue(s, self.at).with_(array_)
+            if t.kind == 9 and self.canMaterialize():
+                mat.v = 2
+                return kSlice().asValue(t.to().slice_(True), self.at).with_(self)
+            return None
         if t.kind == 7 and of.kind != 7 and of.kind != 8:
             return self.behind(self.at)
         return self
@@ -5519,6 +5529,12 @@ class Value(Struct_):
             x.changed = True
             x.shared = True
         return made
+
+    def canMaterialize(self):
+        t = self.t
+        if t.kind == 3 or t.kind == 8 or t.kind >= 12:
+            return False
+        return self.is_.get('vBits') is None and self.is_.get('vVariant') is None and self.is_.get('vUntyped') is None and self.is_.get('vMade') is None
 
     def behind(self, at):
         if self.t.kind == 8:
@@ -7126,12 +7142,14 @@ class Checker(Struct_):
         if got.f.unsafe_:
             self.needUnsafe(filled_2(b'@unsafe %', name), at)
         self.inferred(got.f, vec_all_(Field_(got, 'values')), got.letters)
+        if got.materialize != 0:
+            Field_(got, 'values').v[0] = self.materialized(Field_(Field_(got, 'values').v[0], 'of').v[0], got.materialize == 2)
         given_ = Box_(None)
         for i in range(len_vec_(Field_(got, 'values'))):
             v = Field_(got, 'values').v[i]
             t = Field_(got.f, 'params').v[i].replaced(got.letters)
             push_vec_(given_, self.given_2(v, t, v.at, got.f.fields))
-        return Choice(f=got.f, letters=got.letters, values=given_.v)
+        return Choice(f=got.f, letters=got.letters, values=given_.v, materialize=0)
 
     def fitting(self, fns, args, types, on, to_):
         for f in (Field_(fns, 'of').v or ()):
@@ -7143,8 +7161,9 @@ class Checker(Struct_):
     def fits(self, f, args, types, on):
         values = Box_(None)
         extend_vec_(values, args)
+        mat = Box_(0)
         if on:
-            first_ = args[0].received(Field_(f, 'params').v[0])
+            first_ = args[0].received(Field_(f, 'params').v[0], mat)
             _got_76 = first_
             if _got_76 is None:
                 return None
@@ -7178,7 +7197,7 @@ class Checker(Struct_):
             if (t := Field_(letters, 'types').v[i]) is not None:
                 if t.kind == 13:
                     Field_(letters, 'types').v[i] = int_(2)
-        return Choice(f=f, letters=letters, values=values.v)
+        return Choice(f=f, letters=letters, values=values.v, materialize=mat.v)
 
     def unchosen(self, name, at, given_, on, typed_, fit, all_):
         fns = Box_(None)
@@ -7222,7 +7241,8 @@ class Checker(Struct_):
             first = i == 0 and on
             asVal = v
             if first:
-                asIs = v.received(of)
+                mat = Box_(0)
+                asIs = v.received(of, mat)
                 _got_78 = asIs
                 if _got_78 is None:
                     if v.place:
@@ -7260,6 +7280,28 @@ class Checker(Struct_):
                         result = self.lambda_(v, e, vec_all_(params), None, of.throws_).t.to()
                         if not result.relaxed(of.to(), letters):
                             raise Thrown_(Err('wrong', v.at.error_8([b'this function gives a %, and a % is needed, by ', b'%'], [result.said(), of.to().replaced(letters).said(), f.said()])))
+
+    def materialized(self, on, asSlice):
+        self.count += 1
+        name = filled_5(b'tmp__%', [num_1(self.count).said()])
+        tmp = variable(name, on.t, on.at, self.depth())
+        tmp.number = self.count
+        tmp.read = True
+        tmp.changed = True
+        tmp.shared = True
+        loc = tmp.kLocal().asValue(on.t, on.at)
+        loc.place = True
+        loc.changes = True
+        loc.root = tmp
+        res = kSlice().asValue(on.t.to().slice_(True), on.at).with_(loc) if asSlice else kAddress().asValue(on.t.pointer(True), on.at).with_(loc)
+        label = newLabel(True, None)
+        label.last = True
+        brk = DoBreak(label=label, value=res)
+        push_vec_(Field_(label, 'gives'), brk)
+        body = Box_(None)
+        push_vec_(body, DoLocal(tmp, on).asAct(on.at))
+        push_vec_(body, brk.asAct(on.at))
+        return DoBlock(name=b'block', label=label, body=body.v).kBlock().asValue(res.t, on.at)
 
     def sure(self, f, letters, at):
         if not f.foreign or not intrinsicNeedsZero(f.intrinsic):
@@ -9325,6 +9367,7 @@ class Choice(Struct_):
     f: object = None
     letters: object = None
     values: object = None
+    materialize: int = 0
 
 
 @dataclass(eq=False)
@@ -15012,6 +15055,11 @@ def kSlice():
     return Kind('vSlice', ())
 
 
+def newLabel(used_, want_):
+    G.NEXT_LABEL_ID += 1
+    return Label(id_=G.NEXT_LABEL_ID, used=used_, want=want_)
+
+
 def intrinsicNeedsZero(id_):
     return id_ == 46 or id_ == 49
 
@@ -15111,11 +15159,6 @@ def hasConflict(targets, t):
         if y.copy().conflicts(t.copy()):
             return True
     return False
-
-
-def newLabel(used_, want_):
-    G.NEXT_LABEL_ID += 1
-    return Label(id_=G.NEXT_LABEL_ID, used=used_, want=want_)
 
 
 def asLetters(types):

@@ -47,7 +47,8 @@ fn first():
 
 - The first `=` makes a name; `x: u64` makes one of zeros. Everything begins as
   zeros. A name nobody reads is an error, but for `_`.
-- `x.f(a)` is `f(x, a)`, with `&x` when `f` wants a pointer. There are no
+- `x.f(a)` is `f(x, a)`, with `&x` when `f` wants a pointer (a temporary `x` is
+  materialized into a local for `*T` / `*mut T` / `[]T` receivers). There are no
   methods and no inheritance.
 - A program is its files, compiled together, with no modules. A library is files
   too.

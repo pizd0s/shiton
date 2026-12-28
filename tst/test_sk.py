@@ -176,7 +176,7 @@ WRONG = {
     "struct TreeNode:\n    kids: Vec<TreeNode>\n\nfn f(t: TreeNode) -> usize:\n    return t.kids.size()": None,
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
-    "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": "6:16: none of these takes (Vec<u8>)\n    all(items: Iter<bool>) -> bool\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
+    "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": None,
     "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:101:16",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
@@ -593,6 +593,8 @@ WRONG = {
     "fn by(give: fn(n: u32) -> *T) -> *T:\n    return give(1)\n\nfn f() -> *u32:\n    return by(fn(x) return x)": "5:15: this function gives a u32, and a *T is needed, by by(give: fn(u32) -> *T) -> *T",
     "fn f(n: u32) -> u32:\n    return *n": "2:12: a * is of a pointer, not of a u32",
     "fn f(n: u32) -> *u32:\n    return &(n + 1)": "2:12: this is nowhere: name it, and then say where it is",
+    "fn readP(p: *u32) -> u32 return *p\n\nfn f() -> u32:\n    return 5.readP()": "4:14: this is nowhere: name it, and then readP it",
+    "fn touchSlice(s: []mut u32) s[0] = 1\n\nconst RO_ARR = [u32(1), u32(2)]\n\nfn f():\n    RO_ARR.touchSlice()": "6:5: this is a []u32, and a []mut u32 is needed, by touchSlice(s: []mut u32)",
     "fn made() -> Node:\n    n: Node\n    return n\n\nfn f() -> bool:\n    return made().number != 0": None,
     "@vec\nstruct Row:\n    n: u32\n\nfn at(r: *Row, i: usize) throws -> *u32:\n    if i:\n        throw 1\n    return &r.n\n\nfn f(r: *Row) -> u32:\n    return r[1]": "11:13: an at() of an index gives a pointer: it yields nothing and throws nothing",
     "struct UnmarkedVec:\n    n: u32\n\nfn at(r: *UnmarkedVec, i: usize) -> *u32:\n    _ = i\n    return &r.n\n\nfn f(r: *UnmarkedVec) -> u32:\n    return r[0]": "9:13: a *T is to one T: an index is of an array, a slice, @vec or @map",

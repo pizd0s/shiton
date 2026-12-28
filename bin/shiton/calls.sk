@@ -1182,17 +1182,85 @@ fn isNamedSo(
     return true
 
 
+enum:
+    MAT_NONE
+    MAT_PTR
+    MAT_SLICE
+
+
+fn canMaterialize(on: *Value) -> bool:
+    t = on.t
+
+    if t.kind == IS_VOID or t.kind == IS_MAYBE or t.kind >= IS_LETTER:
+        return false
+
+    return (
+        on.is.vBits == null
+        and on.is.vVariant == null
+        and on.is.vUntyped == null
+        and on.is.vMade == null
+    )
+
+
+// Materializes an rvalue receiver into a temporary local of the current
+// function so &tmp or tmp[:] can be passed to a *T / *mut T / []T receiver.
+fn materialized(k: *mut Checker, on: *mut Value, asSlice: bool) -> *mut Value:
+    k.count += 1
+
+    name = filled("tmp__%", [said(num(k.count))])
+    tmp  = variable(name, on.t, on.at, k.depth())
+
+    tmp.number  = k.count
+    tmp.read    = true
+    tmp.changed = true
+    tmp.shared  = true
+
+    loc = asValue(kLocal(tmp), on.t, on.at)
+
+    loc.place   = true
+    loc.changes = true
+    loc.root    = tmp
+
+    res = block if asSlice:
+        break asValue(kSlice(), slice_(on.t.to(), true), on.at).with(loc)
+    else:
+        break asValue(kAddress(), pointer(on.t, true), on.at).with(loc)
+
+    label = newLabel(true, null)
+
+    label.last = true
+
+    brk = new DoBreak(label, res)
+
+    label.gives.pushBack(brk)
+
+    body: Vec<Act>
+
+    body.pushBack(asAct(DoLocal(tmp, on), on.at))
+    body.pushBack(asAct(brk, on.at))
+
+    return asValue(kBlock(new DoBlock("block", label, body)), res.t, on.at)
+
+
 // What x is as the first parameter of f, for x.f(): itself, or where it is, or
 // what it points to; none when it is none of these.
-fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
+fn received(on: *mut Value, of: *Type, mat: *mut u32) throws -> ?*mut Value:
     t = on.t
 
     if of.kind == IS_LETTER or t.kind == IS_MAYBE:
         return on
 
     if of.kind == IS_POINTER and t.kind != IS_POINTER:
-        if on.place and (on.changes or not of.changes):
-            return on.address(on.at)
+        if on.place:
+            if on.changes or not of.changes:
+                return on.address(on.at)
+
+            return null
+
+        if canMaterialize(on):
+            *mat = MAT_PTR
+
+            return asValue(kAddress(), pointer(t, true), on.at).with(on)
 
         return null
 
@@ -1202,13 +1270,21 @@ fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
         else:
             break on
 
-        if array_.t.kind != IS_ARRAY or not array_.place:
+        if array_.t.kind != IS_ARRAY:
             return null
 
-        _ = array_.address(on.at)
-        s = slice_(array_.t.to(), array_.changes)
+        if array_.place:
+            _ = array_.address(on.at)
+            s = slice_(array_.t.to(), array_.changes)
 
-        return asValue(kSlice(), s, on.at).with(array_)
+            return asValue(kSlice(), s, on.at).with(array_)
+
+        if t.kind == IS_ARRAY and canMaterialize(on):
+            *mat = MAT_SLICE
+
+            return asValue(kSlice(), slice_(t.to(), true), on.at).with(on)
+
+        return null
 
     if t.kind == IS_POINTER and of.kind != IS_POINTER and of.kind != IS_MAYBE:
         return on.behind(on.at)
@@ -1259,9 +1335,10 @@ fn chosen(
 
 
 struct Choice:
-    f:       *mut Fn
-    letters: *mut Letters
-    values:  Vec<*mut Value>
+    f:           *mut Fn
+    letters:     *mut Letters
+    values:      Vec<*mut Value>
+    materialize: u32
 
 
 // The best of these functions for the arguments, the types its letters are, and
@@ -1339,6 +1416,12 @@ fn choice(
 
     k.inferred(got.f, got.values.all(), got.letters)
 
+    if got.materialize != MAT_NONE:
+        got.values[0] = k.materialized(
+            got.values[0].of[0],
+            got.materialize == MAT_SLICE
+        )
+
     given_: Vec<*mut Value>
 
     for i in range(got.values.size()):
@@ -1347,7 +1430,7 @@ fn choice(
 
         given_.pushBack(k.given(v, t, v.at, got.f.fields))
 
-    return new Choice(got.f, got.letters, given_)
+    return new Choice(got.f, got.letters, given_, MAT_NONE)
 
 
 // The functions of these that take these arguments; the first is that of x.f(),
@@ -1377,8 +1460,10 @@ fn fits(
 
     values.append(args)
 
+    mat = u32(MAT_NONE)
+
     if on:
-        first_ = received(args[0], f.params[0])
+        first_ = received(args[0], f.params[0], &mat)
 
         values[0] = first_ else:
             return null
@@ -1419,7 +1504,7 @@ fn fits(
         if t.kind == IS_NUMBER:
             letters.types[i] = int(I32)
 
-    return new Choice(f, letters, values)
+    return new Choice(f, letters, values, mat)
 
 
 // Checks that zero-initializing foreign intrinsics (vec.resize, vec.added) only
@@ -1515,7 +1600,8 @@ fn misgiven(
         asVal = v
 
         if first:
-            asIs = received(v, of)
+            mat  = u32(MAT_NONE)
+            asIs = received(v, of, &mat)
 
             asVal = asIs else:
                 if v.place:

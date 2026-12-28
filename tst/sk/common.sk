@@ -4373,6 +4373,129 @@ union FlatL3:
     w:  Str
 
 
+struct RvalBuilder:
+    total: u32
+    label: Str
+
+
+fn add(b: *mut RvalBuilder, n: u32) -> *mut RvalBuilder:
+    b.total += n
+
+    return b
+
+
+fn tag(b: *mut RvalBuilder, s: Str) -> *mut RvalBuilder:
+    b.label = s
+
+    return b
+
+
+fn done(b: *RvalBuilder) -> u32 return b.total
+
+
+fn makeRvalVec(a: u32, b: u32, d: u32) -> Vec<u32>:
+    v: Vec<u32>
+
+    v.pushBack(a)
+    v.pushBack(b)
+    v.pushBack(d)
+
+    return v
+
+
+fn sumSliceRval(s: []u32) -> u32:
+    acc = u32(0)
+
+    for x in s:
+        acc += x
+
+    return acc
+
+
+fn doubleSliceRval(s: []mut u32) -> u32:
+    acc = u32(0)
+
+    for i in range(s.size()):
+        s[i] *= 2
+        acc  += s[i]
+
+    return acc
+
+
+fn makeFixedArrRval(base: u32) -> [3]u32 return [base, base + 1, base + 2]
+fn readPtrGeneric(p: *T) -> T return *p
+
+
+fn bumpU32Ptr(p: *mut u32, d: u32) -> u32:
+    *p += d
+
+    return *p
+
+
+fn makeEscapedRval(n: u32, label: Str) -> *mut RvalBuilder:
+    return RvalBuilder(n, "").tag(label).add(7)
+
+
+fn tryRvalBuilder(ok: bool, n: u32) throws -> RvalBuilder:
+    if not ok:
+        throw "rval fail"
+
+    return RvalBuilder(n, "ok")
+
+
+fn callTryRval(ok: bool, n: u32) throws -> u32:
+    return tryRvalBuilder(ok, n).add(5).done()
+
+
+fn rvalueReceivers():
+    // g().all() and g().size() on rvalue Vec<u32> without intermediate local
+    need(makeRvalVec(10, 20, 30).size() == 3, 4501)
+    need(sumSliceRval(makeRvalVec(10, 20, 30).all()) == 60, 4502)
+    need(doubleSliceRval(makeRvalVec(1, 2, 3).all()) == 12, 4503)
+
+    // Chaining *mut T -> *mut T -> *T on rvalue struct (stays on stack)
+    need(RvalBuilder(10, "a").add(5).add(27).done() == 42, 4504)
+
+    // Escaping pointer to materialized rvalue (GC heap-promoted on Wasm)
+    ep = makeEscapedRval(100, "esc")
+
+    need(ep.total == 107 and ep.label.is("esc"), 4505)
+
+    // Rvalue fixed array [3]u32 passed to []u32 and []mut u32 receivers
+    need(makeFixedArrRval(10).sumSliceRval() == 33, 4506)
+    need(makeFixedArrRval(10).doubleSliceRval() == 66, 4507)
+
+    // Generic *T and scalar *mut u32 rvalue receivers
+    need(RvalBuilder(9, "g").readPtrGeneric().total == 9, 4508)
+    need(u32(40).bumpU32Ptr(2) == 42, 4509)
+
+    // Rvalue receiver in a loop (fresh temporary each iteration)
+    loopSum = u32(0)
+
+    for i in range(u32(5)):
+        loopSum += RvalBuilder(i, "").add(10).done()
+
+    need(loopSum == 60, 4510)
+
+    // Throwing rvalue expression as receiver
+    gotOk = callTryRval(true, 15) else:
+        need(false, 4511)
+
+        return
+
+    need(gotOk == 20, 4512)
+
+    failed = false
+
+    block done:
+        _ = callTryRval(false, 1) else e:
+            failed = e.what().is("rval fail")
+
+            break done
+
+    need(failed, 4513)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -4409,3 +4532,4 @@ fn common(which: u32):
     fams()
     stdlibExtras()
     resultsAndErrs()
+    rvalueReceivers()
