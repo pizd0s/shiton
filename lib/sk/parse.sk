@@ -10,16 +10,10 @@ struct ParseError:
 
 
 fn what(e: *ParseError) -> Str:
-    b: Buffer
-
-    b.append("line ")
-    b.append(toStr(e.line))
-    b.append(":")
-    b.append(toStr(e.column))
-    b.append(": ")
-    b.append(e.message)
-
-    return Str(b.all())
+    return fmtStr fn(f):
+        _ = f.out("line ").out(e.line).outChar(':').out(e.column).out(": ").out(
+            e.message
+        )
 
 
 fn parseHexDigit(ch: u8) -> u32:

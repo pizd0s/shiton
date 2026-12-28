@@ -194,12 +194,7 @@ fn saidOf(path: Str, e: Err):
 
         return
 
-    said_: Buffer
-
-    said_.append(path)
-    said_.append(": ")
-    said_.append(e.what())
-    said("", Str(said_.all()))
+    said("", fmtStr(fn(f) _ = f.out(path).out(": ").out(e)))
 
 
 fn writeAs(path: Str, of: Str) throws:

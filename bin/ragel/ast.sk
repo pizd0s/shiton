@@ -332,52 +332,32 @@ fn addAction(spec: *mut MachineSpec, name: Str, body: Str) -> u32:
     return id
 
 
-fn exprCs(spec: *MachineSpec) -> Str:
-    if spec.hasVarCs:
-        return spec.varCs
+fn accessExpr(spec: *MachineSpec, hasVar: bool, name: Str) -> Str:
+    if hasVar:
+        return name
 
-    return Str(filled(spec.access, spec.varCs))
+    return fmtStr(fn(f) _ = f.out(spec.access).out(name))
+
+
+fn exprCs(spec: *MachineSpec) -> Str:
+    return spec.accessExpr(spec.hasVarCs, spec.varCs)
 
 
 fn exprTs(spec: *MachineSpec) -> Str:
-    if spec.hasVarTs:
-        return spec.varTs
-
-    return Str(filled(spec.access, spec.varTs))
+    return spec.accessExpr(spec.hasVarTs, spec.varTs)
 
 
 fn exprTe(spec: *MachineSpec) -> Str:
-    if spec.hasVarTe:
-        return spec.varTe
-
-    return Str(filled(spec.access, spec.varTe))
+    return spec.accessExpr(spec.hasVarTe, spec.varTe)
 
 
 fn exprAct(spec: *MachineSpec) -> Str:
-    if spec.hasVarAct:
-        return spec.varAct
-
-    return Str(filled(spec.access, spec.varAct))
+    return spec.accessExpr(spec.hasVarAct, spec.varAct)
 
 
 fn exprStack(spec: *MachineSpec) -> Str:
-    if spec.hasVarStack:
-        return spec.varStack
-
-    return Str(filled(spec.access, spec.varStack))
+    return spec.accessExpr(spec.hasVarStack, spec.varStack)
 
 
 fn exprTop(spec: *MachineSpec) -> Str:
-    if spec.hasVarTop:
-        return spec.varTop
-
-    return Str(filled(spec.access, spec.varTop))
-
-
-fn filled(a: Str, b: Str) -> []u8:
-    buf: Buffer
-
-    buf.append(a)
-    buf.append(b)
-
-    return buf.all()
+    return spec.accessExpr(spec.hasVarTop, spec.varTop)

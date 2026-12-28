@@ -213,17 +213,12 @@ fn arKindName(kind: u32) -> Str:
 fn listArchive(path: Str) throws:
     raw     = readFile(path)
     entries = readArchive(path, raw.all())
-    out     = File(1)
-
-    b: Buffer
+    f       = sysO()
 
     for e in entries:
-        b.append(arKindName(e.kind))
-        b.pushBack('\t')
-        b.append(e.name)
-        b.pushBack('\n')
+        _ = f.out(arKindName(e.kind)).outChar('\t').out(e.name).nl()
 
-    writeAll(Writer(&out), b.all())
+    f.flush()
 
 
 fn buildArchive(args: []Str) throws:

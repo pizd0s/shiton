@@ -19,22 +19,18 @@ struct RagelError:
 
 
 fn what(e: *RagelError) -> Str:
-    b: Buffer
+    return fmtStr fn(f):
+        _ = f.out("ragel: ")
 
-    b.append("ragel: ")
+        if e.path.size():
+            _ = f.out(e.path)
 
-    if e.path.size():
-        b.append(e.path)
+            if e.line:
+                _ = f.outChar(':').out(e.line)
 
-        if e.line:
-            b.append(":")
-            b.append(toStr(e.line))
+            _ = f.out(": ")
 
-        b.append(": ")
-
-    b.append(e.msg)
-
-    return Str(b.all())
+        _ = f.out(e.msg)
 
 
 fn ragelErr(msg: Str) -> RagelError return RagelError("", 0, msg)

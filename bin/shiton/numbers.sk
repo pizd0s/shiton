@@ -223,30 +223,7 @@ fn number(at: *Token) throws -> Num:
     return num(n)
 
 
-fn hexed(n: u64) -> Str:
-    digits: Buffer
-
-    left = n
-
-    block done loop:
-        digits.pushBack("0123456789abcdef"[wrap<u32>(left & 15)])
-
-        left >>= 4
-
-        if not left:
-            break done
-
-    made: Buffer
-
-    made.append("0x")
-
-    while digits.size():
-        digit_ = digits.pop() else fatal("sk: no digit")
-
-        made.pushBack(digit_)
-
-    return Str(made.all())
-
+fn hexed(n: u64) -> Str return fmtStr(fn(f) _ = f.out("0x").outHex(n))
 
 const ESCAPES = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
 

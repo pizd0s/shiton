@@ -160,7 +160,9 @@ fn buildFrag(
 
     if e.kind == EXPR_REF:
         def = spec.defs[e.refName] else:
-            throw ragelErr(Str(filled("undefined machine: ", e.refName)))
+            throw ragelErr(
+                fmtStr(fn(f) _ = f.out("undefined machine: ").out(e.refName))
+            )
 
         return buildFrag(spec, n, def, depth + 1)
 
@@ -831,15 +833,12 @@ fn internActSeq(t: *mut ActTable, seq: []u32) -> u32:
     if not clean.size():
         return 0
 
-    keyBuf: Buffer
+    key = fmtStr fn(f):
+        for i in range(clean.size()):
+            if i:
+                _ = f.outChar(',')
 
-    for i in range(clean.size()):
-        if i:
-            keyBuf.pushBack(',')
-
-        keyBuf.append(toStr(clean[i]))
-
-    key = Str(keyBuf.all())
+            _ = f.out(clean[i])
 
     if id = t.byKey[key]:
         return id
@@ -916,24 +915,21 @@ fn epsClosure(n: *Nfa, seeds: []u32) -> Vec<ClosItem>:
 
 
 fn stateSetKey(items: []ClosItem) -> Str:
-    b: Buffer
+    return fmtStr fn(f):
+        for i in range(items.size()):
+            if i:
+                _ = f.outChar(',')
 
-    for i in range(items.size()):
-        if i:
-            b.pushBack(',')
+            _ = f.out(items[i].state)
 
-        b.append(toStr(items[i].state))
+            if items[i].acts.size():
+                _ = f.outChar(':')
 
-        if items[i].acts.size():
-            b.pushBack(':')
+                for j in range(items[i].acts.size()):
+                    if j:
+                        _ = f.outChar('.')
 
-            for j in range(items[i].acts.size()):
-                if j:
-                    b.pushBack('.')
-
-                b.append(toStr(items[i].acts[j]))
-
-    return Str(b.all())
+                    _ = f.out(items[i].acts[j])
 
 
 fn subsetConstruct(n: *Nfa, entries: []EntryInfo, isScanner: bool) -> Dfa:
@@ -1254,27 +1250,21 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
     blockOf[0] = 0
 
     for s in range(u32(1), nSt):
-        keyBuf: Buffer
+        key = fmtStr fn(f):
+            if pruned.isScanner:
+                _ = f.out(pruned.acceptRule[s])
+            else:
+                _ = f.outChar(
+                    block if pruned.isFinal[s] break '1' else break '0'
+                ).outChar(':').out(pruned.eofAct[s]).outChar(':').out(
+                    pruned.errAct[s]
+                )
 
-        if pruned.isScanner:
-            keyBuf.append(toStr(pruned.acceptRule[s]))
-        else:
-            keyBuf.pushBack(block if pruned.isFinal[s] break '1' else break '0')
-            keyBuf.pushBack(':')
-            keyBuf.append(toStr(pruned.eofAct[s]))
-            keyBuf.pushBack(':')
-            keyBuf.append(toStr(pruned.errAct[s]))
+                for ci in range(nC):
+                    ta = pruned.transAct[usize(s) * usize(nC) + usize(ci)]
 
-            for ci in range(nC):
-                ta = pruned.transAct[usize(s) * usize(nC) + usize(ci)]
-
-                if ta != 0:
-                    keyBuf.pushBack(',')
-                    keyBuf.append(toStr(ci))
-                    keyBuf.pushBack('=')
-                    keyBuf.append(toStr(ta))
-
-        key = Str(keyBuf.all())
+                    if ta != 0:
+                        _ = f.outChar(',').out(ci).outChar('=').out(ta)
 
         bid = block if existing = sigToBlock[key]:
             break existing
@@ -1520,25 +1510,19 @@ fn compressAlphabet(d: *Dfa) -> Dfa:
     for b in range(u32(256)):
         oldC = u32(d.byteClass[b])
 
-        keyBuf: Buffer
+        key = fmtStr fn(f):
+            for s in range(u32(1), nSt):
+                slot = usize(s) * usize(nC) + usize(oldC)
+                nxt  = d.trans[slot]
+                act  = d.transAct[slot]
 
-        for s in range(u32(1), nSt):
-            slot = usize(s) * usize(nC) + usize(oldC)
-            nxt  = d.trans[slot]
-            act  = d.transAct[slot]
+                if nxt != 0 or act != 0:
+                    _ = f.out(s).outChar(':').out(nxt)
 
-            if nxt != 0 or act != 0:
-                keyBuf.append(toStr(s))
-                keyBuf.pushBack(':')
-                keyBuf.append(toStr(nxt))
+                    if act != 0:
+                        _ = f.outChar('/').out(act)
 
-                if act != 0:
-                    keyBuf.pushBack('/')
-                    keyBuf.append(toStr(act))
-
-                keyBuf.pushBack(';')
-
-        key = Str(keyBuf.all())
+                    _ = f.outChar(';')
 
         cid = block if existing = sigToCls[key]:
             break existing
@@ -1644,25 +1628,19 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
     rowOf.resize(usize(nSt))
 
     for s in range(u32(1), nSt):
-        keyBuf: Buffer
+        key = fmtStr fn(f):
+            for ci in range(nC):
+                slot = usize(s) * usize(nC) + usize(ci)
+                nxt  = d.trans[slot]
+                act  = d.transAct[slot]
 
-        for ci in range(nC):
-            slot = usize(s) * usize(nC) + usize(ci)
-            nxt  = d.trans[slot]
-            act  = d.transAct[slot]
+                if nxt != 0 or act != 0:
+                    _ = f.out(ci).outChar(':').out(nxt)
 
-            if nxt != 0 or act != 0:
-                keyBuf.append(toStr(ci))
-                keyBuf.pushBack(':')
-                keyBuf.append(toStr(nxt))
+                    if act != 0:
+                        _ = f.outChar('/').out(act)
 
-                if act != 0:
-                    keyBuf.pushBack('/')
-                    keyBuf.append(toStr(act))
-
-                keyBuf.pushBack(';')
-
-        key = Str(keyBuf.all())
+                    _ = f.outChar(';')
 
         rid = block if existing = rowSigMap[key]:
             break existing

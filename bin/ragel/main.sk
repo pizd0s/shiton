@@ -84,7 +84,7 @@ fn runRagel(args: []Str) throws:
 
             return
         else if arg.begins("-"):
-            throw ragelErr(Str(filled("unknown option: ", arg)))
+            throw ragelErr(fmtStr(fn(f) _ = f.out("unknown option: ").out(arg)))
         else:
             if inPath != null:
                 throw RAGEL_USAGE
@@ -96,7 +96,7 @@ fn runRagel(args: []Str) throws:
         throw RAGEL_USAGE
 
     raw = readFile(input) else e:
-        throw ragelErr(Str(filled("cannot read input: ", e.what())))
+        throw ragelErr(fmtStr(fn(f) _ = f.out("cannot read input: ").out(e)))
 
     spec = parseRagelFile(input, raw.all(), incDirs)
     dfa  = compileSpec(spec)
@@ -109,12 +109,12 @@ fn runRagel(args: []Str) throws:
 
     if dst = outPath:
         writeFile(dst, code.all()) else e:
-            throw ragelErr(Str(filled("cannot write output: ", e.what())))
+            throw ragelErr(
+                fmtStr(fn(f) _ = f.out("cannot write output: ").out(e))
+            )
     else:
-        stdout = File(c.STDOUT_FILENO)
-
-        writeAll(Writer(&stdout), code.all()) else e:
-            throw ragelErr(Str(filled("write failed: ", e.what())))
+        sysO().out(code).flush() else e:
+            throw ragelErr(fmtStr(fn(f) _ = f.out("write failed: ").out(e)))
 
 
 @entry

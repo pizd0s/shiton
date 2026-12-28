@@ -62,74 +62,60 @@ struct ConstDecl:
 fn formatArrayDecl(name: Str, vals: []u32) -> ConstDecl:
     ty = elemTypeName(maxOf(vals))
 
-    oneLine: Buffer
+    oneLine = fmtStr fn(f):
+        _ = f.outChar('[')
 
-    oneLine.append("[")
+        for i in range(vals.size()):
+            if i:
+                _ = f.out(", ").out(vals[i])
+            else:
+                _ = f.out(ty).outChar('(').out(vals[i]).outChar(')')
 
-    for i in range(vals.size()):
-        if i:
-            oneLine.append(", ")
-        else:
-            oneLine.append(ty)
-            oneLine.pushBack('(')
-
-        oneLine.append(toStr(vals[i]))
-
-        if not i:
-            oneLine.pushBack(')')
-
-    oneLine.pushBack(']')
+        _ = f.outChar(']')
 
     if 6 + name.size() + 3 + oneLine.size() <= 80:
-        return ConstDecl(name, Str(oneLine.all()), false)
+        return ConstDecl(name, oneLine, false)
 
-    multi: Buffer
+    multi = fmtStr fn(f):
+        _ = f.out("[\n")
 
-    multi.append("[\n")
+        for i in range(vals.size()):
+            _ = f.out("    ")
 
-    for i in range(vals.size()):
-        multi.append("    ")
+            if not i:
+                _ = f.out(ty).outChar('(').out(vals[i]).outChar(')')
+            else:
+                _ = f.out(vals[i])
 
-        if not i:
-            multi.append(ty)
-            multi.pushBack('(')
-            multi.append(toStr(vals[i]))
-            multi.pushBack(')')
-        else:
-            multi.append(toStr(vals[i]))
+            if i + 1 < vals.size():
+                _ = f.outChar(',')
 
-        if i + 1 < vals.size():
-            multi.pushBack(',')
+            _ = f.nl()
 
-        multi.pushBack('\n')
+        _ = f.outChar(']')
 
-    multi.pushBack(']')
-
-    return ConstDecl(name, Str(multi.all()), true)
+    return ConstDecl(name, multi, true)
 
 
 fn rewrapArray(d: ConstDecl) -> ConstDecl:
     s   = d.rhs.all()
     inn = s.part(1, s.size() - 2)
 
-    b: Buffer
+    rhs = fmtStr fn(f):
+        _     = f.out("[\n")
+        first = true
 
-    b.append("[\n")
+        for part in inn.split(','):
+            if not first:
+                _ = f.out(",\n")
 
-    first = true
+            first = false
 
-    for part in inn.split(','):
-        if not first:
-            b.append(",\n")
+            _ = f.out("    ").out(part.strip())
 
-        first = false
+        _ = f.out("\n]")
 
-        b.append("    ")
-        b.append(part.strip())
-
-    b.append("\n]")
-
-    return ConstDecl(d.name, Str(b.all()), true)
+    return ConstDecl(d.name, rhs, true)
 
 
 fn emitAllConsts(out: *mut Buffer, decls: []ConstDecl):
@@ -184,13 +170,16 @@ fn emitAllConsts(out: *mut Buffer, decls: []ConstDecl):
 
 
 fn pfx(spec: *MachineSpec, suffix: Str) -> Str:
-    b: Buffer
+    return fmtStr(fn(f) _ = f.out(spec.prefix).outChar('_').out(suffix))
 
-    b.append(spec.prefix)
-    b.pushBack('_')
-    b.append(suffix)
 
-    return Str(b.all())
+fn pfxEn(spec: *MachineSpec, name: Str) -> Str:
+    return fmtStr fn(f):
+        _ = f.out(spec.prefix).out("_EN_").out(upperSnake(name))
+
+
+fn indentMore(indent: Str) -> Str:
+    return fmtStr(fn(f) _ = f.out(indent).out("    "))
 
 
 fn emitData(
@@ -204,7 +193,7 @@ fn emitData(
     decls.pushBack(
         ConstDecl(
             pfx(spec, "START"),
-            Str(filled("u32(", Str(filled(toStr(d.startState), ")")))),
+            fmtStr(fn(f) _ = f.out("u32(").out(d.startState).outChar(')')),
             false
         )
     )
@@ -214,7 +203,7 @@ fn emitData(
     decls.pushBack(
         ConstDecl(
             pfx(spec, "CLASSES"),
-            Str(filled("usize(", Str(filled(toStr(d.numClasses), ")")))),
+            fmtStr(fn(f) _ = f.out("usize(").out(d.numClasses).outChar(')')),
             false
         )
     )
@@ -223,17 +212,15 @@ fn emitData(
         decls.pushBack(
             ConstDecl(
                 pfx(spec, "INNER"),
-                Str(filled("u32(", Str(filled(toStr(d.innerStates), ")")))),
+                fmtStr(fn(f) _ = f.out("u32(").out(d.innerStates).outChar(')')),
                 false
             )
         )
     else for ent in d.entries:
-        enName = pfx(spec, Str(filled("EN_", upperSnake(ent.name))))
-
         decls.pushBack(
             ConstDecl(
-                enName,
-                Str(filled("u32(", Str(filled(toStr(ent.state), ")")))),
+                pfxEn(spec, ent.name),
+                fmtStr(fn(f) _ = f.out("u32(").out(ent.state).outChar(')')),
                 false
             )
         )
@@ -497,7 +484,7 @@ fn emitExpandedLine(
             out,
             spec,
             "fbreak".all(),
-            Str(filled(indent, "    ")),
+            indentMore(indent),
             isScanner,
             usesHold
         )
@@ -599,7 +586,7 @@ fn emitSingleStmt(
         out.append(indent)
         out.append(spec.exprCs())
         out.append(" = ")
-        out.append(pfx(spec, Str(filled("EN_", upperSnake(target)))))
+        out.append(pfxEn(spec, target))
         out.pushBack('\n')
 
         return
@@ -610,7 +597,7 @@ fn emitSingleStmt(
         out.append(indent)
         out.append(spec.exprCs())
         out.append(" = ")
-        out.append(pfx(spec, Str(filled("EN_", upperSnake(target)))))
+        out.append(pfxEn(spec, target))
         out.pushBack('\n')
 
         return
@@ -629,7 +616,7 @@ fn emitSingleStmt(
         out.append(indent)
         out.append(spec.exprCs())
         out.append(" = ")
-        out.append(pfx(spec, Str(filled("EN_", upperSnake(target)))))
+        out.append(pfxEn(spec, target))
         out.pushBack('\n')
 
         return
@@ -753,9 +740,9 @@ fn emitScannerExec(
     p      = spec.varP
     pe     = spec.varPe
     data   = spec.varData
-    ind1   = Str(filled(indent, "    "))
-    ind2   = Str(filled(ind1, "    "))
-    ind3   = Str(filled(ind2, "    "))
+    ind1   = indentMore(indent)
+    ind2   = indentMore(ind1)
+    ind3   = indentMore(ind2)
     pStart = pfx(spec, "START")
     pErr   = pfx(spec, "ERROR")
     pCls   = pfx(spec, "CLASS")
@@ -819,27 +806,10 @@ fn emitScannerExec(
     out.append(ind1)
     out.append("else:\n")
 
-    clsRhs = Str(
-        filled(
-            "usize(",
-            Str(
-                filled(
-                    pCls,
-                    Str(
-                        filled(
-                            "[",
-                            Str(
-                                filled(
-                                    data,
-                                    Str(filled("[", Str(filled(p, "]])"))))
-                                )
-                            )
-                        )
-                    )
-                )
-            )
-        )
-    )
+    clsRhs = fmtStr fn(f):
+        _ = f.out("usize(").out(pCls).outChar('[').out(data).outChar('[').out(
+            p
+        ).out("]])")
 
     if tbl.useComb:
         pRow   = pfx(spec, "ROW")
@@ -927,7 +897,14 @@ fn emitScannerExec(
         max(cs.size(), max(usize(10), act.size()))
     )
 
-    emitAlignedAssign(out, ind3, te, wLeaf, Str(filled(p, " + 1")))
+    emitAlignedAssign(
+        out,
+        ind3,
+        te,
+        wLeaf,
+        fmtStr(fn(f) _ = f.out(p).out(" + 1"))
+    )
+
     emitAlignedAssign(out, ind3, p, wLeaf, te)
     emitAlignedAssign(out, ind3, cs, wLeaf, pStart)
 
@@ -936,7 +913,7 @@ fn emitScannerExec(
         ind3,
         "ragelRule_",
         wLeaf,
-        Str(filled("ragelNext_ - ", pInner))
+        fmtStr(fn(f) _ = f.out("ragelNext_ - ").out(pInner))
     )
 
     emitAlignedAssign(out, ind3, act, wLeaf, "0")
@@ -963,9 +940,10 @@ fn emitScannerExec(
     out.append("if ragelAcc_ != 0:\n")
 
     wSave = max(act.size(), te.size())
+    ind4  = indentMore(ind3)
 
-    emitAlignedAssign(out, Str(filled(ind3, "    ")), act, wSave, "ragelAcc_")
-    emitAlignedAssign(out, Str(filled(ind3, "    ")), te, wSave, p)
+    emitAlignedAssign(out, ind4, act, wSave, "ragelAcc_")
+    emitAlignedAssign(out, ind4, te, wSave, p)
 
     // Backtrack to longest saved match.
     out.append(ind2)
@@ -1048,8 +1026,8 @@ fn emitGeneralExec(
     pe     = spec.varPe
     eof    = spec.varEof
     data   = spec.varData
-    ind1   = Str(filled(indent, "    "))
-    ind2   = Str(filled(ind1, "    "))
+    ind1   = indentMore(indent)
+    ind2   = indentMore(ind1)
     pErr   = pfx(spec, "ERROR")
     pCls   = pfx(spec, "CLASS")
     pClss  = pfx(spec, "CLASSES")
@@ -1292,8 +1270,8 @@ fn emitActSeqDispatch(
     isNoAdvance: bool,
     usesHold: bool
 ):
-    ind1 = Str(filled(indent, "    "))
-    ind2 = Str(filled(ind1, "    "))
+    ind1 = indentMore(indent)
+    ind2 = indentMore(ind1)
 
     used: HashMap<u32, bool>
 
