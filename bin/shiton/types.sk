@@ -108,6 +108,8 @@ var INTS: Vec<*Type>
 
 // By name: a size is a u32, by another one, as there is one target, wasm32.
 var PLAIN: HashMap<Str, *Type>
+var SPAN_NAME: Str
+var MUT_SPAN_NAME: Str
 
 fn basic(kind: u32) -> *Type return BASICS[kind]
 fn int(which: u32) -> *Type return INTS[which]
@@ -139,6 +141,8 @@ fn knowTypes():
     PLAIN["bool"]  = boolean()
     PLAIN["Unit"]  = nothing()
     PLAIN["Never"] = basic(IS_NEVER)
+    SPAN_NAME      = "Span"
+    MUT_SPAN_NAME  = "MutSpan"
 
 
 // ---- one of others ----------------------------------------------------------
@@ -171,18 +175,26 @@ fn isSlice(t: *Type) -> bool:
     return (
         t.kind == IS_STRUCT
         and t.of.size() == 1
-        and (t.name.is("Span") or t.name.is("MutSpan"))
+        and (
+            SPAN_NAME.size() != 0 and t.name.same(SPAN_NAME)
+            or MUT_SPAN_NAME.size() != 0 and t.name.same(MUT_SPAN_NAME)
+        )
     )
 
 
 fn sliceMut(t: *Type) -> bool:
-    return t.kind == IS_STRUCT and t.of.size() == 1 and t.name.is("MutSpan")
+    return (
+        t.kind == IS_STRUCT
+        and t.of.size() == 1
+        and MUT_SPAN_NAME.size() != 0
+        and t.name.same(MUT_SPAN_NAME)
+    )
 
 
 fn slice_(of: *Type, changes: bool) -> *Type:
     return compound(
         IS_STRUCT,
-        block if changes break "MutSpan" else break "Span",
+        block if changes break MUT_SPAN_NAME else break SPAN_NAME,
         [of]
     )
 

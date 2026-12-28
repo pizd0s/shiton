@@ -40,6 +40,8 @@ struct Frame:
     name:       Str
     result:     ?*Type
     throws_:    bool
+    autoThrows: bool
+    threw:      bool
     deferred:   bool
     inUnsafe:   bool
     gather:     bool
@@ -185,26 +187,28 @@ enum:
     MAKER_FIELDS
     MAKER_ZERO
     MAKER_COPY
+    MAKER_AUTO
 
 
 // A function as it is written: its types may have letters. Auto constructors
 // of a T (fields, zero, copy) carry maker != MAKER_NONE.
 struct Fn:
-    name:      Str
-    at:        *Token
-    names:     Vec<?*Token>
-    of:        ?*Function
-    letters:   Vec<Str>
-    params:    Vec<*Type>
-    result:    *Type
-    throws_:   bool
-    yields:    bool
-    maker:     u32
-    foreign:   bool
-    unsafe_:   bool
-    inferred:  bool
-    intrinsic: u32
-    instances: Vec<*mut Instance>
+    name:       Str
+    at:         *Token
+    names:      Vec<?*Token>
+    of:         ?*Function
+    letters:    Vec<Str>
+    params:     Vec<*Type>
+    result:     *Type
+    throws_:    bool
+    autoThrows: bool
+    yields:     bool
+    maker:      u32
+    foreign:    bool
+    unsafe_:    bool
+    inferred:   bool
+    intrinsic:  u32
+    instances:  Vec<*mut Instance>
 
 
 // Overload quality rank (lower is better): user-written functions and
@@ -252,6 +256,7 @@ struct Instance:
     letters: *Letters
     params:  Vec<*Type>
     result:  *Type
+    throws_: bool
     vars:    Vec<*mut Var>
     body:    Vec<Act>
     leaves:  bool    // whether its end is not come to
@@ -267,10 +272,15 @@ fn said(f: *Fn) -> Str:
     return fmtStr fn(o):
         _ = o.out(f.name).outChar('(')
 
-        start = block if f.maker != MAKER_NONE:
-            break usize(1)
-        else:
-            break usize(0)
+        start = block:
+            if (
+                f.maker == MAKER_FIELDS
+                or f.maker == MAKER_ZERO
+                or f.maker == MAKER_COPY
+            ):
+                break usize(1)
+            else:
+                break usize(0)
 
         for i in range(start, f.params.size()):
             if i > start:
@@ -319,7 +329,6 @@ struct Probe:
     within:      Vec<*Type>
     instFns:     Vec<*mut Fn>
     globalKeys:  Vec<Str>
-    visitKeys:   Vec<Str>
     closureKeys: Vec<*Type>
 
 
@@ -331,7 +340,6 @@ struct Program:
     globals:     Map<Str, *mut Global_>
     functions:   Map<Str, *mut Fns>
     errVariants: Vec<ErrorVariant>
-    visits:      HashMap<Str, *mut Instance>
     // What is known of types.
     fielded: HashMap<*Type, *Fields>
     zeros:   HashMap<*Type, ?Str>
@@ -382,9 +390,6 @@ fn endProbe(p: *mut Program, pr: *mut Probe):
     for key in pr.globalKeys:
         _ = p.globals.remove(key)
 
-    for key in pr.visitKeys:
-        _ = p.visits.remove(key)
-
     for t in pr.closureKeys:
         _ = p.closures.remove(t)
 
@@ -405,12 +410,16 @@ fn checked(
     names: *mut NamesOfC,
     assets: *HashMap<Str, Str>
 ) throws -> *mut Program:
-    flat  = desugarIfaces(rawItems)
-    items = &flat
+    flatIfaces = desugarIfaces(rawItems)
+    flat       = desugarUnions(&flatIfaces)
+    items      = &flat
 
     p = &Program:
         names  = names
         assets = assets
+
+    SPAN_NAME     = "Span"
+    MUT_SPAN_NAME = "MutSpan"
 
     for item in *items:
         if item.is.function:
@@ -753,8 +762,12 @@ fn checkAll(p: *mut Program) throws:
 fn blamed(x: *Instance, e: Err) -> Err:
     if at = x.at if error = e.wrong if x.letters.names.size():
         // Who called what another file has is to look at the call.
-        far = not error.at.path.same(at.path)
-        by  = block if far break error.at else break at
+        far = (
+            error.at.path.same(x.fn_.at.path)
+            and not error.at.path.same(at.path)
+        )
+
+        by = block if far break error.at else break at
 
         msg = fmtStr fn(o):
             _ = o.out(error.text).out("\n    in ").out(x.fn_.name).out(" of ")
@@ -889,11 +902,25 @@ fn named(p: *mut Program, item: *Item) throws:
 
             record.fields.pushBack(Column(field.name, field.of, null))
 
-        if of.foreign and intId == INT_T_STR:
+        if (
+            of.foreign
+            and (
+                intId == INT_T_STR
+                or intId == INT_T_SPAN
+                or intId == INT_T_MUT_SPAN
+            )
+        ):
             if p.intRecord.has(intId):
-                throw at.error("@intrinsic(\"str\") is already defined")
+                id = of.said.intrinsic.orElse("")
+
+                throw at.error("@intrinsic(\"%\") is already defined", id)
 
             p.intRecord[intId] = record
+
+            if intId == INT_T_SPAN:
+                SPAN_NAME = record.name
+            else if intId == INT_T_MUT_SPAN:
+                MUT_SPAN_NAME = record.name
         else if not of.foreign if hook = of.said.intrinsic:
             record.intrinsic = p.registerHookStruct(record, hook)
 
@@ -1054,13 +1081,13 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
 
         found[j] = cur
 
-    // Place a zeroable variant at tag 0 (preferring "code" when present) so
-    // default-initialized Err values are always valid.
+    // Place the first zeroable variant at tag 0 so default-initialized Err
+    // values are always valid.
     first = usize(0)
     has0  = false
 
-    for i in range(found.size()) if p.lacks(found[i].fieldT) == null:
-        if not has0 or found[i].name.is("code"):
+    for i in range(found.size()) if not has0:
+        if p.lacks(found[i].fieldT) == null:
             first = i
             has0  = true
 
@@ -1078,6 +1105,8 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
 
     for v in p.errVariants:
         errRec.fields.pushBack(Column(atNamed(v.at, v.name), null, v.fieldT))
+
+    emitErrFns(p, errRec)
 
 
 fn enumerated(p: *mut Program, of: *Enum) throws:
@@ -1131,7 +1160,6 @@ fn isOfLanguage(name: Str) -> bool:
         or name.is("embed")
         or name.is("assert")
         or name.is("compiles")
-        or wrapping(name) != null
     )
 
 
@@ -1163,11 +1191,16 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     auto.append(of.types.all())
 
     f = &Fn:
-        name     = name
-        at       = at
-        of       = of
-        result   = nothing()
-        throws_  = head.throws_
+        name       = name
+        at         = at
+        of         = of
+        result     = nothing()
+        throws_    = head.throws_
+        autoThrows = of.said.autoThrows
+        maker      = block if of.said.auto_:
+            break u32(MAKER_AUTO)
+        else:
+            break u32(MAKER_NONE)
         foreign  = of.foreign
         unsafe_  = of.said.unsafe_
         inferred = head.result == null and not of.foreign
@@ -1316,6 +1349,7 @@ fn instance(
         fn_     = f
         letters = own
         result  = f.result.replaced(own)
+        throws_ = f.throws_
         at      = at
         id      = p.count
 
@@ -1417,15 +1451,22 @@ fn defaultSpan(p: *mut Program, name: Str, changes: bool):
     p.records[name] = r
 
 
-fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
-    name = block if changes break "MutSpan" else break "Span"
-    ok   = block if changes break p.mspanOk else break p.spanOk
+fn spanOf(p: *mut Program, of: *Type, changes: bool, _: *Token) throws -> *Type:
+    key = block if changes break u32(INT_T_MUT_SPAN) else break u32(INT_T_SPAN)
+    ok  = block if changes break p.mspanOk else break p.spanOk
 
     if not ok:
-        if not p.records.has(name):
-            p.defaultSpan(name, changes)
+        record = block if r = p.intRecord[key]:
+            break r
+        else:
+            name = block if changes break MUT_SPAN_NAME else break SPAN_NAME
 
-        record = p.record(name)
+            if not p.records.has(name):
+                p.defaultSpan(name, changes)
+
+            break p.record(name)
+
+        name = record.name
 
         if record.isUnion or record.types.size() != 1:
             throw record.at.error("% is struct %<T>", [name, name])
@@ -1496,11 +1537,11 @@ fn strOf(p: *mut Program, at: *Token) throws -> *Type:
 fn typeOf(
     p: *mut Program,
     s: *SliceOf,
-    _: *Token,
+    at: *Token,
     letters: *Letters,
     auto: ?*mut Vec<Str>
 ) throws -> *Type:
-    return p.spanOf(p.typeOf(&s.of, letters, auto), s.changes)
+    return p.spanOf(p.typeOf(&s.of, letters, auto), s.changes, at)
 
 
 fn typeOf(

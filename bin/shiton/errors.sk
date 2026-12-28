@@ -110,12 +110,12 @@ fn function(e: *mut Errors, x: *mut Instance) throws:
     if f.yields:
         w.says = nothing()
 
-        if f.throws_:
+        if x.throws_:
             w.gives = e.p.errorOf(nothing())
             x.gives = w.gives
         else:
             w.gives = nothing()
-    else if f.throws_:
+    else if x.throws_:
         w.gives  = e.p.errorOf(x.result)
         x.result = w.gives
 

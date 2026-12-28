@@ -71,10 +71,11 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
     if not f.inferred:
         want = x.result
 
-    first = frameOf(f.name, want, f.throws_)
+    first = frameOf(f.name, want, f.throws_ or f.autoThrows)
 
-    first.named    = true
-    first.inUnsafe = f.unsafe_
+    first.named      = true
+    first.inUnsafe   = f.unsafe_
+    first.autoThrows = f.autoThrows
 
     k.frames.pushBack(first)
 
@@ -129,6 +130,9 @@ fn finishOne(w: *mut Waiting) throws:
                     "construct(x: *mut T, ...), and gives nothing"
                 ]
             )
+
+    if f.autoThrows:
+        x.throws_ = w.first.threw
 
     x.leaves = w.leaves
 
@@ -412,6 +416,11 @@ fn later(v: *mut Value) -> *mut Value:
 
 // An error of a call passed on, by a function that throws.
 fn passes(k: *mut Checker, v: *Value) throws:
+    if k.frame().autoThrows:
+        k.frame().threw = true
+
+        return
+
     if not k.flies():
         if k.frame().deferred:
             throw v.at.error(
@@ -581,6 +590,16 @@ fn fitted(
             return constant(n, t, v.at)
 
         return asValue(kWiden(), t, v.at).with(v)
+
+    if s.kind == IS_ARRAY and v.place:
+        to_ = t.there()
+
+        if to_.isSlice() and (not to_.sliceMut() or v.changes):
+            if s.to() == to_.to():
+                _  = v.address(v.at)
+                sl = asValue(kSlice(), to_, v.at).with(v)
+
+                return sl.as_(t)
 
     if s.relaxed(t, &Letters()):
         return v.as_(t)
@@ -1501,6 +1520,7 @@ fn lambda(
         fn_     = f
         letters = &Letters()
         result  = result
+        throws_ = throws_
         id      = k.p.count
 
     f.params.append(params)

@@ -5014,9 +5014,120 @@ fn runFmtTests() throws:
     need(gotErr, 4616)
 
 
+struct GridMap:
+    cells: [4]u32
+    hits:  u32
+
+
+fn indexGet(g: *GridMap, i: usize) -> u32 return g.cells[i]
+fn indexPut(g: *mut GridMap, i: usize, v: u32) g.cells[i] = v
+
+
+fn pickGrid(g: *mut GridMap) -> *mut GridMap:
+    g.hits += 1
+
+    return g
+
+
+fn pickIdx(g: *mut GridMap, idx: usize) -> usize:
+    g.hits += 10
+
+    return idx
+
+
+fn pickSliceOver(s: []u32) -> u32 return s[0] + 100
+fn pickSliceOver(a: [3]u32) -> u32 return a[0] + 1
+
+
+union VisitBox:
+    num: u32
+    msg: Str
+
+
+struct VoidAcc:
+    out: *mut u32
+
+
+fn visitValue(a: VoidAcc, _: Str, x: u32) *a.out += x
+fn visitValue(a: VoidAcc, _: Str, s: Str) *a.out += s.size()
+
+
+struct MiniBuf:
+    raw: Buffer
+
+
+fn write(m: *mut MiniBuf, data: []u8) -> usize:
+    m.raw.append(data)
+
+    return data.size()
+
+
+fn next(m: *mut MiniBuf, need: usize) -> []mut u8 return m.raw.next(need)
+fn commit(m: *mut MiniBuf, n: usize) m.raw.commit(n)
+fn flush(_: *mut MiniBuf) return
+
+
+fn cleanupsRun() throws:
+    // Compound assignment on indexGet + indexPut evaluates base & key once.
+    g = GridMap([10, 20, 30, 40], 0)
+
+    g[1]  += 5
+    g[2] <<= 1
+
+    need(g[1] == 25 and g[2] == 60, 4620)
+
+    pickGrid(&g)[pickIdx(&g, 3)] += 7
+
+    need(g[3] == 47 and g.hits == 11, 4621)
+
+    // Addressable [N]T -> []T / []mut T and exact [N]T overload priority.
+    arr = [u32(3), 4, 5]
+
+    need(pickSliceOver(arr) == 4, 4622)
+
+    s: []u32
+
+    s = arr
+
+    need(pickSliceOver(s) == 103, 4623)
+
+    ms: []mut u32
+
+    ms    = arr
+    ms[1] = 40
+
+    need(arr[1] == 40, 4624)
+
+    // Void-returning union visit.
+    tot = u32(0)
+
+    u1 = VisitBox:
+        num = 12
+
+    u2 = VisitBox:
+        msg = "hello"
+
+    u1.visit(VoidAcc(&tot))
+    u2.visit(VoidAcc(&tot))
+    need(tot == 17, 4625)
+
+    // Custom BufferedWriter auto-promotes via compiles(...) in Fmt &
+    // asBuffered.
+    mb: MiniBuf
+
+    w = Writer(&mb)
+
+    need(w.asBuffered() != null, 4626)
+    Fmt(&mb).out("ok=").out(u32(99)).flush()
+    need(mb.raw.all().is("ok=99"), 4628)
+
+
 fn bufferedAndFmt():
     runFmtTests() else:
         need(false, 4699)
+
+    cleanupsRun() else:
+        need(false, 4700)
 
 
 // The case of that number, or all that comes out right.

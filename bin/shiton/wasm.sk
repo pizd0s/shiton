@@ -4698,6 +4698,21 @@ fn foreignWith(
             u64(size)
         )
 
+    if (
+        id == INT_MATH_WRAP_ADD
+        or id == INT_MATH_WRAP_SUB
+        or id == INT_MATH_WRAP_MUL
+    ):
+        how = block if id == INT_MATH_WRAP_ADD:
+            break OP_ADD
+        else:
+            break either(id == INT_MATH_WRAP_SUB, OP_SUB, OP_MUL)
+
+        return w.narrowed(
+            w.pure(how, w.lay(v.t).kind(), [args[0], args[1]]),
+            v.t
+        )
+
     return w.foreignWasm(of, v, args.all(), to_)
 
 

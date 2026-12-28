@@ -874,6 +874,9 @@ fn finishFrame(
         return t
 
     if not frame.returns.size() and not frame.tails.size():
+        if frame.autoThrows and frame.bare == null:
+            return basic(IS_NEVER)
+
         return nothing()
 
     values: Vec<*mut Value>
@@ -1015,6 +1018,21 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
 
         return Done(asAct(&DoReturn(got), at), true)
 
+    if frame.autoThrows:
+        if v.t.kind == IS_NEVER:
+            return Done(asAct(DoSay(v), at), true)
+
+        if v.t == nothing():
+            if not frame.bare:
+                frame.bare = at
+
+            steps: Vec<Act>
+
+            steps.pushBack(asAct(DoSay(v), at))
+            steps.pushBack(asAct(&DoReturn(null), at))
+
+            return Done(asAct(&DoBlock("_", null, steps), at), true)
+
     got = v.some()
 
     if got.t.kind == IS_NAME:
@@ -1080,87 +1098,12 @@ fn step_(k: *mut Checker, s: *Throw, at: *Token) throws -> Done:
     return k.throws_(k.value(&s.value), at)
 
 
-fn makeErrVariant(
-    k: *mut Checker,
-    errT: *Type,
-    idx: usize,
-    val: *mut Value,
-    at: *Token
-) -> *mut Value:
-    v    = k.p.errVariants[idx]
-    made = &VWhole()
-
-    made.which.pushBack(Which(v.name, u32(idx)))
-
-    return asValue(kWhole(made), errT, at).with(val)
-
-
-fn toErr(
-    k: *mut Checker,
-    of: *mut Value,
-    errT: *Type,
-    at: *Token,
-    fromThrow: bool
-) throws -> *mut Value:
-    if of.t == errT:
-        return of
-
-    all = k.p.errVariants.all()
-
-    if of.t.kind == IS_NUMBER:
-        hit   = usize(0)
-        count = usize(0)
-
-        for i in range(all.size()) if all[i].srcT.kind == IS_INT:
-            hit    = i
-            count += 1
-
-        if count == 1:
-            val = k.given(of, all[hit].srcT, at)
-
-            return k.makeErrVariant(errT, hit, val, at)
-
-        if count > 1:
-            throw at.error(
-                "ambiguous number %: cast to a specific @error type",
-                said(of.t)
-            )
-    else for i in range(all.size()):
-        v = all[i]
-
-        if got = k.fitted(of, v.srcT, false):
-            payload = block if v.boxed:
-                boxed = asValue(kNew(&VNew()), pointer(v.srcT, true), at)
-                    .with(got)
-
-                break k.given(boxed, v.fieldT, at)
-            else:
-                break got
-
-            return k.makeErrVariant(errT, i, payload, at)
-
-        if v.boxed if got = k.fitted(of, v.fieldT, false):
-            return k.makeErrVariant(errT, i, got, at)
-
-    if fromThrow:
-        throw at.error(
-            "cannot throw %: only @error types and % may be thrown",
-            [said(of.t), errT.name]
-        )
-
-    throw at.error("no @error variant of % matches %", [errT.name, said(of.t)])
-
-
 fn toThrown(
     k: *mut Checker,
     of: *mut Value,
     want: *Type,
     at: *Token
 ) throws -> *mut Value:
-    if errRec = k.p.hookRecord(INT_HOOK_ERR):
-        if want.kind == IS_UNION and want.name.same(errRec.name):
-            return k.toErr(of, want, at, true)
-
     if got = k.fitted(of, want, true):
         return got
 
@@ -1387,10 +1330,7 @@ fn assign(
             atFit: Vec<*mut Choice>
 
             if ats = k.p.functions["indexAt"]:
-                k.fitting(ats, [v, i], [], false, &atFit)
-
-                if not atFit.size():
-                    k.fitting(ats, [v, i], [], true, &atFit)
+                k.fitting(ats, [v, i], [], true, &atFit)
 
             if atFit.size():
                 gotAt = k.chosen("indexAt", to_.at, [i], v, [])
@@ -1417,10 +1357,7 @@ fn assign(
                 putFit: Vec<*mut Choice>
 
                 if puts = k.p.functions["indexPut"]:
-                    k.fitting(puts, [v, i, val], [], false, &putFit)
-
-                    if not putFit.size():
-                        k.fitting(puts, [v, i, val], [], true, &putFit)
+                    k.fitting(puts, [v, i, val], [], true, &putFit)
 
                 if putFit.size():
                     both: Vec<*mut Choice>
@@ -1455,10 +1392,7 @@ fn assign(
             putFit: Vec<*mut Choice>
 
             if puts = k.p.functions["indexPut"]:
-                k.fitting(puts, [v, i, val], [], false, &putFit)
-
-                if not putFit.size():
-                    k.fitting(puts, [v, i, val], [], true, &putFit)
+                k.fitting(puts, [v, i, val], [], true, &putFit)
 
             if putFit.size():
                 got = k.chosen("indexPut", at, [i, val], v, [])
@@ -1537,6 +1471,28 @@ fn rootOf(e: *Expr) -> ?Str:
     return null
 
 
+fn hoistVal(k: *mut Checker, v: *mut Value, ahead: *mut Vec<Act>) -> *mut Value:
+    if v.t.kind >= IS_NUMBER or v.known != null or v.is.vLocal != null:
+        return v
+
+    k.count += 1
+
+    name = filled("tmp__%", said(num(k.count)).all())
+    x    = variable(name, v.t, v.at, k.depth())
+
+    x.number = k.count
+    x.read   = true
+
+    ahead.pushBack(asAct(DoLocal(x, v), v.at))
+
+    got = asValue(kLocal(x), x.t, v.at)
+
+    got.place = true
+    got.root  = x
+
+    return got
+
+
 fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
     e = &s.value
 
@@ -1558,6 +1514,127 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
     if s.op.is("="):
         return k.assign(&s.to, e, null, at)
+
+    if idx = s.to.unwrapped().is.index:
+        name = rootOf(&s.to)
+        x    = block if of = name break k.find(of) else break null
+        was  = block if of = x break of.read else break false
+        v    = k.value(&idx.of).some()
+        i    = k.value(&idx.index).some()
+        t    = v.t
+
+        if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
+            atFit: Vec<*mut Choice>
+
+            if ats = k.p.functions["indexAt"]:
+                k.fitting(ats, [v, i], [], true, &atFit)
+
+            getFit: Vec<*mut Choice>
+
+            if not atFit.size() if gets = k.p.functions["indexGet"]:
+                k.fitting(gets, [v, i], [], true, &getFit)
+
+            if not atFit.size() and getFit.size():
+                ahead: Vec<Act>
+
+                base = k.aside(v, &ahead)
+                key  = k.hoistVal(i, &ahead)
+                got  = k.chosen("indexGet", s.to.at, [key], base, [])
+
+                k.resolved(got)
+
+                if got.t == nothing():
+                    throw s.to.at.error(
+                        "an indexGet() of an index gives a value"
+                    )
+
+                if got.isYielding():
+                    throw s.to.at.error(
+                        "an indexGet() of an index yields nothing"
+                    )
+
+                if got.throws_:
+                    k.passes(got)
+
+                    got = asValue(kRaise(), got.t, s.to.at).with(got)
+
+                if of = pendingOf(got):
+                    k.p.pending.pushBack(PendingCall(got, of))
+
+                got.numeric(at)
+
+                op     = Str(s.op.all().part(0, s.op.all().size() - 1))
+                shifts = op.is("<<") or op.is(">>")
+
+                want: ?*Type
+
+                if not shifts:
+                    want = got.t
+
+                rhs = k.value(e, want).numeric(at)
+
+                rhs = block if shifts:
+                    break k.concrete(rhs)
+                else:
+                    break k.given(rhs, got.t, rhs.at)
+
+                if n = rhs.known:
+                    wrong_ = block if shifts:
+                        break n.below or n.size >= got.t.count
+                    else:
+                        break n.isZero() and (op.is("/") or op.is("%"))
+
+                    if wrong_:
+                        throw at.error(
+                            "% % of a %",
+                            [s.op, said(n), said(got.t)]
+                        )
+
+                res = asValue(kBinary(op), got.t, at).with(got).with(rhs)
+
+                put = k.chosen(
+                    "indexPut",
+                    at,
+                    [key.copied(), res],
+                    base.copied(),
+                    []
+                )
+
+                if put.isYielding():
+                    throw at.error("an indexPut() of an index yields nothing")
+
+                if put.throws_:
+                    k.passes(put)
+
+                    put = asValue(kRaise(), put.t, at).with(put)
+
+                if of = pendingOf(put):
+                    k.p.pending.pushBack(PendingCall(put, of))
+
+                ahead.pushBack(asAct(DoSay(put), at))
+
+                if ahead.size() == 1:
+                    return Done(ahead[0], put.t.kind == IS_NEVER)
+
+                return Done(
+                    asAct(&DoBlock("_", null, ahead), at),
+                    put.t.kind == IS_NEVER
+                )
+
+        place = k.checkPlace(
+            k.indexed(v, i, idx.index.at, s.to.at),
+            name,
+            x,
+            was,
+            s.to.at
+        )
+
+        want: ?*Type
+
+        if not s.op.is("<<=") and not s.op.is(">>="):
+            want = place.t
+
+        return done(k.change(place, s.op, k.value(e, want), at))
 
     place = k.target(&s.to)
     t     = place.t

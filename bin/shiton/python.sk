@@ -865,6 +865,9 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
             if (
                 id != INT_MATH_MIN
                 and id != INT_MATH_MAX
+                and id != INT_MATH_WRAP_ADD
+                and id != INT_MATH_WRAP_SUB
+                and id != INT_MATH_WRAP_MUL
                 and id != INT_ITER_RANGE
                 and id != INT_STR_IS
                 and id != INT_STR_SAME
@@ -1535,6 +1538,16 @@ fn precOf(y: *Py, v: *Value) -> u32:
 
         if id == INT_SPAN_ITEMS:
             return y.precOf(v.of[0])
+
+        if (
+            id == INT_MATH_WRAP_ADD
+            or id == INT_MATH_WRAP_SUB
+            or id == INT_MATH_WRAP_MUL
+        ):
+            if v.t.isSigned():
+                return u32(100)
+            else:
+                return u32(55)
 
         if (
             id == INT_STR_IS
@@ -2686,6 +2699,30 @@ fn foreignOf(
             "(hash(%) & 0xffffffff)",
             [y.mapKey(args[0], v.of[0], p0)]
         )
+
+    if (
+        id == INT_MATH_WRAP_ADD
+        or id == INT_MATH_WRAP_SUB
+        or id == INT_MATH_WRAP_MUL
+    ):
+        op = block if id == INT_MATH_WRAP_ADD:
+            break "+"
+        else if id == INT_MATH_WRAP_SUB:
+            break "-"
+        else:
+            break "*"
+
+        p    = binPrec(op)
+        sa   = y.paren(args[0], v.of[0], p)
+        sb   = y.paren(args[1], v.of[1], p + 1)
+        expr = filled("% % %", [sa, op, sb])
+
+        if v.t.isSigned():
+            return filled("signed_(%, %)", [expr, said(num(v.t.count))])
+
+        most = u64(0xffff_ffff_ffff_ffff) >> 64 - v.t.count
+
+        return filled("(%) & %", [expr, said(num(most))])
 
     if id == INT_MATH_MIN:
         return filled("min(%, %)", [args[0], args[1]])

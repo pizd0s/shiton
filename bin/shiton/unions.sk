@@ -1,0 +1,258 @@
+// Pure AST desugaring for unions (`visit`) and `@intrinsic("err") union Err`
+// constructors.
+//
+// Each union `U<T...>` gets an auto-ranked, throws-polymorphic `visit`:
+//   fn visit<T..., V>(u_: *U<T...>, vis_: V):
+//       if v_ = u_.f0:
+//           return vis_.visitValue("f0", v_)
+//       ...
+//       loop:
+//
+// And each `@error("name")` variant of `Err` gets `@inline` `construct`
+// overloads (`Err(x)` and `throw x` both resolve through normal `choice()`).
+
+
+fn pickVisitorLetter(used: []Str) -> Str:
+    taken = false
+
+    for u in used if u.is("V"):
+        taken = true
+
+    if not taken:
+        return "V"
+
+    return pickImplLetter(used)
+
+
+fn strLitExpr(text: Str, at: *Token) -> Expr:
+    quoted = filled("\"%\"", [text])
+
+    tok = &Token:
+        kind   = STRING
+        text   = quoted
+        path   = at.path
+        line   = at.line
+        column = at.column
+
+    return asExpr(Literal(quoted), tok)
+
+
+fn emitUnionVisit(
+    name: Str,
+    types: []Str,
+    fieldNames: []Str,
+    fieldAts: []*Token,
+    at: *Token,
+    first: *Token
+) -> Item:
+    visLetter = pickVisitorLetter(types)
+
+    fnTypes: Vec<Str>
+
+    fnTypes.append(types)
+    fnTypes.pushBack(visLetter)
+
+    selfArgs = ifaceSelfArgs(types, at)
+    selfSh   = namedShape(name, selfArgs.all(), at)
+
+    params: Vec<Param>
+
+    params.pushBack(Param(atNamed(at, "u_"), ptrShape(false, selfSh, at)))
+    params.pushBack(Param(atNamed(at, "vis_"), simpleShape(visLetter, at)))
+
+    body = &Body()
+
+    for i in range(fieldNames.size()):
+        fname    = fieldNames[i]
+        fat      = fieldAts[i]
+        uExpr    = asExpr(Name("u_"), atNamed(fat, "u_"))
+        visExpr  = asExpr(Name("vis_"), atNamed(fat, "vis_"))
+        vExpr    = asExpr(Name("v_"), atNamed(fat, "v_"))
+        test     = asExpr(&Field(uExpr, fname), fat)
+        callArgs = &Args()
+
+        callArgs.of.pushBack(strLitExpr(fname, fat))
+        callArgs.of.pushBack(vExpr)
+
+        callTypes: Vec<Shape>
+
+        call = asExpr(&Call(visExpr, "visitValue", callTypes, callArgs), fat)
+        thenBody = &Body()
+
+        thenBody.steps.pushBack(asStep(Return(call), fat, fat))
+
+        ifStep = asStep(
+            &If("if", atNamed(fat, "v_"), test, thenBody, null, null),
+            fat,
+            fat
+        )
+
+        body.steps.pushBack(ifStep)
+
+    body.steps.pushBack(asStep(&Loop(null, &Body()), at, at))
+
+    head = &Head(params, false, null)
+
+    said = Said:
+        auto_      = true
+        autoThrows = true
+
+    return asItem(
+        &Function(fnTypes, head, body, false, said),
+        atNamed(at, "visit"),
+        first
+    )
+
+
+fn desugarUnions(items: *Vec<Item>) -> Vec<Item>:
+    out: Vec<Item>
+
+    for i in range(items.size()):
+        item = &(*items)[i]
+
+        out.pushBack(*item)
+
+        if st = item.is.struct_ if st.isUnion and st.fields.size():
+            fnames: Vec<Str>
+            fats: Vec<*Token>
+
+            for j in range(st.fields.size()):
+                fnames.pushBack(st.fields[j].name.text)
+                fats.pushBack(st.fields[j].name)
+
+            out.pushBack(
+                emitUnionVisit(
+                    item.at.text,
+                    st.types.all(),
+                    fnames.all(),
+                    fats.all(),
+                    item.at,
+                    item.first
+                )
+            )
+
+    return out
+
+
+fn typeToShape(t: *Type, at: *Token) -> Shape:
+    if t.kind == IS_POINTER:
+        return ptrShape(t.changes, typeToShape(t.to(), at), at)
+
+    if t.kind == IS_MAYBE:
+        return asShape(&MaybeOf(typeToShape(t.to(), at)), at)
+
+    if t.kind == IS_TUPLE:
+        xs: Vec<Shape>
+
+        for x in t.of:
+            xs.pushBack(typeToShape(x, at))
+
+        return asShape(&TupleOf(xs), at)
+
+    if t.kind == IS_ARRAY:
+        numTok = &Token:
+            kind   = NUMBER
+            text   = said(num(t.count))
+            path   = at.path
+            line   = at.line
+            column = at.column
+
+        return asShape(
+            &ArrayOf(
+                asExpr(Literal(numTok.text), numTok),
+                typeToShape(t.to(), at)
+            ),
+            at
+        )
+
+    if t.kind == IS_FUNCTION:
+        ps: Vec<Param>
+
+        for x in t.takes():
+            ps.pushBack(Param(null, typeToShape(x, at)))
+
+        res: ?Shape
+
+        if t.to() != nothing():
+            res = typeToShape(t.to(), at)
+
+        return asShape(FnOf(&Head(ps, t.throws_, res)), at)
+
+    args: Vec<Shape>
+
+    for x in t.of:
+        args.pushBack(typeToShape(x, at))
+
+    return namedShape(t.name, args.all(), at)
+
+
+fn errConstructFn(
+    errName: Str,
+    variantName: Str,
+    paramT: *Type,
+    boxArg: bool,
+    at: *Token
+) -> *mut Function:
+    errSh   = simpleShape(errName, at)
+    paramSh = typeToShape(paramT, at)
+
+    params: Vec<Param>
+
+    params.pushBack(Param(atNamed(at, "e_"), ptrShape(true, errSh, at)))
+    params.pushBack(Param(atNamed(at, "x_"), paramSh))
+
+    xExpr = asExpr(Name("x_"), atNamed(at, "x_"))
+
+    valExpr = block if boxArg:
+        break asExpr(&Unary("&", xExpr), at)
+    else:
+        break xExpr
+
+    parts = &Parts()
+
+    parts.of.pushBack(Part(at, variantName, null, valExpr))
+
+    whole = asExpr(Whole(errSh, parts), at)
+    lhs   = asExpr(&Unary("*", asExpr(Name("e_"), atNamed(at, "e_"))), at)
+    body  = &Body()
+
+    body.steps.pushBack(asStep(&Assign("=", lhs, whole), at, at))
+
+    types: Vec<Str>
+
+    said = Said:
+        inline = true
+
+    return &Function(types, &Head(params, false, null), body, false, said)
+
+
+fn emitErrFns(p: *mut Program, errRec: *Record) throws:
+    fnames: Vec<Str>
+    fats: Vec<*Token>
+
+    for v in p.errVariants:
+        fnames.pushBack(v.name)
+        fats.pushBack(v.at)
+
+        f1 = errConstructFn(errRec.name, v.name, v.srcT, v.boxed, v.at)
+
+        p.function(atNamed(v.at, "construct"), f1)
+
+        if v.boxed:
+            f2 = errConstructFn(errRec.name, v.name, v.fieldT, false, v.at)
+
+            p.function(atNamed(v.at, "construct"), f2)
+
+    none: Vec<Str>
+
+    visitItem = emitUnionVisit(
+        errRec.name,
+        none.all(),
+        fnames.all(),
+        fats.all(),
+        errRec.at,
+        errRec.at
+    )
+
+    if vf = visitItem.is.function:
+        p.function(visitItem.at, vf)

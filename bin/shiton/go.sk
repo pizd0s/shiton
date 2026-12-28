@@ -1295,6 +1295,20 @@ fn foreign(
     if id == INT_SPAN_ITEMS:
         return filled("items__(%)", [args[0]])
 
+    if (
+        id == INT_MATH_WRAP_ADD
+        or id == INT_MATH_WRAP_SUB
+        or id == INT_MATH_WRAP_MUL
+    ):
+        op = block if id == INT_MATH_WRAP_ADD:
+            break "+"
+        else if id == INT_MATH_WRAP_SUB:
+            break "-"
+        else:
+            break "*"
+
+        return filled("(% % %)", [args[0], op, args[1]])
+
     helper = block:
         if id == INT_SWAP:
             break "swap"

@@ -19,11 +19,16 @@ fn bufferedFor(w: Writer) -> BufferedWriter:
     return BufferedWriter(&BufWriter(w))
 
 
+fn bufferedTarget(target: *mut T) -> BufferedWriter:
+    when compiles(BufferedWriter(target)):
+        return BufferedWriter(target)
+    else:
+        return bufferedFor(Writer(target))
+
+
 fn construct(f: *mut Fmt, w: BufferedWriter) f.w = w
 fn construct(f: *mut Fmt, w: Writer) f.w = bufferedFor(w)
-fn construct(f: *mut Fmt, b: *mut Buffer) f.w = BufferedWriter(b)
-fn construct(f: *mut Fmt, b: *mut BufWriter) f.w = BufferedWriter(b)
-fn construct(f: *mut Fmt, target: *mut T) f.w = bufferedFor(Writer(target))
+fn construct(f: *mut Fmt, target: *mut T) f.w = bufferedTarget(target)
 
 
 // Formats into a fresh Str via an in-memory Buffer (for non-throwing callers

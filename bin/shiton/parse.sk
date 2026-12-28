@@ -54,14 +54,16 @@ struct Args:
 // What is said of a function or struct above it: that it is seldom called, and
 // is not in who calls it; that it is in all who do.
 struct Said:
-    cold:      bool
-    inline:    bool
-    opaque:    bool
-    entry:     bool
-    unsafe_:   bool
-    intrinsic: ?Str
-    errorName: ?Str
-    errorAt:   ?*Token
+    cold:       bool
+    inline:     bool
+    opaque:     bool
+    entry:      bool
+    unsafe_:    bool
+    intrinsic:  ?Str
+    errorName:  ?Str
+    errorAt:    ?*Token
+    auto_:      bool
+    autoThrows: bool
 
 
 // A block around what is read, and whether it gives a value: one that does need

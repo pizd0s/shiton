@@ -305,9 +305,6 @@ fn madeOf(
     for i in range(args.of.size()):
         given_.pushBack(k.value(&args.of[i]).some())
 
-    if record.intrinsic == INT_HOOK_ERR if args.of.size() == 1:
-        return k.toErr(given_[1], plain_, at, false)
-
     closed = k.p.isClosed(plain_, at)
     makers = k.p.makersOf(name)
     fns    = &Fns()
@@ -382,38 +379,11 @@ fn valued(
 
         if t.kind == IS_STRUCT and not p.isClosed(t, at) if p.fieldsOf(t)[name]:
             return k.through(k.fieldOf(v, name, at), e, at)
-
-        if name.is("visit") and t.kind == IS_UNION and not e.types.size():
-            if e.args.of.size() != 1:
-                throw at.error(
-                    "visit takes 1 visitor argument, not %",
-                    said(num(e.args.of.size()))
-                )
-
-            return k.visitUnion(v, &e.args.of[0], at)
     else if name.all().begins("c."):
         return k.callIn(e, at)
     else:
         if k.find(name) or p.globals.has(name):
             return k.through(k.nameOf(name, at), e, at)
-
-        if name.is("visit") and not e.types.size() and e.args.of.size() == 2:
-            arg0 = k.value(&e.args.of[0]).some()
-
-            t0 = block if arg0.t.kind == IS_POINTER or arg0.t.kind == IS_MAYBE:
-                break arg0.t.to()
-            else:
-                break arg0.t
-
-            if t0.kind == IS_UNION:
-                return k.visitUnion(arg0, &e.args.of[1], at)
-
-            if not p.functions.has(name):
-                throw arg0.at.error("visit is of a union, not a %", said(t0))
-
-            arg1 = k.value(&e.args.of[1]).some()
-
-            return k.chosen(name, at, [arg0, arg1], null, [])
 
         if isOfLanguage(name):
             return k.ofLanguage(e, at)
@@ -436,30 +406,12 @@ fn valued(
                 if record.types.size() and not e.types.size():
                     return k.madeOf(name, null, e.args, at)
 
-            t = k.saidIn(e, at)
-
-            if t.isRecord():
-                return k.madeOf(t.name, t, e.args, at)
-
-            if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
-                return k.casting(e.args, t, at)
-
-            if not e.args.of.size():
-                return k.zeroValue(t, at)
-
-            if t.kind == IS_NEVER:
-                throw at.error("no % is made so", said(t))
-
-            if e.args.of.size() == 1:
-                p.sound(t, at, false)
-
-                arg = &e.args.of[0]
-
-                return k.given(k.value(arg, t), t, arg.at)
-
-            throw at.error("no % is made so", said(t))
+            return k.makeOfType(k.saidIn(e, at), e.args, at)
 
     if not p.functions.has(name):
+        if on == null and wrapping(name) != null:
+            return k.wrapsOf(e, at)
+
         throw at.error("no function is named %", name)
 
     types: Vec<*Type>
@@ -475,226 +427,34 @@ fn valued(
     return k.chosen(name, at, args.all(), on, types.all())
 
 
-// Synthesizes a cached visit(u, visitor) dispatcher for any union type:
-// tests each variant in order and invokes visitor.visitValue("field", val).
-fn visitUnion(
+// Type-name construction or cast: T(args...) for records, ints/bools/Unit,
+// zero-init, and typed value conversions (shared by normal and c. types).
+fn makeOfType(
     k: *mut Checker,
-    uVal: *mut Value,
-    visExpr: *Expr,
+    t: *Type,
+    args: *Args,
     at: *Token
 ) throws -> *mut Value:
-    unionT = block if uVal.t.kind == IS_POINTER or uVal.t.kind == IS_MAYBE:
-        break uVal.t.to()
-    else:
-        break uVal.t
+    if t.isRecord():
+        return k.madeOf(t.name, t, args, at)
 
-    if uVal.t.kind == IS_MAYBE:
-        throw uVal.at.error(
-            "visit is of a union, not a %: check for null first",
-            said(uVal.t)
-        )
+    if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
+        return k.casting(args, t, at)
 
-    if k.p.isClosed(unionT, at):
-        throw at.error(
-            "a % is what its file makes: nobody else visits its variants",
-            said(unionT)
-        )
+    if not args.of.size():
+        return k.zeroValue(t, at)
 
-    visVal  = k.value(visExpr).some()
-    uParamT = unionT
-    uArg    = uVal
+    if t.kind == IS_NEVER:
+        throw at.error("no % is made so", said(t))
 
-    if uVal.t.kind == IS_POINTER:
-        uParamT = pointer(unionT, false)
-        uArg    = k.given(uVal, uParamT, at)
-    else if uVal.place:
-        uParamT = pointer(unionT, false)
-        uArg    = uVal.address(at)
+    if args.of.size() == 1:
+        k.p.sound(t, at, false)
 
-    visParamT = visVal.t
-    key       = filled("%|%", [said(uParamT), said(visParamT)])
+        arg = &args.of[0]
 
-    if cached = k.p.visits[key]:
-        call = asValue(kCall(cached), cached.result, at).with(uArg).with(visVal)
+        return k.given(k.value(arg, t), t, arg.at)
 
-        call.throws_ = cached.fn_.throws_
-
-        return call
-
-    fields     = k.p.fieldsOf(unionT)
-    rec        = k.p.record(unionT.name)
-    isErrUnion = rec.intrinsic == INT_HOOK_ERR
-    strT       = k.p.strOf(at)
-    uTok       = atNamed(at, "u")
-    visTok     = atNamed(at, "visitor")
-    uVar       = variable("u", uParamT, uTok, 1)
-
-    uVar.param = true
-    uVar.read  = true
-    uVar.fixed = true
-
-    visVar = variable("visitor", visParamT, visTok, 1)
-
-    visVar.param = true
-    visVar.read  = true
-    visVar.fixed = true
-
-    uLocal = asValue(kLocal(uVar), uParamT, at)
-
-    uLocal.place   = true
-    uLocal.changes = false
-    uLocal.root    = uVar
-
-    visLocal = asValue(kLocal(visVar), visParamT, at)
-
-    visLocal.place   = true
-    visLocal.changes = false
-    visLocal.root    = visVar
-
-    tk = k.p.nobody()
-
-    tk.frame().throws_ = true
-    tk.frame().name    = filled("%.visit", [unionT.name])
-
-    branchCalls: Vec<*mut Value>
-    branchVars: Vec<*mut Var>
-    branchAts: Vec<*Token>
-
-    anyThrows = false
-
-    for i in range(fields.names.size()):
-        fname = fields.names[i]
-        ft    = fields.types[i]
-        errAt = block if isErrUnion break rec.fields[i].name else break at
-        xv    = variable(filled("v%", [said(num(i))]), ft, errAt, 1)
-
-        xv.fixed = true
-        xv.read  = true
-
-        xVal = asValue(kLocal(xv), ft, errAt)
-
-        xVal.place   = true
-        xVal.changes = false
-        xVal.root    = xv
-
-        nameVal = asValue(kText(fname), strT, errAt)
-        callVal = tk.chosen("visitValue", errAt, [nameVal, xVal], visLocal, [])
-
-        tk.resolved(callVal)
-
-        if callVal.isYielding():
-            throw errAt.error("visitValue yields nothing")
-
-        anyThrows = anyThrows or callVal.throws_
-
-        branchCalls.pushBack(callVal)
-        branchVars.pushBack(xv)
-        branchAts.pushBack(errAt)
-
-    nonNever: Vec<*mut Value>
-
-    for cv in branchCalls if cv.t.kind != IS_NEVER:
-        nonNever.pushBack(cv)
-
-    resT = block if not nonNever.size():
-        break basic(IS_NEVER)
-    else:
-        t = agreedValues(
-            at,
-            nonNever.all(),
-            "visit gives",
-            "visitValue gives null of unknown type",
-            "same return type in every visitValue",
-            false
-        )
-
-        if t.kind == IS_NUMBER:
-            break int(I32)
-
-        break t
-
-    tf = &Fn:
-        name    = filled("visit_%", [unionT.name])
-        at      = at
-        result  = resT
-        throws_ = anyThrows
-
-    tf.params.pushBack(uParamT)
-    tf.params.pushBack(visParamT)
-    tf.names.pushBack(uTok)
-    tf.names.pushBack(visTok)
-
-    k.p.count += 1
-
-    inst = &Instance:
-        fn_     = tf
-        letters = &Letters()
-        result  = resT
-        at      = at
-        id      = k.p.count
-        state   = INST_DONE
-        leaves  = true
-
-    inst.params.append(tf.params.all())
-    inst.vars.pushBack(uVar)
-    inst.vars.pushBack(visVar)
-
-    nextAct: ?Act
-
-    i = fields.names.size()
-
-    while i > 0:
-        i -= 1
-
-        errAt = branchAts[i]
-
-        uRead = block if uParamT.kind == IS_POINTER:
-            break uLocal.behind(errAt)
-        else:
-            break uLocal
-
-        test = asValue(kVariant(u32(i)), maybe(fields.types[i]), errAt)
-            .with(uRead)
-
-        cv = branchCalls[i]
-
-        if cv.throws_:
-            cv = asValue(kRaise(), cv.t, errAt).with(cv)
-
-        thenBody: Vec<Act>
-
-        if cv.t.kind == IS_NEVER:
-            thenBody.pushBack(asAct(DoSay(cv), errAt))
-        else if resT == nothing():
-            thenBody.pushBack(asAct(DoSay(cv), errAt))
-            thenBody.pushBack(asAct(&DoReturn(null), errAt))
-        else:
-            thenBody.pushBack(
-                asAct(&DoReturn(tk.given(cv, resT, errAt)), errAt)
-            )
-
-        otherBody: Vec<Act>
-
-        if nxt = nextAct:
-            otherBody.pushBack(nxt)
-
-        nextAct = asAct(&DoIf(branchVars[i], test, thenBody, otherBody), errAt)
-
-    if root = nextAct:
-        inst.body.pushBack(root)
-
-    k.p.visits[key] = inst
-
-    if pr = k.p.probe:
-        pr.visitKeys.pushBack(key)
-
-    k.p.all.pushBack(inst)
-
-    call = asValue(kCall(inst), resT, at).with(uArg).with(visVal)
-
-    call.throws_ = anyThrows
-
-    return call
+    throw at.error("no % is made so", said(t))
 
 
 // Synthesizes a token at `at` with a synthetic parameter name.
@@ -738,15 +498,7 @@ fn callIn(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
         return k.callOfC(name, args.all(), at)
 
-    t = k.saidIn(e, at)
-
-    if t.kind == IS_STRUCT:
-        return k.madeOf(t.name, t, e.args, at)
-
-    if not e.args.of.size():
-        return k.zeroValue(t, at)
-
-    throw at.error("no % is made so", said(t))
+    return k.makeOfType(k.saidIn(e, at), e.args, at)
 
 
 // A call of a value that is a function.
@@ -909,6 +661,13 @@ fn matches(
         if t.kind == IS_INT and to_.kind == IS_INT and t.widens(to_):
             return true
 
+    if t.kind == IS_ARRAY and v.place:
+        to_ = of.there()
+
+        if to_.isSlice() and (not to_.sliceMut() or v.changes):
+            if t.to().unified(to_.to(), letters):
+                return true
+
     return t.relaxed(of, letters)
 
 
@@ -990,6 +749,7 @@ enum:
     MAT_NONE
     MAT_PTR
     MAT_SLICE
+    MAT_MUT_SLICE
 
 
 fn canMaterialize(on: *Value) -> bool:
@@ -1008,7 +768,7 @@ fn canMaterialize(on: *Value) -> bool:
 
 // Materializes an rvalue receiver into a temporary local of the current
 // function so &tmp or tmp[:] can be passed to a *T / *mut T / []T receiver.
-fn materialized(k: *mut Checker, on: *mut Value, asSlice: bool) -> *mut Value:
+fn materialized(k: *mut Checker, on: *mut Value, kind_: u32) -> *mut Value:
     k.count += 1
 
     name = filled("tmp__%", [said(num(k.count))])
@@ -1025,8 +785,13 @@ fn materialized(k: *mut Checker, on: *mut Value, asSlice: bool) -> *mut Value:
     loc.changes = true
     loc.root    = tmp
 
-    res = block if asSlice:
-        break asValue(kSlice(), slice_(on.t.to(), true), on.at).with(loc)
+    res = block if kind_ == MAT_SLICE or kind_ == MAT_MUT_SLICE:
+        break asValue(
+            kSlice(),
+            slice_(on.t.to(), kind_ == MAT_MUT_SLICE),
+            on.at
+        )
+            .with(loc)
     else:
         break asValue(kAddress(), pointer(on.t, true), on.at).with(loc)
 
@@ -1078,15 +843,22 @@ fn received(on: *mut Value, of: *Type, mat: *mut u32) throws -> ?*mut Value:
             return null
 
         if array_.place:
+            if of.sliceMut() and not array_.changes:
+                return null
+
             _ = array_.address(on.at)
-            s = slice_(array_.t.to(), array_.changes)
+            s = slice_(array_.t.to(), of.sliceMut())
 
             return asValue(kSlice(), s, on.at).with(array_)
 
         if t.kind == IS_ARRAY and canMaterialize(on):
-            *mat = MAT_SLICE
+            *mat = block if of.sliceMut():
+                break u32(MAT_MUT_SLICE)
+            else:
+                break u32(MAT_SLICE)
 
-            return asValue(kSlice(), slice_(t.to(), true), on.at).with(on)
+            return asValue(kSlice(), slice_(t.to(), of.sliceMut()), on.at)
+                .with(on)
 
         return null
 
@@ -1142,11 +914,30 @@ fn chosenFrom(
     else:
         k.p.sound(result, at)
 
+    if (
+        f.intrinsic == INT_MATH_WRAP_ADD
+        or f.intrinsic == INT_MATH_WRAP_SUB
+        or f.intrinsic == INT_MATH_WRAP_MUL
+    ):
+        if x = one_.values[0].known if y = one_.values[1].known:
+            op = block if f.intrinsic == INT_MATH_WRAP_ADD:
+                break "+"
+            else if f.intrinsic == INT_MATH_WRAP_SUB:
+                break "-"
+            else:
+                break "*"
+
+            return constant(
+                result.wrapped(folded(op, x, y, at, null)),
+                result,
+                at
+            )
+
     made = asValue(kCall(instance), result, at)
 
     made.of.append(one_.values.all())
 
-    made.throws_ = f.throws_
+    made.throws_ = instance.throws_
 
     return made
 
@@ -1156,6 +947,23 @@ struct Choice:
     letters:     *mut Letters
     values:      Vec<*mut Value>
     materialize: u32
+    recvRank:    u32
+    convRank:    u32
+
+
+fn choiceRank(ch: *Choice) -> u32:
+    throwsPen = u32(0)
+
+    for i in range(ch.values.size()) if e = ch.values[i].is.vUntyped:
+        if e.head.throws_ != ch.f.params[i].there().throws_:
+            throwsPen = 1
+
+    return (
+        ch.f.autoRank() * 1000
+        + ch.recvRank * 100
+        + min(ch.convRank, u32(49)) * 2
+        + throwsPen
+    )
 
 
 // The best of these functions for the arguments, the types its letters are, and
@@ -1178,20 +986,17 @@ fn choice(
 
     fit: Vec<*mut Choice>
 
-    k.fitting(fns, all.all(), types, false, &fit)
-
-    if on != null and not fit.size():
-        k.fitting(fns, all.all(), types, true, &fit)
+    k.fitting(fns, all.all(), types, on != null, &fit)
 
     if fit.size() > 1:
-        bestRank = fit[0].f.autoRank()
+        bestRank = choiceRank(fit[0])
 
         for one_ in fit:
-            bestRank = min(bestRank, one_.f.autoRank())
+            bestRank = min(bestRank, choiceRank(one_))
 
         kept: Vec<*mut Choice>
 
-        for one_ in fit if one_.f.autoRank() == bestRank:
+        for one_ in fit if choiceRank(one_) == bestRank:
             kept.pushBack(one_)
 
         swap(&fit, &kept)
@@ -1209,24 +1014,6 @@ fn choice(
         if least_:
             best   = one_
             count += 1
-
-    if count != 1 and fit.size() > 1:
-        exact: Vec<*mut Choice>
-
-        for one_ in fit:
-            same_ = true
-
-            for i in range(one_.values.size()):
-                if e = one_.values[i].is.vUntyped:
-                    if e.head.throws_ != one_.f.params[i].there().throws_:
-                        same_ = false
-
-            if same_:
-                exact.pushBack(one_)
-
-        if exact.size() == 1:
-            best  = exact[0]
-            count = 1
 
     if count != 1:
         k.unchosen(
@@ -1249,10 +1036,7 @@ fn choice(
     k.inferred(got.f, got.values.all(), got.letters)
 
     if got.materialize != MAT_NONE:
-        got.values[0] = k.materialized(
-            got.values[0].of[0],
-            got.materialize == MAT_SLICE
-        )
+        got.values[0] = k.materialized(got.values[0].of[0], got.materialize)
 
     given_: Vec<*mut Value>
 
@@ -1262,22 +1046,24 @@ fn choice(
 
         given_.pushBack(k.given(v, t, v.at, got.f.maker == MAKER_FIELDS))
 
-    return &Choice(got.f, got.letters, given_, MAT_NONE)
+    return &Choice(got.f, got.letters, given_, MAT_NONE, 0, 0)
 
 
-// The functions of these that take these arguments; the first is that of x.f(),
-// as one of it is wanted, when that is said.
+// The functions of these that take these arguments; when allowOn is set, the
+// first argument may also be adapted via received() (at higher recvRank).
 fn fitting(
     k: *mut Checker,
     fns: *Fns,
     args: []*mut Value,
     types: []*Type,
-    on: bool,
+    allowOn: bool,
     to_: *mut Vec<*mut Choice>
 ) throws:
     for f in fns.of if args.size() == f.params.size():
         if types.size() <= f.letters.size():
-            if one_ = k.fits(f, args, types, on):
+            if one_ = k.fits(f, args, types, false):
+                to_.pushBack(one_)
+            else if allowOn if one_ = k.fits(f, args, types, true):
                 to_.pushBack(one_)
 
 
@@ -1292,13 +1078,21 @@ fn fits(
 
     values.append(args)
 
-    mat = u32(MAT_NONE)
+    mat      = u32(MAT_NONE)
+    recvRank = u32(0)
 
     if on:
         first_ = received(args[0], f.params[0], &mat)
 
         values[0] = first_ else:
             return null
+
+        recvRank = block if mat != MAT_NONE:
+            break u32(2)
+        else if values[0] != args[0]:
+            break u32(1)
+        else:
+            break u32(0)
 
     letters = &Letters()
 
@@ -1316,11 +1110,15 @@ fn fits(
             for name in of.lettersOf():
                 names.pushBack(name)
 
-    widen = f.maker == MAKER_FIELDS
+    widen    = f.maker == MAKER_FIELDS
+    convRank = u32(0)
 
     for i in range(values.size()):
         if not k.matches(values[i], f.params[i], letters, &names, widen):
             return null
+
+        if values[i].t.kind == IS_ARRAY and f.params[i].there().isSlice():
+            convRank += 1
 
     for t in letters.types if not t:
         return null
@@ -1338,13 +1136,26 @@ fn fits(
         if t.kind == IS_NUMBER:
             letters.types[i] = int(I32)
 
-    return &Choice(f, letters, values, mat)
+    return &Choice(f, letters, values, mat, recvRank, convRank)
 
 
-// Checks that zero-initializing foreign intrinsics (vec.resize, vec.added) only
-// instantiate on types that have a valid zero value.
+// Checks that foreign intrinsics satisfy type-parameter constraints (integer
+// types for wrapAdd/wrapSub/wrapMul, zeroable types for vec.resize/vec.added).
 fn sure(k: *mut Checker, f: *Fn, letters: *Letters, at: *Token) throws:
-    if not f.foreign or not intrinsicNeedsZero(f.intrinsic):
+    if not f.foreign:
+        return
+
+    if (
+        f.intrinsic == INT_MATH_WRAP_ADD
+        or f.intrinsic == INT_MATH_WRAP_SUB
+        or f.intrinsic == INT_MATH_WRAP_MUL
+    ):
+        if t = letters.types[0] if t.kind != IS_INT:
+            throw at.error("% takes integers, not %", [f.name, said(t)])
+
+        return
+
+    if not intrinsicNeedsZero(f.intrinsic):
         return
 
     for i in range(letters.names.size()) if t = letters.types[i]:
@@ -1651,14 +1462,15 @@ fn embedded(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
     dir     = pathDir(at.path)
     rawPath = block if dir.is(".") break name else break pathJoin(dir, name)
+    bytesT  = k.p.spanOf(int(U8), false, at)
 
     if data = k.p.assets[pathClean(rawPath)]:
-        return asValue(kEmbed(data), slice_(int(U8), false), at)
+        return asValue(kEmbed(data), bytesT, at)
 
     of = readFile(rawPath) else:
         throw args[0].at.error("there is no file %", name)
 
-    return asValue(kEmbed(Str(of.all())), slice_(int(U8), false), at)
+    return asValue(kEmbed(Str(of.all())), bytesT, at)
 
 
 fn isString(e: *Expr) -> bool:

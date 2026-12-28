@@ -74,6 +74,9 @@ enum:
     INT_MATH_MIN
     INT_MATH_MAX
     INT_MATH_HASH
+    INT_MATH_WRAP_ADD
+    INT_MATH_WRAP_SUB
+    INT_MATH_WRAP_MUL
     INT_ITER_RANGE
     INT_JSON_PARSE
     INT_TOML_PARSE
@@ -368,6 +371,15 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("math.hash"):
         return intHit(INT_MATH_HASH, T_PYTHON)
+
+    if id.is("math.wrapAdd"):
+        return intHit(INT_MATH_WRAP_ADD, T_ALL)
+
+    if id.is("math.wrapSub"):
+        return intHit(INT_MATH_WRAP_SUB, T_ALL)
+
+    if id.is("math.wrapMul"):
+        return intHit(INT_MATH_WRAP_MUL, T_ALL)
 
     if id.is("iter.range"):
         return intHit(INT_ITER_RANGE, T_PYTHON)
@@ -851,7 +863,13 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
         return res == iterOf(compound(IS_TUPLE, "", [mt.of[0], mt.of[1]]))
 
-    if got == INT_MATH_MIN or got == INT_MATH_MAX:
+    if (
+        got == INT_MATH_MIN
+        or got == INT_MATH_MAX
+        or got == INT_MATH_WRAP_ADD
+        or got == INT_MATH_WRAP_SUB
+        or got == INT_MATH_WRAP_MUL
+    ):
         return (
             n == 2
             and f.params[0].kind == IS_LETTER
@@ -1044,6 +1062,30 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
             throw r.at.error("@intrinsic(\"str\") is already defined")
 
         p.intRecord[key] = r
+
+        return key
+
+    if id.is("span") or id.is("mutSpan"):
+        if (T_WASM & targetBit()) == 0:
+            throw r.at.error("no struct intrinsic \"%\"", id)
+
+        if r.isUnion or r.types.size() != 1:
+            throw r.at.error("@intrinsic(\"%\") takes 1 type parameter", id)
+
+        key = block if id.is("mutSpan"):
+            break u32(INT_T_MUT_SPAN)
+        else:
+            break u32(INT_T_SPAN)
+
+        if p.intRecord.has(key):
+            throw r.at.error("@intrinsic(\"%\") is already defined", id)
+
+        p.intRecord[key] = r
+
+        if key == INT_T_MUT_SPAN:
+            MUT_SPAN_NAME = r.name
+        else:
+            SPAN_NAME = r.name
 
         return key
 

@@ -17,8 +17,13 @@ interface BufferedWriter:
     fn flush(w: *mut BufferedWriter) throws
 
 
-// Default duck-typed promotion fallback: plain Writers are not buffered.
-fn asBuffered(_: *mut T) -> ?BufferedWriter return null
+// Automatic duck-typed promotion: any type satisfying BufferedWriter promotes
+// directly; plain Writers return null.
+fn asBuffered(w: *mut T) -> ?BufferedWriter:
+    when compiles(BufferedWriter(w)):
+        return BufferedWriter(w)
+    else:
+        return null
 
 
 interface Closer:
@@ -72,7 +77,6 @@ fn write(b: *mut Buffer, data: []u8) -> usize:
 
 
 fn flush(_: *mut Buffer) return
-fn asBuffered(b: *mut Buffer) -> ?BufferedWriter return BufferedWriter(b)
 
 
 // Adapter turning any Writer into a zero-copy BufferedWriter.
@@ -132,9 +136,6 @@ fn write(b: *mut BufWriter, data: []u8) throws -> usize:
     writeAll(b.sink, data)
 
     return data.size()
-
-
-fn asBuffered(b: *mut BufWriter) -> ?BufferedWriter return BufferedWriter(b)
 
 
 const:
