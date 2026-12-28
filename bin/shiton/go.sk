@@ -149,7 +149,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
     if kind == IS_BOOL:
         return "bool"
 
-    if kind == IS_VOID:
+    if kind == IS_VOID or kind == IS_NULL:
         return "struct{}"
 
     if kind == IS_NEVER:
@@ -222,7 +222,7 @@ fn hasCustomSame(p: *Program, t: *Type) -> bool:
     fns = p.functions["same"] else:
         return false
 
-    for f in fns.of if f.params.size() == 2:
+    for f in fns.of if f.params.size() == 2 and f.intrinsic != INT_EQ:
         p0 = f.params[0]
         p1 = f.params[1]
 
@@ -781,6 +781,12 @@ fn onCompare(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
     a = v.of[0]
     b = v.of[1]
 
+    if call = a.is.vCall if call.fn_.foreign and call.fn_.intrinsic == INT_CMP:
+        if n = b.known if n.isZero():
+            two = g.several(a.of.all())
+
+            return filled("(% % %)", [two.of[0], x, two.of[1]])
+
     if a.is.vNull == null and b.is.vNull == null:
         two = g.several(v.of.all())
 
@@ -1335,6 +1341,12 @@ fn foreign(
             break "*"
 
         return filled("(% % %)", [args[0], op, args[1]])
+
+    if id == INT_EQ:
+        return filled("(% == %)", [args[0], args[1]])
+
+    if id == INT_CMP:
+        return filled("cmp__(%, %)", [args[0], args[1]])
 
     helper = block:
         if id == INT_SWAP:

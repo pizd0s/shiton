@@ -31,6 +31,7 @@ struct Var:
     // As Python: whether it is in a box.
     boxed:   bool
     global_: ?*mut Global_
+    subst:   ?*mut Value
 
 
 // A function whose steps are being checked: the program's one; one of no name;
@@ -58,6 +59,7 @@ struct Frame:
     returns:    Vec<*mut DoReturn>
     yields:     Vec<*mut DoYield>
     tails:      Vec<Tails>
+    inlineTo:   ?*mut Label
 
 
 // A block that is left by a break: whether there is one. What it gives, if it
@@ -219,6 +221,13 @@ fn isSynthMaker(f: *Fn) -> bool:
     )
 
 
+fn hasIntParam(f: *Fn) -> bool:
+    for t in f.params if t.kind == IS_NUMBER:
+        return true
+
+    return false
+
+
 // Overload quality rank (lower is better): user-written functions and
 // constructs beat auto constructors, and fieldwise beats zero/copy.
 fn autoRank(f: *Fn) -> u32:
@@ -345,23 +354,24 @@ struct Program:
     behind:  HashMap<*Type, bool>
     within:  Vec<*Type>
     // The types there are functions made in a call of.
-    closures:  HashMap<*Type, bool>
-    intFn:     HashMap<u32, *mut Fn>
-    intRecord: HashMap<u32, *mut Record>
-    intGlobal: HashMap<u32, *mut Global_>
-    entry:     ?*mut Fn
-    initActs:  Vec<Act>
-    initVars:  Vec<*mut Var>
-    initFn:    ?*mut Instance
-    all:       Vec<*mut Instance>
-    waiting:   Vec<*mut Waiting>
-    pending:   Vec<PendingCall>
-    probe:     ?*mut Probe
-    checked:   usize // so many of all are
-    count:     u32
-    spanOk:    bool
-    mspanOk:   bool
-    strOk:     bool
+    closures:    HashMap<*Type, bool>
+    intFn:       HashMap<u32, *mut Fn>
+    intRecord:   HashMap<u32, *mut Record>
+    intGlobal:   HashMap<u32, *mut Global_>
+    entry:       ?*mut Fn
+    initActs:    Vec<Act>
+    initVars:    Vec<*mut Var>
+    initFn:      ?*mut Instance
+    all:         Vec<*mut Instance>
+    waiting:     Vec<*mut Waiting>
+    pending:     Vec<PendingCall>
+    probe:       ?*mut Probe
+    checked:     usize // so many of all are
+    count:       u32
+    inlineDepth: u32
+    spanOk:      bool
+    mspanOk:     bool
+    strOk:       bool
 
 
 fn beginProbe(p: *mut Program) -> *mut Probe:
@@ -460,7 +470,12 @@ fn checked(
         p.makeInitFn()
 
     for _, fns in p.functions for f in fns.of:
-        if not f.letters.size() and not f.foreign and not f.isSynthMaker():
+        if (
+            not f.letters.size()
+            and not f.foreign
+            and not f.isSynthMaker()
+            and not f.hasIntParam()
+        ):
             p.instance(f, &Letters(), null)
 
     for _, record in p.records if not record.types.size():
@@ -1298,7 +1313,10 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
     letters = &Letters()
 
     for i in range(f.params.size()):
-        if not g.params[i].replaced(opaque).relaxed(f.params[i], letters):
+        if (
+            not g.params[i].replaced(opaque)
+                .relaxed(f.params[i], letters, false)
+        ):
             return false
 
     return true
@@ -2122,6 +2140,9 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
 
 fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
+    if t.kind == IS_NUMBER:
+        throw at.error("Int is only a compile-time parameter type")
+
     if layout = p.layout(t):
         if layout.opaque and not behind:
             throw at.error(
@@ -2273,7 +2294,8 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
             [g.name, g.name]
         )
 
-    p.sound(t, g.at)
+    if not (g.fixed and t.kind == IS_NUMBER):
+        p.sound(t, g.at)
 
     g.open = false
 

@@ -39,6 +39,10 @@ def rem_(a, b):
     return a - quot_(a, b) * b
 
 
+def cmp_(a, b):
+    return (a > b) - (a < b)
+
+
 class Box_:
     __slots__ = ("v",)
 

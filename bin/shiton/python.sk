@@ -282,6 +282,9 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
     if kind == IS_VOID:
         return "()"
 
+    if kind == IS_NULL:
+        return "None"
+
     if kind == IS_INT:
         return "0"
 
@@ -910,6 +913,8 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
                 and id != INT_MATH_WRAP_ADD
                 and id != INT_MATH_WRAP_SUB
                 and id != INT_MATH_WRAP_MUL
+                and id != INT_EQ
+                and id != INT_CMP
                 and id != INT_ITER_RANGE
                 and id != INT_STR_IS
                 and id != INT_STR_SAME
@@ -1600,6 +1605,7 @@ fn precOf(y: *Py, v: *Value) -> u32:
             or id == INT_SPAN_SAME
             or id == INT_SPAN_IS
             or id == INT_SPAN_HAS
+            or id == INT_EQ
         ):
             return 40
 
@@ -2088,8 +2094,22 @@ fn onTruth(y: *mut Py, v: *mut Value) throws -> Str:
 
 
 fn onCompare(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
-    a   = v.of[0]
-    b   = v.of[1]
+    a = v.of[0]
+    b = v.of[1]
+
+    if call = a.is.vCall if call.fn_.foreign and call.fn_.intrinsic == INT_CMP:
+        if n = b.known if n.isZero():
+            two = y.several(a.of.all(), true)
+
+            return filled(
+                "% % %",
+                [
+                    y.paren(two.of[0], a.of[0], 41),
+                    x,
+                    y.paren(two.of[1], a.of[1], 41)
+                ]
+            )
+
     two = y.several(v.of.all(), true)
     t   = a.t.there()
     op  = x
@@ -2818,6 +2838,22 @@ fn foreignOf(
         most = u64(0xffff_ffff_ffff_ffff) >> 64 - v.t.count
 
         return filled("(%) & %", [expr, said(num(most))])
+
+    if id == INT_EQ:
+        t = v.of[0].t
+
+        op = block if t.kind == IS_POINTER and y.isThing(t.to()):
+            break "is"
+        else:
+            break "=="
+
+        return filled(
+            "% % %",
+            [y.paren(args[0], v.of[0], 41), op, y.paren(args[1], v.of[1], 41)]
+        )
+
+    if id == INT_CMP:
+        return filled("cmp_(%, %)", [args[0], args[1]])
 
     if id == INT_MATH_MIN:
         return filled("min(%, %)", [args[0], args[1]])
@@ -3941,6 +3977,9 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> Str:
 
     if kind == IS_VOID:
         return "object = ()"
+
+    if kind == IS_NULL:
+        return "object = None"
 
     if t.isSlice():
         if t.to().isByte():

@@ -389,6 +389,15 @@ fn valued(
             if t.kind == IS_NEVER and not e.args.of.size():
                 throw at.error("nothing is a Never")
 
+            if t.kind == IS_NUMBER:
+                throw at.error("Int is only a compile-time parameter type")
+
+            if t.kind == IS_NULL:
+                if e.args.of.size():
+                    throw at.error("Null() takes nothing")
+
+                return asValue(kNull(), basic(IS_NULL), at)
+
             return k.casting(e.args, t, at)
 
         if (
@@ -437,6 +446,12 @@ fn makeOfType(
 
     if t.kind == IS_NEVER:
         throw at.error("no % is made so", said(t))
+
+    if t.kind == IS_NUMBER:
+        throw at.error("Int is only a compile-time parameter type")
+
+    if t.kind == IS_NULL:
+        throw at.error("Null() takes nothing")
 
     if args.of.size() == 1:
         k.p.sound(t, at, false)
@@ -656,10 +671,13 @@ fn matches(
                 return true
 
     if t.kind == IS_NUMBER:
+        if of.kind == IS_NUMBER:
+            return true
+
         return v.suits(of)
 
     if t.kind == IS_NULL:
-        return of.kind == IS_MAYBE
+        return of.kind == IS_MAYBE or of.kind == IS_NULL
 
     if t.kind == IS_LIST:
         array_ = of.kind == IS_ARRAY and of.count == v.of.size()
@@ -716,6 +734,7 @@ fn isNamedSo(
             and not f.yields
             and not f.foreign
             and not f.unsafe_
+            and not f.hasIntParam()
         ):
             asCopy = known_.copied()
 
@@ -947,6 +966,30 @@ fn chosenFrom(
         k.p.sound(selfT, at)
         k.p.zeroed(selfT, at, name)
 
+    if f.hasIntParam() and not f.foreign:
+        return k.inlineIntCall(f, one_, at)
+
+    if f.intrinsic == INT_EQ:
+        if x = one_.values[0].known if y = one_.values[1].known:
+            return constant(num(x.same(y)), boolean(), at)
+
+        if f.params[0].kind == IS_NUMBER:
+            throw at.error("Int parameter needs a compile-time constant")
+
+    if f.intrinsic == INT_CMP:
+        if x = one_.values[0].known if y = one_.values[1].known:
+            res = block if x.isLess(y):
+                break signed(true, 1)
+            else if y.isLess(x):
+                break num(1)
+            else:
+                break num(0)
+
+            return constant(res, int(I32), at)
+
+        if f.params[0].kind == IS_NUMBER:
+            throw at.error("Int parameter needs a compile-time constant")
+
     instance = k.p.instance(f, one_.letters, at)
     result   = instance.result
 
@@ -1156,15 +1199,11 @@ fn fits(
             for name in of.lettersOf():
                 names.pushBack(name)
 
-    widen    = f.maker == MAKER_FIELDS
-    convRank = u32(0)
+    widen = f.maker == MAKER_FIELDS
 
     for i in range(values.size()):
         if not k.matches(values[i], f.params[i], letters, &names, widen):
             return null
-
-        if values[i].t.kind == IS_ARRAY and f.params[i].there().isSlice():
-            convRank += 1
 
     for t in letters.types if not t:
         return null
@@ -1182,7 +1221,261 @@ fn fits(
         if t.kind == IS_NUMBER:
             letters.types[i] = int(I32)
 
+    convRank = u32(0)
+
+    for i in range(values.size()):
+        argT   = values[i].t
+        paramT = f.params[i].replaced(letters)
+
+        if argT.kind == IS_ARRAY and paramT.there().isSlice():
+            convRank += 1
+
+        if argT.kind == IS_NUMBER and f.params[i].kind != IS_NUMBER:
+            convRank += 1
+
+        if argT.kind == IS_NULL and f.params[i].kind != IS_NULL:
+            convRank += 1
+
+        if (
+            argT.kind != IS_MAYBE
+            and argT.kind != IS_NULL
+            and paramT.kind == IS_MAYBE
+        ):
+            convRank += 1
+
     return &Choice(f, letters, values, mat, recvRank, convRank)
+
+
+fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
+    if body.steps.size() != 1:
+        return false
+
+    ret = body.steps[0].is.return_ else:
+        return false
+
+    expr = ret.value else:
+        return false
+
+    counts = Vec<u32>()
+
+    for _ in range(f.params.size()):
+        counts.pushBack(0)
+
+    last = i32(-1)
+
+    bad = walk(&expr) fn(s, e):
+        if s != null:
+            return FOUND
+
+        of = e else:
+            return GO
+
+        if of.is.giving != null or of.is.lambda != null or of.is.gather != null:
+            return FOUND
+
+        if b = of.is.binary if b.op.is("and") or b.op.is("or"):
+            return FOUND
+
+        if nm = of.is.name for i in range(f.names.size()) if tok = f.names[i]:
+            if tok.text.same(nm.name):
+                counts[i] += 1
+
+                if f.params[i].kind != IS_NUMBER and args[i].known == null:
+                    if i32(i) < last:
+                        return FOUND
+
+                    last = i32(i)
+
+        return GO
+
+    if bad:
+        return false
+
+    for i in range(f.params.size()):
+        if f.params[i].kind != IS_NUMBER and args[i].known == null:
+            if counts[i] != 1:
+                return false
+
+    return true
+
+
+fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
+    return Err(
+        filled(
+            "%\n    in %, %:%:%",
+            [
+                e.what(),
+                f.name,
+                at.path,
+                said(num(at.line)),
+                said(num(at.column))
+            ]
+        )
+    )
+
+
+// Specializes a function with one or more compile-time Int parameters directly
+// at the call site without emitting a runtime function per literal value.
+fn inlineIntCall(
+    k: *mut Checker,
+    f: *mut Fn,
+    one_: *Choice,
+    at: *Token
+) throws -> *mut Value:
+    if f.yields:
+        throw at.error("a function with an Int parameter cannot yield")
+
+    if f.throws_:
+        throw at.error("a function with an Int parameter cannot throw")
+
+    if k.p.inlineDepth >= 64:
+        throw at.error("compile-time inline of % is too deep", f.name)
+
+    k.p.inlineDepth += 1
+
+    defer k.p.inlineDepth -= 1
+
+    for i in range(f.params.size()) if f.params[i].kind == IS_NUMBER:
+        if one_.values[i].known == null:
+            throw one_.values[i].at.error(
+                "Int parameter needs a compile-time constant"
+            )
+
+    of = f.of else fatal("shiton: Int fn has no body")
+
+    body = of.body else fatal("shiton: Int fn has no body")
+
+    want = ?*Type()
+
+    if not f.inferred:
+        w = f.result.replaced(one_.letters)
+
+        k.p.sound(w, at)
+
+        want = w
+
+    sub = &Checker:
+        p       = k.p
+        of      = k.of
+        letters = one_.letters
+        count   = k.count
+
+    if canDirectInline(body, f, one_.values.all()):
+        frame = frameOf(f.name, want, false)
+
+        frame.named    = true
+        frame.inUnsafe = f.unsafe_
+
+        sub.frames.pushBack(frame)
+        sub.enter()
+
+        for i in range(f.names.size()) if tok = f.names[i]:
+            v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+
+            v_.param = true
+            v_.fixed = true
+            v_.subst = one_.values[i]
+
+            sub.scopes[0].of.pushBack(v_)
+
+        ret = body.steps[0].is.return_ else fatal("shiton: direct inline")
+
+        expr = ret.value else fatal("shiton: direct inline value")
+
+        got = sub.value(&expr, want) else e:
+            throw blamedInline(f, at, e)
+
+        res = block if t = want:
+            break sub.given(got, t, got.at) else e:
+                throw blamedInline(f, at, e)
+        else if got.t.kind != IS_NUMBER and got.t.kind != IS_NULL:
+            break sub.concrete(got) else e:
+                throw blamedInline(f, at, e)
+        else:
+            break got
+
+        k.count = sub.count
+
+        k.ahead.append(sub.ahead.all())
+
+        return res
+
+    label = newLabel(false, want)
+    frame = frameOf(f.name, want, false)
+
+    frame.named    = true
+    frame.inUnsafe = f.unsafe_
+    frame.inlineTo = label
+
+    sub.frames.pushBack(frame)
+    sub.enter()
+
+    acts = Vec<Act>()
+
+    for i in range(f.params.size()):
+        if f.params[i].kind == IS_NUMBER or one_.values[i].known != null:
+            if tok = f.names[i]:
+                v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+
+                v_.param = true
+                v_.fixed = true
+                v_.subst = one_.values[i]
+
+                sub.scopes[0].of.pushBack(v_)
+        else if tok = f.names[i]:
+            t = f.params[i].replaced(one_.letters)
+
+            sub.p.sound(t, tok)
+
+            v_ = sub.declared(tok, t)
+
+            v_.param = true
+            v_.read  = true
+
+            acts.pushBack(asAct(DoLocal(v_, one_.values[i]), at))
+        else:
+            acts.pushBack(asAct(DoSay(one_.values[i]), at))
+
+    leaves = sub.block_(body, &acts) else e:
+        throw blamedInline(f, at, e)
+
+    k.count = sub.count
+
+    resT = block if t = want:
+        if t != nothing() and not leaves:
+            throw f.at.error("% ends without a %", [f.name, said(t)])
+
+        break t
+    else if not label.gives.size():
+        break nothing()
+    else:
+        if not leaves:
+            throw f.at.error("% can end without giving a value", f.name)
+
+        t = agreed(at, label) else e:
+            throw blamedInline(f, at, e)
+
+        for br in label.gives if v = br.value:
+            br.value = block if t.kind == IS_NUMBER:
+                break v
+            else:
+                break sub.given(v, t, v.at) else e:
+                    throw blamedInline(f, at, e)
+
+        break t
+
+    if acts.size() == 1 if br = acts[0].is.doBreak if br.label == label:
+        if v = br.value:
+            return v
+
+        return asValue(kUnit(), nothing(), at)
+
+    if not acts.size() and resT == nothing():
+        return asValue(kUnit(), nothing(), at)
+
+    made = &DoBlock(f.name, label, acts)
+
+    return asValue(kBlock(made), resT, at)
 
 
 // Checks that foreign intrinsics satisfy type-parameter constraints (integer

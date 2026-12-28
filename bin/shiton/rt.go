@@ -54,6 +54,16 @@ func outside__(at, count int) { stop__(fmt.Sprintf("%d of %d", at, count)) }
 
 // ---- numbers ----------------------------------------------------------------
 
+func cmp__[T int__](a, b T) int32 {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
 func add__[T signed__](a, b T) T {
 	c := a + b
 	if (c < a) != (b < 0) {

@@ -141,6 +141,8 @@ fn knowTypes():
     PLAIN["bool"]  = boolean()
     PLAIN["Unit"]  = nothing()
     PLAIN["Never"] = basic(IS_NEVER)
+    PLAIN["Int"]   = basic(IS_NUMBER)
+    PLAIN["Null"]  = basic(IS_NULL)
 
 
 // ---- one of others ----------------------------------------------------------
@@ -490,11 +492,18 @@ fn replaced(t: *Type, l: *Letters) -> *Type:
 // Whether a value of a type goes where one of another, with letters, is taken:
 // a *mut T where a *T is, a *T where a ?*T is.
 fn relaxed(t: *Type, of: *Type, l: *mut Letters) -> bool:
-    if of.kind == IS_MAYBE and t.kind != IS_MAYBE:
-        return t.relaxed(of.to(), l)
+    return t.relaxed(of, l, true)
+
+
+fn relaxed(t: *Type, of: *Type, l: *mut Letters, wrapMaybe: bool) -> bool:
+    if wrapMaybe and of.kind == IS_MAYBE and t.kind != IS_MAYBE:
+        return t.relaxed(of.to(), l, true)
 
     if of.kind == IS_MAYBE:
-        return t.to().relaxed(of.to(), l)
+        if t.kind != IS_MAYBE:
+            return false
+
+        return t.to().relaxed(of.to(), l, wrapMaybe)
 
     if of.kind == t.kind and t.kind == IS_POINTER:
         if of.changes and not t.changes:

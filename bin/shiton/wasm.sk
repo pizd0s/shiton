@@ -1639,7 +1639,8 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
     else if kind == IS_FLOAT:
         l.ones(either(t.name.is("f32"), IN_F32, IN_F64))
     else if kind == IS_NULL:
-        l.ones(IN_PTR)
+        l.few   = true
+        l.split = true
     else if kind == IS_POINTER:
         isKept = block if k = w.kept break t.to() == k.to() else break false
 
@@ -3387,9 +3388,32 @@ fn onCompare(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     b   = v.of[1]
     is_ = x
 
+    // Fast path: compare(x, y) <op> 0 where compare is @intrinsic("cmp").
+    if call = a.is.vCall if call.fn_.foreign and call.fn_.intrinsic == INT_CMP:
+        if n = b.known if n.isZero():
+            p       = w.value(a.of[0])
+            q       = w.value(a.of[1])
+            signed_ = a.of[0].t.kind == IS_INT and a.of[0].t.isSigned()
+            less    = either(signed_, OP_LTS, OP_LT)
+            most    = either(signed_, OP_LES, OP_LE)
+
+            if is_.is("<"):
+                return w.pure(less, W32, [p, q])
+
+            if is_.is(">"):
+                return w.pure(less, W32, [q, p])
+
+            if is_.is("<="):
+                return w.pure(most, W32, [p, q])
+
+            if is_.is(">="):
+                return w.pure(most, W32, [q, p])
+
+            return w.pure(either(is_.is("=="), OP_EQ, OP_NE), W32, [p, q])
+
     // null is of what may be none.
-    if not w.lay(a.t).one or not w.lay(b.t).one:
-        there_ = w.isThere(block if w.lay(a.t).one break b else break a)
+    if a.t.kind == IS_NULL or b.t.kind == IS_NULL:
+        there_ = w.isThere(block if a.t.kind == IS_NULL break b else break a)
 
         if is_.is("!="):
             return there_
@@ -4701,6 +4725,20 @@ fn foreignWith(
             w.pure(how, w.lay(v.t).kind(), [args[0], args[1]]),
             v.t
         )
+
+    if id == INT_EQ:
+        p = w.pointed(args[0], args[1])
+        q = w.pointed(args[1], p)
+
+        return w.pure(OP_EQ, W32, [p, q])
+
+    if id == INT_CMP:
+        signed_ = v.of[0].t.kind == IS_INT and v.of[0].t.isSigned()
+        less    = either(signed_, OP_LTS, OP_LT)
+        gt      = w.pure(less, W32, [args[1], args[0]])
+        lt      = w.pure(less, W32, [args[0], args[1]])
+
+        return w.pure(OP_SUB, W32, [gt, lt])
 
     return w.foreignWasm(of, v, args.all(), to_)
 
@@ -6090,13 +6128,50 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
         )
 
     n = f.constOf(b) else:
-        if m = f.constOf(a):
+        if m = f.constOf(a) if m == 0:
             // None is less than 0, and any is as much.
-            if m == 0 and op == OP_LE:
+            if op == OP_LE:
                 return f.const_(W32, 1)
 
-            if m == 0 and op == OP_LT:
+            if op == OP_LT:
                 return f.lessOfAsked(OP_NE, b, a)
+
+            // Signed 0 <op> truth (in {0, 1}) or 0 <op> cmp(l, r).
+            if kind == W32 and f.isTruth(b):
+                if op == OP_LTS:
+                    return b
+
+                if op == OP_LES:
+                    return f.const_(W32, 1)
+
+            y = f.vals[b]
+
+            if y.op == OP_SUB and y.count == 2:
+                p  = y.args[0]
+                q  = y.args[1]
+                px = f.vals[p]
+                qx = f.vals[q]
+
+                if pn = f.constOf(p) if pn == 0 and f.isTruth(q):
+                    if op == OP_LTS:
+                        return f.const_(W32, 0)
+
+                    if op == OP_LES:
+                        return f.lessOfAsked(OP_EQ, q, a)
+
+                if (
+                    (px.op == OP_LT or px.op == OP_LTS)
+                    and qx.op == px.op
+                    and px.args[0] == qx.args[1]
+                    and px.args[1] == qx.args[0]
+                ):
+                    if op == OP_LTS:
+                        return p
+
+                    if op == OP_LES:
+                        most = either(px.op == OP_LT, OP_LE, OP_LES)
+
+                        return f.lessOfAsked(most, px.args[0], px.args[1])
 
         return f.pure(op, W32, [a, b], 0)
 
@@ -6114,6 +6189,46 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
 
         if op == OP_NE and kind == W32 and f.isTruth(a):
             return a
+
+        if kind == W32 and f.isTruth(a):
+            if op == OP_LTS:
+                return f.const_(W32, 0)
+
+            if op == OP_LES:
+                return f.lessOfAsked(OP_EQ, a, b)
+
+        if x.op == OP_SUB and x.count == 2:
+            p  = x.args[0]
+            q  = x.args[1]
+            px = f.vals[p]
+            qx = f.vals[q]
+
+            if pn = f.constOf(p) if pn == 0 and f.isTruth(q):
+                if op == OP_LTS or op == OP_NE:
+                    return q
+
+                if op == OP_LES:
+                    return f.const_(W32, 1)
+
+                if is_:
+                    return f.lessOfAsked(OP_EQ, q, b)
+
+            if (
+                (px.op == OP_LT or px.op == OP_LTS)
+                and qx.op == px.op
+                and px.args[0] == qx.args[1]
+                and px.args[1] == qx.args[0]
+            ):
+                if op == OP_LTS:
+                    return q
+
+                if op == OP_LES:
+                    most = either(px.op == OP_LT, OP_LE, OP_LES)
+
+                    return f.lessOfAsked(most, qx.args[0], qx.args[1])
+
+                if is_ or op == OP_NE:
+                    return f.lessOfAsked(op, qx.args[0], qx.args[1])
 
         // It is not so that it is so.
         if is_ and x.op >= OP_EQ and x.op <= OP_LES:

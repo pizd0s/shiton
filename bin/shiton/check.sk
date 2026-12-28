@@ -983,7 +983,7 @@ fn valued(
 
     made = asValue(kSize(t), int(U32), at)
 
-    if t == nothing():
+    if t == nothing() or t.kind == IS_NULL:
         made.known = num(0)
     else if t.kind == IS_INT:
         made.known = num(t.count / 8)
@@ -1009,6 +1009,9 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 
     if x = k.find(name):
         x.read = true
+
+        if sub = x.subst:
+            return sub
 
         if g = x.global_:
             t = k.p.knownGlobal(g)

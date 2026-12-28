@@ -963,6 +963,11 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
         if not frame.result and not frame.bare:
             frame.bare = at
 
+        if lbl = frame.inlineTo:
+            lbl.used = true
+
+            return Done(asAct(&DoBreak(lbl, null), at), true)
+
         return Done(asAct(&DoReturn(null), at), true)
 
     k.gives(at)
@@ -1002,6 +1007,27 @@ fn gives(k: *mut Checker, at: *Token) throws:
 
 fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     frame = k.frame()
+
+    if lbl = frame.inlineTo:
+        lbl.used = true
+
+        got = block if t = frame.result:
+            break k.given(v, t, v.at)
+        else:
+            g = v.some()
+
+            if g.t.kind == IS_NAME:
+                g = k.functionOf(g)
+            else if g.t.kind != IS_NUMBER and g.t.kind != IS_NULL:
+                g = k.concrete(g)
+
+            break g
+
+        br = &DoBreak(lbl, got)
+
+        lbl.gives.pushBack(br)
+
+        return Done(asAct(br, at), true)
 
     if t = frame.result:
         got = k.given(v, t, v.at)
@@ -1053,6 +1079,9 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
 
     if frame.gather:
         throw at.error("what a for gives yields: no call is the last")
+
+    if frame.inlineTo != null:
+        throw at.error("a function with an Int parameter has no tail call")
 
     if frame.named:
         x = k.of else fatal("shiton: a tail of nobody")
