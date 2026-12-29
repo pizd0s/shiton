@@ -421,7 +421,7 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
                 for i in range(usize(1), digits + 1):
                     val = val * 16 + parseHexDigit(src[at + i])
 
-                if not parsePushUtf8(dst, val):
+                if not pushUtf8(dst, val):
                     return p.fail("escape is not a Unicode scalar value")
 
                 at += 1 + digits

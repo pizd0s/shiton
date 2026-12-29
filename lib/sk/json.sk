@@ -264,7 +264,7 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
                 else if cp >= 0xdc00 and cp <= 0xdfff:
                     return p.fail("unpaired low surrogate escape")
 
-                if not parsePushUtf8(&p.scratch, cp):
+                if not pushUtf8(&p.scratch, cp):
                     return p.fail("invalid Unicode escape")
             else:
                 out = esc

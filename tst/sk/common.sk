@@ -5361,6 +5361,251 @@ fn compareAndIntTests():
     need(opt == null and opt != &pt, 4745)
 
 
+fn strSearchCaseUtf8Tests():
+    // ---- find / rfind / contains --------------------------------------------
+    s = "banana"
+    b = s.all()
+
+    need(s.find('b').orElse(99) == 0, 4750)
+    need(s.find('a').orElse(99) == 1, 4751)
+    need(s.find('z') == null, 4752)
+    need(b.find('n').orElse(99) == 2, 4753)
+    need(b.find('z') == null, 4754)
+    need(s.rfind('a').orElse(99) == 5, 4755)
+    need(s.rfind('b').orElse(99) == 0, 4756)
+    need(s.rfind('z') == null, 4757)
+    need(b.rfind('n').orElse(99) == 4, 4758)
+    need(b.rfind('z') == null, 4759)
+    need(s.find("").orElse(99) == 0 and "".find("").orElse(99) == 0, 4760)
+    need(s.rfind("").orElse(99) == 6 and "".rfind("").orElse(99) == 0, 4761)
+    need(s.find("ba").orElse(99) == 0, 4762)
+    need(s.find("ana").orElse(99) == 1, 4763)
+    need(s.rfind("ana").orElse(99) == 3, 4764)
+    need(s.rfind("na").orElse(99) == 4, 4765)
+    need(s.find("nan").orElse(99) == 2, 4766)
+    need(s.find("band") == null and s.rfind("band") == null, 4767)
+    need(s.find("bananas") == null and s.rfind("bananas") == null, 4768)
+    need(b.find("ana").orElse(99) == 1 and b.rfind("ana").orElse(99) == 3, 4769)
+
+    need(
+        s.find("na".all()).orElse(99) == 2
+        and s.rfind("na".all()).orElse(99) == 4,
+        4770
+    )
+
+    need(
+        b.find("an".all()).orElse(99) == 1
+        and b.rfind("an".all()).orElse(99) == 3,
+        4771
+    )
+
+    need(s.contains('n') and not s.contains('z'), 4772)
+    need(b.contains('a') and not b.contains('q'), 4773)
+    need(s.contains("ana") and s.contains("") and not s.contains("xyz"), 4774)
+    need(s.contains("nan".all()) and not s.contains("bananas".all()), 4775)
+
+    need(
+        b.contains("na") and b.contains("ba".all()) and not b.contains("zz"),
+        4776
+    )
+
+    arr = [u8('h'), 'e', 'l', 'l', 'o']
+
+    need(arr.find("ll").orElse(99) == 2 and arr.contains("lo"), 4777)
+    need("aaa".replace("aa", "b") == "ba", 4778)
+    need("hello".replace("xyz", "!") == "hello", 4779)
+
+    // ---- ASCII toLower / toUpper --------------------------------------------
+    need(u8('A').toLower() == 'a' and u8('Z').toLower() == 'z', 4780)
+
+    need(
+        u8('a').toLower() == 'a'
+        and u8('@').toLower() == '@'
+        and u8('[').toLower() == '[',
+        4781
+    )
+
+    need(u8('a').toUpper() == 'A' and u8('z').toUpper() == 'Z', 4782)
+
+    need(
+        u8('A').toUpper() == 'A'
+        and u8('`').toUpper() == '`'
+        and u8('{').toUpper() == '{',
+        4783
+    )
+
+    need("Hello, World! 123".toLower() == "hello, world! 123", 4784)
+    need("Hello, World! 123".toUpper() == "HELLO, WORLD! 123", 4785)
+    need("already lower".toLower() == "already lower", 4786)
+    need("ALREADY UPPER".toUpper() == "ALREADY UPPER", 4787)
+    need("".toLower() == "" and "".toUpper() == "", 4788)
+
+    need(
+        "AbC".all().toLower() == "abc" and "AbC".all().toUpper() == "ABC",
+        4789
+    )
+
+    // ---- UTF-8 codec, validation, and rune iteration ------------------------
+    need(utf8Len(0) == 1 and utf8Len(0x7f) == 1, 4790)
+    need(utf8Len(0x80) == 2 and utf8Len(0x7ff) == 2, 4791)
+
+    need(
+        utf8Len(0x800) == 3
+        and utf8Len(0xd7ff) == 3
+        and utf8Len(0xe000) == 3
+        and utf8Len(0xffff) == 3,
+        4792
+    )
+
+    need(utf8Len(0x1_0000) == 4 and utf8Len(0x10_ffff) == 4, 4793)
+
+    need(
+        utf8Len(0xd800) == 0
+        and utf8Len(0xdfff) == 0
+        and utf8Len(0x11_0000) == 0,
+        4794
+    )
+
+    // Roundtrip all scalar boundary codepoints through pushUtf8 + decodeUtf8 +
+    // runes.
+    cps = [
+        u32(0),
+        0x41,
+        0x7f,
+        0x80,
+        0x041f,
+        0x7ff,
+        0x800,
+        0x20ac,
+        0xd7ff,
+        0xe000,
+        0xfffd,
+        0xffff,
+        0x1_0000,
+        0x1_f600,
+        0x10_ffff
+    ]
+
+    ub = Buffer()
+
+    for cp in cps:
+        need(pushUtf8(&ub, cp), 4795)
+
+    need(
+        not pushUtf8(&ub, 0xd800)
+        and not pushUtf8(&ub, 0xdfff)
+        and not pushUtf8(&ub, 0x11_0000),
+        4796
+    )
+
+    need(ub.all().isValidUtf8(), 4797)
+
+    us = Str(ub.all())
+
+    need(us.isValidUtf8() and us.runeCount() == cps.size(), 4798)
+
+    decoded = Vec(us.runes())
+
+    need(decoded.size() == cps.size(), 4799)
+
+    for i in range(cps.size()):
+        need(decoded[i] == cps[i], 4800)
+
+    // Empty and valid U+FFFD (length 3 vs invalid length 1).
+    ecp, en = "".decodeUtf8()
+
+    need(ecp == UTF8_REPLACEMENT and en == 0, 4801)
+
+    repBytes = [u8(0xef), 0xbf, 0xbd]
+    rcp, rn  = repBytes.all().decodeUtf8()
+
+    need(
+        rcp == UTF8_REPLACEMENT and rn == 3 and repBytes.all().isValidUtf8(),
+        4802
+    )
+
+    // Non-ASCII preserved by ASCII toLower/toUpper.
+    mix = Buffer()
+    _   = pushUtf8(&mix, 0x041f)
+
+    mix.append("AbC")
+
+    _    = pushUtf8(&mix, 0x20ac)
+    mixS = Str(mix.all())
+
+    need(
+        mixS.toLower().runeCount() == 5 and mixS.toUpper().runeCount() == 5,
+        4803
+    )
+
+    need(
+        mixS.toLower().contains("abc") and mixS.toUpper().contains("ABC"),
+        4804
+    )
+
+    // RFC 3629 ill-formed sequences: overlong, surrogate, >U+10FFFF, truncated,
+    // bad cont.
+    bad0  = [u8(0x80)]
+    bad1  = [u8(0xc0), 0xaf]
+    bad2  = [u8(0xc1), 0xbf]
+    bad3  = [u8(0xe0), 0x80, 0xaf]
+    bad4  = [u8(0xe0), 0x9f, 0xbf]
+    bad5  = [u8(0xed), 0xa0, 0x80]
+    bad6  = [u8(0xed), 0xbf, 0xbf]
+    bad7  = [u8(0xf0), 0x80, 0x80, 0x80]
+    bad8  = [u8(0xf0), 0x8f, 0xbf, 0xbf]
+    bad9  = [u8(0xf4), 0x90, 0x80, 0x80]
+    bad10 = [u8(0xf5), 0x80, 0x80, 0x80]
+    bad11 = [u8(0xc2)]
+    bad12 = [u8(0xe2), 0x82]
+    bad13 = [u8(0xf0), 0x9f, 0x98]
+    bad14 = [u8(0xc2), 0x20]
+    bad15 = [u8(0xe2), 0x20, 0xac]
+    bad16 = [u8(0xf0), 0x9f, 0x20, 0x80]
+
+    bads = [
+        bad0.all(),
+        bad1.all(),
+        bad2.all(),
+        bad3.all(),
+        bad4.all(),
+        bad5.all(),
+        bad6.all(),
+        bad7.all(),
+        bad8.all(),
+        bad9.all(),
+        bad10.all(),
+        bad11.all(),
+        bad12.all(),
+        bad13.all(),
+        bad14.all(),
+        bad15.all(),
+        bad16.all()
+    ]
+
+    for bad in bads:
+        bcp, bn = bad.decodeUtf8()
+
+        need(bcp == UTF8_REPLACEMENT and bn == 1, 4805)
+        need(not bad.isValidUtf8(), 4806)
+
+    // Mixed valid + invalid bytes: runes() replaces bad bytes with U+FFFD and
+    // resumes.
+    mixedBad = [u8('A'), 0xff, 0xc3, 0xa9, 0x80, 'Z']
+    mr       = Vec(mixedBad.all().runes())
+
+    need(mr.size() == 5 and mixedBad.all().runeCount() == 5, 4807)
+
+    need(
+        mr[0] == 'A'
+        and mr[1] == UTF8_REPLACEMENT
+        and mr[2] == 0xe9
+        and mr[3] == UTF8_REPLACEMENT
+        and mr[4] == 'Z',
+        4808
+    )
+
+
 fn bufferedAndFmt():
     runFmtTests() else:
         need(false, 4699)
@@ -5370,6 +5615,7 @@ fn bufferedAndFmt():
 
     initModelTests()
     compareAndIntTests()
+    strSearchCaseUtf8Tests()
 
 
 // The case of that number, or all that comes out right.

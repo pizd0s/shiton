@@ -151,23 +151,364 @@ fn replace(s: Str, old: Str, by: Str) -> Str:
     if not pat.size() or pat.size() > src.size():
         return s
 
-    b  = Buffer()
-    at = usize(0)
+    first = src.find(pat) else:
+        return s
 
-    while at + pat.size() <= src.size():
-        if src.part(at, pat.size()) == pat:
+    b = Buffer()
+
+    b.append(src.part(0, first))
+    b.append(by)
+
+    at = first + pat.size()
+
+    while at < src.size():
+        if off = src.rest(at).find(pat):
+            b.append(src.part(at, off))
             b.append(by)
 
-            at += pat.size()
+            at += off + pat.size()
         else:
-            b.pushBack(src[at])
+            b.append(src.rest(at))
 
-            at += 1
-
-    if at < src.size():
-        b.append(src.rest(at))
+            return Str(b.all())
 
     return Str(b.all())
+
+
+// ---- substring and byte searching -------------------------------------------
+
+
+fn find(s: []u8, b: u8) -> ?usize:
+    for i in range(s.size()) if s[i] == b:
+        return i
+
+    return null
+
+
+fn find(s: Str, b: u8) -> ?usize return s.all().find(b)
+
+
+fn find(s: []u8, needle: []u8) -> ?usize:
+    n = needle.size()
+
+    if not n:
+        return usize(0)
+
+    if n > s.size():
+        return null
+
+    if n == 1:
+        return s.find(needle[0])
+
+    first = needle[0]
+    last  = s.size() - n
+
+    for i in range(last + 1) if s[i] == first and s.part(i, n) == needle:
+        return i
+
+    return null
+
+
+fn find(s: []u8, needle: Str) -> ?usize return s.find(needle.all())
+fn find(s: Str, needle: Str) -> ?usize return s.all().find(needle.all())
+fn find(s: Str, needle: []u8) -> ?usize return s.all().find(needle)
+
+
+fn rfind(s: []u8, b: u8) -> ?usize:
+    i = s.size()
+
+    while i:
+        i -= 1
+
+        if s[i] == b:
+            return i
+
+    return null
+
+
+fn rfind(s: Str, b: u8) -> ?usize return s.all().rfind(b)
+
+
+fn rfind(s: []u8, needle: []u8) -> ?usize:
+    n = needle.size()
+
+    if not n:
+        return s.size()
+
+    if n > s.size():
+        return null
+
+    if n == 1:
+        return s.rfind(needle[0])
+
+    first = needle[0]
+    i     = s.size() - n
+
+    loop step i -= 1:
+        if s[i] == first and s.part(i, n) == needle:
+            return i
+
+        if not i:
+            return null
+
+
+fn rfind(s: []u8, needle: Str) -> ?usize return s.rfind(needle.all())
+fn rfind(s: Str, needle: Str) -> ?usize return s.all().rfind(needle.all())
+fn rfind(s: Str, needle: []u8) -> ?usize return s.all().rfind(needle)
+fn contains(s: []u8, b: u8) -> bool return s.has(b)
+fn contains(s: Str, b: u8) -> bool return s.has(b)
+fn contains(s: []u8, needle: []u8) -> bool return s.find(needle) != null
+fn contains(s: []u8, needle: Str) -> bool return s.find(needle.all()) != null
+
+
+fn contains(s: Str, needle: Str) -> bool:
+    return s.all().find(needle.all()) != null
+
+
+fn contains(s: Str, needle: []u8) -> bool return s.all().find(needle) != null
+
+
+// ---- ASCII case conversion --------------------------------------------------
+
+
+fn toLower(b: u8) -> u8:
+    if b >= 'A' and b <= 'Z':
+        return b + ('a' - 'A')
+
+    return b
+
+
+fn toUpper(b: u8) -> u8:
+    if b >= 'a' and b <= 'z':
+        return b - ('a' - 'A')
+
+    return b
+
+
+fn toLower(s: []u8) -> Str:
+    b = Buffer()
+
+    b.reserve(s.size())
+
+    for ch in s:
+        b.pushBack(ch.toLower())
+
+    return Str(b.all())
+
+
+fn toUpper(s: []u8) -> Str:
+    b = Buffer()
+
+    b.reserve(s.size())
+
+    for ch in s:
+        b.pushBack(ch.toUpper())
+
+    return Str(b.all())
+
+
+fn toLower(s: Str) -> Str:
+    src = s.all()
+
+    for ch in src if ch >= 'A' and ch <= 'Z':
+        return src.toLower()
+
+    return s
+
+
+fn toUpper(s: Str) -> Str:
+    src = s.all()
+
+    for ch in src if ch >= 'a' and ch <= 'z':
+        return src.toUpper()
+
+    return s
+
+
+// ---- UTF-8 codec, validation, and rune iteration ----------------------------
+
+
+const UTF8_REPLACEMENT = u32(0xfffd)
+const UTF8_MAX         = u32(0x10_ffff)
+
+
+// Returns the UTF-8 byte length of a Unicode scalar value, or 0 if invalid.
+fn utf8Len(cp: u32) -> usize:
+    if cp < 0x80:
+        return 1
+
+    if cp < 0x800:
+        return 2
+
+    if cp >= 0xd800 and cp <= 0xdfff:
+        return 0
+
+    if cp < 0x1_0000:
+        return 3
+
+    if cp <= UTF8_MAX:
+        return 4
+
+    return 0
+
+
+// Encodes a Unicode scalar value into UTF-8. Returns false for surrogates or
+// codepoints above U+10FFFF.
+fn pushUtf8(dst: *mut Buffer, cp: u32) -> bool:
+    if cp > UTF8_MAX or (cp >= 0xd800 and cp <= 0xdfff):
+        return false
+
+    if cp < 0x80:
+        dst.pushBack(u8(cp))
+    else if cp < 0x800:
+        dst.pushBack(u8(0xc0 | (cp >> 6)))
+        dst.pushBack(u8(0x80 | (cp & 0x3f)))
+    else if cp < 0x1_0000:
+        dst.pushBack(u8(0xe0 | (cp >> 12)))
+        dst.pushBack(u8(0x80 | ((cp >> 6) & 0x3f)))
+        dst.pushBack(u8(0x80 | (cp & 0x3f)))
+    else:
+        dst.pushBack(u8(0xf0 | (cp >> 18)))
+        dst.pushBack(u8(0x80 | ((cp >> 12) & 0x3f)))
+        dst.pushBack(u8(0x80 | ((cp >> 6) & 0x3f)))
+        dst.pushBack(u8(0x80 | (cp & 0x3f)))
+
+    return true
+
+
+// Decodes the first UTF-8 rune from `s` per RFC 3629.
+// Returns (UTF8_REPLACEMENT, 0) on empty input, or (UTF8_REPLACEMENT, 1) on an
+// ill-formed byte sequence (valid U+FFFD always has length 3).
+fn decodeUtf8(s: []u8) -> (u32, usize):
+    if not s.size():
+        return (UTF8_REPLACEMENT, 0)
+
+    b0 = s[0]
+
+    if b0 < 0x80:
+        return (u32(b0), 1)
+
+    if b0 >= 0xc2 and b0 <= 0xdf:
+        if s.size() < 2 or (s[1] & 0xc0) != 0x80:
+            return (UTF8_REPLACEMENT, 1)
+
+        return ((u32(b0 & 0x1f) << 6) | u32(s[1] & 0x3f), 2)
+
+    if b0 >= 0xe0 and b0 <= 0xef:
+        if s.size() < 3:
+            return (UTF8_REPLACEMENT, 1)
+
+        b1 = s[1]
+        b2 = s[2]
+
+        if (b2 & 0xc0) != 0x80:
+            return (UTF8_REPLACEMENT, 1)
+
+        if b0 == 0xe0:
+            if b1 < 0xa0 or b1 > 0xbf:
+                return (UTF8_REPLACEMENT, 1)
+        else if b0 == 0xed:
+            if b1 < 0x80 or b1 > 0x9f:
+                return (UTF8_REPLACEMENT, 1)
+        else if (b1 & 0xc0) != 0x80:
+            return (UTF8_REPLACEMENT, 1)
+
+        cp = (u32(b0 & 0x0f) << 12) | (u32(b1 & 0x3f) << 6) | u32(b2 & 0x3f)
+
+        return (cp, 3)
+
+    if b0 >= 0xf0 and b0 <= 0xf4:
+        if s.size() < 4:
+            return (UTF8_REPLACEMENT, 1)
+
+        b1 = s[1]
+        b2 = s[2]
+        b3 = s[3]
+
+        if (b2 & 0xc0) != 0x80 or (b3 & 0xc0) != 0x80:
+            return (UTF8_REPLACEMENT, 1)
+
+        if b0 == 0xf0:
+            if b1 < 0x90 or b1 > 0xbf:
+                return (UTF8_REPLACEMENT, 1)
+        else if b0 == 0xf4:
+            if b1 < 0x80 or b1 > 0x8f:
+                return (UTF8_REPLACEMENT, 1)
+        else if (b1 & 0xc0) != 0x80:
+            return (UTF8_REPLACEMENT, 1)
+
+        cp = (
+            (u32(b0 & 0x07) << 18)
+            | (u32(b1 & 0x3f) << 12)
+            | (u32(b2 & 0x3f) << 6)
+            | u32(b3 & 0x3f)
+        )
+
+        return (cp, 4)
+
+    return (UTF8_REPLACEMENT, 1)
+
+
+fn decodeUtf8(s: Str) -> (u32, usize) return s.all().decodeUtf8()
+
+
+fn isValidUtf8(s: []u8) -> bool:
+    at = usize(0)
+
+    while at < s.size():
+        if s[at] < 0x80:
+            at += 1
+        else:
+            cp, n = s.rest(at).decodeUtf8()
+
+            if n == 1 and cp == UTF8_REPLACEMENT:
+                return false
+
+            at += n
+
+    return true
+
+
+fn isValidUtf8(s: Str) -> bool return s.all().isValidUtf8()
+
+
+fn runes(s: []u8) -> u32:
+    at = usize(0)
+
+    while at < s.size():
+        if s[at] < 0x80:
+            yield u32(s[at])
+
+            at += 1
+        else:
+            cp, n = s.rest(at).decodeUtf8()
+
+            yield cp
+
+            at += n
+
+
+fn runes(s: Str) -> u32:
+    for cp in s.all().runes():
+        yield cp
+
+
+fn runeCount(s: []u8) -> usize:
+    at    = usize(0)
+    count = usize(0)
+
+    while at < s.size() step count += 1:
+        if s[at] < 0x80:
+            at += 1
+        else:
+            _, n = s.rest(at).decodeUtf8()
+
+            at += n
+
+    return count
+
+
+fn runeCount(s: Str) -> usize return s.all().runeCount()
 
 
 // ---- Str / []u8 comparison and prefix/suffix forwarders ---------------------

@@ -307,7 +307,7 @@ fn upperSnake(s: Str) -> Str:
 
     for ch in s.all():
         if ch >= 'a' and ch <= 'z':
-            b.pushBack(ch - 32)
+            b.pushBack(ch.toUpper())
         else if (ch >= 'A' and ch <= 'Z') or (ch >= '0' and ch <= '9'):
             b.pushBack(ch)
         else:
