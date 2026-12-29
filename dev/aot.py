@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Make a module of WebAssembly an object of x86-64 that skrun runs.
 
-    aot.py <aot> <module.wasm> <object> [an option of aot]...
+    aot.py <aot> <module.wasm> <object> [--checked | an option of aot...]
+
+The object is for skrun alone (aot --guarded): its code does not look whether
+an address is in the memory, as skrun keeps closed all that is past its end.
+With --checked it does, as the kernel's vm has it, which skrun runs too.
 
 aot is the compiler of pizd0s/kernel (bin/aot/aot.sk), built here as a
 program of this machine. It makes an object in three runs, a pass each, and
@@ -48,6 +52,7 @@ def one(compiler, options, files):
 
 def main():
     compiler, module, output, *options = sys.argv[1:]
+    options = [] if options == ["--checked"] else options or ["--guarded"]
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     # No half of an object where one is looked for.
     made = output + ".part"

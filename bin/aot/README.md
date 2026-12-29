@@ -20,3 +20,13 @@ It was taken as it is at the kernel's commit
   `sitesTo` of `bin/shiton/wasm.sk`), and `skrun` reads them
   (`bin/skrun/object.go`). The object of a module with no such part is as it
   was, byte for byte.
+- `--guarded` makes an object whose code does not look whether an address is in
+  the memory. Whoever runs it is to have closed all that is past the memory's
+  end, to 8 GB from its beginning (an address of 32 bits and what is added to
+  it, of as many), and to end the program when the processor says that it went
+  there. `R13`, where the end of the memory was, and `RBP`, which was left to
+  Go's frames, are then as `RBX` to the code, but in a module with exceptions
+  or `setjmp`. The note of such an object has the flag 512 and nothing more.
+  `dev/aot.py` makes objects so, as `skrun` does all of that
+  (`bin/skrun/native_linux_amd64.go`); the kernel's vm does not. With no such
+  option the object is as it was, byte for byte.

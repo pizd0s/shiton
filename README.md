@@ -100,20 +100,22 @@ To refresh the bootstrap seed after language or compiler changes:
   collector, which `-gc-stats` has say what it did when the program ends,
   `wazero.go` runs a `.wasm` by `wazero`, and `object.go`,
   `native_linux_amd64.{go,s}` and `wasi_linux_amd64.go` load and run a `.aot`
-  object (format `PZO4`) on a stack of its own under the stock Go runtime,
-  with `-perf` writing `/tmp/perf-PID.map` so `perf` names the program's
-  functions, and `-perf-lines` naming there each line of each function by
-  itself, if the object says where its code is from (`cc -g`), so `perf`
-  counts by lines. `-cpu-profile` and `-alloc-profile` write where the code
-  of an object spends its cycles and where it makes what it makes, as `go
-  tool pprof FILE` reads them (`pprof.go`, `sampler_linux_amd64.go`): each
-  count with all the functions that ran then, of the program and of the host
-  alike, read off the stack by what the object says of it, with their lines
-  if it was made with `-g`. The cycles are sampled by Linux's perf events, one
-  sample in 2M cycles; of what is made, one byte in about 64K is counted,
-  with the thing it is of, and the collector does what it does with nothing
-  counted. With `-g` what is made is counted to its type, `new Fam<VecHead,
-  u32>`, which is told as a function that was put into the one that makes it.
+  object (format `PZO4`) on a stack of its own under the stock Go runtime. The
+  code of an object does not look whether an address is in its memory: all it
+  may reach is reserved, what is past the end is closed, and the processor
+  stops it there. `-perf` writes `/tmp/perf-PID.map` so `perf` names the
+  program's functions, and `-perf-lines` names there each line of each function
+  by itself, if the object says where its code is from (`cc -g`), so `perf`
+  counts by lines. `-cpu-profile` and `-alloc-profile` write where the code of
+  an object spends its cycles and where it makes what it makes, as `go tool
+  pprof FILE` reads them (`pprof.go`, `sampler_linux_amd64.go`): each count
+  with all the functions that ran then, of the program and of the host alike,
+  read off the stack by what the object says of it, with their lines if it was
+  made with `-g`. The cycles are sampled by Linux's perf events, one sample in
+  2M cycles; of what is made, one byte in about 64K is counted, with the thing
+  it is of, and the collector does what it does with nothing counted. With `-g`
+  what is made is counted to its type, `new Fam<VecHead, u32>`, which is told
+  as a function that was put into the one that makes it.
 - `dev/` — build helpers: `go.py` (hermetic `go build`), `fetch.py` (pinned
   downloads), `aot.py` (the three passes of the kernel's `aot` over a module).
 - `lib/sk/` — layered standard library packed into `libsk.a`, covering core

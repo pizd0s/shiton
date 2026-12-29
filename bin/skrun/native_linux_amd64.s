@@ -90,6 +90,36 @@ TEXT ·finished(SB), NOSPLIT|NOFRAME, $0-0
 	MOVQ	$-1, R12
 	JMP	·called(SB)
 
+// Where Linux comes, on Go's stack for signals, when the processor could not
+// do what an instruction asks of memory: with the number of the signal in DI,
+// at SI what is known of it, the address after 16 bytes, and at DX what the
+// registers were (ucontext_t), which they are again when this returns. The
+// code of an object that went out of its memory goes on as if it had called,
+// where it was, the thunk for that. Any other is for the function that was
+// here before, with all as it came.
+TEXT ·faulted(SB), NOSPLIT|NOFRAME, $0-0
+	MOVQ	168(DX), AX
+	MOVQ	AX, CX
+	SUBQ	·guard+guards_text(SB), CX
+	CMPQ	CX, ·guard+guards_textSize(SB)
+	JCC	other
+	MOVQ	16(SI), CX
+	SUBQ	·guard+guards_memory(SB), CX
+	CMPQ	CX, ·guard+guards_reach(SB)
+	JCC	other
+	MOVQ	160(DX), CX
+	SUBQ	$8, CX
+	INCQ	AX
+	MOVQ	AX, (CX)
+	MOVQ	CX, 160(DX)
+	MOVQ	·guard+guards_thunk(SB), AX
+	MOVQ	AX, 168(DX)
+	RET
+
+other:
+	MOVQ	·guard+guards_other(SB), AX
+	JMP	AX
+
 // What the code copies and fills its memory by, in its own convention and
 // not Go's: the address in AX, the other address or the byte in CX and how
 // many bytes in DX. AX, CX, DX, SI, DI, R8 and X0 to X14 are theirs to
@@ -252,6 +282,12 @@ long:
 // func calledAt() uintptr
 TEXT ·calledAt(SB), NOSPLIT, $0-8
 	LEAQ	·called(SB), AX
+	MOVQ	AX, ret+0(FP)
+	RET
+
+// func faultedAt() uintptr
+TEXT ·faultedAt(SB), NOSPLIT, $0-8
+	LEAQ	·faulted(SB), AX
 	MOVQ	AX, ret+0(FP)
 	RET
 

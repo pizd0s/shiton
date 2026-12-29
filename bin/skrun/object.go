@@ -104,6 +104,7 @@ type Object struct {
 
 	instance  uint32 // the size of the instance's block
 	memory    bool
+	guarded   bool   // the code does not look whether an address is in it
 	least     uint64 // the memory's pages
 	most      uint64
 	tail      uint64 // how far past its end the memory goes on
@@ -348,9 +349,11 @@ func (obj *Object) note(bytes []byte) {
 
 	flags := n.leb()
 
-	if flags&1 == 0 || flags&(2|4) != 0 {
-		wrong("an object of a mode that is not run here: it is to be made with no option of the compiler's (dev/aot.py)")
+	if flags&1 == 0 || flags&(2|4) != 0 || flags > 1023 {
+		wrong("an object of a mode that is not run here: it is to be made as dev/aot.py makes one")
 	}
+
+	obj.guarded = flags&512 != 0
 
 	obj.tail, obj.tailEnd = n.leb(), n.u32()
 

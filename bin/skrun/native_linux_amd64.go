@@ -23,6 +23,12 @@ import (
 // goes back to Go (native_linux_amd64.s), and Go calls the host's function
 // as any of its own and then goes on with the code. One program at a time
 // runs so, on the goroutine that called runNative.
+//
+// The code of a guarded object (aot --guarded, which is what dev/aot.py makes)
+// does not look whether an address is in its memory. The memory is as large as
+// all that an address and what is added to it reach, and closed past its end:
+// the processor does not let the code go there, and tells Linux, which tells
+// this loader (guard).
 
 const (
 	gInstance = 472 // where in Go's g the code keeps its instance
@@ -35,6 +41,10 @@ const (
 	stackSize  = 1 << 30
 	stackSpare = 64 << 10 // what a function that does not look, and the thunks, may take
 	thunkSize  = 32
+
+	// What an access is within: an address of 32 bits, what is added to it, of
+	// as many, and its own bytes.
+	reach = 8<<30 + objectPage
 )
 
 // The block R14 is at while the code runs. The code reads the first words and
@@ -61,6 +71,7 @@ type control struct {
 
 func enter(c *control)
 func calledAt() uintptr
+func faultedAt() uintptr
 func finishedAt() uintptr
 func movesAt() uintptr
 func fillsAt() uintptr
@@ -82,13 +93,59 @@ var traps = []string{
 	10: "invalid table access",
 }
 
-const trapStack = 9
+const (
+	trapMemory = 2
+	trapStack  = 9
+)
+
+// What faulted (native_linux_amd64.s) knows of the program that runs: where
+// its code is and what it may reach, and where it is to go on when it went out
+// of its memory, which is a thunk of the loader. What is not of that is for
+// the function that was told before: Go's.
+type guards struct {
+	text, textSize uintptr
+	memory, reach  uintptr
+	thunk          uintptr
+	other          uintptr
+}
+
+var guard guards
+
+// How Linux is told of a function for a signal (rt_sigaction(2)).
+type signalAction struct {
+	function uintptr
+	flags    uint64
+	restorer uintptr
+	mask     uint64
+}
+
+// Has Linux tell faulted what the processor could not do, in place of Go's
+// function for that and as it told that: on a stack for signals, with all other
+// signals waiting.
+func (g guards) begin() {
+	var action signalAction
+
+	signal := func(set, was *signalAction) {
+		if _, _, errno := syscall.RawSyscall6(syscall.SYS_RT_SIGACTION, uintptr(syscall.SIGSEGV), uintptr(unsafe.Pointer(set)), uintptr(unsafe.Pointer(was)), unsafe.Sizeof(set.mask), 0, 0); errno != 0 {
+			wrong("nobody can be told when the program goes out of its memory: %v", errno)
+		}
+	}
+
+	signal(nil, &action)
+
+	g.other = action.function
+	guard = g
+	action.function = faultedAt()
+
+	signal(&action, nil)
+}
 
 type Native struct {
 	obj *Object
 	gc  *GC
 
 	text     uintptr // where the code is
+	outside  uintptr // the thunk for when it goes out of its memory
 	block    []byte  // the instance: its header, the globals and the table
 	distance int     // from the block to the memory
 	reserved []byte  // the memory, all that it may come to be
@@ -121,8 +178,6 @@ func mmap(size int, prot int) []byte {
 // Linux gives a program its memory when it is first touched, 4 KB for a fault
 // each; or 2 MB, where that is asked for and all of them are open. Where it has
 // no such pages, all is as it would be.
-const hugePage = 2 << 20
-
 func hugely(b []byte) {
 	_ = syscall.Madvise(b, syscall.MADV_HUGEPAGE)
 }
@@ -173,6 +228,10 @@ func runNative(file []byte, args []string, gc *GC, asked nativeOptions) (status 
 	gc.guest = n
 	n.link()
 	n.instantiate()
+
+	if obj.guarded {
+		guards{text: n.text, textSize: uintptr(obj.text), memory: at(n.reserved), reach: reach, thunk: n.outside}.begin()
+	}
 
 	if asked.perf {
 		n.mapped(asked.perfLines)
@@ -240,6 +299,19 @@ func (n *Native) link() {
 	thunks := mmap(pages(thunkSize*(len(obj.got)+1)), syscall.PROT_READ|syscall.PROT_WRITE)
 	got := image[head-8*len(obj.got) : head]
 
+	// mov r12d, k; movabs r13, called; jmp r13
+	thunk := func(k int) uintptr {
+		t := thunks[k*thunkSize : k*thunkSize : (k+1)*thunkSize]
+
+		t = append(t, 0x41, 0xbc)
+		t = binary.LittleEndian.AppendUint32(t, uint32(k))
+		t = append(t, 0x49, 0xbd)
+		t = binary.LittleEndian.AppendUint64(t, uint64(calledAt()))
+		t = append(t, 0x41, 0xff, 0xe5)
+
+		return at(t)
+	}
+
 	for k, sym := range obj.got {
 		to := uintptr(0)
 
@@ -249,22 +321,17 @@ func (n *Native) link() {
 		case "str.memset":
 			to = fillsAt()
 		default:
-			// mov r12d, k; movabs r13, called; jmp r13
-			t := thunks[k*thunkSize : k*thunkSize : (k+1)*thunkSize]
-
-			t = append(t, 0x41, 0xbc)
-			t = binary.LittleEndian.AppendUint32(t, uint32(k))
-			t = append(t, 0x49, 0xbd)
-			t = binary.LittleEndian.AppendUint64(t, uint64(calledAt()))
-			t = append(t, 0x41, 0xff, 0xe5)
-
-			to = at(t)
+			to = thunk(k)
 		}
 
 		n.hosts = append(n.hosts, n.host(sym))
 
 		binary.LittleEndian.PutUint64(got[8*k:], uint64(to))
 	}
+
+	// And one that no slot has, for where the code goes by a fault.
+	n.outside = thunk(len(obj.got))
+	n.hosts = append(n.hosts, func(*[9]uint64) { n.trap(trapMemory) })
 
 	protect(image[:head], syscall.PROT_READ)
 	protect(image[head:head+text], syscall.PROT_READ|syscall.PROT_EXEC)
@@ -363,7 +430,8 @@ func (n *Native) host(sym string) func(a *[9]uint64) {
 }
 
 // The instance, a block below the memory and the memory after it: all the
-// addresses it may ever have, of which those it has are open.
+// addresses it may ever have, of which those it has are open. The memory begins
+// where a page of 2 MB does.
 func (n *Native) instantiate() {
 	obj := n.obj
 
@@ -373,9 +441,16 @@ func (n *Native) instantiate() {
 
 	n.distance = pages(int(obj.instance) + 8)
 
-	whole := mmap(n.distance+int(obj.most)<<16+objectPage, syscall.PROT_NONE)
+	room := int(obj.most)<<16 + objectPage
 
-	n.block, n.reserved = whole[:n.distance], whole[n.distance:]
+	if obj.guarded {
+		room = reach
+	}
+
+	whole := mmap(n.distance+hugePage+room, syscall.PROT_NONE)
+	from := n.distance + int(-(at(whole)+uintptr(n.distance))&(hugePage-1))
+
+	n.block, n.reserved = whole[from-n.distance:from], whole[from:from+room]
 
 	hugely(n.reserved)
 	protect(n.block, syscall.PROT_READ|syscall.PROT_WRITE)
@@ -431,9 +506,10 @@ func (n *Native) Memory() []byte {
 	return n.reserved[:n.size]
 }
 
-// More of the memory. What the code may have written past the end that was is
-// cleared: it is the memory's now. It is open to the end of a page of 2 MB, for
-// that to be one: the code looks by itself where its memory ends.
+// More of the memory. That of a guarded object is open to its end and no more.
+// The code of another looks by itself where its memory ends, and may write a
+// little past that: this is open too, to the end of a page of 2 MB for that to
+// be one, and cleared when it comes to be the memory's.
 func (n *Native) Grow(count uint32) bool {
 	size := n.size + uint64(count)<<16
 
@@ -441,8 +517,13 @@ func (n *Native) Grow(count uint32) bool {
 		return false
 	}
 
-	from := at(n.reserved)
-	end := min((from+uintptr(size)+objectPage+hugePage-1)&^(hugePage-1)-from, uintptr(len(n.reserved)))
+	past, end := n.obj.tail, uintptr(size)
+
+	if n.obj.guarded {
+		past = 0
+	} else {
+		end = min((end+objectPage+hugePage-1)&^(hugePage-1), uintptr(len(n.reserved)))
+	}
 
 	if end > n.opened {
 		if syscall.Mprotect(n.reserved[n.opened:end], syscall.PROT_READ|syscall.PROT_WRITE) != nil {
@@ -453,7 +534,7 @@ func (n *Native) Grow(count uint32) bool {
 	}
 
 	if count != 0 && n.size != 0 {
-		clear(n.reserved[n.size : n.size+slack])
+		clear(n.reserved[n.size : n.size+past])
 	}
 
 	n.size = size
@@ -461,7 +542,7 @@ func (n *Native) Grow(count uint32) bool {
 
 	binary.LittleEndian.PutUint64(n.block[atSize:], size)
 	binary.LittleEndian.PutUint64(n.block[atBound:], n.c.bound)
-	binary.LittleEndian.PutUint64(n.block[n.obj.tailEnd:], size+n.obj.tail)
+	binary.LittleEndian.PutUint64(n.block[n.obj.tailEnd:], size+past)
 
 	return true
 }

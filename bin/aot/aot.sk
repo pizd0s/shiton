@@ -717,6 +717,9 @@ struct Module:
     profile: bool
     asan:    bool
     libc:    bool
+    // Whether who runs it keeps closed all that an address reaches past the
+    // memory's end, so that nothing is checked.
+    guarded: bool
     // Global index of __stack_pointer when stack-first, or -1.
     stackPointer: i32
     // When tags are present, whether each function cannot raise an exception.
@@ -883,6 +886,18 @@ fn returnsTwice(m: *Module, fnIdx: u32) -> bool:
         return false
 
     return isReturnsTwice(m.text(m.imports[fnIdx].name))
+
+
+// The registers a function gives back as they were. What comes back by an
+// exception or by setjmp brings no more than those that all modules have.
+fn keptRegs(m: *Module) -> u32:
+    if not m.guarded or m.tags.size():
+        return KEPT_REGS
+
+    for i in range(m.imports.size()) if m.returnsTwice(i):
+        return KEPT_REGS
+
+    return KEPT_REGS | MORE_REGS
 
 
 fn takes(m: *Module, form: u32) -> []u8:
@@ -10270,7 +10285,8 @@ fn bounds(c_: *mut Checks):
     c_.bounded.fill(f.vals.size(), 0)
 
     useFlow = (
-        uncheckedBlocks > 0
+        not c_.m.guarded
+        and uncheckedBlocks > 0
         and oblocks.size() > 1
         and not c_.m.asan
         and nb <= 16384
@@ -10654,7 +10670,7 @@ fn bound(c_: *mut Checks, b: u32, v: u32, useFlow: bool):
         f.vals[v].args[0] = bd.at
         f.vals[v].n       = wrap<u64>(bd.n)
 
-    known_ = bd.hasFact(checkAt, checkEnd)
+    known_ = m.guarded or bd.hasFact(checkAt, checkEnd)
 
     if (
         not known_
@@ -10765,8 +10781,13 @@ enum:
 const FEW_REGS   = u32(0x01c7)
 const KEPT_REGS  = u32(0x1e08)
 const FLOAT_REGS = u32(0x7fff_0000)
-const TAKES_IN   = [u8(RAX), RCX, RDX, RSI, RDI, R8]
-const GO_INTS    = [u8(RAX), RBX, RCX, RDI, RSI, R8, R9, R10, R11]
+
+// And two more that it gives back in a module that is guarded: there is no
+// bound to keep in R13, and RBP is not of Go's frames, as the code is not run
+// on a stack of Go's.
+const MORE_REGS = u32(0x2020)
+const TAKES_IN  = [u8(RAX), RCX, RDX, RSI, RDI, R8]
+const GO_INTS   = [u8(RAX), RBX, RCX, RDI, RSI, R8, R9, R10, R11]
 
 // Past the registers, where a value is: a slot of the frame, or nowhere, when
 // it is a constant that is made anew.
@@ -10779,6 +10800,7 @@ struct Code:
     m:            *Module
     f:            *mut Func
     o:            *mut Order
+    kept:         u32      // the registers a function gives back
     b:            u32      // the block whose steps are made
     epoch:        u32      // how many changes of the memory there are before it
     uses:         Vec<u32> // of each value, how many times it is taken
@@ -11764,7 +11786,7 @@ fn needsOf(k: *mut Code, v: u32):
         k.calls        = true
         k.callsIn[k.b] = true
 
-        k.spoils(FEW_REGS | KEPT_REGS | FLOAT_REGS)
+        k.spoils(FEW_REGS | k.kept | FLOAT_REGS)
         k.gives(v, OUT_LATE, RAX)
     else if op == OP_THROW:
         k.wants(a, IN_MOVE, RAX)
@@ -12478,9 +12500,7 @@ fn called(k: *mut Code, v: u32):
         block if ofGo break roomOfGo(takes, all) else break 8 * all
     )
 
-    k.spoils(
-        FEW_REGS | FLOAT_REGS | (block if ofGo break KEPT_REGS else break 0)
-    )
+    k.spoils(FEW_REGS | FLOAT_REGS | (block if ofGo break k.kept else break 0))
 
     if gives.size() == 1:
         if k.uses[v]:
@@ -13588,6 +13608,7 @@ const FOREVER = u32(0xffff_ffff)
 // be kept.
 const SOON       = [u8(RAX), RCX, RDX, RSI, RDI, R8, RBX, R9, R10, R11, R12]
 const ALLOC_GPRS = [u8(0), 1, 2, 3, 6, 7, 8, 9, 10, 11, 12]
+const ALLOC_MORE = [u8(0), 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13]
 
 
 const ALLOC_XMMS = [
@@ -13681,7 +13702,7 @@ fn gives(r: *mut Regs):
     r.taken = 0
 
     for b in l.k.bars.all():
-        r.taken |= b.mask & KEPT_REGS
+        r.taken |= b.mask & l.k.kept
 
     r.bar = 0
 
@@ -14344,14 +14365,34 @@ fn lastOf(r: *Regs, web: u32) -> u32:
     return x.span + x.spans
 
 
+// The registers a value may be in, as bits and one by one.
+@inline
+fn regsOf(k: *Code, float: bool) -> u32:
+    if float:
+        return FLOAT_REGS
+
+    return FEW_REGS | k.kept
+
+
+@inline
+fn regsFor(k: *Code, float: bool) -> []u8:
+    if float:
+        return ALLOC_XMMS.all()
+
+    if k.kept == KEPT_REGS:
+        return ALLOC_GPRS.all()
+
+    return ALLOC_MORE.all()
+
+
 // Finds until where each register is free for a part.
 fn frees(r: *mut Regs, q: u32):
     l      = r.l
     parts_ = r.parts.all()
     p      = parts_[q]
     float  = isFloat(l.webs[p.web].kind)
-    mask = u32(block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS)
-    regs = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
+    mask   = l.k.regsOf(float)
+    regs   = l.k.regsFor(float)
 
     for rb in regs:
         r.barred[u32(rb)] = FOREVER
@@ -14404,12 +14445,7 @@ fn frees(r: *mut Regs, q: u32):
 
 @inline
 fn maskOf(r: *Regs, web: u32) -> u32:
-    float = isFloat(r.l.webs[web].kind)
-
-    if float:
-        return FLOAT_REGS
-    else:
-        return FEW_REGS | KEPT_REGS
+    return r.l.k.regsOf(isFloat(r.l.webs[web].kind))
 
 
 // The first bar at a place or after it, from one on.
@@ -14444,8 +14480,8 @@ fn prefers(r: *mut Regs, q: u32):
     p        = parts_[q]
     x        = &webs_[p.web]
     float    = isFloat(x.kind)
-    mask = u32(block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS)
-    regs = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
+    mask     = l.k.regsOf(float)
+    regs     = l.k.regsFor(float)
 
     for rb in regs:
         r.likes[u32(rb)] = 0
@@ -14549,7 +14585,7 @@ fn place(r: *mut Regs, q: u32):
     p     = r.parts[q]
     pw    = l.webs.at(p.web)
     float = isFloat(pw.kind)
-    mask  = u32(block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS)
+    mask  = k.regsOf(float)
     bars  = k.bars.all()
     candM = mask & ~r.activeMask
 
@@ -14679,7 +14715,7 @@ fn place(r: *mut Regs, q: u32):
                     if r.better(i, best):
                         best = i
             else:
-                m1 = candM & ~KEPT_REGS
+                m1 = candM & ~k.kept
 
                 if m1 != 0:
                     best = u32(ctz(u64(m1)))
@@ -14720,7 +14756,7 @@ fn placeSlow(r: *mut Regs, q: u32, float: bool):
 
     best    = u32(NO_REG)
     longest = u32(NO_REG)
-    regs    = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
+    regs    = r.l.k.regsFor(float)
 
     for rb in regs:
         i = u32(rb)
@@ -14857,8 +14893,9 @@ fn better(r: *Regs, i: u32, other: u32) -> bool:
 
     // Always prefer caller-saved GPRs over callee-saved GPRs when both fit,
     // leaving callee-saved registers free for call-crossing values.
-    iKept = i < 16 and KEPT_REGS >> i & 1 != 0
-    oKept = other < 16 and KEPT_REGS >> other & 1 != 0
+    kept  = r.l.k.kept
+    iKept = i < 16 and kept >> i & 1 != 0
+    oKept = other < 16 and kept >> other & 1 != 0
 
     return oKept and not iKept
 
@@ -14867,7 +14904,7 @@ fn better(r: *Regs, i: u32, other: u32) -> bool:
 // have to keep it.
 @inline
 fn isNew(r: *Regs, i: u32) -> bool:
-    return i < 16 and KEPT_REGS & ~r.taken >> i & 1 != 0
+    return i < 16 and r.l.k.kept & ~r.taken >> i & 1 != 0
 
 
 // Whether a part is worth the two instructions that keep a register.
@@ -15241,11 +15278,11 @@ fn isBetterEvict(bp: *BlockedPick, r: *Regs, i: u32, reg: u32) -> bool:
 // farthest next use, or spills `q` when `q` is not urgent and its first use
 // comes no sooner than the best evictable holder's next use.
 fn allocateBlocked(r: *mut Regs, q: u32, minTo: u32, homeReg: u32):
-    p     = r.parts[q]
-    k     = r.l.k
-    o     = k.o
-    float = isFloat(r.l.webs[p.web].kind)
-    regs  = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
+    p         = r.parts[q]
+    k         = r.l.k
+    o         = k.o
+    float     = isFloat(r.l.webs[p.web].kind)
+    regs      = k.regsFor(float)
     loopStart = u32(0)
     loopEnd   = u32(0)
 
@@ -15258,8 +15295,8 @@ fn allocateBlocked(r: *mut Regs, q: u32, minTo: u32, homeReg: u32):
 
     bp = &r.bp
 
-    bp.q    = q
-    bp.mask = block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS
+    bp.q         = q
+    bp.mask      = k.regsOf(float)
     bp.loopStart = loopStart
     bp.loopEnd   = loopEnd
 
@@ -22709,7 +22746,10 @@ fn reloads(e: *mut Maker):
     a = e.a
 
     a.load(8, 8, false, BASE, at(G, G_INSTANCE))
-    a.load(8, 8, false, BOUND, at(BASE, 8))
+
+    if not e.m.guarded:
+        a.load(8, 8, false, BOUND, at(BASE, 8))
+
     a.load(8, 8, false, BASE, at(BASE, 0))
     a.aluToImm(CMP, 4, e.instance(AT_INTERRUPT), 0)
     e.later(LATE_INTERRUPT, CC_NE, 0, 0, 0, 0)
@@ -23268,7 +23308,7 @@ fn brings(e: *mut Maker, to: u32, from: Mem):
 
 
 // The registers a function keeps for who calls it, in the order it pushes them.
-const KEEPS = [u8(RBX), R9, R10, R11, R12]
+const KEEPS = [u8(RBX), R9, R10, R11, R12, R13, RBP]
 
 // A frame so small is not looked for room for by itself, and one of a function
 // that calls nobody not at all.
@@ -24975,7 +25015,7 @@ fn along(e: *mut Maker, x: u32):
 
 // Computes kept registers, pushed count, and unwind frameInfo before lines().
 fn initPrologue(e: *mut Maker) -> u32:
-    taken = e.s.r.taken & KEPT_REGS
+    taken = e.s.r.taken & e.k.kept
 
     if e.frame > SMALL and not taken:
         taken = u32(1) << R12
@@ -24991,6 +25031,8 @@ fn initPrologue(e: *mut Maker) -> u32:
     if bodySize >= u32(1) << 26:
         fail("unsupported: a frame of 64 MiB or more")
 
+    // For what goes over the frame by an exception: no function has the last
+    // two of them where there is any.
     pushedBits = block if e.k.returnsTwice break u32(32) else break u32(0)
 
     for ki in irange(5) if e.kept >> u32(KEEPS[ki]) & 1:
@@ -25038,8 +25080,8 @@ fn teardown(e: *mut Maker):
     if e.frame:
         a.aluImm(ADD, 8, RSP, i32(e.frame))
 
-    for i in irange(5):
-        reg = u32(KEEPS[4 - i])
+    for i in irange(7):
+        reg = u32(KEEPS[6 - i])
 
         if e.kept >> reg & 1:
             a.pop(reg)
@@ -39411,9 +39453,10 @@ fn emitStage(
         keepLines = keepLines
 
     k = &Code:
-        m = m
-        f = f
-        o = o
+        m    = m
+        f    = f
+        o    = o
+        kept = keptRegs(m)
 
     narrowLoads(f, o, k)
     k.plans()
@@ -39494,6 +39537,7 @@ const FLAG_PROFILE      = u8(4)
 const FLAG_ASAN         = u8(8)
 const FLAG_SHRINKS      = u8(16)
 const FLAG_LIBC         = u8(32)
+const FLAG_GUARDED      = u8(64)
 
 
 // Which pass or mode this invocation runs.
@@ -39510,6 +39554,7 @@ struct Options:
     ranges:     bool
     profile:    bool
     asan:       bool
+    guarded:    bool
     shrinks:    bool
     libc:       bool
     pipe:       bool
@@ -39542,7 +39587,7 @@ fn parseOptions(args: []Str) -> Options:
         ranges     = true
         shardCount = 1
 
-    usage = "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc] [--shard K/N|--pipe|--shards N]"
+    usage = "usage: aot 1|2|3|--link [--plain|--strict|--asan|--guarded|--tail-profile] [--shrinks] [--libc] [--shard K/N|--pipe|--shards N]"
 
     if args.size() < 2:
         fail(usage)
@@ -39592,6 +39637,13 @@ fn parseOptions(args: []Str) -> Options:
             o.asan    = true
             modeSet   = true
             at       += 1
+        else if a == "--guarded":
+            if modeSet:
+                fail(usage)
+
+            o.guarded  = true
+            modeSet    = true
+            at        += 1
         else if a == "--strict":
             if modeSet:
                 fail(usage)
@@ -39681,11 +39733,13 @@ fn applyOptions(m: *mut Module, o: Options):
         m.ranges  = o.ranges
         m.profile = o.profile and o.ranges
         m.asan    = o.asan
+        m.guarded = o.guarded
     else:
         m.tail_   = false
         m.ranges  = false
         m.profile = false
         m.asan    = false
+        m.guarded = false
 
 
 fn flagsOf(m: *Module) -> u8:
@@ -39709,6 +39763,9 @@ fn flagsOf(m: *Module) -> u8:
     if m.libc:
         f |= FLAG_LIBC
 
+    if m.guarded:
+        f |= FLAG_GUARDED
+
     return f
 
 
@@ -39719,6 +39776,7 @@ fn setFlags(m: *mut Module, f: u8):
     m.asan    = f & FLAG_ASAN != 0
     m.shrinks = f & FLAG_SHRINKS != 0
     m.libc    = f & FLAG_LIBC != 0
+    m.guarded = f & FLAG_GUARDED != 0
 
 
 fn validateModule(m: *Module):
@@ -44693,7 +44751,10 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
         a.pop(u32(saved[5 - i]))
 
     a.load(8, 8, false, BASE, at(G, G_INSTANCE))
-    a.load(8, 8, false, BOUND, at(BASE, 8))
+
+    if not m.guarded:
+        a.load(8, 8, false, BOUND, at(BASE, 8))
+
     a.load(8, 8, false, BASE, at(BASE, 0))
     a.aluToImm(CMP, 4, at(BASE, i32(AT_INTERRUPT) - i32(m.below())), 0)
 
@@ -44747,7 +44808,9 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
     a.load(8, 8, false, RDX, at(G, G_INSTANCE))
     a.store(8, RDX, at(RSP, i32(saved)))
     a.store(8, RAX, at(G, G_INSTANCE))
-    a.load(8, 8, false, BOUND, at(RAX, 8))
+
+    if not m.guarded:
+        a.load(8, 8, false, BOUND, at(RAX, 8))
 
     // Params: Go -> internal.
     moves = Vec<RegMove>()
@@ -45130,6 +45193,9 @@ fn encodeMeta(
 
     if p2Lines.size() and m.inlined.size():
         flags |= 256
+
+    if m.guarded:
+        flags |= 512
 
     b.leb(flags)
 

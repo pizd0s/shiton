@@ -24,6 +24,7 @@ const (
 	heapSaid  = 32
 
 	pageSize  = 65536
+	hugePage  = 2 << 20
 	keptHead  = 8
 	keptYoung = 128 << 10
 	// What is new is as much as what is old, but no more than this: with
@@ -228,11 +229,14 @@ func (g *GC) ensure(end uint64) bool {
 	if end <= cur {
 		return true
 	}
-	needPages := (end - cur + pageSize - 1) / pageSize
-	if needPages > math.MaxUint32 {
-		return false
+	// To the end of 2 MB, when there is so much: Linux gives a program its
+	// memory by as many, if all of them are the program's.
+	if more := (end + hugePage - 1) &^ (hugePage - 1); more <= math.MaxUint32 && (g.memLimit == 0 || more <= g.memLimit) {
+		if g.guest.Grow(uint32((more - cur + pageSize - 1) / pageSize)) {
+			return true
+		}
 	}
-	return g.guest.Grow(uint32(needPages))
+	return g.guest.Grow(uint32((end - cur + pageSize - 1) / pageSize))
 }
 
 func (g *GC) u32(at uint32) uint32 {

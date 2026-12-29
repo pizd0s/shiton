@@ -8,7 +8,10 @@ ends this one, with the same word of it. A module made with where its code is
 from (cc -g) is the same but for that, which is of every function and of no
 place outside one; and the code of such a program, ended where it is not to
 be, is told which functions ran then, and at which lines, those that the
-compiler put into others as any. What skrun writes of where a program makes
+compiler put into others as any. The code does not look whether an address is
+in the memory (aot --guarded): it goes to the last byte and is ended at the one
+after it. Code that does look (dev/aot.py --checked) does the same, but for
+what is just past the end. What skrun writes of where a program makes
 what it makes and of where it spends its time (-alloc-profile, -cpu-profile)
 is of the functions that do, from the first.
 
@@ -108,6 +111,32 @@ fn main(args: []Str) -> i32:
 
         return i32(*p)
 """,
+}
+
+
+# What code does at the end of its memory: the instructions of a function that
+# is all of a module, with a page of memory, and whether they go out of it; and
+# whether code that looks at addresses says the same: it lets an access be some
+# bytes past the end. EDGE is where the memory ends: its pages, 65536 times.
+EDGE = "3f 00 41 10 74"
+MORE = "41 01 40 00 1a"
+FAR = "ff ff ff ff 0f"
+EDGES = {
+    "the last bytes": (EDGE + "41 08 6b 42 01 37 00 00", False, True),
+    "a byte past the last": (EDGE + "41 07 6b 42 01 37 00 00", True, False),
+    "all of them past the last": (EDGE + "42 01 37 00 00", True, False),
+    "read past the last": ("41 80 10" + EDGE + "41 03 6b 28 00 00 36 02 00", True, False),
+    "at a known place past the last": ("41 80 10 41 fd ff 03 28 00 00 36 02 00", True, False),
+    "the last bytes of more": (MORE + EDGE + "41 08 6b 42 01 37 00 00", False, True),
+    "a byte past the last of more": (MORE + EDGE + "41 07 6b 42 01 37 00 00", True, False),
+    "as far as it goes": ("41 7f 41 01 36 00 " + FAR, True, True),
+    "read as far as it goes": ("41 80 10 41 7f 29 00 " + FAR + "a7 36 02 00", True, True),
+    "far from the start": ("41 00 41 01 36 00 80 80 80 80 08", True, True),
+    "a copy to the last": (EDGE + "41 08 6b 41 00 41 08 fc 0a 00 00", False, True),
+    "a copy past the last": (EDGE + "41 08 6b 41 00 41 09 fc 0a 00 00", True, False),
+    "a copy from past the last": ("41 00" + EDGE + "41 08 6b 41 09 fc 0a 00 00", True, False),
+    "a fill to the last": (EDGE + "41 08 6b 41 01 41 08 fc 0b 00", False, True),
+    "a fill past the last": (EDGE + "41 08 6b 41 01 41 09 fc 0b 00", True, False),
 }
 
 
@@ -522,34 +551,77 @@ def itself(skrun, module, code, libsk, work):
     return "" if made.read_bytes() == Path(module).read_bytes() else "the compiler as code makes another module of itself"
 
 
+def coded(aot, module, name, work):
+    """A module as code that does not look at addresses, and as code that does."""
+    codes = [str(work / (name + kind)) for kind in (".aot", ".checked.aot")]
+
+    for code, options in zip(codes, ([], ["--checked"])):
+        subprocess.run([sys.executable, str(ROOT / "dev" / "aot.py"), aot, module, code, *options], check=True)
+
+    return codes
+
+
 def made(aot, shiton, libsk, name, text, work):
-    """A program of this text as a module and as code."""
-    source, module, code = (work / (name + kind) for kind in (".sk", ".wasm", ".aot"))
+    """A program of this text as a module and as code of both kinds."""
+    source, module = (work / (name + kind) for kind in (".sk", ".wasm"))
     source.write_text(text.lstrip("\n"))
     subprocess.run([shiton, "cc", "-o", str(module), libsk, str(source)], check=True)
-    subprocess.run([sys.executable, str(ROOT / "dev" / "aot.py"), aot, str(module), str(code)], check=True)
 
-    return str(module), str(code)
+    return str(module), *coded(aot, str(module), name, work)
 
 
 def copies(skrun, aot, shiton, libsk, work):
     """Says that bytes are not copied or filled right, as a module or as code."""
-    module, code = made(aot, shiton, libsk, "copies", COPIES, work)
-    of_module, of_code = does(skrun, module), does(skrun, code)
+    did = [does(skrun, program) for program in made(aot, shiton, libsk, "copies", COPIES, work)]
 
-    return "" if of_module == of_code == (0, b"", b"") else "copies: %r; of the module, %r" % (of_code, of_module)
+    return "" if did == [(0, b"", b"")] * 3 else "copies: as a module, as code and as code that is checked, %r" % did
+
+
+def ended(skrun, why, module, codes):
+    """Says that what the machine ends is not ended alike as a module and as code."""
+    of_module = does(skrun, module)
+
+    for code in codes:
+        status, _, err = does(skrun, code)
+
+        if not of_module[0] == status == 1 or err.decode() != "skrun: %s\n" % why or why not in of_module[2].decode().splitlines()[0]:
+            return "%s: status %d and %r; of the module, %d and %r" % (why, status, err, of_module[0], of_module[2])
+
+    return ""
 
 
 def ends(skrun, aot, shiton, libsk, why, text, work):
     """Says that a program the machine ends is not ended alike as a module and as code."""
-    module, code = made(aot, shiton, libsk, why.replace(" ", "_"), text, work)
-    of_module, of_code = does(skrun, module), does(skrun, code)
-    said = of_code[2].decode()
+    module, *codes = made(aot, shiton, libsk, why.replace(" ", "_"), text, work)
 
-    if of_module[0] == of_code[0] == 1 and said == "skrun: %s\n" % why and why in of_module[2].decode().splitlines()[0]:
-        return ""
+    return ended(skrun, why, module, codes)
 
-    return "%s: status %d and %r; of the module, %d and %r" % (why, of_code[0], said, of_module[0], of_module[2].decode())
+
+def edge(skrun, aot, name, work):
+    """Says that code does another thing at the end of its memory than its module."""
+    code, outside, both = EDGES[name]
+    body = b"\0" + bytes.fromhex(code) + b"\x0b"
+    module = work / ("edge_" + name.replace(" ", "_") + ".wasm")
+
+    # A type, a function of it, the memory (a page, and two at the most), what
+    # is exported (memory, and _start) and the function's body.
+    parts = {
+        1: b"\1\x60\0\0",
+        3: b"\1\0",
+        5: b"\1\1\1\2",
+        7: b"\2\6memory\2\0\6_start\0\0",
+        10: b"\1" + bytes([len(body)]) + body,
+    }
+    module.write_bytes(b"\0asm\1\0\0\0" + b"".join(bytes([kind, len(part)]) + part for kind, part in parts.items()))
+    codes = coded(aot, str(module), module.stem, work)[: 1 + both]
+
+    if outside:
+        said = ended(skrun, "out of bounds memory access", str(module), codes)
+    else:
+        did = [does(skrun, program) for program in (str(module), *codes)]
+        said = "" if all(one == (0, b"", b"") for one in did) else repr(did)
+
+    return "%s: %s" % (name, said) if said else ""
 
 
 def main():
@@ -563,6 +635,7 @@ def main():
         work = Path(tmp)
         parts = [pool.submit(itself, skrun, compiler, compiler_code, libsk, work)]
         parts += [pool.submit(ends, skrun, aot, shiton, libsk, why, text, work) for why, text in ENDS.items()]
+        parts += [pool.submit(edge, skrun, aot, name, work) for name in EDGES]
         parts.append(pool.submit(copies, skrun, aot, shiton, libsk, work))
         parts.append(pool.submit(lined, skrun, aot, shiton, libsk, compiler, work))
         parts += [pool.submit(traced, skrun, aot, shiton, libsk, name, work) for name in TRACED]
@@ -583,7 +656,7 @@ def main():
         failed = [said for part in parts if (said := part.result())]
 
     print("\n".join(failed), end="\n" * bool(failed))
-    print("the code of %d programs, %d runs: %s" % (7 + len(ENDS) + len(TRACED), len(parts), "%d failed" % len(failed) if failed else "OK"))
+    print("the code of %d programs, %d runs: %s" % (7 + len(ENDS) + len(EDGES) + len(TRACED), len(parts), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 
