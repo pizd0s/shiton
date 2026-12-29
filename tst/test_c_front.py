@@ -38,7 +38,88 @@ extern void sk_force_gc(int full);
 
 /* Cross-TU function defined in b.c */
 extern int tu_b_compute(int x);
+/** Doc comment on extern decl (tests Clang FullComment in VarDecl.inner) */
 extern int shared_counter;
+
+/* C99 static inline redeclaration without static */
+static inline int redecl_static_fn(int x) { return x + 9; }
+int redecl_static_fn(int x);
+
+/* Linker set across TU A and TU B */
+struct SetEntry {
+    int id;
+    int val;
+};
+static struct SetEntry set_entry_a = { 1, 100 };
+static struct SetEntry const *const __set_my_items_a
+    __attribute__((__section__("set_my_items"), __used__)) = &set_entry_a;
+extern struct SetEntry const *const __start_set_my_items[];
+extern struct SetEntry const *const __stop_set_my_items[];
+
+/* Static struct with GCC/Clang flexible array member initializer + adjacent
+ * global to verify allocation includes the flexible tail without overlap. */
+static int fam_v1 = 11, fam_v2 = 22, fam_v3 = 33;
+struct FamBox {
+    int count;
+    int *items[];
+};
+static struct FamBox global_fam = {
+    .count = 3,
+    .items = { &fam_v1, &fam_v2, &fam_v3 },
+};
+static unsigned int global_fam_guard = 0xdeadbeefu;
+
+/* Packed struct with unaligned pointer-overlapping stores */
+struct __attribute__((__packed__)) PackedHdr {
+    u8 tag;
+    u32 a;
+    unsigned short b;
+    unsigned long long c;
+};
+
+/* Variadic sum accepting GC heap pointers across forced GC */
+static int sum_variadic_ptrs(int count, ...) {
+    __builtin_va_list ap, cp;
+    __builtin_va_start(ap, count);
+    __builtin_va_copy(cp, ap);
+    int total = 0;
+    for (int i = 0; i < count; i++) {
+        int *p = __builtin_va_arg(ap, int *);
+        int mul = __builtin_va_arg(ap, int);
+        sk_force_gc(0);
+        total += (*p) * mul;
+    }
+    __builtin_va_end(ap);
+    /* Verify va_copy also survived GC with relocated pointers */
+    int first_val = *(__builtin_va_arg(cp, int *));
+    __builtin_va_end(cp);
+    return total + first_val;
+}
+
+#define TEST_IOCTL_A ((unsigned long)0x80000000ul | ((sizeof(int) & 0x1ffful) << 16) | ((unsigned long)'f' << 8) | 126ul)
+#define TEST_IOCTL_B ((unsigned long)0x40000000ul | ((sizeof(long long) & 0x1ffful) << 16) | ((unsigned long)'s' << 8) | 7ul)
+
+static int test_expr_switch(unsigned long cmd) {
+    /* Also verify 0-case default-only switch */
+    int bonus = 0;
+    switch (cmd) {
+    default:
+        bonus = 1;
+        break;
+    }
+    switch (cmd) {
+    case TEST_IOCTL_A:
+        return 100 + bonus;
+    case TEST_IOCTL_B:
+        return 200 + bonus;
+    default:
+        return -1;
+    }
+}
+
+static unsigned long long test_mask_all_ones(unsigned long long x) {
+    return x & ~0ULL;
+}
 
 /* Static symbol with same name as in b.c (tests per-TU mangling) */
 static int helper(int x) { return x * 3 + 1; }
@@ -271,14 +352,88 @@ int c_run_all_tests(void) {
     if (1 || (++sc)) { /* ok */ }
     if (sc != 0) return 69;
 
+    /* 10. Linker set (__section("set_*") + __start/__stop) across TUs */
+    int set_sum = 0;
+    int set_cnt = 0;
+    for (struct SetEntry const *const *it = __start_set_my_items;
+         it < __stop_set_my_items; it++) {
+        set_sum += (*it)->id * 1000 + (*it)->val;
+        set_cnt++;
+    }
+    if (set_cnt != 2 || set_sum != 3300) return 70;
+
+    /* 11. Static flexible array member initializer & guard integrity */
+    if (global_fam.count != 3) return 71;
+    if (*global_fam.items[0] != 11 || *global_fam.items[1] != 22 ||
+        *global_fam.items[2] != 33) return 72;
+    if (global_fam_guard != 0xdeadbeefu) return 73;
+
+    /* 12. Expression-valued switch cases (unsigned 32-bit ioctl constants) */
+    if (test_expr_switch(TEST_IOCTL_A) != 101) return 74;
+    if (test_expr_switch(TEST_IOCTL_B) != 201) return 75;
+    if (test_expr_switch(0x1234ul) != -1) return 76;
+
+    /* 13. Variadic va_start / va_arg / va_copy with GC heap pointers */
+    int *vp1 = (int *)malloc(sizeof(int));
+    int *vp2 = (int *)malloc(sizeof(int));
+    *vp1 = 13;
+    *vp2 = 29;
+    int vsum = sum_variadic_ptrs(2, vp1, 3, vp2, 5);
+    sk_force_gc(1);
+    if (vsum != 13 * 3 + 29 * 5 + 13) return 77;
+    if (*vp1 != 13 || *vp2 != 29) return 78;
+
+    /* 14. _Generic selection, atomics, ffs, wrapping shifts, & ~0ULL */
+    int g_int = _Generic((int)0, int: 11, long long: 22, default: 33);
+    int g_ll = _Generic((long long)0, int: 11, long long: 22, default: 33);
+    if (g_int != 11 || g_ll != 22) return 79;
+
+    int atom = 10;
+    if (__atomic_load_n(&atom, __ATOMIC_SEQ_CST) != 10) return 80;
+    __atomic_store_n(&atom, 20, __ATOMIC_SEQ_CST);
+    if (__atomic_fetch_add(&atom, 5, __ATOMIC_SEQ_CST) != 20 || atom != 25) return 81;
+    int exp = 25;
+    if (!__atomic_compare_exchange_n(&atom, &exp, 40, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) || atom != 40) return 82;
+    if (__sync_fetch_and_add(&atom, 2) != 40 || atom != 42) return 83;
+
+    if (__builtin_ffs(0) != 0 || __builtin_ffs(0x10) != 5) return 84;
+    if (__builtin_ffsll(0ULL) != 0 || __builtin_ffsll(1ULL << 40) != 41) return 85;
+    if ((1 << 31) != (int)0x80000000u) return 86;
+    if (test_mask_all_ones(0x123456789abcdef0ULL) != 0x123456789abcdef0ULL) return 87;
+    if (redecl_static_fn(5) != 14) return 88;
+
+    /* 15. Unaligned packed struct stores over previously-tagged memory */
+    void *raw = malloc(32);
+    void **as_ptrs = (void **)raw;
+    as_ptrs[0] = (void *)vp1;
+    as_ptrs[1] = (void *)vp2;
+    as_ptrs[2] = (void *)vp1;
+    struct PackedHdr *ph = (struct PackedHdr *)raw;
+    ph->tag = 0x5a;
+    ph->a = 0xdeadbeefu;
+    ph->b = 0xcafeu;
+    ph->c = 0x0102030405060708ULL;
+    sk_force_gc(1);
+    if (ph->tag != 0x5a || ph->a != 0xdeadbeefu || ph->b != 0xcafeu ||
+        ph->c != 0x0102030405060708ULL) return 89;
+
     free(arr);
     return 0;
 }
 """
 
 C_TU_B = r"""
-/* Second translation unit: tests static symbol isolation and tentative globals */
+/* Second translation unit: tests static symbol isolation, tentative globals,
+ * and cross-TU linker set merging */
 int shared_counter = 42;
+
+struct SetEntryB {
+    int id;
+    int val;
+};
+static struct SetEntryB set_entry_b = { 2, 200 };
+static struct SetEntryB const *const __set_my_items_b
+    __attribute__((__section__("set_my_items"), __used__)) = &set_entry_b;
 
 static int helper(int x) { return x * 5 + 4; }
 

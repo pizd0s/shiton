@@ -81,32 +81,57 @@ struct CGlobal:
     tuIdx:     usize
     declId:    Str
     ty:        *CType
+    sizeBytes: u32
     isStatic:  bool
     isScalar:  bool
     addrTaken: bool
     isExtern:  bool
     hasDef:    bool
     hasInit:   bool
+    tuInited:  bool
     initNode:  ?JsonValue
     section:   ?Str
     at:        *Token
 
 
 struct CFunc:
-    cName:     Str
+    cName:        Str
+    skName:       Str
+    tuIdx:        usize
+    declId:       Str
+    ty:           *CType
+    isStatic:     bool
+    isInline:     bool
+    isVariadic:   bool
+    hasBody:      bool
+    hasSret:      bool
+    reachable:    bool
+    metaReady:    bool
+    paramSkTypes: Vec<Str>
+    retSkType:    Str
+    hasRetVal:    bool
+    bodyNode:     ?JsonValue
+    params:       Vec<CParamDecl>
+    at:           *Token
+    addrTaken:    bool
+    fnId:         u32
+
+
+struct CSetMember:
     skName:    Str
-    tuIdx:     usize
-    declId:    Str
+    sizeBytes: u32
+    isScalar:  bool
     ty:        *CType
-    isStatic:  bool
-    isInline:  bool
-    hasBody:   bool
-    hasSret:   bool
-    bodyNode:  ?JsonValue
-    params:    Vec<CParamDecl>
-    at:        *Token
-    addrTaken: bool
-    fnId:      u32
+
+
+struct CExtCallInfo:
+    cName:      Str
+    skName:     Str
+    paramTys:   Vec<*CType>
+    retTy:      *CType
+    hasSret:    bool
+    isVariadic: bool
+    at:         *Token
 
 
 struct CExtAddrFn:
@@ -126,24 +151,28 @@ struct CICallSig:
 
 
 struct CUnit:
-    idx:         usize
-    path:        Str
-    root:        JsonValue
-    layouts:     HashMap<Str, BindLayout>
-    places:      HashMap<Str, Str>
-    typedefs:    HashMap<Str, BindQualType>
-    nameless:    HashMap<Str, Str>
-    enums:       HashMap<Str, Str>
-    records:     HashMap<Str, *mut CRecord>
-    recordsById: HashMap<Str, *mut CRecord>
-    fieldsById:  HashMap<Str, CField>
-    enumConsts:  HashMap<Str, i64>
-    staticFns:   HashMap<Str, *mut CFunc>
-    staticVars:  HashMap<Str, *mut CGlobal>
-    varById:     HashMap<Str, *mut CGlobal>
-    fnById:      HashMap<Str, *mut CFunc>
-    anonSeq:     u32
-    lastLine:    u32
+    idx:              usize
+    path:             Str
+    root:             JsonValue
+    layouts:          HashMap<Str, BindLayout>
+    places:           HashMap<Str, Str>
+    typedefs:         HashMap<Str, BindQualType>
+    nameless:         HashMap<Str, Str>
+    enums:            HashMap<Str, Str>
+    records:          HashMap<Str, *mut CRecord>
+    recordsById:      HashMap<Str, *mut CRecord>
+    fieldsById:       HashMap<Str, CField>
+    enumConsts:       HashMap<Str, i64>
+    staticFns:        HashMap<Str, *mut CFunc>
+    staticVars:       HashMap<Str, *mut CGlobal>
+    varById:          HashMap<Str, *mut CGlobal>
+    fnById:           HashMap<Str, *mut CFunc>
+    defFns:           Vec<*mut CFunc>
+    defGlobals:       Vec<*mut CGlobal>
+    staticLocals:     Vec<*mut CGlobal>
+    hasNonInlineDecl: HashSet<Str>
+    anonSeq:          u32
+    lastLine:         u32
 
 
 struct CStrEntry:
@@ -152,27 +181,29 @@ struct CStrEntry:
 
 
 struct CLinker:
-    units:      Vec<*mut CUnit>
-    names:      *mut NamesOfC
-    skFns:      HashSet<Str>
-    skBlocked:  HashSet<Str>
-    extFns:     Map<Str, *mut CFunc>
-    extVars:    Map<Str, *mut CGlobal>
-    allFns:     Vec<*mut CFunc>
-    allVars:    Vec<*mut CGlobal>
-    strings:    Map<Str, Str>
-    strList:    Vec<CStrEntry>
-    fnIdNext:   u32
-    addrFns:    Vec<*mut CFunc>
-    extAddrFns: Map<Str, *mut CExtAddrFn>
-    icallSigs:  Map<Str, *mut CICallSig>
-    linkerSets: Map<Str, *mut Vec<*mut CGlobal>>
-    setGlobals: HashMap<Str, Str>
-    globalSeq:  u32
-    strSeq:     u32
-    icallSeq:   u32
-    hasCMain:   ?*mut CFunc
-    skHasEntry: bool
+    names:         *mut NamesOfC
+    skFns:         HashSet<Str>
+    skBlocked:     HashSet<Str>
+    extFns:        Map<Str, *mut CFunc>
+    extVars:       Map<Str, *mut CGlobal>
+    allFns:        Vec<*mut CFunc>
+    allVars:       Vec<*mut CGlobal>
+    strings:       Map<Str, Str>
+    strList:       Vec<CStrEntry>
+    fnIdNext:      u32
+    addrFns:       Vec<*mut CFunc>
+    extAddrFns:    Map<Str, *mut CExtAddrFn>
+    extBridgeFns:  Map<Str, *mut CExtCallInfo>
+    icallSigs:     Map<Str, *mut CICallSig>
+    linkerSets:    Map<Str, *mut Vec<CSetMember>>
+    setGlobals:    HashMap<Str, Str>
+    setEndGlobals: HashMap<Str, Str>
+    tuInitFns:     Vec<Str>
+    globalSeq:     u32
+    strSeq:        u32
+    icallSeq:      u32
+    hasCMain:      ?*mut CFunc
+    skHasEntry:    bool
 
 
 // ---- basic CType constructors & queries -------------------------------------
@@ -741,6 +772,111 @@ fn cReturnStep(val: ?Expr, at: *Token) -> Step:
 fn cMarkStep(name: Str, at: *Token) -> Step return asStep(Mark(name), at, at)
 fn cJumpStep(name: Str, at: *Token) -> Step return asStep(Jump(name), at, at)
 
+var C_GUARD_SEQ = u32(0)
+
+
+fn cIsNeverCallName(name: Str) -> bool:
+    return (
+        name == "stopped"
+        or name == "fatal"
+        or name == "c.abort"
+        or name == "c.exit"
+        or name == "c._exit"
+        or name == "c._Exit"
+    )
+
+
+fn cExprLeaves(e: *Expr) -> bool:
+    if call = e.is.call:
+        if call.on == null and cIsNeverCallName(call.name):
+            return true
+
+        if on = call.on if cExprLeaves(&on):
+            return true
+
+        for i in range(call.args.of.size()) if cExprLeaves(&call.args.of[i]):
+            return true
+
+        return false
+
+    if bin = e.is.binary:
+        return cExprLeaves(&bin.left) or cExprLeaves(&bin.right)
+
+    if un = e.is.unary:
+        return cExprLeaves(&un.of)
+
+    if idx = e.is.index:
+        return cExprLeaves(&idx.of) or cExprLeaves(&idx.index)
+
+    if mk = e.is.make:
+        for i in range(mk.args.of.size()) if cExprLeaves(&mk.args.of[i]):
+            return true
+
+        return false
+
+    return false
+
+
+fn cStepLeaves(s: *Step) -> bool:
+    if s.is.mark_ != null:
+        return false
+
+    if s.is.return_ != null or s.is.jump_ != null or s.is.break_ != null:
+        return true
+
+    if say = s.is.say_:
+        return cExprLeaves(&say.value)
+
+    if asn = s.is.assign_:
+        return cExprLeaves(&asn.to) or cExprLeaves(&asn.value)
+
+    if iff = s.is.if_:
+        if cExprLeaves(&iff.test):
+            return true
+
+        if cBodyLeaves(iff.body) if ob = iff.otherwise:
+            return cBodyLeaves(ob)
+
+        return false
+
+    return false
+
+
+fn cBodyLeaves(b: *Body) -> bool:
+    leaves = false
+
+    for i in range(b.steps.size()):
+        if b.steps[i].is.mark_ != null:
+            leaves = false
+        else:
+            leaves = cStepLeaves(&b.steps[i])
+
+    return leaves
+
+
+fn cGuardSteps(steps: []Step) -> Vec<Step>:
+    out    = Vec<Step>()
+    leaves = false
+
+    for s in steps:
+        if leaves and s.is.mark_ == null:
+            gid = C_GUARD_SEQ
+
+            C_GUARD_SEQ += 1
+
+            out.pushBack(cMarkStep(filled("G%", [toStr(gid)]), s.at))
+
+            leaves = false
+
+        if s.is.mark_ != null:
+            leaves = false
+        else:
+            leaves = cStepLeaves(&s)
+
+        out.pushBack(s)
+
+    return out
+
 
 fn cIfStep(
     cond: Expr,
@@ -748,20 +884,11 @@ fn cIfStep(
     elseSteps: []Step,
     at: *Token
 ) -> Step:
-    tb = &Body()
-
-    for s in thenSteps:
-        tb.steps.pushBack(s)
-
+    tb = &Body(cGuardSteps(thenSteps), false)
     eb = ?*Body()
 
     if elseSteps.size():
-        b = &Body()
-
-        for s in elseSteps:
-            b.steps.pushBack(s)
-
-        eb = b
+        eb = &Body(cGuardSteps(elseSteps), false)
 
     return asStep(&If("if", null, cond, tb, null, eb), at, at)
 
@@ -771,10 +898,7 @@ fn cBreakValStep(bname: Str, val: Expr, at: *Token) -> Step:
 
 
 fn cGivingExpr(bname: Str, resShape: ?Shape, steps: []Step, at: *Token) -> Expr:
-    b = &Body()
-
-    for s in steps:
-        b.steps.pushBack(s)
+    b = &Body(cGuardSteps(steps), false)
 
     return asExpr(Giving(cIdent(at, "block"), bname, resShape, b), at)
 
@@ -971,6 +1095,49 @@ fn cStripQualNoise(text: Str) -> Str:
             i = j + 1
         else if rest.begins("_Atomic ".all()):
             i += 8
+        else if (
+            rest.begins("typeof".all())
+            or rest.begins("__typeof__".all())
+            or rest.begins("__typeof".all())
+        ):
+            // Replace non-desugared `typeof(...)` (e.g. `volatile typeof(*p)
+            // *`) with `void` so pointer types parse as CK_PTR instead of
+            // failing.
+            kwLen = usize(6)
+
+            if rest.begins("__typeof__".all()):
+                kwLen = 10
+            else if rest.begins("__typeof".all()):
+                kwLen = 8
+
+            j = i + kwLen
+
+            while j < s.size() and bindIsSpace(s[j]):
+                j += 1
+
+            if j < s.size() and s[j] == '(':
+                deep = i32(0)
+
+                block skipTypeof while j < s.size():
+                    if s[j] == '(':
+                        deep += 1
+                    else if s[j] == ')':
+                        deep -= 1
+
+                        if deep == 0:
+                            j += 1
+
+                            break skipTypeof
+
+                    j += 1
+
+                out.append("void")
+
+                i = j
+            else:
+                out.pushBack(s[i])
+
+                i += 1
         else if rest.begins("__restrict__".all()):
             i += 12
         else if rest.begins("__restrict".all()):
@@ -1259,6 +1426,197 @@ fn cCollectDeclsInTree(tu: *mut CUnit, node: JsonValue) throws:
         cCollectDeclsInTree(tu, item)
 
 
+// ---- Streaming Clang AST JSON sink (skips range & verbose loc subtrees) -----
+
+
+struct CAstJsonSink:
+    root:      ?JsonValue
+    isObj:     Vec<bool>
+    arrs:      Vec<Vec<JsonValue>>
+    objs:      Vec<Map<Str, JsonValue>>
+    keys:      Vec<Str>
+    skipNext:  bool
+    skipDepth: u32
+
+
+fn cAstShouldSkipKey(key: []u8) -> bool:
+    return (
+        key == "range"
+        or key == "includedFrom"
+        or key == "expansionLoc"
+        or key == "spellingLoc"
+        or key == "presumedLoc"
+        or key == "tokLen"
+        or key == "col"
+        or key == "offset"
+        or key == "valueCategory"
+        or key == "canOverflow"
+        or key == "isReferenced"
+        or key == "isUsed"
+    )
+
+
+fn cAstPlace(s: *mut CAstJsonSink, val: JsonValue):
+    if not s.isObj.size():
+        s.root = val
+
+        return
+
+    if s.isObj[s.isObj.size() - 1]:
+        key = s.keys.pop() else fatal("parse: missing JSON object key")
+
+        s.objs[s.objs.size() - 1][key] = val
+    else:
+        s.arrs[s.arrs.size() - 1].pushBack(val)
+
+
+fn onNull(s: *mut CAstJsonSink) -> bool:
+    if s.skipDepth:
+        return true
+
+    if s.skipNext:
+        s.skipNext = false
+
+        return true
+
+    s.cAstPlace(jsonNull())
+
+    return true
+
+
+fn onBool(s: *mut CAstJsonSink, v: bool) -> bool:
+    if s.skipDepth:
+        return true
+
+    if s.skipNext:
+        s.skipNext = false
+
+        return true
+
+    s.cAstPlace(jsonBool(v))
+
+    return true
+
+
+fn onNumber(s: *mut CAstJsonSink, raw: []u8) -> bool:
+    if s.skipDepth:
+        return true
+
+    if s.skipNext:
+        s.skipNext = false
+
+        return true
+
+    s.cAstPlace(jsonNumber(Str(raw)))
+
+    return true
+
+
+fn onString(s: *mut CAstJsonSink, text: []u8) -> bool:
+    if s.skipDepth:
+        return true
+
+    if s.skipNext:
+        s.skipNext = false
+
+        return true
+
+    s.cAstPlace(jsonString(Str(text)))
+
+    return true
+
+
+fn onKey(s: *mut CAstJsonSink, key: []u8) -> bool:
+    if s.skipDepth:
+        return true
+
+    if cAstShouldSkipKey(key):
+        s.skipNext = true
+
+        return true
+
+    s.keys.pushBack(Str(key))
+
+    return true
+
+
+fn onArrayBegin(s: *mut CAstJsonSink) -> bool:
+    if s.skipDepth:
+        s.skipDepth += 1
+
+        return true
+
+    if s.skipNext:
+        s.skipNext  = false
+        s.skipDepth = 1
+
+        return true
+
+    s.isObj.pushBack(false)
+
+    _ = s.arrs.added()
+
+    return true
+
+
+fn onArrayEnd(s: *mut CAstJsonSink) -> bool:
+    if s.skipDepth:
+        s.skipDepth -= 1
+
+        return true
+
+    _ = s.isObj.pop()
+
+    arr = s.arrs.pop() else fatal("parse: unbalanced JSON array")
+
+    s.cAstPlace(jsonArray(arr))
+
+    return true
+
+
+fn onObjectBegin(s: *mut CAstJsonSink) -> bool:
+    if s.skipDepth:
+        s.skipDepth += 1
+
+        return true
+
+    if s.skipNext:
+        s.skipNext  = false
+        s.skipDepth = 1
+
+        return true
+
+    s.isObj.pushBack(true)
+
+    _ = s.objs.added()
+
+    return true
+
+
+fn onObjectEnd(s: *mut CAstJsonSink) -> bool:
+    if s.skipDepth:
+        s.skipDepth -= 1
+
+        return true
+
+    _ = s.isObj.pop()
+
+    obj = s.objs.pop() else fatal("parse: unbalanced JSON object")
+
+    s.cAstPlace(jsonObject(obj))
+
+    return true
+
+
+fn cParseAstJson(text: []u8) throws -> JsonValue:
+    sink = CAstJsonSink()
+
+    parseJson(text, JsonSink(&sink))
+
+    return sink.root else:
+        throw ParseError(1, 1, "empty JSON document")
+
+
 fn cLoadUnit(
     idx: usize,
     clangPath: Str,
@@ -1270,6 +1628,17 @@ fn cLoadUnit(
 
     if path.all().ends(".c.json".all()):
         jsonText = Str(readFile(path).all())
+
+        layPath = filled(
+            "%.layout",
+            [Str(path.all().part(0, path.all().size() - 5))]
+        )
+
+        block tryLay:
+            layBuf = readFile(layPath) else:
+                break tryLay
+
+            layoutText = Str(layBuf.all())
     else:
         jsonText = cRunClang(
             clangPath,
@@ -1291,7 +1660,7 @@ fn cLoadUnit(
             path
         )
 
-    doc = parseJson(jsonText) else e:
+    doc = cParseAstJson(jsonText.all()) else e:
         throw placeOf(path, 1).error("clang AST is not valid JSON: %", e.what())
 
     tu = &CUnit:
@@ -1399,10 +1768,63 @@ fn cUnescapeClangString(rawQuoted: Str) -> Vec<u8>:
 fn cSectionAttr(node: JsonValue) -> ?Str:
     for ch in bindJInner(node):
         if bindJStr(ch, "kind").orElse("") == "SectionAttr":
-            if s = bindJStr(ch, "name"):
+            if s = bindJStr(ch, "section_name") if s.size():
+                return s
+
+            if s = bindJStr(ch, "name") if s.size():
                 return s
 
     return null
+
+
+fn cHasUsedAttr(node: JsonValue) -> bool:
+    for ch in bindJInner(node) if bindJStr(ch, "kind").orElse("") == "UsedAttr":
+        return true
+
+    return false
+
+
+fn cEnsureLinkerSet(lnk: *mut CLinker, sec: Str) -> (Str, Str):
+    if arrName = lnk.setGlobals[sec] if endName = lnk.setEndGlobals[sec]:
+        return (arrName, endName)
+
+    arrName = cNewGlobalName(lnk)
+    endName = cNewGlobalName(lnk)
+
+    lnk.setGlobals[sec]    = arrName
+    lnk.setEndGlobals[sec] = endName
+
+    if not lnk.linkerSets.has(sec):
+        lnk.linkerSets[sec] = &Vec<CSetMember>()
+
+    return (arrName, endName)
+
+
+fn cRecordFnMeta(f: *mut CFunc):
+    if f.metaReady:
+        return
+
+    f.metaReady = true
+
+    f.paramSkTypes.clear()
+
+    if f.hasSret:
+        f.paramSkTypes.pushBack("?*mut u8")
+
+    for pd in f.params:
+        f.paramSkTypes.pushBack(cSkTypeName(pd.ty))
+
+    if f.isVariadic:
+        f.paramSkTypes.pushBack("?*mut u8")
+
+    retTy = f.ty.ret.orElse(cPrimType(CK_VOID))
+
+    f.hasRetVal = not f.hasSret and retTy.kind != CK_VOID
+
+    if f.hasRetVal:
+        f.retSkType = cSkTypeName(retTy)
+    else:
+        f.retSkType = "Unit"
 
 
 fn cHasBody(node: JsonValue) -> ?JsonValue:
@@ -1449,6 +1871,85 @@ fn cPickFnSkName(
     return cName
 
 
+fn cVarInit(node: JsonValue) -> ?JsonValue:
+    if bindJStr(node, "init") == null:
+        return null
+
+    initNode = ?JsonValue()
+
+    for ch in bindJInner(node):
+        ck = bindJStr(ch, "kind").orElse("")
+
+        if (
+            not ck.all().ends("Attr".all())
+            and not ck.all().ends("Comment".all())
+        ):
+            initNode = ch
+
+    return initNode
+
+
+fn cVarSizeOf(tu: *mut CUnit, ty: *CType, initNode: ?JsonValue) throws -> u32:
+    sz = cSizeOf(tu, ty)
+
+    initN = initNode else:
+        return sz
+
+    kind = bindJStr(initN, "kind").orElse("")
+
+    if ty.kind == CK_ARRAY and not ty.hasCount:
+        iSz = cSizeOf(tu, cNodeType(tu, initN))
+
+        if iSz > sz:
+            sz = iSz
+
+        if kind == "InitListExpr":
+            elTy  = ty.elem.orElse(cPrimType(CK_U8))
+            elSz  = cSizeOf(tu, elTy)
+            inner = bindJInner(initN)
+            n     = u32(inner.size())
+
+            if faObj = initN["array_filler"] if fa = faObj.items:
+                if fa.size() > 1 and n == 0:
+                    n = u32(fa.size() - 1)
+
+            if n * elSz > sz:
+                sz = n * elSz
+
+        return sz
+
+    if ty.kind == CK_RECORD and kind == "InitListExpr":
+        if rec = tu.records[ty.recKey] if not rec.isUnion:
+            inner = bindJInner(initN)
+            fIdx  = usize(0)
+
+            block walk for i in range(inner.size()):
+                while (
+                    fIdx < rec.fields.size()
+                    and rec.fields[fIdx].isBitfield
+                    and rec.fields[fIdx].bitWidth == 0
+                ):
+                    fIdx += 1
+
+                if fIdx >= rec.fields.size():
+                    break walk
+
+                f = rec.fields[fIdx]
+
+                fIdx += 1
+
+                if (
+                    bindJStr(inner[i], "kind").orElse("")
+                    != "ImplicitValueInitExpr"
+                ):
+                    fEnd = f.byteOff + cVarSizeOf(tu, f.ty, inner[i])
+
+                    if fEnd > sz:
+                        sz = fEnd
+
+    return sz
+
+
 fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
     for node in bindJInner(tu.root) block nextDecl:
         kind = bindJStr(node, "kind").orElse("")
@@ -1459,19 +1960,36 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
             if not cname.size() or bindJBool(node, "isImplicit"):
                 break nextDecl
 
-            did      = bindJStr(node, "id").orElse("")
-            sc       = bindJStr(node, "storageClass").orElse("")
-            isStatic = sc == "static"
-            isInline = bindJBool(node, "inline")
-            fty      = cNodeType(tu, node)
-            body     = cHasBody(node)
-            at       = cNodeAt(tu, node)
-            params   = cExtractParams(tu, node)
+            did        = bindJStr(node, "id").orElse("")
+            sc         = bindJStr(node, "storageClass").orElse("")
+            isStatic   = sc == "static"
+            isInline   = bindJBool(node, "inline")
+            fty        = cNodeType(tu, node)
+            isVariadic = fty.variadic or bindJBool(node, "variadic")
+            body       = cHasBody(node)
+            at         = cNodeAt(tu, node)
+            params     = cExtractParams(tu, node)
+            used       = cHasUsedAttr(node)
 
-            // Treat `inline` non-extern definitions as TU-local to avoid
-            // duplicate symbol collisions across TUs.
-            localOnly = isStatic or (isInline and sc != "extern")
-            hasSret   = false
+            if not isStatic and tu.staticFns.has(cname):
+                isStatic = true
+
+            if not isStatic and (not isInline or sc == "extern"):
+                tu.hasNonInlineDecl.add(cname)
+
+            // C99 §6.7.4 inline linkage: a non-static inline definition is
+            // TU-local only when no non-inline / extern declaration of the same
+            // name appeared in this TU.
+            localOnly = (
+                isStatic
+                or (
+                    isInline
+                    and sc != "extern"
+                    and not tu.hasNonInlineDecl.has(cname)
+                )
+            )
+
+            hasSret = false
 
             if rt = fty.ret if rt.kind == CK_RECORD:
                 hasSret = true
@@ -1487,14 +2005,21 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
                 tu.fnById[did] = fn_
 
                 if body != null and not fn_.hasBody:
-                    fn_.tuIdx    = tu.idx
-                    fn_.declId   = did
-                    fn_.ty       = fty
-                    fn_.hasBody  = true
-                    fn_.hasSret  = hasSret
-                    fn_.bodyNode = body
-                    fn_.params   = params
-                    fn_.at       = at
+                    fn_.tuIdx      = tu.idx
+                    fn_.declId     = did
+                    fn_.ty         = fty
+                    fn_.isVariadic = isVariadic
+                    fn_.hasBody    = true
+                    fn_.hasSret    = hasSret
+                    fn_.bodyNode   = body
+                    fn_.params     = params
+                    fn_.at         = at
+                    fn_.metaReady  = false
+
+                    if not localOnly or used:
+                        fn_.reachable = true
+
+                    tu.defFns.pushBack(fn_)
 
                     if not localOnly and cname == "main":
                         lnk.hasCMain = fn_
@@ -1502,18 +2027,20 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
                 skName = cPickFnSkName(lnk, cname, localOnly, tu.idx)
 
                 fn_ = &CFunc:
-                    cName    = cname
-                    skName   = skName
-                    tuIdx    = tu.idx
-                    declId   = did
-                    ty       = fty
-                    isStatic = localOnly
-                    isInline = isInline
-                    hasBody  = body != null
-                    hasSret  = hasSret
-                    bodyNode = body
-                    params   = params
-                    at       = at
+                    cName      = cname
+                    skName     = skName
+                    tuIdx      = tu.idx
+                    declId     = did
+                    ty         = fty
+                    isStatic   = localOnly
+                    isInline   = isInline
+                    isVariadic = isVariadic
+                    hasBody    = body != null
+                    hasSret    = hasSret
+                    reachable  = body != null and (not localOnly or used)
+                    bodyNode   = body
+                    params     = params
+                    at         = at
 
                 tu.fnById[did] = fn_
 
@@ -1525,6 +2052,9 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
                     if body != null and cname == "main":
                         lnk.hasCMain = fn_
 
+                if body != null:
+                    tu.defFns.pushBack(fn_)
+
                 lnk.allFns.pushBack(fn_)
         else if kind == "VarDecl":
             cname = bindJStr(node, "name").orElse("")
@@ -1532,20 +2062,36 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
             if not cname.size() or bindJBool(node, "isImplicit"):
                 break nextDecl
 
+            // Linker set boundary symbols are synthesized in cLVal; never
+            // allocate dummy C globals for them.
+            if (
+                cname.all().begins("__start_set_".all())
+                or cname.all().begins("__stop_set_".all())
+            ):
+                break nextDecl
+
             did      = bindJStr(node, "id").orElse("")
             sc       = bindJStr(node, "storageClass").orElse("")
             isStatic = sc == "static"
             isExtern = sc == "extern"
             vty      = cNodeType(tu, node)
+            initNode = cVarInit(node)
+            vsz      = cVarSizeOf(tu, vty, initNode)
             at       = cNodeAt(tu, node)
             sec      = cSectionAttr(node)
-            initNode = ?JsonValue()
 
-            for ch in bindJInner(node):
-                ck = bindJStr(ch, "kind").orElse("")
-
-                if not ck.all().ends("Attr".all()):
-                    initNode = ch
+            // Pure `extern` declarations of libc variables (stdin/stdout/errno)
+            // stay bound to c.<name> unless a C TU defines them.
+            if (
+                isExtern
+                and initNode == null
+                and not lnk.extVars.has(cname)
+                and (
+                    lnk.names.of[C_VARS].has(cname)
+                    or lnk.names.of[C_VALUES].has(cname)
+                )
+            ):
+                break nextDecl
 
             hasDef = not isExtern or initNode != null
 
@@ -1565,6 +2111,9 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
                 if vty.kind == CK_ARRAY and vty.hasCount and not g.ty.hasCount:
                     g.ty = vty
 
+                if vsz > g.sizeBytes:
+                    g.sizeBytes = vsz
+
                 if initNode != null and not g.hasInit:
                     g.tuIdx    = tu.idx
                     g.declId   = did
@@ -1573,27 +2122,37 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
                     g.hasInit  = true
                     g.initNode = initNode
                     g.at       = at
+
+                    tu.defGlobals.pushBack(g)
                 else if hasDef and not g.hasDef:
                     g.hasDef = true
                     g.ty     = vty
 
+                    tu.defGlobals.pushBack(g)
+
                 if sec != null and g.section == null:
                     g.section = sec
             else:
+                // Non-static globals are always stored in addressable backing
+                // arrays so 1-pass cross-TU access is uniform regardless of
+                // whether a later TU takes `&g`.
+                isSc = isStatic and cIsScalar(vty)
+
                 g = &CGlobal:
-                    cName    = cname
-                    skName   = cNewGlobalName(lnk)
-                    tuIdx    = tu.idx
-                    declId   = did
-                    ty       = vty
-                    isStatic = isStatic
-                    isScalar = cIsScalar(vty)
-                    isExtern = isExtern
-                    hasDef   = hasDef
-                    hasInit  = initNode != null
-                    initNode = initNode
-                    section  = sec
-                    at       = at
+                    cName     = cname
+                    skName    = cNewGlobalName(lnk)
+                    tuIdx     = tu.idx
+                    declId    = did
+                    ty        = vty
+                    sizeBytes = vsz
+                    isStatic  = isStatic
+                    isScalar  = isSc
+                    isExtern  = isExtern
+                    hasDef    = hasDef
+                    hasInit   = initNode != null
+                    initNode  = initNode
+                    section   = sec
+                    at        = at
 
                 tu.varById[did] = g
 
@@ -1601,6 +2160,9 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
                     tu.staticVars[cname] = g
                 else:
                     lnk.extVars[cname] = g
+
+                if hasDef:
+                    tu.defGlobals.pushBack(g)
 
                 lnk.allVars.pushBack(g)
 
@@ -1720,6 +2282,11 @@ fn cIsInterceptedBuiltin(name: Str) -> bool:
         or name == "memmove"
         or name == "memset"
         or name == "memcmp"
+        or name == "bzero"
+        or name == "explicit_bzero"
+        or name == "__builtin_bzero"
+        or name == "bcopy"
+        or name == "bcmp"
         or name == "strlen"
         or name == "strcmp"
         or name == "strncmp"
@@ -1750,7 +2317,17 @@ fn cIsInterceptedBuiltin(name: Str) -> bool:
         or name == "__builtin_ctz"
         or name == "__builtin_ctzl"
         or name == "__builtin_ctzll"
+        or name == "__builtin_ffs"
+        or name == "__builtin_ffsl"
+        or name == "__builtin_ffsll"
         or name == "__builtin_popcount"
         or name == "__builtin_popcountl"
         or name == "__builtin_popcountll"
+        or name == "__builtin_constant_p"
+        or name == "__builtin_align_up"
+        or name == "__builtin_align_down"
+        or name == "__builtin_va_start"
+        or name == "__builtin_va_end"
+        or name == "__builtin_va_copy"
+        or name.all().begins("__sync_".all())
     )
