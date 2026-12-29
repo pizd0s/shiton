@@ -1,5 +1,8 @@
+import ast
 import build
+import os
 import shutil
+from pathlib import Path
 
 
 def tool(name):
@@ -400,5 +403,170 @@ test_parse = command(
     color="green",
 )
 
-group("test", test_sk, test_shiton, test_language, test_parse)
 group("all", shiton, libsk, ragel, skrun, language_page)
+
+# Auto-discovered tests under tst/:
+#   - Any tst/<name>.sk or tst/<dir>/<name>.sk (excluding legacy multi-file
+#     fixtures tst/sk/ and tst/parse/) gets one build node (build_<case>) and
+#     one test node (test_<case>). If a sibling <name>.py driver exists, it
+#     drives the test; otherwise the generic exit-0 driver tst/run.py is used.
+#     Targets default to (wasm, go, python) and honour line-1 `// sk:build ...`.
+#   - Any standalone tst/test_*.py (excluding the 4 legacy suites above and any
+#     driver paired with a .sk file) gets one test node (test_<suite>).
+ROOT = Path(__file__).resolve().parent
+LEGACY_TST_DIRS = {"sk", "parse"}
+LEGACY_TST_SUITES = {"test_sk.py", "test_shiton.py", "test_language.py", "test_parse.py"}
+
+
+def _eval_build_expr(node, flags):
+    if isinstance(node, ast.Expression):
+        return _eval_build_expr(node.body, flags)
+    if isinstance(node, ast.BoolOp):
+        if isinstance(node.op, ast.And):
+            return all(_eval_build_expr(v, flags) for v in node.values)
+        if isinstance(node.op, ast.Or):
+            return any(_eval_build_expr(v, flags) for v in node.values)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return not _eval_build_expr(node.operand, flags)
+    if isinstance(node, ast.Name):
+        return node.id in flags
+    raise ValueError(f"unsupported // sk:build expression: {ast.dump(node)}")
+
+
+def sk_test_targets(src_path):
+    with open(src_path, "r", encoding="utf-8") as fh:
+        first = fh.readline().rstrip("\r\n")
+    if not first.startswith("// sk:build "):
+        return ("wasm", "go", "python")
+    expr = ast.parse(first[len("// sk:build "):].strip(), mode="eval")
+    targets = []
+    for target in ("wasm", "go", "python"):
+        if _eval_build_expr(expr, {target, "wasi"}):
+            targets.append(target)
+    if not targets:
+        raise ValueError(f"{src_path}: // sk:build matches no target")
+    return tuple(targets)
+
+
+discovered_tests = []
+paired_drivers = set()
+
+sk_test_files = sorted(
+    set(build.glob("$(S)/tst/*.sk")) | set(build.glob("$(S)/tst/*/*.sk"))
+)
+for src in sk_test_files:
+    rel = src[len("$(S)/tst/"):]
+    parts = rel.split("/")
+    if len(parts) > 1 and parts[0] in LEGACY_TST_DIRS:
+        continue
+    rel_stem = rel[:-len(".sk")]
+    case_name = rel_stem.replace("/", "_")
+    disk_src = ROOT / "tst" / rel
+    targets = sk_test_targets(disk_src)
+
+    build_cmds = []
+    build_inputs = [src]
+    build_outputs = []
+    driver_target_args = []
+
+    if "wasm" in targets:
+        wasm_out = f"$(B)/tst/{rel_stem}.wasm"
+        build_outputs.append(wasm_out)
+        build_cmds.append([shiton.outputs[0], "cc", "-o", wasm_out, libsk.outputs[0], src])
+        driver_target_args += ["--skrun", skrun.outputs[0], "--wasm", wasm_out]
+    if "python" in targets:
+        py_out = f"$(B)/tst/{rel_stem}.py"
+        build_outputs.append(py_out)
+        build_cmds.append([shiton.outputs[0], "cc", "-o", py_out, libsk.outputs[0], src])
+        driver_target_args += ["--py", py_out]
+    if "go" in targets:
+        go_src = f"$(B)/tst/{rel_stem}.go"
+        go_bin = f"$(B)/tst/{rel_stem}_go"
+        build_inputs.append("$(S)/dev/go.py")
+        build_outputs.extend([go_src, go_bin])
+        build_cmds.append([shiton.outputs[0], "cc", "-o", go_src, libsk.outputs[0], src])
+        build_cmds.append(["python3", "$(S)/dev/go.py", "build", GO, go_src, go_bin])
+        driver_target_args += ["--go", go_bin]
+
+    build_node = command(
+        name=f"build_{case_name}",
+        inputs=build_inputs,
+        outputs=build_outputs,
+        deps=[shiton, libsk],
+        cmd=build_cmds,
+        descr="SK",
+        color="cyan",
+    )
+
+    custom_driver_disk = ROOT / "tst" / f"{rel_stem}.py"
+    if custom_driver_disk.is_file():
+        driver = f"$(S)/tst/{rel_stem}.py"
+        paired_drivers.add(driver)
+        test_inputs = [driver, "$(S)/tst/run.py", src]
+        test_deps = [build_node, *([skrun] if "wasm" in targets else []), shiton, libsk, ragel]
+        extra_driver_args = [
+            "--shiton", shiton.outputs[0],
+            "--libsk", libsk.outputs[0],
+            "--ragel", ragel.outputs[0],
+            "--source", src,
+        ]
+    else:
+        driver = "$(S)/tst/run.py"
+        test_inputs = [driver]
+        test_deps = [build_node, *([skrun] if "wasm" in targets else [])]
+        extra_driver_args = []
+
+    stamp = f"$(B)/tst/{rel_stem}.stamp"
+    test_node = command(
+        name=f"test_{case_name}",
+        inputs=test_inputs,
+        outputs=[stamp],
+        deps=test_deps,
+        cmd=[
+            ["python3", driver, *driver_target_args, *extra_driver_args],
+            touch(stamp),
+        ],
+        env={"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": "$(S)/tst"},
+        descr="TS",
+        color="green",
+    )
+    discovered_tests.append(test_node)
+
+for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
+    base = os.path.basename(test_path)
+    if base in LEGACY_TST_SUITES or test_path in paired_drivers:
+        continue
+    suite_name = base[len("test_"):-len(".py")]
+    stamp = f"$(B)/tst/{suite_name}.stamp"
+    discovered_tests.append(command(
+        name=f"test_{suite_name}",
+        inputs=[
+            test_path,
+            "$(S)/tst/run.py",
+            "$(S)/bin/shiton/wasi.json",
+            "$(S)/tst/sk/c/mock_c.json",
+        ],
+        outputs=[stamp],
+        deps=[shiton, shiton_python, libsk, skrun, ragel, ragel_wasm],
+        cmd=[
+            [
+                "python3", test_path,
+                "--shiton", shiton.outputs[0],
+                "--shiton-py", shiton_python.outputs[0],
+                "--libsk", libsk.outputs[0],
+                "--skrun", skrun.outputs[0],
+                "--ragel", ragel.outputs[0],
+                "--ragel-wasm", ragel_wasm.outputs[0],
+                "--clang", CLANG,
+                "--go-tool", GO,
+                "--wasi", "$(S)/bin/shiton/wasi.json",
+                "--mock-c", "$(S)/tst/sk/c/mock_c.json",
+            ],
+            touch(stamp),
+        ],
+        env={"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": "$(S)/tst"},
+        descr="TS",
+        color="green",
+    ))
+
+group("test", test_sk, test_shiton, test_language, test_parse, *discovered_tests)
