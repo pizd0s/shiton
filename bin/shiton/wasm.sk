@@ -1406,20 +1406,16 @@ fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
 // ==== whether the IR is right ================================================
 
 
-// Whether a program is a right one for wasm to be made of: every value is of
+// Whether a function is a right one for wasm to be made of: every value is of
 // the kind that what uses it takes, and is made before that on every way there.
-// What makes it and each thing that makes it better is looked at so.
+// Each is looked at when it is written, after all that made it and made it
+// better, and is written by the places of its values that were found here.
 
 
 struct Verifier:
     m:    *mut Module
     f:    *mut Func
     line: u32 // of what is looked at
-
-
-fn verify(m: *mut Module) throws:
-    for f in m.funcs if f.known and m.reached[f.id]:
-        m.verify(f)
 
 
 fn error(c_: *Verifier, what: Str, of: []Str) -> Wrong:
@@ -1439,7 +1435,7 @@ fn kind(c_: *Verifier, v: u32) throws -> u32:
     return u32(c_.f.vals[v].kind)
 
 
-fn verify(m: *mut Module, f: *mut Func) throws:
+fn verify(m: *mut Module, f: *mut Func) throws -> *mut Placed:
     c_ = Verifier(m, f, 0)
 
     if not f.blocks.size():
@@ -1471,7 +1467,7 @@ fn verify(m: *mut Module, f: *mut Func) throws:
     for v in range(1, f.vals.size()) if f.vals[v].place == NOWHERE:
         c_.args(v)
 
-    placed(g)
+    return placed(g)
 
 
 // Whether some values are of these kinds.
@@ -7099,8 +7095,7 @@ fn leaks(m: *Module, f: *Func, v: u32, out: *mut Vec<bool>):
 
 
 // Notes which of what a function is given it keeps.
-fn keeping(m: *mut Module, f: *mut Func):
-    g   = graph(f)
+fn keeping(m: *mut Module, f: *mut Func, g: *Graph):
     out = m.leaks(f, g)
 
     f.keeps.clear()
@@ -9081,10 +9076,15 @@ fn better(m: *mut Module, id: u32) throws:
             m.better(of.id)
 
     m.settle(id)
-    m.keeping(m.funcs[id])
 
-    m.funcs[id].cost  = costOf(m, m.funcs[id])
-    m.funcs[id].state = 2
+    f = m.funcs[id]
+    g = graph(f)
+
+    m.keeping(f, g)
+    markCold(m, f, g)
+
+    f.cost  = costOf(m, f, g)
+    f.state = 2
 
 
 // Makes a function anew while that changes something.
@@ -10444,37 +10444,48 @@ fn notesPage(k: *mut Saver, p: u32):
     k.writes(f.pure(OP_POINTER, PTR, [at], 0), 0, IN_U8, f.const_(W32, 1))
 
 
-// How much a function is.
-fn costOf(m: *Module, f: *mut Func) throws -> u32:
-    g = graph(f)
+// How much a function is. Where that is over all that is asked of it (isWithin)
+// by what its blocks do alone, it is so much: where the rest is to be made is
+// not looked for then.
+fn costOf(m: *Module, f: *Func, g: *mut Graph) throws -> u32:
+    most_ = either(f.calls > 1, 5 * LITTLE, MUCH)
+    all   = u32(0)
 
-    markCold(m, f, g)
-
-    p   = placed(g)
-    all = u32(0)
-
-    for i in range(g.order.size()):
-        b = g.order[i]
-
-        if b.cold or b.end == STOPS:
+    for b in g.order:
+        if isSeldom(b):
             all += 1
-        else for v in p.of[i]:
-            x  = f.vals[v]
-            op = u32(x.op)
+        else for v in b.does:
+            all += m.costOf(f, v)
 
-            if op == OP_CALL:
-                if m.funcs[u32(x.n)].cold:
-                    all += 1
-                else:
-                    all += 3 + f.argsOf(v).size()
-            else if op == OP_THROUGH:
-                all += 3 + f.argsOf(v).size()
-            else if DOES[op].how == CHECKS:
-                all += 2
-            else if not isFree(op) and op != OP_MORE:
-                all += 1
+    if all > most_:
+        return all
+
+    p = placed(g)
+
+    for i in range(g.order.size()) if not isSeldom(g.order[i]):
+        for v in p.free[i]:
+            all += m.costOf(f, v)
 
     return all
+
+
+fn isSeldom(b: *Basic) -> bool return b.cold or b.end == STOPS
+
+
+fn costOf(m: *Module, f: *Func, v: u32) -> u32:
+    x  = f.vals[v]
+    op = u32(x.op)
+
+    if op == OP_CALL and m.funcs[u32(x.n)].cold:
+        return 1
+
+    if op == OP_CALL or op == OP_THROUGH:
+        return 3 + f.argsOf(v).size()
+
+    if DOES[op].how == CHECKS:
+        return 2
+
+    return either(isFree(op) or op == OP_MORE, 0, 1)
 
 
 // ==== the file ===============================================================
@@ -12295,13 +12306,14 @@ fn sizeOf(w: *WasmWriter, e: *Edge, from: u32) -> u32:
 
 
 fn written(o: *mut Wasm, f: *mut Func) throws:
-    g = graph(f)
+    p = o.m.verify(f)
+    g = p.g
 
     w = &WasmWriter:
         o = o
         f = f
         g = g
-        p = placed(g)
+        p = p
 
     count = f.vals.size()
 
@@ -12908,7 +12920,6 @@ fn asWasm(p: *mut Program, name: Str, said_: bool, lines: bool) throws -> Str:
     if said_:
         return fmtStr(fn(o) _ = o.out(m))
 
-    verify(m)
     m.needs()
 
     return binary(m)
