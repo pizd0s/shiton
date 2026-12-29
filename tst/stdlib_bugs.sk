@@ -38,6 +38,85 @@ fn testTomlFloatAt4():
     need(badDate, "invalid calendar day 2026-02-29 should fail")
 
 
+// ---- TOML 1.0: dotted keys into implicit super-tables -----------------------
+
+
+fn needTomlFails(src: Str, msg: Str):
+    failed = false
+
+    block done:
+        _ = parseToml(src.all()) else:
+            failed = true
+
+            break done
+
+    need(failed, msg)
+
+
+fn testTomlSuperTableDotted():
+    // Canonical TOML 1.0: [x.y.z.w] creates implicit super-tables x, x.y,
+    // x.y.z; opening [x] afterward and setting dotted key y.b = 2 is valid.
+    doc = parseToml(
+        "[x.y.z.w]\na = 1\n\n[x]\ny.b = 2\ny.c = 3\n\n[x.y.z]\nd = 4\n".all()
+    ) else e:
+        fatal(e.what())
+
+    root = doc.table else fatal("root not table")
+
+    xv = root["x"] else fatal("missing x")
+
+    xt = xv.table else fatal("x not table")
+
+    yv = xt["y"] else fatal("missing x.y")
+
+    yt = yv.table else fatal("x.y not table")
+
+    bv = yt["b"] else fatal("missing x.y.b")
+
+    cv = yt["c"] else fatal("missing x.y.c")
+
+    need(
+        bv.int_.orElse(0) == 2 and cv.int_.orElse(0) == 3,
+        "x.y dotted values wrong"
+    )
+
+    zv = yt["z"] else fatal("missing x.y.z")
+
+    zt = zv.table else fatal("x.y.z not table")
+
+    dv = zt["d"] else fatal("missing x.y.z.d")
+
+    need(dv.int_.orElse(0) == 4, "x.y.z.d value wrong")
+
+    // Array-of-tables super-table extended via dotted key is also valid.
+    _ = parseToml("[[x.y.z]]\na = 1\n\n[x]\ny.b = 2\n".all()) else e:
+        fatal(e.what())
+
+    // Opening [x.y] AFTER dotted key y.b = 2 must still be rejected!
+    needTomlFails(
+        "[x.y.z.w]\na = 1\n\n[x]\ny.b = 2\n\n[x.y]\nc = 3\n",
+        "reopening [x.y] after dotted y.b should fail"
+    )
+
+    // Opening [x.y] AFTER deeper dotted key y.z.b = 2 must also be rejected!
+    needTomlFails(
+        "[x.y.z.w]\na = 1\n\n[x]\ny.z.b = 2\n\n[x.y]\nc = 3\n",
+        "reopening [x.y] after dotted y.z.b should fail"
+    )
+
+    // Dotted key extending an explicitly defined [x.y] must still be rejected!
+    needTomlFails(
+        "[x.y]\na = 1\n\n[x]\ny.b = 2\n",
+        "extending explicit [x.y] via dotted key should fail"
+    )
+
+    // Dotted key extending an explicit deeper table [x.y.z] must be rejected!
+    needTomlFails(
+        "[x.y.z]\na = 1\n\n[x]\ny.z.b = 2\n",
+        "extending explicit [x.y.z] via dotted key should fail"
+    )
+
+
 // ---- Bug #33: Fmt.outDec on negative signed integers ------------------------
 
 
@@ -209,6 +288,7 @@ fn main(args: []Str) -> i32:
     _ = args
 
     testTomlFloatAt4()
+    testTomlSuperTableDotted()
     testOutDecSigned()
     testParseSafe()
     testHashAndMapFind()

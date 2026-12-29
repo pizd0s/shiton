@@ -322,12 +322,13 @@ fn attach(
 
                 return false
 
-            if t.inlineClosed or t.explicitHeader or not t.dotted:
+            if t.inlineClosed or t.explicitHeader:
                 s.errMsg = "cannot extend table via dotted key"
 
                 return false
 
-            at = t
+            t.dotted = true
+            at       = t
         else:
             created = &TomlBuildTable:
                 dotted = true
