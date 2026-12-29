@@ -2659,9 +2659,18 @@ fn through(w: *mut Low, of: *mut Made, escapes: bool) -> u32:
 
         map = w.dataAt(w.m.mapOf(count * 4, all))
 
-        break w.asPointer(
-            w.op(OP_CALL, 0, REF, [w.number(count * 4), map], u64(w.m.made - 1))
+        kept = w.op(
+            OP_CALL,
+            0,
+            REF,
+            [w.number(count * 4), map],
+            u64(w.m.made - 1)
         )
+
+        if w.m.lines:
+            w.madeOf(kept, "new closure")
+
+        break w.asPointer(kept)
     else:
         break w.now.f.slot("through", count * 4, 4, w.pointAt(0, count))
 
@@ -4615,7 +4624,30 @@ fn onCaught(_: *mut Low, _: *mut Value, _: u32) throws -> u32:
 fn fresh(w: *mut Low, t: *Type) throws -> u32:
     size = w.number(w.lay(t).size)
 
-    return w.op(OP_CALL, 0, REF, [size, w.mapAt(t)], u64(w.m.made - 1))
+    return w.madeOf(
+        w.op(OP_CALL, 0, REF, [size, w.mapAt(t)], u64(w.m.made - 1)),
+        t
+    )
+
+
+// The call that makes a thing is told as of a function that is named by the
+// type of it, new T, and is put into the one it is in, when where the code is
+// from is written: so who counts what is made has it by types. The maps do not
+// tell types, for one is of all types whose pointers are in the same places.
+fn madeOf(w: *mut Low, v: u32, t: *Type) -> u32:
+    if w.m.lines:
+        name = fmtStr fn(o):
+            _ = o.out("new ").out(t)
+
+        w.madeOf(v, name)
+
+    return v
+
+
+fn madeOf(w: *mut Low, v: u32, name: Str):
+    x = &w.now.f.vals[v]
+
+    x.site = w.m.site(name, x.line, 0)
 
 
 fn heapRoom(w: *mut Low, t: *Type) throws -> u32 return w.asPointer(w.fresh(t))
@@ -4933,7 +4965,7 @@ fn foreignWasm(
         given_.pushBack(size)
         given_.pushBack(w.famMapAt(h, t, tailOff))
 
-        made_ = w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id))
+        made_ = w.madeOf(w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id)), fam)
 
         w.store(args[0], 0, IN_REF, made_)
 
