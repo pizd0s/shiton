@@ -856,18 +856,6 @@ fn onField(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
 fn onUnit(_: *mut Go, _: *mut Value) throws -> Str return "struct{}{}"
 
 
-fn placeOf(g: *mut Go, of: *mut Value) throws -> Str:
-    if of.is.vDeref:
-        return g.go(of.of[0])
-
-    if of.is.vIndex and of.of[0].t.isSlice():
-        two = g.several(of.of.all())
-
-        return filled("at__(%, %)", [two.of[0], two.of[1]])
-
-    return filled("&%", [g.go(of)])
-
-
 fn onVariant(g: *mut Go, x: u32, v: *mut Value) throws -> Str:
     of = v.of[0]
 
@@ -1332,6 +1320,9 @@ fn foreign(
 
         if id == INT_VEC_APPEND:
             break "append"
+
+        if id == INT_VEC_RESERVE:
+            break "reserve"
 
         if id == INT_VEC_CUT:
             break "cut"

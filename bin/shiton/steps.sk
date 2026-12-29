@@ -1328,6 +1328,42 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
     return k.checkPlace(place, name, x, was, e.at)
 
 
+// Checks whether `opName` has any matching overload for `args`.
+fn indexFits(
+    k: *mut Checker,
+    opName: Str,
+    args: []*mut Value
+) throws -> Vec<*mut Choice>:
+    fit = Vec<*mut Choice>()
+
+    if fns = k.p.functions[opName]:
+        k.fitting(fns, args, [], true, &fit)
+
+    return fit
+
+
+// Finalizes a chosen indexPut/indexGet call: checks yield, wraps throws in
+// kRaise, and records any pending call.
+fn finishIndexCall(
+    k: *mut Checker,
+    got: *mut Value,
+    opName: Str,
+    at: *Token
+) throws -> *mut Value:
+    if got.isYielding():
+        throw at.error("an %() of an index yields nothing", opName)
+
+    if got.throws_:
+        k.passes(got)
+
+        got = asValue(kRaise(), got.t, at).with(got)
+
+    if of = pendingOf(got):
+        k.p.pending.pushBack(PendingCall(got, of))
+
+    return got
+
+
 // Assigns to a place, or desugars x[k] = v via indexAt / indexPut.
 fn assign(
     k: *mut Checker,
@@ -1345,10 +1381,7 @@ fn assign(
         t    = v.t
 
         if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
-            atFit = Vec<*mut Choice>()
-
-            if ats = k.p.functions["indexAt"]:
-                k.fitting(ats, [v, i], [], true, &atFit)
+            atFit = k.indexFits("indexAt", [v, i])
 
             if atFit.size():
                 gotAt = k.chosen("indexAt", to_.at, [i], v, [])
@@ -1372,10 +1405,7 @@ fn assign(
                 else:
                     fatal("shiton: an assign of nothing")
 
-                putFit = Vec<*mut Choice>()
-
-                if puts = k.p.functions["indexPut"]:
-                    k.fitting(puts, [v, i, val], [], true, &putFit)
+                putFit = k.indexFits("indexPut", [v, i, val])
 
                 if putFit.size():
                     both = Vec<*mut Choice>()
@@ -1407,24 +1437,14 @@ fn assign(
             else:
                 fatal("shiton: an assign of nothing")
 
-            putFit = Vec<*mut Choice>()
-
-            if puts = k.p.functions["indexPut"]:
-                k.fitting(puts, [v, i, val], [], true, &putFit)
+            putFit = k.indexFits("indexPut", [v, i, val])
 
             if putFit.size():
-                got = k.chosen("indexPut", at, [i, val], v, [])
-
-                if got.isYielding():
-                    throw at.error("an indexPut() of an index yields nothing")
-
-                if got.throws_:
-                    k.passes(got)
-
-                    got = asValue(kRaise(), got.t, at).with(got)
-
-                if of = pendingOf(got):
-                    k.p.pending.pushBack(PendingCall(got, of))
+                got = k.finishIndexCall(
+                    k.chosen("indexPut", at, [i, val], v, []),
+                    "indexPut",
+                    at
+                )
 
                 return Done(asAct(DoSay(got), at), got.t.kind == IS_NEVER)
 
@@ -1553,17 +1573,9 @@ fn compound(
         t    = v.t
 
         if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
-            atFit = Vec<*mut Choice>()
+            atFit = k.indexFits("indexAt", [v, i])
 
-            if ats = k.p.functions["indexAt"]:
-                k.fitting(ats, [v, i], [], true, &atFit)
-
-            getFit = Vec<*mut Choice>()
-
-            if not atFit.size() if gets = k.p.functions["indexGet"]:
-                k.fitting(gets, [v, i], [], true, &getFit)
-
-            if not atFit.size() and getFit.size():
+            if not atFit.size() and k.indexFits("indexGet", [v, i]).size():
                 ahead = Vec<Act>()
                 base  = k.aside(v, &ahead)
                 key   = k.hoistVal(i, &ahead)
@@ -1576,18 +1588,7 @@ fn compound(
                         "an indexGet() of an index gives a value"
                     )
 
-                if got.isYielding():
-                    throw to_.at.error(
-                        "an indexGet() of an index yields nothing"
-                    )
-
-                if got.throws_:
-                    k.passes(got)
-
-                    got = asValue(kRaise(), got.t, to_.at).with(got)
-
-                if of = pendingOf(got):
-                    k.p.pending.pushBack(PendingCall(got, of))
+                got = k.finishIndexCall(got, "indexGet", to_.at)
 
                 got.numeric(at)
 
@@ -1624,24 +1625,17 @@ fn compound(
 
                 res = asValue(kBinary(op), got.t, at).with(got).with(rhs)
 
-                put = k.chosen(
+                put = k.finishIndexCall(
+                    k.chosen(
+                        "indexPut",
+                        at,
+                        [key.copied(), res],
+                        base.copied(),
+                        []
+                    ),
                     "indexPut",
-                    at,
-                    [key.copied(), res],
-                    base.copied(),
-                    []
+                    at
                 )
-
-                if put.isYielding():
-                    throw at.error("an indexPut() of an index yields nothing")
-
-                if put.throws_:
-                    k.passes(put)
-
-                    put = asValue(kRaise(), put.t, at).with(put)
-
-                if of = pendingOf(put):
-                    k.p.pending.pushBack(PendingCall(put, of))
 
                 ahead.pushBack(asAct(DoSay(put), at))
 

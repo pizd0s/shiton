@@ -214,7 +214,7 @@ fn onNumber(p: *mut JsonParser, raw: []u8) -> bool:
 fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
     inner = raw.part(1, raw.size() - 2)
 
-    p.scratch.clear()
+    p.scratch.cut(0)
 
     at = usize(0)
 

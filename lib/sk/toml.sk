@@ -324,7 +324,7 @@ fn onScalar(p: *mut TomlParser, text: []u8) -> bool:
     if p.mode != TOML_M_VALUE:
         return p.fail("value in a wrong place")
 
-    p.valBuf.clear()
+    p.valBuf.cut(0)
 
     for ch in text if ch != '_':
         p.valBuf.pushBack(ch)
@@ -359,7 +359,7 @@ fn onString(p: *mut TomlParser, text: []u8, quotes: u8) -> bool:
         done  = p.keyDoneMode()
         inner = text.part(1, text.size() - 2)
 
-        p.keyBuf.clear()
+        p.keyBuf.cut(0)
 
         if quotes == TOML_Q_BASIC:
             if not p.decodeBasic(inner, &p.keyBuf):
@@ -388,7 +388,7 @@ fn onString(p: *mut TomlParser, text: []u8, quotes: u8) -> bool:
         if inner.size() and inner[0] == '\n':
             inner = inner.rest(1)
 
-    p.valBuf.clear()
+    p.valBuf.cut(0)
 
     if quotes == TOML_Q_BASIC or quotes == TOML_Q_ML_BASIC:
         if not p.decodeBasic(inner, &p.valBuf):
@@ -466,7 +466,7 @@ fn emitKey(p: *mut TomlParser) -> bool:
 
     keep = p.sink.onKey(p.keySegs.all())
 
-    p.keySegs.clear()
+    p.keySegs.cut(0)
 
     if not keep:
         p.aborted = true
@@ -480,7 +480,7 @@ fn emitTable(p: *mut TomlParser) -> bool:
 
     keep = p.sink.onTable(p.keySegs.all(), p.headerArray)
 
-    p.keySegs.clear()
+    p.keySegs.cut(0)
 
     if not keep:
         p.aborted = true
@@ -595,7 +595,7 @@ fn emitScalarValue(p: *mut TomlParser) -> bool:
 
     keep = p.sink.onScalar(kind, s)
 
-    p.valBuf.clear()
+    p.valBuf.cut(0)
 
     if not keep:
         p.aborted = true
@@ -610,7 +610,7 @@ fn emitScalarValue(p: *mut TomlParser) -> bool:
 fn emitStringValue(p: *mut TomlParser) -> bool:
     keep = p.sink.onScalar(TOML_STRING, p.valBuf.all())
 
-    p.valBuf.clear()
+    p.valBuf.cut(0)
 
     if not keep:
         p.aborted = true

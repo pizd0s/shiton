@@ -173,9 +173,70 @@ fn callYieldThrow(val: u64) throws:
         _ = x
 
 
+@cold
+fn signedDivMod(x: i32, y: i64) -> (i32, i32, i64, i64):
+    a = i32(0)
+    b = i32(0)
+
+    if x >= 0:
+        a = x / 8
+        b = x % 8
+    else:
+        a = x / 8
+        b = x % 8
+
+    q = block if y >= 0 break y / 16 else break y / 16
+    r = block if y >= 0 break y % 16 else break y % 16
+
+    return (a, b, q, r)
+
+
+@cold
+fn testSignedAnd64Fold(n: u64):
+    // Signed constant folding (32-bit and 64-bit).
+    need(
+        i32(-17) / i32(5) == i32(-3) and i32(-17) % i32(5) == i32(-2),
+        "i32 div/rem const"
+    )
+
+    need(i64(-1000000000000) / i64(7) == i64(-142857142857), "i64 div const")
+    need(i64(-1000000000000) % i64(7) == i64(-1), "i64 rem const")
+
+    need(
+        i64(3_000_000_000) * i64(3_000_000_000)
+        == i64(9_000_000_000_000_000_000),
+        "i64 mul const"
+    )
+
+    need(
+        i64(4_000_000_000_000) - i64(5_000_000_000_000)
+        == i64(-1_000_000_000_000),
+        "i64 sub const"
+    )
+
+    need(
+        u64(3_000_000_000) * u64(3_000_000_000)
+        == u64(9_000_000_000_000_000_000),
+        "u64 mul const"
+    )
+
+    // Non-negative strength reduction vs negative signed div/rem.
+    z              = block if n > 99 break u64(1) else break u64(0)
+    a1, b1, c1, d1 = signedDivMod(i32(29 + z), i64(53 + z))
+
+    need(a1 == 3 and b1 == 5 and c1 == 3 and d1 == 5, "non-neg signed div/rem")
+
+    a2, b2, c2, d2 = signedDivMod(i32(-29) - i32(z), i64(-53) - i64(z))
+
+    need(a2 == -3 and b2 == -5 and c2 == -3 and d2 == -5, "neg signed div/rem")
+
+
 @entry
 fn main(args: []Str) -> i32:
     n = u64(args.size())
+
+    // Signed/64-bit constant folding & strength reduction.
+    testSignedAnd64Fold(n)
 
     // Bug #12.
     testOverlapCopy()

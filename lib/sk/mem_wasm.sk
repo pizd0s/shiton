@@ -19,6 +19,9 @@ fn rawZero(p: *mut u8, count: usize) rawFill(p, 0, count)
 
 @inline
 fn memSame(a: []u8, b: []u8) -> bool:
+    if a.size() != b.size():
+        return false
+
     n = a.size()
     i = usize(0)
 
@@ -31,6 +34,24 @@ fn memSame(a: []u8, b: []u8) -> bool:
             return false
 
     return true
+
+
+@inline
+fn asciiPrefix(s: []u8) -> usize:
+    n = s.size()
+    i = usize(0)
+
+    if p = s.items() unsafe:
+        block ascii while i + 8 <= n:
+            if (*cast<*u64>(offset(p, i)) & u64(0x8080_8080_8080_8080)) != 0:
+                break ascii
+
+            i += 8
+
+        while i < n and *offset(p, i) < 0x80:
+            i += 1
+
+    return i
 
 
 @inline

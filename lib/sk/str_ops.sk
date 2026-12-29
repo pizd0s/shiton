@@ -144,6 +144,28 @@ fn splitOnce(s: Str, by: u8) -> (Str, ?Str):
     return (s, null)
 
 
+fn splitOnce(s: []u8, by: []u8) -> ([]u8, ?[]u8):
+    if i = s.find(by):
+        return (s.part(0, i), s.rest(i + by.size()))
+
+    return (s, null)
+
+
+fn splitOnce(s: []u8, by: Str) -> ([]u8, ?[]u8) return s.splitOnce(by.all())
+
+
+fn splitOnce(s: Str, by: []u8) -> (Str, ?Str):
+    head, tail_ = s.all().splitOnce(by)
+
+    if t = tail_:
+        return (Str(head), Str(t))
+
+    return (s, null)
+
+
+fn splitOnce(s: Str, by: Str) -> (Str, ?Str) return s.splitOnce(by.all())
+
+
 fn replace(s: Str, old: Str, by: Str) -> Str:
     src = s.all()
     pat = old.all()
@@ -453,18 +475,18 @@ fn decodeUtf8(s: Str) -> (u32, usize) return s.all().decodeUtf8()
 
 
 fn isValidUtf8(s: []u8) -> bool:
-    at = usize(0)
+    at = asciiPrefix(s)
 
     while at < s.size():
-        if s[at] < 0x80:
-            at += 1
-        else:
-            cp, n = s.rest(at).decodeUtf8()
+        cp, n = s.rest(at).decodeUtf8()
 
-            if n == 1 and cp == UTF8_REPLACEMENT:
-                return false
+        if n == 1 and cp == UTF8_REPLACEMENT:
+            return false
 
-            at += n
+        at += n
+
+        if at < s.size() and s[at] < 0x80:
+            at += asciiPrefix(s.rest(at))
 
     return true
 
@@ -545,6 +567,27 @@ fn after(s: Str, start: Str) -> ?Str:
     return null
 
 
+fn after(s: Str, start: []u8) -> ?Str:
+    if tail_ = s.all().after(start):
+        return Str(tail_)
+
+    return null
+
+
+fn before(s: Str, end: Str) -> ?Str:
+    if head = s.all().before(end):
+        return Str(head)
+
+    return null
+
+
+fn before(s: Str, end: []u8) -> ?Str:
+    if head = s.all().before(end):
+        return Str(head)
+
+    return null
+
+
 fn split(s: Str, by: u8) -> Str:
     for part_ in s.all().split(by):
         yield Str(part_)
@@ -564,6 +607,12 @@ fn digitsIn(n: u64, room: []mut u8) -> []u8:
 
         if not left:
             return room.rest(at)
+
+
+fn toStr(n: u8) -> Str return toStr(u32(n))
+fn toStr(n: u16) -> Str return toStr(u32(n))
+fn toStr(n: i8) -> Str return toStr(i32(n))
+fn toStr(n: i16) -> Str return toStr(i32(n))
 
 
 fn toStr(n: u32) -> Str:

@@ -27,12 +27,11 @@ fn size(m: *Map<K, V>) -> usize:
     return 0
 
 
-// Which entry is of a key.
-fn which(d: *MapData<K, V>, key: Q) -> ?usize:
+// Which entry is of a key, given its hash.
+fn which(d: *MapData<K, V>, key: Q, h: u32) -> ?usize:
     if not d.slots.size():
         return null
 
-    h    = hash(key)
     mask = d.slots.size() - 1
     at   = h & mask
 
@@ -44,6 +43,10 @@ fn which(d: *MapData<K, V>, key: Q) -> ?usize:
             return i
 
     return null
+
+
+// Which entry is of a key.
+fn which(d: *MapData<K, V>, key: Q) -> ?usize return d.which(key, hash(key))
 
 
 fn hasBy(m: *Map<K, V>, key: Q) -> bool:
@@ -148,10 +151,12 @@ fn indexPut(m: *mut Map<K, V>, key: K, value: V):
 
         break made
 
-    if i = d.which(key):
+    h = hash(key)
+
+    if i = d.which(key, h):
         d.entries[i].value = value
     else:
-        d.add(Keyed(key, value, hash(key)))
+        d.add(Keyed(key, value, h))
 
 
 @inline

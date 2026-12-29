@@ -26,11 +26,10 @@ fn size(s: *Set<T>) -> usize:
     return 0
 
 
-fn which(d: *SetData<T>, key: Q) -> ?usize:
+fn which(d: *SetData<T>, key: Q, h: u32) -> ?usize:
     if not d.slots.size():
         return null
 
-    h    = hash(key)
     mask = d.slots.size() - 1
     at   = h & mask
 
@@ -42,6 +41,9 @@ fn which(d: *SetData<T>, key: Q) -> ?usize:
             return i
 
     return null
+
+
+fn which(d: *SetData<T>, key: Q) -> ?usize return d.which(key, hash(key))
 
 
 fn hasBy(s: *Set<T>, key: Q) -> bool:
@@ -85,13 +87,13 @@ fn add(s: *mut Set<T>, key: T):
 
         break made
 
-    if d.which(key) != null:
+    h = hash(key)
+
+    if d.which(key, h) != null:
         return
 
     if (d.entries.size() + 1) * 4 > d.slots.size() * 3:
         d.grow()
-
-    h = hash(key)
 
     d.slot(h, d.entries.size())
     d.entries.pushBack(SetEntry(key, h))

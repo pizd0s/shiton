@@ -94,6 +94,26 @@ fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
     return count
 
 
+fn first(r: *Ring<T>) -> ?*T:
+    d = r.data else:
+        return null
+
+    if not d.count:
+        return null
+
+    return d.items.at(d.from)
+
+
+fn first(r: *mut Ring<T>) -> ?*mut T:
+    d = r.data else:
+        return null
+
+    if not d.count:
+        return null
+
+    return d.items.at(d.from)
+
+
 fn last(r: *Ring<T>) -> ?*T:
     d = r.data else:
         return null

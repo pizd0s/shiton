@@ -54,6 +54,7 @@ enum:
     INT_VEC_POP
     INT_VEC_APPEND
     INT_VEC_RESIZE
+    INT_VEC_RESERVE
     INT_VEC_CUT
     INT_VEC_CLEAR
     INT_VEC_ADDED
@@ -321,6 +322,9 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id == "vec.resize":
         return intHit(INT_VEC_RESIZE, T_GO | T_PYTHON)
+
+    if id == "vec.reserve":
+        return intHit(INT_VEC_RESERVE, T_GO)
 
     if id == "vec.cut":
         return intHit(INT_VEC_CUT, T_GO | T_PYTHON)
@@ -793,7 +797,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             or elem == int(U8) and p.isTypeInt(f.params[1], INT_T_STR)
         )
 
-    if got == INT_VEC_RESIZE or got == INT_VEC_CUT:
+    if got == INT_VEC_RESIZE or got == INT_VEC_RESERVE or got == INT_VEC_CUT:
         return (
             n == 2
             and p.isPtrToInt(f.params[0], INT_T_VEC, true)

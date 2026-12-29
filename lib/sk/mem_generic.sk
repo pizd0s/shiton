@@ -3,10 +3,22 @@
 
 // Pure Shiton bulk memory operations for non-wasm targets and --check.
 fn memSame(a: []u8, b: []u8) -> bool:
+    if a.size() != b.size():
+        return false
+
     for i in range(a.size()) if a[i] != b[i]:
         return false
 
     return true
+
+
+fn asciiPrefix(s: []u8) -> usize:
+    i = usize(0)
+
+    while i < s.size() and s[i] < 0x80:
+        i += 1
+
+    return i
 
 
 fn memHas(s: []u8, b: u8) -> bool:

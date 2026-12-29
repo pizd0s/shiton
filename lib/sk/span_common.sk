@@ -23,11 +23,25 @@ fn split(s: []u8, by: u8) -> []u8:
 
 
 // What is after a beginning, when that is one.
-fn after(s: []u8, start: Str) -> ?[]u8:
+fn after(s: []u8, start: []u8) -> ?[]u8:
     if not s.begins(start):
         return null
 
     return s.rest(start.size())
+
+
+fn after(s: []u8, start: Str) -> ?[]u8 return s.after(start.all())
+
+
+// What is before an ending, when that is one.
+fn before(s: []u8, end: []u8) -> ?[]u8:
+    if not s.ends(end):
+        return null
+
+    return s.part(0, s.size() - end.size())
+
+
+fn before(s: []u8, end: Str) -> ?[]u8 return s.before(end.all())
 
 
 // The number that digits are: none of what is no number, or too great a one.

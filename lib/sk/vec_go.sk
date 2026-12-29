@@ -67,9 +67,8 @@ fn next(b: *mut Buffer, need: usize) -> []mut u8
 fn commit(b: *mut Buffer, n: usize)
 
 
-fn reserve(v: *mut Vec<T>, count: usize):
-    _ = v
-    _ = count
+@intrinsic("vec.reserve")
+fn reserve(v: *mut Vec<T>, count: usize)
 
 
 fn fill(v: *mut Vec<T>, count: usize, x: T):

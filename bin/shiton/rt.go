@@ -219,6 +219,17 @@ func popMaybe__[T any](v *[]T) maybe__[T] {
 	return some__(x)
 }
 
+func reserve__[T any](v *[]T, count uint32) struct{} {
+	s := *v
+	n := int(count)
+	if n > cap(s) {
+		out := make([]T, len(s), n)
+		copy(out, s)
+		*v = out
+	}
+	return struct{}{}
+}
+
 func cut__[T any](v *[]T, count uint32) struct{} {
 	s := *v
 	if uint64(count) > uint64(len(s)) {

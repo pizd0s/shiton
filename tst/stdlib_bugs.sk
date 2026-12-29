@@ -246,6 +246,13 @@ fn testHashAndMapFind():
 // ---- Bug #36: Ring.last const/mut & valid boundary rest/part ----------------
 
 
+fn peekRingFirst(r: *Ring<u32>) -> ?u32:
+    if p = r.first():
+        return *p
+
+    return null
+
+
 fn peekRingLast(r: *Ring<u32>) -> ?u32:
     if p = r.last():
         return *p
@@ -256,12 +263,21 @@ fn peekRingLast(r: *Ring<u32>) -> ?u32:
 fn testRingAndSliceBounds():
     r = Ring<u32>(4)
 
+    need(peekRingFirst(&r) == null, "empty Ring.first should be null")
     need(peekRingLast(&r) == null, "empty Ring.last should be null")
 
     _ = r.push(10)
     _ = r.push(20)
 
+    need(peekRingFirst(&r).orElse(0) == 10, "const Ring.first wrong")
     need(peekRingLast(&r).orElse(0) == 20, "const Ring.last wrong")
+
+    if p = r.first():
+        *p = 77
+    else:
+        fatal("mut Ring.first returned null")
+
+    need(peekRingFirst(&r).orElse(0) == 77, "mut Ring.first write failed")
 
     if p = r.last():
         *p = 99
@@ -283,6 +299,59 @@ fn testRingAndSliceBounds():
     need(v.part(2, 0).size() == 0, "vec.part(size, 0) should be empty")
 
 
+fn testStdlibExtras():
+    // toStr for narrow ints.
+    need(toStr(u8(0)) == "0" and toStr(u8(255)) == "255", "toStr(u8)")
+    need(toStr(u16(65535)) == "65535", "toStr(u16)")
+    need(toStr(i8(-128)) == "-128" and toStr(i8(127)) == "127", "toStr(i8)")
+
+    need(
+        toStr(i16(-32768)) == "-32768" and toStr(i16(32767)) == "32767",
+        "toStr(i16)"
+    )
+
+    // before / splitOnce(Str).
+    need("hello.sk".before(".sk").orElse("") == "hello", "Str.before")
+    need("hello.sk".before(".py") == null, "Str.before miss")
+
+    need(
+        "hello.sk".all().before(".sk").orElse([]).same("hello".all()),
+        "[]u8.before"
+    )
+
+    h1, t1 = "a::b::c".splitOnce("::")
+
+    need(h1 == "a" and t1.orElse("") == "b::c", "splitOnce(Str) hit")
+
+    h2, t2 = "abc".splitOnce("::")
+
+    need(h2 == "abc" and t2 == null, "splitOnce(Str) miss")
+
+    // SWAR ASCII + multibyte isValidUtf8.
+    longAscii = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+    need(longAscii.isValidUtf8(), "long ASCII valid")
+
+    mixed = fmtStr(fn(f) _ = f.out(longAscii).out("caf\xc3\xa9").out(longAscii))
+    bad   = fmtStr(fn(f) _ = f.out(longAscii).out("\xff").out(longAscii))
+
+    need(mixed.isValidUtf8(), "mixed UTF-8 valid")
+    need(not bad.isValidUtf8(), "invalid byte after SWAR")
+    need(not "\xc0\xaf".isValidUtf8(), "overlong UTF-8 invalid")
+
+    // Vec.reserve keeps existing items and grows room.
+    v = Vec<u32>()
+
+    v.pushBack(1)
+    v.pushBack(2)
+    v.reserve(64)
+
+    need(
+        v.size() == 2 and v[0] == 1 and v[1] == 2,
+        "Vec.reserve preserved items"
+    )
+
+
 @entry
 fn main(args: []Str) -> i32:
     _ = args
@@ -293,5 +362,6 @@ fn main(args: []Str) -> i32:
     testParseSafe()
     testHashAndMapFind()
     testRingAndSliceBounds()
+    testStdlibExtras()
 
     return 0

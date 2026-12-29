@@ -1314,14 +1314,9 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
 
     // Hopcroft worklist: seed with all blocks 0..blocks.size()-1.
     worklist = Vec<u32>()
-    inWork   = Vec<bool>()
-
-    inWork.resize(usize(nSt) + 1)
 
     for b in range(u32(blocks.size())):
         worklist.pushBack(b)
-
-        inWork[b] = true
 
     // Scratch arrays reused across iterations (zero allocations in hot loop).
     mark      = Vec<u32>()
@@ -1334,8 +1329,6 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
 
     while wAt < worklist.size() step wAt += 1:
         splitter = worklist[wAt]
-
-        inWork[splitter] = false
 
         // Copy splitter member list because splitting may not mutate splitter,
         // or could if splitter splits itself.
@@ -1391,14 +1384,9 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
                         for st in blocks[newBid]:
                             blockOf[st] = newBid
 
-                        if newBid >= u32(inWork.size()):
-                            inWork.resize(usize(newBid) + 1)
-
                         // Hopcroft invariant: newBid is always the smaller
                         // half.
                         worklist.pushBack(newBid)
-
-                        inWork[newBid] = true
 
     // Assign final state IDs ensuring startState maps to 1.
     blockToNew = Vec<u32>()

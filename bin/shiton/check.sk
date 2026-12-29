@@ -2203,12 +2203,6 @@ fn comparison(
 
 
 fn isRight(op: Str, a: Num, b: Num) -> bool:
-    if op == "==":
-        return a == b
-
-    if op == "!=":
-        return a != b
-
     if op == "<":
         return a.isLess(b)
 
