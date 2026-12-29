@@ -6755,6 +6755,9 @@ fn slotAt(k: *Maker, v: u32) -> (u32, u32):
 fn asked(k: *mut Maker):
     f = k.old.f
 
+    if not f.slots.size():
+        return
+
     k.bad.resize(f.slots.size())
     k.parts.resize(f.slots.size())
 
@@ -6865,11 +6868,27 @@ fn regAt(k: *Maker, v: u32, more: u64) -> u32:
     return 0
 
 
+// Whether no reg is one: what there is of the frame is memory.
+fn isMemory(k: *Maker) -> bool:
+    for r in k.regs if not k.bad[r.slot]:
+        return false
+
+    return true
+
+
 // Which blocks are given a reg: those two ways meet at with one put on one of
 // them, if it is read after that.
 fn places(k: *mut Maker):
     g     = k.g
     count = g.order.size()
+
+    k.given.resize(count)
+    k.to.resize(count)
+    k.done.resize(count)
+
+    if k.isMemory():
+        return
+
     puts_ = Vec<Vec<u32>>()
     needs = Vec<Vec<u32>>()
 
@@ -6879,10 +6898,7 @@ fn places(k: *mut Maker):
     last.resize(k.regs.size())
     puts_.resize(k.regs.size())
     needs.resize(k.regs.size())
-    k.given.resize(count)
     k.now.resize(count)
-    k.to.resize(count)
-    k.done.resize(count)
 
     for i in range(count) for v in g.order[i].does:
         x = k.old.f.vals[v]
@@ -7105,7 +7121,11 @@ fn keeping(m: *mut Module, f: *mut Func, g: *Graph):
 
 
 fn owns(k: *mut Maker):
-    f   = k.old.f
+    f = k.old.f
+
+    if not f.slots.size():
+        return
+
     out = k.m.leaks(f, k.g)
 
     for _ in f.slots:
