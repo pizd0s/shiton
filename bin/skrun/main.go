@@ -1,23 +1,19 @@
 package main
 
 import (
-	"context"
-	"crypto/rand"
-	"errors"
+	"bytes"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/experimental"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
-	"github.com/tetratelabs/wazero/sys"
 )
 
+// skrun runs a program of Shiton with the host it needs, WASI preview1 and
+// shiton_gc: a module of WebAssembly by wazero (wazero.go), or the code the
+// kernel's compiler made of one, by itself (native.go).
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: skrun [-interpreter] [-chaos] [-chaos-inplace] [-memory SIZE] module.wasm [args...]")
+	fmt.Fprintln(os.Stderr, "usage: skrun [-interpreter] [-chaos] [-chaos-inplace] [-memory SIZE] [-perf] module.wasm|module.aot [args...]")
 	os.Exit(2)
 }
 
@@ -53,7 +49,7 @@ func run(args []string) (code int) {
 		}
 	}()
 
-	interpreter, chaos, chaosInPlace := false, false, false
+	interpreter, chaos, chaosInPlace, perf := false, false, false, false
 	var memLimit uint64
 
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
@@ -65,6 +61,8 @@ func run(args []string) (code int) {
 		case "-chaos-inplace":
 			chaos = true
 			chaosInPlace = true
+		case "-perf":
+			perf = true
 		case "-memory":
 			if len(args) < 2 {
 				usage()
@@ -90,83 +88,44 @@ doneFlags:
 		usage()
 	}
 
-	wasmPath := args[0]
-	wasmBytes, err := os.ReadFile(wasmPath)
+	program, err := os.ReadFile(args[0])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "skrun: %v\n", err)
 		return 1
 	}
 
-	ctx := context.Background()
-	features := api.CoreFeaturesV2 | experimental.CoreFeaturesTailCall
-	var cfg wazero.RuntimeConfig
-	if interpreter {
-		cfg = wazero.NewRuntimeConfigInterpreter()
-	} else {
-		cfg = wazero.NewRuntimeConfigCompiler()
-	}
-	cfg = cfg.WithCoreFeatures(features)
-
-	rt := wazero.NewRuntimeWithConfig(ctx, cfg)
-	defer rt.Close(ctx)
-
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
-		fmt.Fprintf(os.Stderr, "skrun: wasi: %v\n", err)
-		return 1
-	}
-
 	gc := &GC{chaos: chaos, chaosInPlace: chaosInPlace, memLimit: memLimit}
-	if err := gc.register(ctx, rt); err != nil {
-		fmt.Fprintf(os.Stderr, "skrun: shiton_gc: %v\n", err)
-		return 1
+
+	if bytes.HasPrefix(program, []byte(objectMagic)) {
+		if interpreter {
+			usage()
+		}
+		return runNative(program, args, gc, perf)
 	}
 
-	compiled, err := rt.CompileModule(ctx, wasmBytes)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "skrun: compile: %v\n", err)
-		return 1
+	if perf {
+		usage()
 	}
 
+	return runWazero(program, args, gc, interpreter)
+}
+
+// What the program has of the environment: all of it, and where it is run.
+func environment() []string {
 	cwd, err := os.Getwd()
 	if err != nil {
 		cwd = "/"
 	}
 
-	modCfg := wazero.NewModuleConfig().
-		WithArgs(args...).
-		WithStdin(os.Stdin).
-		WithStdout(os.Stdout).
-		WithStderr(os.Stderr).
-		WithFSConfig(wazero.NewFSConfig().WithDirMount("/", "/")).
-		WithSysNanotime().
-		WithSysWalltime().
-		WithSysNanosleep().
-		WithRandSource(rand.Reader).
-		WithEnv("PWD", cwd)
+	env := []string{"PWD=" + cwd}
 
 	for _, entry := range os.Environ() {
-		name, value, _ := strings.Cut(entry, "=")
-		if name != "PWD" {
-			modCfg = modCfg.WithEnv(name, value)
+		if !strings.HasPrefix(entry, "PWD=") {
+			env = append(env, entry)
 		}
 	}
 
-	_, err = rt.InstantiateModule(ctx, compiled, modCfg)
-	if err != nil {
-		var exitErr *sys.ExitError
-		if errors.As(err, &exitErr) {
-			return int(exitErr.ExitCode())
-		}
-		var gcErr *gcFatal
-		if errors.As(err, &gcErr) {
-			fmt.Fprintln(os.Stderr, gcErr.msg)
-			return 134
-		}
-		fmt.Fprintf(os.Stderr, "skrun: %v\n", err)
-		return 1
-	}
-
-	return 0
+	return env
 }
 
 func main() {

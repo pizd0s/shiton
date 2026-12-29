@@ -195,7 +195,8 @@ shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/a
 shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton, libs=[libsk])
 shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", shiton, flags=SHITON_SEEDS, libs=[libsk])
 
-# WASI + shiton_gc runner built on wazero.
+# WASI + shiton_gc runner: of a module by wazero, and of an object of the
+# kernel's compiler (below) by itself.
 skrun_modules = command(
     name="skrun_modules",
     local=True,
@@ -208,13 +209,66 @@ skrun_modules = command(
 
 skrun = command(
     name="skrun",
-    inputs=[*build.glob("$(S)/bin/skrun/*.go"), "$(S)/bin/skrun/go.mod", "$(S)/bin/skrun/go.sum", "$(S)/dev/go.py"],
+    inputs=[
+        *build.glob("$(S)/bin/skrun/*.go"), *build.glob("$(S)/bin/skrun/*.s"),
+        "$(S)/bin/skrun/go.mod", "$(S)/bin/skrun/go.sum", "$(S)/dev/go.py",
+    ],
     outputs=["$(B)/bin/skrun/skrun"],
     deps=[skrun_modules],
     cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/skrun", "$(B)/bin/skrun/skrun", "--modules", skrun_modules.outputs[0]],
     descr="GO",
     color="light-blue",
 )
+
+# The kernel's compiler of WebAssembly to x86-64, bin/aot/aot.sk of
+# pizd0s/kernel: one program of Shiton, fetched as it is at a commit of the
+# kernel and made a program of this machine by our shiton. What it makes of a
+# module is an object skrun runs (bin/skrun/native_linux_amd64.go).
+KERNEL = "cd89b44a432221061286146e2ecdaf07f9ac17b6"
+aot_sk = command(
+    name="aot_sk",
+    local=True,
+    inputs=["$(S)/dev/fetch.py"],
+    outputs=["$(B)/ext/aot.sk"],
+    cmd=[
+        "python3", "$(S)/dev/fetch.py",
+        f"https://raw.githubusercontent.com/pizd0s/kernel/{KERNEL}/bin/aot/aot.sk",
+        "6cf3ec630e0a7e3e3df7985faa0713108b798827dca5c686c83abd596adf43dd",
+        "$(B)/ext/aot.sk",
+    ],
+    descr="FE",
+    color="blue",
+)
+aot = go_program("aot", command(
+    name="aot_go",
+    inputs=[],
+    outputs=["$(B)/bin/aot/aot.go"],
+    deps=[shiton, libsk, aot_sk],
+    cmd=[shiton.outputs[0], "cc", "--name", "aot", "-o", "$(B)/bin/aot/aot.go", libsk.outputs[0], aot_sk.outputs[0]],
+    descr="SK",
+    color="cyan",
+), "$(B)/bin/aot/aot")
+
+
+def aot_object(name, module):
+    """The object the kernel's compiler makes of a module, next to it."""
+    output = module.outputs[0].removesuffix(".wasm") + ".aot"
+    return command(
+        name=name,
+        inputs=["$(S)/dev/aot.py"],
+        outputs=[output],
+        deps=[aot, module],
+        cmd=["python3", "$(S)/dev/aot.py", aot.outputs[0], module.outputs[0], output],
+        descr="AO",
+        color="light-cyan",
+    )
+
+
+# The compiler as a module and as an object: all of it but `bind`, which runs
+# clang, and a module runs no program.
+SHITON_WASM = ["to_go", "to_python", "to_wasm", "style"]
+shiton_wasm = shiton_by("shiton_wasm", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.wasm", shiton, flags=SHITON_WASM, libs=[libsk])
+shiton_aot = aot_object("shiton_aot", shiton_wasm)
 
 # Runtime test program (WASI wasm + host Go).
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
@@ -237,6 +291,7 @@ sk_run_go = go_program("sk_run_go", command(
     descr="SK",
     color="cyan",
 ), "$(B)/tst/sk/run_go")
+sk_run_aot = aot_object("sk_run_aot", sk_run)
 
 # C header extraction fixture (tst/sk/c/include/odd.h).
 sk_names = command(
@@ -276,6 +331,7 @@ language_wasm = command(
     descr="SK",
     color="cyan",
 )
+language_aot = aot_object("language_aot", language_wasm)
 
 # Test suites.
 test_sk = command(
@@ -369,6 +425,7 @@ parse_run_go = go_program("parse_run_go", command(
     descr="SK",
     color="cyan",
 ), "$(B)/tst/parse/run_go")
+parse_run_aot = aot_object("parse_run_aot", parse_run)
 
 test_parse = command(
     name="test_parse",
@@ -403,7 +460,28 @@ test_parse = command(
     color="green",
 )
 
-group("all", shiton, libsk, ragel, skrun, language_page)
+# The same programs as objects of the kernel's compiler: what skrun does by
+# their code is what wazero does of their modules.
+AOT_PAIRS = [(shiton_wasm, shiton_aot), (sk_run, sk_run_aot), (language_wasm, language_aot), (parse_run, parse_run_aot)]
+test_aot = command(
+    name="test_aot",
+    inputs=["$(S)/tst/test_aot.py", "$(S)/tst/test_sk.py", "$(S)/dev/aot.py", *SK_CORE, *SHITON_SRCS, *SHITON_EMBEDDED],
+    outputs=["$(B)/tst/aot.stamp"],
+    deps=[skrun, aot, shiton, libsk, *(made for pair in AOT_PAIRS for made in pair)],
+    cmd=[
+        [
+            "python3", "$(S)/tst/test_aot.py",
+            skrun.outputs[0], aot.outputs[0], shiton.outputs[0], libsk.outputs[0],
+            *(made.outputs[0] for pair in AOT_PAIRS for made in pair),
+        ],
+        touch("$(B)/tst/aot.stamp"),
+    ],
+    env={"PYTHONDONTWRITEBYTECODE": "1"},
+    descr="TS",
+    color="green",
+)
+
+group("all", shiton, libsk, ragel, skrun, aot, language_page)
 
 # Auto-discovered tests under tst/:
 #   - Any tst/<name>.sk or tst/<dir>/<name>.sk (excluding legacy multi-file
@@ -411,11 +489,11 @@ group("all", shiton, libsk, ragel, skrun, language_page)
 #     one test node (test_<case>). If a sibling <name>.py driver exists, it
 #     drives the test; otherwise the generic exit-0 driver tst/run.py is used.
 #     Targets default to (wasm, go, python) and honour line-1 `// sk:build ...`.
-#   - Any standalone tst/test_*.py (excluding the 4 legacy suites above and any
+#   - Any standalone tst/test_*.py (excluding the 5 legacy suites above and any
 #     driver paired with a .sk file) gets one test node (test_<suite>).
 ROOT = Path(__file__).resolve().parent
 LEGACY_TST_DIRS = {"sk", "parse"}
-LEGACY_TST_SUITES = {"test_sk.py", "test_shiton.py", "test_language.py", "test_parse.py"}
+LEGACY_TST_SUITES = {"test_sk.py", "test_shiton.py", "test_language.py", "test_parse.py", "test_aot.py"}
 
 
 def _eval_build_expr(node, flags):
@@ -569,4 +647,4 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
         color="green",
     ))
 
-group("test", test_sk, test_shiton, test_language, test_parse, *discovered_tests)
+group("test", test_sk, test_shiton, test_language, test_parse, test_aot, *discovered_tests)

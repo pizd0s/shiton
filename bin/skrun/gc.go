@@ -1,20 +1,17 @@
 package main
 
 import (
-	"context"
 	"encoding/binary"
 	"math"
 	"math/bits"
 	"sync"
 	"unsafe"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
 )
 
-// Generational and compacting GC host ("shiton_gc") for Shiton wasm modules
-// running on wazero. Mirrors the Heap / Kept / card-mark / tagged-union / FAM
-// protocol emitted by bin/shiton/wasm.sk and lib/sk/gc_wasm.sk.
+// Generational and compacting GC host ("shiton_gc") for Shiton wasm modules,
+// whichever engine runs them (wazero.go, native.go). Mirrors the Heap / Kept /
+// card-mark / tagged-union / FAM protocol emitted by bin/shiton/wasm.sk and
+// lib/sk/gc_wasm.sk.
 
 const (
 	heapTop   = 0
@@ -51,12 +48,22 @@ type KeptStack struct {
 	low, high uint32
 }
 
+// Guest is the program a collector serves, as its engine has it: all of its
+// memory, which only grows and may be elsewhere after it did, and where its
+// heap may begin.
+type Guest interface {
+	Memory() []byte
+	Grow(pages uint32) bool
+	HeapBase() (uint32, bool)
+}
+
 type GC struct {
 	chaos        bool
 	chaosInPlace bool
 	memLimit     uint64
 
-	mod    api.Module
+	guest  Guest
+	begun  bool
 	at     uint32
 	low    uint32
 	young  uint32
@@ -72,27 +79,6 @@ type GC struct {
 	tagsCap   uint32
 }
 
-func (g *GC) register(ctx context.Context, rt wazero.Runtime) error {
-	_, err := rt.NewHostModuleBuilder("shiton_gc").
-		NewFunctionBuilder().
-		WithGoModuleFunction(api.GoModuleFunc(g.hostNew), []api.ValueType{api.ValueTypeI32, api.ValueTypeI32}, []api.ValueType{api.ValueTypeI32}).
-		Export("gc_new").
-		NewFunctionBuilder().
-		WithGoModuleFunction(api.GoModuleFunc(g.hostRoom), []api.ValueType{api.ValueTypeI32, api.ValueTypeI32}, nil).
-		Export("gc_room").
-		NewFunctionBuilder().
-		WithGoModuleFunction(api.GoModuleFunc(g.hostCollect), []api.ValueType{api.ValueTypeI32}, nil).
-		Export("gc_collect").
-		NewFunctionBuilder().
-		WithGoModuleFunction(api.GoModuleFunc(g.hostManual), []api.ValueType{api.ValueTypeI32}, nil).
-		Export("gc_manual").
-		NewFunctionBuilder().
-		WithGoModuleFunction(api.GoModuleFunc(g.hostTags), []api.ValueType{api.ValueTypeI32}, nil).
-		Export("gc_tags").
-		Instantiate(ctx)
-	return err
-}
-
 func (g *GC) fail(msg string) {
 	panic(&gcFatal{msg: msg})
 }
@@ -102,20 +88,14 @@ func (g *GC) broken() {
 }
 
 func (g *GC) mem() []byte {
-	m := g.mod.Memory()
-	b, ok := m.Read(0, m.Size())
-	if !ok {
-		g.broken()
-	}
-	return b
+	return g.guest.Memory()
 }
 
 func (g *GC) ensure(end uint64) bool {
 	if end > math.MaxUint32 || (g.memLimit > 0 && end > g.memLimit) {
 		return false
 	}
-	m := g.mod.Memory()
-	cur := uint64(m.Size())
+	cur := uint64(len(g.mem()))
 	if end <= cur {
 		return true
 	}
@@ -123,8 +103,7 @@ func (g *GC) ensure(end uint64) bool {
 	if needPages > math.MaxUint32 {
 		return false
 	}
-	_, ok := m.Grow(uint32(needPages))
-	return ok
+	return g.guest.Grow(uint32(needPages))
 }
 
 func (g *GC) u32(at uint32) uint32 {
@@ -151,14 +130,9 @@ func keptMost(old uint32) uint32 {
 	return min(max(old, keptYoung), keptYoungMost)
 }
 
-func (g *GC) begin(mod api.Module, at, size uint32) {
-	g.mod = mod
-	hb := mod.ExportedGlobal("__heap_base")
-	if hb == nil {
-		g.fail("gc: not a program with a GC")
-	}
-	base := uint32(hb.Get())
-	if base < keptMarks {
+func (g *GC) begin(at, size uint32) {
+	base, ok := g.guest.HeapBase()
+	if !ok || base < keptMarks {
 		g.fail("gc: not a program with a GC")
 	}
 	low := (uint64(base) + 7) &^ 7
@@ -168,6 +142,7 @@ func (g *GC) begin(mod api.Module, at, size uint32) {
 	if uint64(at)+heapSaid > uint64(len(g.mem())) {
 		g.broken()
 	}
+	g.begun = true
 	g.at = at
 	g.low = uint32(low)
 	g.young = uint32(low)
@@ -177,7 +152,7 @@ func (g *GC) begin(mod api.Module, at, size uint32) {
 }
 
 func (g *GC) keptTop() uint32 {
-	if g.mod == nil {
+	if !g.begun {
 		g.fail("gc: not a program with a GC")
 	}
 	top := g.u32(g.at + heapTop)
@@ -187,34 +162,18 @@ func (g *GC) keptTop() uint32 {
 	return top
 }
 
-func (g *GC) hostNew(_ context.Context, mod api.Module, stack []uint64) {
-	g.mod = mod
-	size := uint32(stack[0])
-	of := uint32(stack[1])
-	stack[0] = uint64(g.gcNew(size, of))
-}
+// What the program asks of its host, as lib/sk/gc_wasm.sk names it.
 
-func (g *GC) hostRoom(_ context.Context, mod api.Module, stack []uint64) {
-	at := uint32(stack[0])
-	size := uint32(stack[1])
-	g.gcRoom(mod, at, size)
-}
-
-func (g *GC) hostCollect(_ context.Context, mod api.Module, stack []uint64) {
-	g.mod = mod
-	whole := uint32(stack[0])
-	g.collect(0, whole != 0)
+func (g *GC) gcCollect(whole bool) {
+	g.collect(0, whole)
 	g.nursery(g.young)
 }
 
-func (g *GC) hostManual(_ context.Context, mod api.Module, stack []uint64) {
-	g.mod = mod
-	g.manual = uint32(stack[0]) != 0
+func (g *GC) gcManual(on bool) {
+	g.manual = on
 }
 
-func (g *GC) hostTags(_ context.Context, mod api.Module, stack []uint64) {
-	g.mod = mod
-	state := uint32(stack[0])
+func (g *GC) gcTags(state uint32) {
 	if state&3 != 0 || uint64(state)+8 > uint64(g.low) {
 		g.broken()
 	}
@@ -380,7 +339,7 @@ func (g *GC) nursery(top uint32) {
 	if g.chaos {
 		end = uint64(top)
 	}
-	for cur := uint64(g.mod.Memory().Size()); !g.ensure(end); {
+	for cur := uint64(len(g.mem())); !g.ensure(end); {
 		if end = uint64(top) + (end-uint64(top))/2; end < cur+pageSize {
 			end = cur
 			break
@@ -392,7 +351,7 @@ func (g *GC) nursery(top uint32) {
 			end = uint64(top)
 		}
 		if !g.ensure(end) {
-			end = uint64(g.mod.Memory().Size())
+			end = uint64(len(g.mem()))
 		}
 		g.syncTags(&top)
 		if end < uint64(top) {
@@ -419,12 +378,11 @@ func covers(starts []uint32, at, end uint32) []uint32 {
 	return starts
 }
 
-func (g *GC) gcRoom(mod api.Module, at, size uint32) {
-	if g.mod == nil {
-		g.begin(mod, at, size)
+func (g *GC) gcRoom(at, size uint32) {
+	if !g.begun {
+		g.begin(at, size)
 		return
 	}
-	g.mod = mod
 	n := g.stackOf(g.u32(g.at + heapStack))
 	if n < 0 {
 		g.broken()
