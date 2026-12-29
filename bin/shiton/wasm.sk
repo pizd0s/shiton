@@ -6359,12 +6359,17 @@ struct Maker:
     at:    u32
     more:  u32       // how much was changed
     own:   Vec<bool> // of a slot, whether nobody else may have where it is
-    // What is in memory now, and at the end of each block; what is so in each,
-    // and how much its numbers are at most.
+    // What is in memory now, and at the end of each block.
     cells:   Vec<Cell>
     cellsAt: Vec<Vec<Cell>>
-    facts:   Vec<HashMap<u64, bool>>
-    tops:    Vec<HashMap<u32, u64>>
+    // What is so from a block on, and how much a number is at most from one
+    // on: the last note of each, and 1, and all the notes. And of a block,
+    // the one it is over that is done now, and 1, if it is near enough.
+    facts:   HashMap<u64, u32>
+    noted:   Vec<Noted>
+    tops:    HashMap<u32, u32>
+    lowered: Vec<Lowered>
+    near:    Vec<u32>
 
 
 fn anew(of: *Func) -> *mut Func:
@@ -7238,20 +7243,51 @@ fn isPointed(kind: u32) -> bool return kind == F32 or kind == F64
 fn fact(op: u32, a: u32, b: u32) -> u64 return u64(op) << 56 | u64(a) << 28 | b
 
 
+// A note of something that is so from a block on: the block, and the note
+// before it of the same, and 1.
+struct Noted:
+    at:   u32
+    last: u32
+
+
+// A note of how much a number is at most from a block on.
+struct Lowered:
+    at:   u32
+    last: u32
+    most: u64
+
+
+// What is so in a block is so in those it is over: here, in the 64 nearest.
+fn nears(k: *mut Maker, i: u32):
+    j = i
+
+    for _ in irange(64) step j = k.g.over[j]:
+        k.near[j] = i + 1
+
+        if not j:
+            return
+
+
 fn notes(k: *mut Maker, op: u32, a: u32, b: u32):
-    k.facts[k.at][fact(op, a, b)] = true
+    key  = fact(op, a, b)
+    last = k.facts[key].orElse(0)
+
+    if not last or k.noted[last - 1].at != k.at:
+        k.noted.pushBack(Noted(k.at, last))
+
+        k.facts[key] = k.noted.size()
 
 
 fn isFact(k: *Maker, op: u32, a: u32, b: u32) -> bool:
-    key = fact(op, a, b)
-    i   = k.at
+    i = k.facts[fact(op, a, b)].orElse(0)
 
-    for _ in irange(64) step i = k.g.over[i]:
-        if k.facts[i].has(key):
+    while i:
+        n = k.noted[i - 1]
+
+        if k.near[n.at] == k.at + 1:
             return true
 
-        if not i:
-            return false
+        i = n.last
 
     return false
 
@@ -7349,13 +7385,14 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
 // A number is so much at most, from here on.
 fn lowers(k: *mut Maker, v: u32, to_: u64):
     if to_ < k.top(v):
-        k.tops[k.at][v] = to_
+        k.lowered.pushBack(Lowered(k.at, k.tops[v].orElse(0), to_))
+
+        k.tops[v] = k.lowered.size()
 
 
 fn top(k: *Maker, v: u32) -> u64:
     x     = k.f.vals[v]
     most_ = k.f.most(v, 3)
-    i     = k.at
 
     if x.op == OP_CONST:
         return x.n
@@ -7363,12 +7400,15 @@ fn top(k: *Maker, v: u32) -> u64:
     if x.op == OP_LONG:
         return k.top(x.args[0])
 
-    for _ in irange(64) step i = k.g.over[i]:
-        if n = k.tops[i][v]:
-            most_ = min(most_, n)
+    i = k.tops[v].orElse(0)
 
-        if not i:
-            return most_
+    while i:
+        n = k.lowered[i - 1]
+
+        if k.near[n.at] == k.at + 1:
+            most_ = min(most_, n.most)
+
+        i = n.last
 
     return most_
 
@@ -7470,8 +7510,8 @@ fn isLess(k: *Maker, a: u32, b: u32) -> bool:
 fn all(k: *mut Maker) throws:
     for _ in k.g.order:
         _ = k.cellsAt.added()
-        _ = k.facts.added()
-        _ = k.tops.added()
+
+    k.near.resize(k.g.order.size())
 
     for p in k.g.order[0].params:
         k.old.map[p] = k.f.param(k.b, k.old.f.kindOf(p))
@@ -7513,6 +7553,7 @@ fn line(k: *mut Maker, from: u32) throws:
         k.done[i] = true
         k.at      = i
 
+        k.nears(i)
         k.starts(i)
 
         for v in b.does:
