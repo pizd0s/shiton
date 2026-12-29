@@ -123,7 +123,11 @@ fn resizedFam(
     if not count:
         return null
 
-    if tailOff > 0x4000_0000 or size and count > (0x4000_0000 - tailOff) / size:
+    // No division here: this is where every Vec grows.
+    if (
+        tailOff > 0x4000_0000
+        or wrapMul(u64(count), u64(size)) > u64(0x4000_0000 - tailOff)
+    ):
         stopped("out of memory")
 
     total     = tailOff + count * size
