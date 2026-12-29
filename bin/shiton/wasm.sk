@@ -744,9 +744,7 @@ fn graph(f: *mut Func) -> *mut Graph:
 
     g.place.resize(f.blocks.size())
     g.ordered()
-
-    for _ in g.order:
-        _ = g.from.added()
+    g.from.resize(g.order.size())
 
     for i in range(g.order.size()) for e in g.order[i].to:
         g.from[g.at(e.to)].pushBack(i)
@@ -6534,9 +6532,10 @@ struct Maker:
     at:    u32
     more:  u32       // how much was changed
     own:   Vec<bool> // of a slot, whether nobody else may have where it is
-    // What is in memory now, and at the end of each block.
+    // What is in memory now, and at the end of each block that is over some.
     cells:   Vec<Cell>
     cellsAt: Vec<Vec<Cell>>
+    isOver:  Vec<bool>
     // What is so from a block on, and how much a number is at most from one
     // on: the last note of each, and 1, and all the notes. And of a block,
     // the one it is over that is done now, and 1, if it is near enough.
@@ -6545,6 +6544,9 @@ struct Maker:
     tops:    HashMap<u32, u32>
     lowered: Vec<Lowered>
     near:    Vec<u32>
+    // Of a block, the last search that came to it, and how many there were.
+    seen:   Vec<u32>
+    search: u32
 
 
 fn anew(of: *Func) -> *mut Func:
@@ -6758,9 +6760,7 @@ fn asked(k: *mut Maker):
     f = k.old.f
 
     k.bad.resize(f.slots.size())
-
-    for _ in f.slots:
-        _ = k.parts.added()
+    k.parts.resize(f.slots.size())
 
     for b in k.g.order:
         for v in b.does if k.live[v]:
@@ -6881,15 +6881,10 @@ fn places(k: *mut Maker):
     last = Vec<u32>()
 
     last.resize(k.regs.size())
-
-    for _ in k.regs:
-        _ = puts_.added()
-        _ = needs.added()
-
-    for _ in g.order:
-        _ = k.given.added()
-        _ = k.now.added()
-
+    puts_.resize(k.regs.size())
+    needs.resize(k.regs.size())
+    k.given.resize(count)
+    k.now.resize(count)
     k.to.resize(count)
     k.done.resize(count)
 
@@ -6978,8 +6973,7 @@ fn zeroed(k: *Maker, v: u32) -> u32:
 fn edges(g: *Graph) -> Vec<Vec<u32>>:
     out = Vec<Vec<u32>>()
 
-    for _ in g.order:
-        _ = out.added()
+    out.resize(g.order.size())
 
     for j in range(1, g.order.size()) if g.from[j].size() > 1:
         for p in g.from[j]:
@@ -7306,23 +7300,25 @@ fn knows(k: *mut Maker, w: Where_, size: u32, of: u32, value: u32):
 
 // The blocks there may be on the way to one from the one that is over it.
 fn between(k: *mut Maker, i: u32) -> Vec<u32>:
-    out  = Vec<u32>()
-    seen = Vec<bool>()
+    out = Vec<u32>()
 
-    seen.resize(k.g.order.size())
+    // A block is seen when it has the number of this search.
+    k.seen.resize(k.g.order.size())
+
+    k.search += 1
 
     over = k.g.over[i]
 
-    for j in k.g.from[i] if j != over and not seen[j]:
-        seen[j] = true
+    for j in k.g.from[i] if j != over and k.seen[j] != k.search:
+        k.seen[j] = k.search
 
         out.pushBack(j)
 
     n = u32(0)
 
     while n < out.size() step n += 1 for j in k.g.from[out[n]]:
-        if j != over and not seen[j]:
-            seen[j] = true
+        if j != over and k.seen[j] != k.search:
+            k.seen[j] = k.search
 
             out.pushBack(j)
 
@@ -7331,14 +7327,14 @@ fn between(k: *mut Maker, i: u32) -> Vec<u32>:
 
 // What is known where a block starts.
 fn recalls(k: *mut Maker, i: u32):
-    k.cells.clear()
+    k.cells.cut(0)
 
     if not i:
         return
 
     k.cells.append(k.cellsAt[k.g.over[i]].all())
 
-    if k.g.from[i].size() > 1:
+    if k.g.from[i].size() > 1 and k.cells.size():
         way = k.between(i)
 
         for j in way for v in k.g.order[j].does if k.cells.size():
@@ -7689,10 +7685,12 @@ fn isLess(k: *Maker, a: u32, b: u32) -> bool:
 
 
 fn all(k: *mut Maker) throws:
-    for _ in k.g.order:
-        _ = k.cellsAt.added()
-
+    k.cellsAt.resize(k.g.order.size())
+    k.isOver.resize(k.g.order.size())
     k.near.resize(k.g.order.size())
+
+    for i in range(1, k.g.order.size()):
+        k.isOver[k.g.over[i]] = true
 
     for p in k.g.order[0].params:
         k.old.map[p] = k.f.param(k.b, k.old.f.kindOf(p))
@@ -7744,7 +7742,8 @@ fn line(k: *mut Maker, from: u32) throws:
 
         next = k.ends(b)
 
-        k.cellsAt[i].append(k.cells.all())
+        if k.isOver[i]:
+            k.cellsAt[i].append(k.cells.all())
 
         i = next else:
             return
@@ -8953,7 +8952,7 @@ fn within(
     if all.size():
         o.map[v] = all[0]
 
-    k.cells.clear()
+    k.cells.cut(0)
 
     several_ = &Several_()
 
