@@ -445,7 +445,11 @@ def fewer(compiled, seed, parse_scans):
         Path(where, "str_host").write_text("// sk:build go or python\n@intrinsic(\"str\")\n@zero\nstruct Str\n@intrinsic(\"span\")\n@zero\nstruct Span<T>\n")
         Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\n@zero\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n")
         Path(where, "loose").write_text("@entry\nfn startApp(args:[]Str)->i32 return 0\n")
-        want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
+        want = {
+            "it.go": (0, ""),
+            "it.py": (1, "it.py: this compiler has no such output\n"),
+            "it.wasm": (1, "it.wasm: this compiler has no such output\n"),
+        }
         failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "cc", "--name", "it", "-o", output, "str_host", "str_wasm", "loose")) != end]
 
     return failed

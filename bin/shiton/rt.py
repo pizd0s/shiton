@@ -1,6 +1,5 @@
 # Runtime for Shiton compiled to Python (bin/shiton/python.sk), aimed at
 # readable, idiomatic bootstrap code.
-from dataclasses import dataclass, field as _field, fields as _fields
 import datetime
 import errno
 import json
@@ -93,51 +92,66 @@ class Item_:
 
 
 class Struct_:
+    _f = {}
     _vals = {}
-    _names = None
+    _keys = ()
+    _const = {}
+    _make = ()
 
     def __init_subclass__(cls):
-        super().__init_subclass__()
-        cls._names = None
+        const, make = {}, []
+        for k, v in cls._f.items():
+            if callable(v):
+                make.append((k, v))
+            else:
+                const[k] = v
+        cls._keys = tuple(cls._f)
+        cls._const = const
+        cls._make = tuple(make)
 
-    @classmethod
-    def _field_names(cls):
-        if cls._names is None:
-            cls._names = tuple(f.name for f in _fields(cls))
-        return cls._names
+    def __init__(self, *args, **kw):
+        d = self.__dict__
+        d.update(self._const)
+        if args:
+            for k, v in zip(self._keys, args):
+                d[k] = v
+        if kw:
+            d.update(kw)
+        for k, fn in self._make:
+            if k not in d:
+                d[k] = fn()
 
     def copy(self):
         out = self.__class__.__new__(self.__class__)
+        d = out.__dict__
         vals = self._vals
-        for name in self._field_names():
-            v = getattr(self, name)
-            setattr(out, name, copy_(v, vals[name]) if name in vals else v)
+        for k, v in self.__dict__.items():
+            d[k] = copy_(v, vals[k]) if k in vals else v
         return out
 
     def set(self, other):
-        vals = self._vals
-        for name in self._field_names():
-            v = getattr(other, name)
-            if name in vals:
-                cur = getattr(self, name)
+        d, od, vals = self.__dict__, other.__dict__, self._vals
+        for k in self._f:
+            v = od[k]
+            if k in vals:
+                cur = d[k]
                 if cur is None or v is None or isinstance(cur, tuple) or isinstance(v, tuple):
-                    setattr(self, name, copy_(v, vals[name]))
+                    d[k] = copy_(v, vals[k])
                 else:
-                    set_(cur, v, vals[name])
+                    set_(cur, v, vals[k])
             else:
-                setattr(self, name, v)
+                d[k] = v
 
     def swap(self, other):
         if self is other:
             return
-        vals = self._vals
-        for name in self._field_names():
-            a, b = getattr(self, name), getattr(other, name)
-            if name in vals and not (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):
-                swap_(a, b, vals[name])
+        d, od, vals = self.__dict__, other.__dict__, self._vals
+        for k in self._f:
+            a, b = d[k], od[k]
+            if k in vals and not (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):
+                swap_(a, b, vals[k])
             else:
-                setattr(self, name, b)
-                setattr(other, name, a)
+                d[k], od[k] = b, a
 
 
 _UNSET = object()
@@ -164,12 +178,6 @@ class Union_:
             return copy_(self.val, self._vals[tag])
         return self.val
 
-    def at(self, tag):
-        return self.val if self.tag == tag else None
-
-    def field(self, tag):
-        return Field_(self, "val") if self.tag == tag else None
-
     def copy(self):
         v = copy_(self.val, self._vals[self.tag]) if self.tag in self._vals else self.val
         return self.__class__(self.tag, v)
@@ -188,6 +196,10 @@ def copy_(x, deep=0):
         return [copy_(e, deep - 1) for e in x]
     if isinstance(x, (Struct_, Union_, bytearray, list)):
         return x.copy()
+    if isinstance(x, dict):
+        return x or {}
+    if isinstance(x, set):
+        return x or set()
     if isinstance(x, tuple):
         return tuple(copy_(e) for e in x)
     return x
@@ -203,6 +215,10 @@ def set_(to, src, deep=0):
                 set_(a, b, deep - 1)
     elif isinstance(to, (Struct_, Union_)):
         to.set(src)
+    elif isinstance(to, (dict, set)):
+        if to is not src:
+            to.clear()
+            to.update(src)
     else:
         to[:] = src
 
@@ -219,6 +235,12 @@ def swap_(a, b, deep=0):
                 swap_(x, y, deep - 1)
     elif isinstance(a, (Struct_, Union_)):
         a.swap(b)
+    elif isinstance(a, (dict, set)):
+        t = a.copy()
+        a.clear()
+        a.update(b)
+        b.clear()
+        b.update(t)
     else:
         a[:], b[:] = b[:], a[:]
 
@@ -233,259 +255,98 @@ def filled_(of, *parts):
     return of
 
 
-def len_vec_(b):
-    v = b.v
-    return 0 if v is None else len(v)
-
-
-def vec_all_(b):
-    v = b.v
-    return [] if v is None else v
-
-
-def buf_all_(b):
-    v = b.v
-    return bytearray() if v is None else v
-
-
-def bytes_vec_(b):
-    v = b.v
-    return b"" if v is None else bytes(v)
-
-
-def part_vec_(b, off, count):
-    v = b.v
-    return [] if v is None else v[off:off + count]
-
-
-def part_buf_(b, off, count):
-    v = b.v
-    return bytearray() if v is None else v[off:off + count]
-
-
-def part_bytes_(b, off, count):
-    v = b.v
-    return b"" if v is None else bytes(v[off:off + count])
-
-
-def push_vec_(b, x):
-    v = b.v
-    if v is None:
-        v = b.v = []
-    v.append(x)
-
-
-def push_buf_(b, x):
-    v = b.v
-    if v is None:
-        v = b.v = bytearray()
-    v.append(x)
-
-
-def extend_vec_(b, items):
-    v = b.v
-    if v is None:
-        v = b.v = []
-    v.extend(items)
-
-
-def extend_buf_(b, items):
-    v = b.v
-    if v is None:
-        v = b.v = bytearray()
-    v.extend(items)
-
-
-def pop_vec_(b):
-    v = b.v
+def pop_(v):
     return v.pop() if v else None
 
 
-def pop_double_(b):
-    v = b.v
+def pop_double_(v):
     return (v.pop(),) if v else None
 
 
-def cut_vec_(b, n):
-    v = b.v
-    if v is not None:
-        del v[n:]
+def cut_(v, n):
+    del v[n:]
 
 
 _buf_pending_ = {}
 
 
-def buf_next_(b, need):
-    v = b.v
-    if v is None:
-        v = b.v = bytearray()
+def buf_next_(v, need):
     buf = bytearray(need)
     _buf_pending_[id(v)] = buf
     return buf
 
 
-def buf_commit_(b, n):
-    v = b.v
-    pending = None if v is None else _buf_pending_.pop(id(v), None)
+def buf_commit_(v, n):
+    pending = _buf_pending_.pop(id(v), None)
     if not n:
         return
     if pending is None or n > len(pending):
-        outside_(n, 0 if pending is None else len(pending))
+        raise IndexError(n)
     v.extend(pending[:n])
 
 
-def clear_vec_(b):
-    v = b.v
-    if v is not None:
-        v.clear()
-
-
-def resize_buf_(b, n):
-    v = b.v
-    if v is None:
-        if not n:
-            return
-        v = b.v = bytearray()
+def resize_buf_(v, n):
     if n < len(v):
         del v[n:]
     elif n > len(v):
         v.extend(bytes(n - len(v)))
 
 
-def resize_vec_(b, n, make):
-    v = b.v
-    if v is None:
-        if not n:
-            return
-        v = b.v = []
+def resize_vec_(v, n, make):
     if n < len(v):
         del v[n:]
     elif n > len(v):
         v.extend(make() for _ in range(n - len(v)))
 
 
-def added_(b, x):
-    v = b.v
-    if v is None:
-        v = b.v = []
+def added_(v, x):
     v.append(x)
     return v[-1]
 
 
-def added_box_(b, x):
-    v = b.v
-    if v is None:
-        v = b.v = []
+def added_box_(v, x):
     v.append(x)
     return Item_(v, len(v) - 1)
 
 
-def added_buf_(b):
-    v = b.v
-    if v is None:
-        v = b.v = bytearray()
+def added_buf_(v):
     v.append(0)
     return Item_(v, len(v) - 1)
 
 
-def only_(b, pred):
-    v = b.v
-    if v is not None:
-        v[:] = [x for x in v if pred(x)]
+def only_(v, pred):
+    v[:] = [x for x in v if pred(x)]
 
 
-def only_box_(b, pred):
-    v = b.v
-    if v is not None:
-        v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]
+def only_box_(v, pred):
+    v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]
 
 
-def vec_iter_(b):
-    v = b.v
-    return iter(() if v is None else v)
-
-
-def has_map_(b, k):
-    d = b.v
-    return d is not None and k in d
-
-
-def get_map_(b, k):
-    d = b.v
-    return None if d is None else d.get(k)
-
-
-def get_double_(b, k):
-    d = b.v
-    return (d[k],) if d is not None and k in d else None
-
-
-def find_map_(b, k):
-    d = b.v
-    return Item_(d, k) if d is not None and k in d else None
-
-
-def put_map_(b, k, val):
-    d = b.v
-    if d is None:
-        d = b.v = {}
+def put_(d, k, val):
     d[k] = val
 
 
-def remove_map_(b, k):
-    d = b.v
-    if d is not None and k in d:
-        del d[k]
+def get_double_(d, k):
+    return (d[k],) if k in d else None
+
+
+def find_map_(d, k):
+    return Item_(d, k) if k in d else None
+
+
+def remove_(m, k):
+    if k in m:
+        m.pop(k) if isinstance(m, dict) else m.remove(k)
         return True
     return False
 
 
-def clear_map_(b):
-    d = b.v
-    if d is not None:
-        d.clear()
+def map_iter_(d):
+    return iter(list(d.items()))
 
 
-def map_items_(b):
-    d = b.v
-    return [] if d is None else list(d.items())
-
-
-def map_iter_(b):
-    d = b.v
-    return iter(() if d is None else list(d.items()))
-
-
-def add_set_(b, k):
-    d = b.v
-    if d is None:
-        d = b.v = {}
-    d[k] = None
-
-
-def set_items_(b):
-    d = b.v
-    return [] if d is None else list(d)
-
-
-def set_iter_(b):
-    d = b.v
-    return iter(() if d is None else list(d))
-
-
-def add_hashset_(b, k):
-    s = b.v
-    if s is None:
-        s = b.v = set()
-    s.add(k)
-
-
-def remove_hashset_(b, k):
-    s = b.v
-    if s is not None and k in s:
-        s.remove(k)
-        return True
-    return False
+def set_iter_(d):
+    return iter(list(d))
 
 
 class Iter_:
@@ -503,22 +364,16 @@ class Iter_:
                 return
 
 
-@dataclass(eq=False)
 class c__wasi_ciovec(Struct_):
-    buf: object = None
-    buf_len: object = 0
+    _f = {"buf": None, "buf_len": 0}
 
 
-@dataclass(eq=False)
 class c__wasi_iovec(Struct_):
-    buf: object = None
-    buf_len: object = 0
+    _f = {"buf": None, "buf_len": 0}
 
 
-@dataclass(eq=False)
 class c__wasi_prestat(Struct_):
-    tag: object = 0
-    name_len: object = 0
+    _f = {"tag": 0, "name_len": 0}
 
 
 _WASI_ERRNO = {
@@ -899,7 +754,7 @@ def fs_read_dir_(path, out):
         names = sorted(os.listdir(path))
     except OSError as error:
         return wasi_errno_(error.errno)
-    out.v = [os.fsencode(n) for n in names]
+    out[:] = [os.fsencode(n) for n in names]
     return 0
 
 

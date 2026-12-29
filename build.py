@@ -27,7 +27,7 @@ GO = tool("go")
 SK_CORE = build.glob("$(S)/lib/sk/*.sk")
 
 # Self-hosting bootstrap of the compiler and Ragel (zero generated files in git):
-#   bin/sk/shiton.py (Python) -> seed/ragel.py   -> seed/{json,toml}_scan.sk
+#   bin/sk/shiton.py (Python) -> seed/ragel.go -> seed/ragel -> seed/{json,toml}_scan.sk
 #   bin/sk/shiton.py (Python) -> first/shiton.go -> first/shiton (Go)
 #   first/shiton              -> go/shiton.go    -> shiton (Go)
 #   shiton -> ragel.py -> {json,toml}_scan.sk (fixpoint) -> libsk.a
@@ -40,7 +40,11 @@ SHITON_EMBEDDED = [
 ]
 SHITON_ALL = ["to_go", "to_python", "to_wasm", "style", "bind"]
 SHITON_FIRST = ["to_go", "style"]
-SHITON_SEEDS = ["to_go", "to_python"]
+SHITON_SEEDS = ["to_go"]
+SK_RAGEL_SEED = [
+    f for f in SK_CORE
+    if not f.endswith(("/json.sk", "/json_common.sk", "/toml.sk", "/toml_common.sk"))
+]
 RAGEL_SRCS = build.glob("$(S)/bin/ragel/*.sk")
 SHITON_SRCS = build.glob("$(S)/bin/shiton/*.sk")
 
@@ -76,22 +80,23 @@ def go_program(name, source, output):
     )
 
 
-# Stage 0: bootstrap ragel.py directly from the checked-in Python seed (Python
-# uses native json/tomllib intrinsics, so no generated .rl scanners are needed).
-ragel_seed = command(
-    name="ragel_seed",
-    inputs=[SHITON_SEED, *SK_CORE, *RAGEL_SRCS],
-    outputs=["$(B)/bin/ragel/seed/ragel.py"],
-    cmd=["python3", SHITON_SEED, "cc", "--name", "ragel", "-o", "$(B)/bin/ragel/seed/ragel.py", *SK_CORE, *RAGEL_SRCS],
+# Stage 0: bootstrap ragel via Go directly from the checked-in Python seed
+# (ragel does not use JSON/TOML, so json.sk/toml.sk are excluded here).
+ragel_seed_go = command(
+    name="ragel_seed_go",
+    inputs=[SHITON_SEED, *SK_RAGEL_SEED, *RAGEL_SRCS],
+    outputs=["$(B)/bin/ragel/seed/ragel.go"],
+    cmd=["python3", SHITON_SEED, "cc", "--name", "ragel", "-o", "$(B)/bin/ragel/seed/ragel.go", *SK_RAGEL_SEED, *RAGEL_SRCS],
     descr="SK",
     color="cyan",
 )
+ragel_seed = go_program("ragel_seed", ragel_seed_go, "$(B)/bin/ragel/seed/ragel")
 parse_json_seed = command(
     name="parse_json_seed",
     inputs=["$(S)/lib/sk/json.rl"],
     outputs=["$(B)/lib/sk/seed/json_scan.sk"],
     deps=[ragel_seed],
-    cmd=["python3", ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/json_scan.sk", "$(S)/lib/sk/json.rl"],
+    cmd=[ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/json_scan.sk", "$(S)/lib/sk/json.rl"],
     descr="RL",
     color="magenta",
 )
@@ -100,7 +105,7 @@ parse_toml_seed = command(
     inputs=["$(S)/lib/sk/toml.rl"],
     outputs=["$(B)/lib/sk/seed/toml_scan.sk"],
     deps=[ragel_seed],
-    cmd=["python3", ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/toml_scan.sk", "$(S)/lib/sk/toml.rl"],
+    cmd=[ragel_seed.outputs[0], "-o", "$(B)/lib/sk/seed/toml_scan.sk", "$(S)/lib/sk/toml.rl"],
     descr="RL",
     color="magenta",
 )
