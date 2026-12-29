@@ -1165,12 +1165,96 @@ fn fitting(
     allowOn: bool,
     to_: *mut Vec<*mut Choice>
 ) throws:
-    for f in fns.of if args.size() == f.params.size():
-        if types.size() <= f.letters.size():
-            if one_ = k.fits(f, args, types, false):
-                to_.pushBack(one_)
-            else if allowOn if one_ = k.fits(f, args, types, true):
-                to_.pushBack(one_)
+    known = k.firsts(fns, args)
+
+    for i in range(fns.of.size()):
+        f = fns.of[i]
+
+        if args.size() == f.params.size() and types.size() <= f.letters.size():
+            one_ = ?*mut Choice()
+
+            if not k.isNotFirst(known, i, f, args):
+                one_ = k.fits(f, args, types, false)
+
+            if one_ == null and allowOn:
+                one_ = k.fits(f, args, types, true)
+
+            if fit = one_:
+                to_.pushBack(fit)
+
+
+const FIRST_NO  = u8(1)
+const FIRST_MAY = u8(2)
+
+
+// Whether an argument is of a type as it is: whether a parameter with no
+// letter takes it is then a thing of the two types alone, unless it is an
+// array, of which it also matters where it is.
+fn isTyped(v: *Value) -> bool:
+    if (
+        v.is.vMade != null
+        or v.is.vUntyped != null
+        or v.is.vLambda != null
+        or v.is.vNamed != null
+    ):
+        return false
+
+    kind = v.t.kind
+
+    return (
+        kind != IS_NUMBER
+        and kind != IS_NULL
+        and kind != IS_LIST
+        and kind != IS_NAME
+        and kind != IS_ARRAY
+    )
+
+
+// What is known of the functions of a name for a first argument: a name has
+// many, each is asked of most of its calls, and nearly none takes what is
+// first, which the type of that alone says.
+fn firsts(k: *mut Checker, fns: *Fns, args: []*mut Value) -> ?*mut Firsts:
+    if not fns.id or not args.size() or not args[0].isTyped():
+        return null
+
+    key = u64(fns.id) << 32 | args[0].t.id
+
+    if known = k.p.firsts[key]:
+        return known
+
+    made = &Firsts()
+
+    k.p.firsts[key] = made
+
+    return made
+
+
+// Whether a function is known not to take the first argument as it is.
+fn isNotFirst(
+    k: *mut Checker,
+    known: ?*mut Firsts,
+    i: usize,
+    f: *Fn,
+    args: []*mut Value
+) throws -> bool:
+    all = known else:
+        return false
+
+    while all.of.size() <= i block _:
+        all.of.pushBack(0)
+
+    if not all.of[i]:
+        of = f.params[0]
+
+        all.of[i] = FIRST_MAY
+
+        if not of.isOpen():
+            widen = f.maker == MAKER_FIELDS
+
+            if not k.matches(args[0], of, &Letters(), null, widen):
+                all.of[i] = FIRST_NO
+
+    return all.of[i] == FIRST_NO
 
 
 fn fits(

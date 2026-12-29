@@ -211,6 +211,8 @@ struct Fn:
     inferred:   bool
     intrinsic:  u32
     instances:  Vec<*mut Instance>
+    // Its parameters with each letter a type of nothing else, once asked.
+    others: Vec<*Type>
 
 
 fn isSynthMaker(f: *Fn) -> bool:
@@ -242,6 +244,16 @@ fn autoRank(f: *Fn) -> u32:
 
 struct Fns:
     of: Vec<*mut Fn>
+    // Which of those of the names of a program it is, and 1: more is known of
+    // such, as none of them is ever taken away.
+    id: u32
+
+
+// Of each function of a name, whether it takes a value of one type as the
+// first argument, whatever the others are: 0 while nobody asked, then
+// FIRST_NO or FIRST_MAY.
+struct Firsts:
+    of: Vec<u8>
 
 
 enum:
@@ -361,6 +373,9 @@ struct Program:
     globals:     Map<Str, *mut Global_>
     functions:   Map<Str, *mut Fns>
     errVariants: Vec<ErrorVariant>
+    // By the functions of a name and the type of a first argument.
+    firsts: HashMap<u64, *mut Firsts>
+    lists:  u32
     // What is known of types.
     fielded:    HashMap<*Type, *Fields>
     zeros:      HashMap<*Type, ?Str>
@@ -1399,26 +1414,33 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     all.of.pushBack(f)
 
+    if not all.id:
+        p.lists += 1
+        all.id   = p.lists
+
     p.functions[name] = all
 
 
 // Whether f takes everything g does.
-fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
+fn takesAll(p: *Program, f: *Fn, g: *mut Fn) -> bool:
     if f.params.size() != g.params.size():
         return false
 
-    opaque = &Letters()
+    if g.others.size() != g.params.size():
+        opaque = &Letters()
 
-    for name in g.letters:
-        opaque[name] = named(IS_STRUCT, filled("% of another", name.all()))
+        for name in g.letters:
+            opaque[name] = named(IS_STRUCT, filled("% of another", name.all()))
+
+        g.others.clear()
+
+        for t in g.params:
+            g.others.pushBack(t.replaced(opaque))
 
     letters = &Letters()
 
     for i in range(f.params.size()):
-        if (
-            not g.params[i].replaced(opaque)
-                .relaxed(f.params[i], letters, false)
-        ):
+        if not g.others[i].relaxed(f.params[i], letters, false):
             return false
 
     return true
