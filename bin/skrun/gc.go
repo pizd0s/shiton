@@ -21,18 +21,24 @@ const (
 	heapRoots = 16
 	heapSaid  = 32
 
-	pageSize      = 65536
-	keptHead      = 8
-	keptYoung     = 128 << 10
-	keptYoungMost = 8 << 20
-	keptLeast     = 16 << 20
-	keptGrowth    = 3
-	keptStack     = 32 << 10
-	keptSpare     = 4 << 10
-	keptPage      = 12
-	keptBlock     = 7
-	keptMarks     = 64 << 10
-	keptTodo      = 64 << 10
+	pageSize  = 65536
+	keptHead  = 8
+	keptYoung = 128 << 10
+	// What is new is as much as what is old, but no more than this: with
+	// more, less of it is moved for having lived a little, with much more it
+	// is in no cache.
+	keptYoungMost = 16 << 20
+	// All is collected when there is this much more than lived the last time,
+	// or keptGrowth times that: most of what is old lives on, so it is all
+	// moved for little, and what is small never comes to it.
+	keptLeast  = 256 << 20
+	keptGrowth = 3
+	keptStack  = 32 << 10
+	keptSpare  = 4 << 10
+	keptPage   = 12
+	keptBlock  = 7
+	keptMarks  = 64 << 10
+	keptTodo   = 64 << 10
 
 	keptTagged  = uint32(1 << 31)
 	keptFam     = uint32(1 << 30)
@@ -707,6 +713,13 @@ func (m *collection) stack() (room, more uint64) {
 		used += uint64(s.high - m.lasts[n])
 	}
 	room = max(keptStack, 2*used+2*keptSpare)
+	// A stack that was once so deep is so again, and when it is made longer
+	// all is collected: so it is never made shorter here, whatever little of
+	// it is used now. But where each collection is asked for, to see all the
+	// ways there are, it is, and so is made longer again.
+	if !m.g.chaos {
+		room = max(room, had-keptHead*uint64(len(m.stacks)))
+	}
 	return room, max(keptHead+room, had) - had
 }
 
