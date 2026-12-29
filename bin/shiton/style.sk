@@ -2800,7 +2800,13 @@ fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
 // The text a file has in the style: the same program.
 fn styled(path: Str, of: []u8) throws -> Str:
     first = Styler(path, of)
-    out   = first.file()
+
+    return first.styled(path, of)
+
+
+// The text in the style of what a styler was made of.
+fn styled(first: *mut Styler, path: Str, of: []u8) throws -> Str:
+    out = first.file()
 
     // A text that is in the style, as all that is compiled is, is what it is
     // made again: it is so again of itself, and of its own words.
@@ -2852,14 +2858,20 @@ fn wordsOf(l: *Lexer) -> Str:
 
 
 // An error where a file is not in the style.
-fn inStyle(path: Str, was: []u8) throws:
-    made   = styled(path, was)
+fn inStyle(path: Str, was: []u8) throws _ = itemsInStyle(path, was)
+
+
+// What a file that is in the style is of, or an error where it is not: it is
+// read for its style as it is for a program, so who compiles it reads it once.
+fn itemsInStyle(path: Str, was: []u8) throws -> Vec<Item>:
+    first  = Styler(path, was)
+    made   = first.styled(path, was)
     want   = made.all()
     number = u32(0)
     at     = usize(0)
 
     if want == was:
-        return
+        return first.items
 
     for line in was.split('\n') step at += line.size() + 1:
         number += 1

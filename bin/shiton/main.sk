@@ -55,7 +55,12 @@ fn parsed(o: *mut Options, path: Str) throws:
     all = readFile(path)
 
     when sk.style if o.to:
-        inStyle(path, all.all())
+        items = itemsInStyle(path, all.all())
+
+        if isBuilt(path, all.all()):
+            o.items.append(items.all())
+
+        return
 
     built = isBuilt(path, all.all())
 
