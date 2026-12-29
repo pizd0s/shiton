@@ -30,7 +30,7 @@ standalone output file (defaulting `--name` to the output basename):
   on linux/amd64, as the x86-64 code that the kernel's ahead-of-time compiler
   (`bin/aot/aot.sk` of `pizd0s/kernel`, built here as `./build aot`) makes of
   them with `dev/aot.py`, which takes about a third of the cycles (the compiler
-  compiling itself: 16G as such code, 53G by `wazero`, 22G as a Go program);
+  compiling itself: 13G as such code, 45G by `wazero`, 18G as a Go program);
 - **Go (`.go`)**: standalone Go source built with `go build OUT.go`;
 - **Python (`.py`)**: standalone Python source for bootstrapping.
 
