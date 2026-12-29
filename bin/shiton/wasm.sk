@@ -298,12 +298,15 @@ struct Func:
     more:       Vec<u32>
     blocks:     Vec<*mut Basic>
     slots:      Vec<Slot_>
-    once:       Map<Val, u32>
-    file:       Str
-    state:      u32  // whether it is being made better, 1, or was, 2
-    cost:       u32  // how much of it there is
-    calls:      u32  // how many times it is called
-    round:      bool // whether it is called by what it calls
+    // The values that are one of each, by what they are: 0 is none. And how
+    // many of them there are.
+    once:  Vec<u32>
+    pures: u32
+    file:  Str
+    state: u32  // whether it is being made better, 1, or was, 2
+    cost:  u32  // how much of it there is
+    calls: u32  // how many times it is called
+    round: bool // whether it is called by what it calls
     // whether its pointers are where a collection finds them
     saved: bool
     keeps: Vec<bool> // of what it is given, whether it may keep where that is
@@ -451,14 +454,40 @@ fn pure(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
     for i in range(args.size()):
         v.args[i] = args[i]
 
-    if is_ = f.once[v]:
-        return is_
+    if (f.pures + 1) * 4 > f.once.size() * 3:
+        f.rooms()
 
-    f.once[v] = f.vals.size()
+    mask = f.once.size() - 1
+    at   = hash(v) & mask
+
+    while f.once[at] step at = at + 1 & mask if same(f.vals[f.once[at]], v):
+        return f.once[at]
+
+    f.once[at]  = f.vals.size()
+    f.pures    += 1
 
     f.vals.pushBack(v)
 
     return f.vals.size() - 1
+
+
+// Twice the room for the values that are one of each, and each where it is to
+// be: what is asked of a value is the value itself, so there is no other of it.
+fn rooms(f: *mut Func):
+    was = Vec<u32>()
+
+    swap(&was, &f.once)
+    f.once.resize(max(was.size() * 2, 16))
+
+    mask = f.once.size() - 1
+
+    for i in was if i:
+        at = hash(f.vals[i]) & mask
+
+        while f.once[at]:
+            at = at + 1 & mask
+
+        f.once[at] = i
 
 
 fn given_(f: *Func, v: *Val) -> []u32:
@@ -6389,6 +6418,12 @@ fn anew(of: *Func) -> *mut Func:
         saved  = of.saved
         keeps  = of.keeps
 
+    // Most of what the old one has is in the new one: room for all of it at
+    // once, and none of it is moved as more comes.
+    f.vals.reserve(of.vals.size())
+    f.more.reserve(of.more.size())
+    f.blocks.reserve(of.blocks.size())
+    f.once.resize(of.once.size())
     f.vals.added()
 
     return f
