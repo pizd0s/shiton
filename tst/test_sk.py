@@ -1961,7 +1961,8 @@ fn main(args: []Str) -> i32:
         cur = None
         for line in ir.splitlines():
             if line.startswith("fn "):
-                cur = line.split("(", 1)[0][3:]
+                # Its name, with what it takes when others have the name, and then its form.
+                cur = re.fullmatch(r"fn (.*)\([^()]*\)( -> .*)?", line).group(1)
                 fns[cur] = []
             elif cur is not None:
                 if not line:
@@ -1970,7 +1971,7 @@ fn main(args: []Str) -> i32:
                     fns[cur].append(line)
 
         wrong = []
-        for name in ("initSlice", "initSlice.1", "emptyRange", "emptyDown"):
+        for name in ("initSlice([]mut u32)", "initSlice([]mut Pt)", "emptyRange", "emptyDown"):
             body = fns.get(name)
             if body is None:
                 wrong.append(f"ir_checks: missing function {name}")
@@ -1979,9 +1980,9 @@ fn main(args: []Str) -> i32:
             if "jump " in text or "if " in text:
                 wrong.append(f"ir_checks: {name} still has a loop:\n{text}")
 
-        ctr_body = "\n".join(fns.get("initSlice.2", []))
+        ctr_body = "\n".join(fns.get("initSlice([]mut Ctr)", []))
         if "store.u32" not in ctr_body or "jump " not in ctr_body or "call " in ctr_body:
-            wrong.append(f"ir_checks: initSlice.2 (Ctr) unexpected IR:\n{ctr_body}")
+            wrong.append(f"ir_checks: initSlice([]mut Ctr) unexpected IR:\n{ctr_body}")
 
         spin_body = "\n".join(fns.get("spinForever", []))
         if "jump " not in spin_body:
@@ -2013,7 +2014,7 @@ fn main(args: []Str) -> i32:
                 return False
             return any(state.get(b, 0) == 0 and dfs(b) for b in adj)
 
-        resize_fns = sorted(k for k in fns if k == "resize" or k.startswith("resize."))
+        resize_fns = sorted(k for k in fns if k == "resize" or k.startswith("resize("))
         no_loop = [k for k in resize_fns if not has_loop(fns[k])]
         with_ctr = [k for k in resize_fns if has_loop(fns[k]) and "store.u32" in "\n".join(fns[k]) and "call construct" not in "\n".join(fns[k])]
         if len(no_loop) < 2 or len(with_ctr) != 1:

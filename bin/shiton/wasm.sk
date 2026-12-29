@@ -2658,11 +2658,36 @@ fn unique(w: *mut Low, name: Str) -> Str:
     return w.unique(filled("%.%", [name, said(num(n))]))
 
 
+// What a function is called in what is made: its name, and what it takes when
+// there are others of the name, or it is another for each type it is asked of.
+// So whoever reads the names of a program that runs knows which one it is.
+fn calledBy(w: *Low, of: *Instance) -> Str:
+    name = of.fn_.name
+    many = usize(1)
+
+    if all = w.p.functions[name]:
+        many = all.of.size()
+
+    if many < 2 and not of.fn_.letters.size():
+        return name
+
+    return fmtStr fn(o):
+        _ = o.out(name).outChar('(')
+
+        for i in range(of.params.size()):
+            if i:
+                _ = o.out(", ")
+
+            _ = o.out(of.params[i])
+
+        _ = o.outChar(')')
+
+
 fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:
     if known_ = w.funcs[of.id]:
         return known_
 
-    f = w.m.func(w.unique(of.fn_.name))
+    f = w.m.func(w.unique(w.calledBy(of)))
 
     f.shape = w.formOf(false, of.params.all(), of.result, false)
     f.file  = fileOf(of.fn_.at.path)
@@ -2684,7 +2709,7 @@ fn giver(w: *mut Low, of: *mut Instance) throws -> *mut Func:
     if known_ = w.givers[of.id]:
         return known_
 
-    f = w.m.func(w.unique(filled("%.each", [of.fn_.name])))
+    f = w.m.func(w.unique(filled("%.each", [w.calledBy(of)])))
 
     f.shape = w.formOf(false, of.params.all(), of.gives.orElse(nothing()), true)
     f.file  = fileOf(of.fn_.at.path)
