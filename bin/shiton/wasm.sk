@@ -9230,8 +9230,10 @@ fn saved(m: *mut Module, all: bool) throws:
             size   = FRAME_FROM
             points = &Points()
 
+        // Its frame's slots become values by one turn, and it was as good as
+        // it gets before: another would find next to nothing.
         if k.saves():
-            m.settle(i)
+            _ = m.remade(m.funcs[i])
 
 
 // Whether a function is one to look at: all that were made better are when
