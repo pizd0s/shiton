@@ -2799,8 +2799,14 @@ fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
 
 // The text a file has in the style: the same program.
 fn styled(path: Str, of: []u8) throws -> Str:
-    first  = Styler(path, of)
-    out    = first.file()
+    first = Styler(path, of)
+    out   = first.file()
+
+    // A text that is in the style, as all that is compiled is, is what it is
+    // made again: it is so again of itself, and of its own words.
+    if out.all() == of:
+        return out
+
     second = Styler(path, out.all())
     again  = second.file()
 
