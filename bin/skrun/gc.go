@@ -24,11 +24,13 @@ const (
 	pageSize      = 65536
 	keptHead      = 8
 	keptYoung     = 128 << 10
-	keptYoungMost = 2 << 20
-	keptLeast     = 2 << 20
+	keptYoungMost = 8 << 20
+	keptLeast     = 16 << 20
+	keptGrowth    = 3
 	keptStack     = 32 << 10
 	keptSpare     = 4 << 10
 	keptPage      = 12
+	keptBlock     = 7
 	keptMarks     = 64 << 10
 	keptTodo      = 64 << 10
 
@@ -73,6 +75,7 @@ type GC struct {
 	times  uint32
 	stacks []KeptStack
 	starts []uint32
+	space  []byte // where collectAll puts what lives, kept from one to the next
 
 	tagsState uint32
 	tagsAt    uint32
@@ -368,12 +371,20 @@ func (g *GC) holds(at, end uint32) {
 	g.young = end
 }
 
+// The thing each block of 1<<keptBlock bytes begins in or with, for whoever
+// has an address somewhere in a thing and looks for the thing (thingOf, page):
+// a block is so much smaller than a page of marks that few things are gone
+// over from its start.
 func covers(starts []uint32, at, end uint32) []uint32 {
-	for page := (uint64(at) + 1<<keptPage - 1) >> keptPage; page<<keptPage < uint64(end); page++ {
-		for uint64(len(starts)) <= page {
-			starts = append(starts, 0)
-		}
-		starts[page] = at
+	first, last := (uint64(at)+1<<keptBlock-1)>>keptBlock, (uint64(end)+1<<keptBlock-1)>>keptBlock
+	if last <= first {
+		return starts
+	}
+	if uint64(len(starts)) < last {
+		starts = append(starts, make([]uint32, last-uint64(len(starts)))...)
+	}
+	for block := first; block < last; block++ {
+		starts[block] = at
 	}
 	return starts
 }
@@ -562,10 +573,16 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 	}
 
 	if !g.chaosInPlace {
-		// Copy-compact into a fresh buffer, then write back into linear memory.
-		bufLen := uint64(top-g.low) + more
-		to := make([]byte, bufLen)
-		m.to = to
+		// Copy-compact into a buffer, then write back into linear memory. The
+		// buffer is as long as all there is, of which only what lives is ever
+		// written, and it is the one of the last time when that is enough: no
+		// more is asked of Go, and none of it is cleared, so settle and moved
+		// leave nothing below m.next that they did not write.
+		if bufLen := uint64(top-g.low) + more; uint64(len(g.space)) < bufLen {
+			g.space = nil
+			g.space = make([]byte, bufLen+bufLen/4)
+		}
+		m.to = g.space
 		m.base = g.low
 		m.settle(stack)
 		m.roots()
@@ -614,7 +631,10 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 
 	clear(mem[:keptMarks])
 	g.starts, g.young, g.whole = m.starts, m.next, false
-	g.limit = uint32(min(uint64(m.next)+uint64(max(m.next-g.low, keptLeast)), math.MaxUint32))
+	// The next whole collection is when there is keptGrowth times more than
+	// lives now: each copies all that lives, so the fewer the better, and what
+	// is dead meanwhile is only memory.
+	g.limit = uint32(min(uint64(m.next)+max(keptGrowth*uint64(m.next-g.low), keptLeast), math.MaxUint32))
 	g.put32(g.at+heapTop, g.young)
 }
 
@@ -702,6 +722,7 @@ func (m *collection) settle(room uint64) {
 	}
 	put32(m.to, g.low-m.base, 0)
 	put32(m.to, g.low-m.base+4, uint32(room))
+	clear(m.to[g.low-m.base+keptHead : at-m.base])
 	m.starts = covers(nil, g.low, uint32(end))
 	m.next = uint32(end)
 	for _, f := range m.frames {
@@ -801,7 +822,7 @@ func (m *collection) page(page uint32) {
 	end := uint32(min(uint64(page+1)<<keptPage, uint64(m.least)))
 	at := m.g.low
 	if from > at {
-		at = m.g.starts[page]
+		at = m.g.starts[from>>keptBlock]
 	}
 	for at < end {
 		size := m.sizeAt(at)
@@ -1048,17 +1069,17 @@ func (m *collection) framed(to uint32) int {
 }
 
 func (m *collection) thingOf(to uint32) uint32 {
-	at, page := m.g.low, (to-keptHead)>>keptPage
+	at, block := m.g.low, (to-keptHead)>>keptBlock
 	if to-keptHead < m.g.young {
-		if page > m.g.low>>keptPage {
-			at = m.g.starts[page]
+		if block > m.g.low>>keptBlock {
+			at = m.g.starts[block]
 		}
 	} else {
-		if at = m.g.young; page > at>>keptPage {
+		if at = m.g.young; block > at>>keptBlock {
 			if m.fresh == nil {
 				m.parse()
 			}
-			at = m.fresh[page-m.g.young>>keptPage]
+			at = m.fresh[block-m.g.young>>keptBlock]
 		}
 	}
 	for {
@@ -1071,12 +1092,12 @@ func (m *collection) thingOf(to uint32) uint32 {
 }
 
 func (m *collection) parse() {
-	first := m.g.young >> keptPage
-	m.fresh = make([]uint32, m.top>>keptPage-first+1)
+	first := m.g.young >> keptBlock
+	m.fresh = make([]uint32, m.top>>keptBlock-first+1)
 	for at := m.g.young; at < m.top; {
 		end := at + m.sizeAt(at)
-		for page := (at-1)>>keptPage + 1; page <= (end-1)>>keptPage; page++ {
-			m.fresh[page-first] = at
+		for block := (at-1)>>keptBlock + 1; block <= (end-1)>>keptBlock; block++ {
+			m.fresh[block-first] = at
 		}
 		at = end
 	}
@@ -1107,7 +1128,7 @@ func (m *collection) moved(at uint32) uint32 {
 		}
 		copyTagBits(m.newTags, m.newTagsBase, to+keptHead, m.oldTags, 0, at+keptHead, rawSize, false)
 	}
-	if (to-1)>>keptPage != (to+size-1)>>keptPage {
+	if (to-1)>>keptBlock != (to+size-1)>>keptBlock {
 		m.starts = covers(m.starts, to, to+size)
 	}
 	m.next += size
