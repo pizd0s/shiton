@@ -35,6 +35,7 @@ const (
 	objectHeader  = 48
 	objectTrailer = 84
 	objectPage    = 4096
+	slack         = 1024 // how far past its end the memory goes on, for the code
 	descriptor    = 16
 
 	symImport = "vm.import."

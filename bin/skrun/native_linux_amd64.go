@@ -24,8 +24,7 @@ import (
 // runs so, on the goroutine that called runNative.
 
 const (
-	slack     = 1024 // how far past its end the memory goes on, for the code
-	gInstance = 472  // where in Go's g the code keeps its instance
+	gInstance = 472 // where in Go's g the code keeps its instance
 
 	// The header of the instance's block.
 	atMemory = 0
