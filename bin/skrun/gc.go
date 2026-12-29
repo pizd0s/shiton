@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"math/bits"
-	"sync"
 	"time"
 	"unsafe"
 )
@@ -84,9 +83,15 @@ type GC struct {
 	times  uint32
 	stacks []KeptStack
 	starts []uint32
-	space  []byte // where collectAll puts what lives, kept from one to the next
 	stats  *gcStats
 	counts *allocCounts
+
+	// What a collection needs is kept for the next one: where it puts what
+	// lives, of all (space) and of what is new (spare), and where new things
+	// are, as parse finds it.
+	space, spare []byte
+	begins       []uint64
+	inside       []uint32
 
 	tagsState uint32
 	tagsAt    uint32
@@ -584,7 +589,7 @@ func (g *GC) holds(at, end uint32) {
 	}
 }
 
-// The thing each block of 1<<keptBlock bytes begins in or with, for whoever
+// The old thing each block of 1<<keptBlock bytes begins in or with, for whoever
 // has an address somewhere in a thing and looks for the thing (thingOf, page):
 // a block is so much smaller than a page of marks that few things are gone
 // over from its start.
@@ -687,7 +692,7 @@ type collection struct {
 	next     uint32
 	frames   []uint32
 	starts   []uint32
-	fresh    []uint32
+	parsed   bool // whether what is new is in the GC's begins and inside
 	stacks   []KeptStack
 	lasts    []uint32
 	went     []uint32
@@ -701,8 +706,6 @@ type collection struct {
 	newTags     []byte
 	newTagsBase uint32
 }
-
-var keptSpares = sync.Pool{New: func() any { return new([]byte) }}
 
 func (g *GC) collect(need uint64, whole bool) {
 	top := g.keptTop()
@@ -733,13 +736,17 @@ func (g *GC) collect(need uint64, whole bool) {
 }
 
 func (g *GC) collectYoung(top uint32) {
-	spare := keptSpares.Get().(*[]byte)
-	if len(*spare) < keptYoung {
-		*spare = make([]byte, keptYoung)
+	// There is room for all that is new to live, and when there is not, twice
+	// as much is made, for more is new the more is old: a small program has
+	// little of it, and a large one makes it a few times.
+	if room := max(int(top-g.young), keptYoung); len(g.spare) < room {
+		room = max(room, 2*len(g.spare))
+		g.spare = nil
+		g.spare = make([]byte, room)
 	}
 	mem := g.mem()
 	m := collection{
-		g: g, from: mem, to: *spare, own: mem,
+		g: g, from: mem, to: g.spare, own: mem,
 		least: g.young, top: top, base: g.young, next: g.young, starts: g.starts,
 	}
 	if g.tagsState != 0 && g.tagsAt != 0 {
@@ -776,9 +783,8 @@ func (g *GC) collectYoung(top uint32) {
 	}
 	marks := min((uint64(len(mem))+1<<keptPage-1)>>keptPage, keptMarks)
 	clear(mem[:marks])
-	*spare = m.to
-	if len(*spare) <= keptYoungMost {
-		keptSpares.Put(spare)
+	if len(g.spare) > 2*keptYoungMost {
+		g.spare = nil
 	}
 	g.starts, g.young = m.starts, m.next
 	g.tops(g.young)
@@ -1361,39 +1367,66 @@ func (m *collection) framed(to uint32) int {
 	return -1
 }
 
+// The thing that has an address in it, or ends there.
 func (m *collection) thingOf(to uint32) uint32 {
-	at, block := m.g.low, (to-keptHead)>>keptBlock
-	if to-keptHead < m.g.young {
-		if block > m.g.low>>keptBlock {
-			at = m.g.starts[block]
-		}
-	} else {
-		if at = m.g.young; block > at>>keptBlock {
-			if m.fresh == nil {
-				m.parse()
-			}
-			at = m.fresh[block-m.g.young>>keptBlock]
-		}
+	g, x := m.g, to-keptHead
+	if x >= g.young {
+		return m.newOf(x)
+	}
+	at := g.low
+	if block := x >> keptBlock; block > at>>keptBlock {
+		at = g.starts[block]
 	}
 	for {
 		next := at + m.sizeAt(at)
-		if uint64(next)+keptHead > uint64(to) {
+		if next > x {
 			return at
 		}
 		at = next
 	}
 }
 
+// The new thing that has an address in it: the last of those that begin before
+// or there, which is seen without looking at any of them.
+func (m *collection) newOf(x uint32) uint32 {
+	g := m.g
+	if !m.parsed {
+		m.parse()
+	}
+	x = (x - g.young) >> 3
+	word := x >> 6
+	if set := g.begins[word] << (63 - x&63); set != 0 {
+		return g.young + 8*(x-uint32(bits.LeadingZeros64(set)))
+	}
+	for ; word&(1<<(keptPage-9)-1) != 0; word-- {
+		if set := g.begins[word-1]; set != 0 {
+			return g.young + 8*(word<<6-1-uint32(bits.LeadingZeros64(set)))
+		}
+	}
+	return g.inside[word>>(keptPage-9)]
+}
+
+// Goes over what is new, for newOf: begins has a bit for each 8 bytes of it,
+// whether a thing begins there, and inside has, for each 1<<keptPage bytes
+// that no thing begins with, the one that goes on there.
 func (m *collection) parse() {
-	first := m.g.young >> keptBlock
-	m.fresh = make([]uint32, m.top>>keptBlock-first+1)
-	for at := m.g.young; at < m.top; {
-		end := at + m.sizeAt(at)
-		for block := (at-1)>>keptBlock + 1; block <= (end-1)>>keptBlock; block++ {
-			m.fresh[block-first] = at
+	g := m.g
+	size := m.top - g.young
+	if words := int(size>>9 + 1); words > len(g.begins) {
+		g.begins = make([]uint64, words+words/4)
+		g.inside = make([]uint32, len(g.begins)>>(keptPage-9)+1)
+	} else {
+		clear(g.begins[:words])
+	}
+	for at := uint32(0); at < size; {
+		end := at + m.sizeAt(g.young+at)
+		g.begins[at>>9] |= 1 << (at >> 3 & 63)
+		for page := at>>keptPage + 1; page<<keptPage < end; page++ {
+			g.inside[page] = g.young + at
 		}
 		at = end
 	}
+	m.parsed = true
 }
 
 func (m *collection) moved(at uint32) uint32 {
@@ -1402,13 +1435,7 @@ func (m *collection) moved(at uint32) uint32 {
 		return of &^ 1
 	}
 	size, to := m.sizeAt(at), m.next
-	if uint64(to-m.base)+uint64(size) > uint64(len(m.to)) {
-		grow := max(uint64(to-m.base)+uint64(size), uint64(len(m.to))*2, keptYoung)
-		buf := make([]byte, grow)
-		copy(buf, m.to[:to-m.base])
-		m.to = buf
-	}
-	copy(m.to[to-m.base:], m.from[at:at+size])
+	copy(m.to[to-m.base:to-m.base+size], m.from[at:at+size])
 	put32(m.from, at, to|1)
 	if of == keptDynamic && m.oldTags != nil && m.newTags != nil {
 		rawSize := get32(m.to, to-m.base+4)
