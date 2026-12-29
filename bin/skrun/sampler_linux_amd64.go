@@ -31,18 +31,19 @@ type profiled struct {
 	deeper uint64
 	unread uint64
 	stack  []uint64
+	frames []frame
 }
 
 func newProfiled(n *Native, p *Profile) *profiled {
-	return &profiled{n: n, p: p, places: map[uint32]uint64{}, deeper: p.Place("[deeper]", "", 0), unread: p.Place("[stack not read]", "", 0)}
+	return &profiled{n: n, p: p, places: map[uint32]uint64{}, deeper: p.Place(frame{name: "[deeper]"}), unread: p.Place(frame{name: "[stack not read]"})}
 }
 
 func (t *profiled) place(r region, pc uint32) uint64 {
 	place, ok := t.places[pc]
 
 	if !ok {
-		file, line := t.n.obj.from(r, pc)
-		place = t.p.Place(r.name[r.number():], file, line)
+		t.frames = t.n.obj.frames(r, pc, t.frames[:0])
+		place = t.p.Place(t.frames...)
 		t.places[pc] = place
 	}
 
@@ -338,7 +339,7 @@ func (s *sampler) sampled(record []byte) ([]uint64, bool) {
 
 	// Where it was, then the registers, if there are any, and the stack.
 	if len(record) < 16 || le.Uint64(record[8:]) == 0 || len(record) < 48 {
-		return append(stack, s.t.p.Place("[unknown]", "", 0)), false
+		return append(stack, s.t.p.Place(frame{name: "[unknown]"})), false
 	}
 
 	bp, sp, pc := uintptr(le.Uint64(record[16:])), uintptr(le.Uint64(record[24:])), uintptr(le.Uint64(record[32:]))
@@ -368,7 +369,7 @@ func (s *sampler) sampled(record []byte) ([]uint64, bool) {
 		r, ok := obj.region(uint32(pc - text))
 
 		if !ok {
-			return append(stack, s.t.p.Place("[code]", "", 0)), false
+			return append(stack, s.t.p.Place(frame{name: "[code]"})), false
 		}
 
 		stack = append(stack, s.t.place(r, uint32(pc-text)))
@@ -484,9 +485,9 @@ func (s *sampler) goes_(pc uintptr) *goPlace {
 	s.goes[pc] = place
 
 	for frames := runtime.CallersFrames([]uintptr{pc}); ; {
-		frame, more := frames.Next()
+		at, more := frames.Next()
 
-		switch frame.Function {
+		switch at.Function {
 		case "main.(*Native).run":
 			place.root = true
 		case "main.(*sampler).drain":
@@ -495,7 +496,7 @@ func (s *sampler) goes_(pc uintptr) *goPlace {
 			return place
 		}
 
-		place.places = append(place.places, s.t.p.Place(frame.Function, frame.File, uint32(max(frame.Line, 0))))
+		place.places = append(place.places, s.t.p.Place(frame{at.Function, at.File, uint32(max(at.Line, 0))}))
 
 		if !more {
 			return place

@@ -36,21 +36,24 @@ standalone output file (defaulting `--name` to the output basename):
 
 `-o OUT.ir` emits the Wasm IR as text for inspection. `--flag` raises a build
 flag queried by `when sk.NAME` and `// sk:build NAME`. `-g` writes with a
-`.wasm` where its code is from: the file and line of each place in each
-function, as DWARF's `.debug_line` (version 4), and nothing else of the module
-changes. The kernel's compiler keeps that in the object it makes (which then
-takes about 1% more cycles), and `skrun` tells of such a program that ends
-where it is not to be, by a stop of the language or by a trap, which functions
-ran then, the last called first:
+`.wasm` where its code is from, and nothing else of the module changes: the
+file and line of each place in each function, as DWARF's `.debug_line`
+(version 4), and, for the code of a function that the compiler put into
+another (inlined), which function it is and where it was called, in a part
+named `sk.inlined` that a line's column is a number of. The kernel's compiler
+keeps both in the object it makes (which then takes about 1% more cycles), and
+`skrun` tells of such a program that ends where it is not to be, by a stop of
+the language or by a trap, which functions ran then, the last called first,
+those put into others as any:
 
     sk: 7 of 1
         at abort (os_wasi.sk:98)
         at outside (os_wasi.sk:152)
-        at depth (vec_generic.sk:269)
+        at indexAt(*Vec<u32>, u32) (vec_generic.sk:269)
+        at depth (walk.sk:10)
         at depth (walk.sk:8)
-        at _start (walk.sk:24)
-
-A function put into another is told as the other, at its own line.
+        at main (walk.sk:24)
+        at _start
 
 ## Self-Hosting Bootstrap
 

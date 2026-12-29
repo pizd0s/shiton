@@ -574,14 +574,26 @@ func (n *Native) traced(to io.Writer) {
 	}
 
 	// The first of them are said as they come, and the last are kept: the
-	// program may be thousands of calls deep, or millions.
-	var last [traceMost]uint32
+	// program may be thousands of calls deep, or millions. Each is with the
+	// functions that were put into it where it is, before it.
+	var (
+		last   [traceMost]uint32
+		frames []frame
+	)
 
 	count := 0
 
+	said := func(r region, pc uint32) {
+		frames = obj.frames(r, pc, frames[:0])
+
+		for _, f := range frames {
+			fmt.Fprintf(to, "    at %s\n", f)
+		}
+	}
+
 	n.Stack(func(r region, pc uint32) bool {
 		if count < traceMost {
-			fmt.Fprintf(to, "    at %s\n", obj.named(r, pc))
+			said(r, pc)
 		} else {
 			last[count%traceMost] = pc
 		}
@@ -599,6 +611,6 @@ func (n *Native) traced(to io.Writer) {
 		pc := last[k%traceMost]
 		r, _ := obj.region(pc)
 
-		fmt.Fprintf(to, "    at %s\n", obj.named(r, pc))
+		said(r, pc)
 	}
 }

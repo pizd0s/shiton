@@ -7,9 +7,10 @@ the module it was made of; and what ends a program of WebAssembly by itself
 ends this one, with the same word of it. A module made with where its code is
 from (cc -g) is the same but for that, which is of every function and of no
 place outside one; and the code of such a program, ended where it is not to
-be, is told which functions ran then, and at which lines. What skrun writes of
-where a program makes what it makes and of where it spends its time
-(-alloc-profile, -cpu-profile) is of the functions that do, from the first.
+be, is told which functions ran then, and at which lines, those that the
+compiler put into others as any. What skrun writes of where a program makes
+what it makes and of where it spends its time (-alloc-profile, -cpu-profile)
+is of the functions that do, from the first.
 
     test_aot.py <skrun> <aot> <shiton> <libsk.a> <shiton.wasm> <shiton.aot> <tst/sk/run.wasm> <its .aot> <language.wasm> <its .aot> <tst/parse/run.wasm> <its .aot>
 """
@@ -113,8 +114,8 @@ fn main(args: []Str) -> i32:
 # Programs made with where their code is from, which end where they are not
 # to: what each says first, its status, and the functions that run then with
 # their lines in the program's own file, the last called first. A function put
-# into another is told as the other, at its own line. The first walks a list of
-# 201, of which the ends are told and 108 between them are not.
+# into another (main, and poke) is told as any. The first walks a list of 201,
+# of which the ends are told and 108 between them are not.
 TRACED = {
     "walk": (
         """
@@ -145,7 +146,7 @@ fn main(args: []Str) -> i32:
 """,
         "sk: 7 of 1",
         134,
-        [("depth", 8)] * 92 + [("_start", 24)],
+        [("depth", 10)] + [("depth", 8)] * 92 + [("main", 24)],
         108,
     ),
     "poke": (
@@ -173,7 +174,7 @@ fn main(args: []Str) -> i32:
 """,
         "skrun: out of bounds memory access",
         1,
-        [("deeper", 4)] + [("deeper", 11)] * 3 + [("_start", 20)],
+        [("poke", 4), ("deeper", 13)] + [("deeper", 11)] * 3 + [("main", 20)],
         0,
     ),
 }
@@ -181,8 +182,9 @@ fn main(args: []Str) -> i32:
 
 # A program that spends its time in one function and makes nearly all it makes
 # in another, each by a name of its own, and what each of its profiles is to
-# have most of: the function that is counted (the last called) and one that is
-# among those that called it.
+# have most of: the function that is counted (the last called), one that is
+# among those that called it, and the line of main (which is put into the
+# first function) that all of it is called at.
 PROFILED = """
 fn fib(n: u64) -> u64:
     if n < 2:
@@ -205,7 +207,7 @@ fn main(args: []Str) -> i32:
 
     return i32(sum & 1)
 """
-PROFILES = {"-cpu-profile": ("fib", "fib"), "-alloc-profile": ("resizedFam", "growTo(*mut Vec<u64>, u32, u32)")}
+PROFILES = {"-cpu-profile": ("fib", "fib", 10), "-alloc-profile": ("resizedFam", "growTo(*mut Vec<u64>, u32, u32)", 16)}
 
 
 def fields(message):
@@ -238,7 +240,7 @@ def numbers(packed):
 
 
 def profile(path):
-    """A profile as pprof reads it: what its samples count, and each sample as its functions (name, file, line), the last called first, with its counts."""
+    """A profile as pprof reads it: what its samples count, and each sample as its functions (name, file, line), the last called first and those put into others as any, with its counts."""
     kinds, samples, places, functions, strings = [], [], {}, {}, []
 
     for number, value in fields(gzip.decompress(Path(path).read_bytes())):
@@ -249,18 +251,18 @@ def profile(path):
         elif number == 2:
             samples.append([numbers(part) for _, part in fields(value)])
         elif number == 4:
-            places[of[1]] = dict(fields(of[4]))
+            places[of[1]] = [dict(fields(line)) for field, line in fields(value) if field == 4]
         elif number == 5:
             functions[of[1]] = (of[2], of.get(4, 0))
         elif number == 6:
             strings.append(value.decode())
 
-    def function(place):
-        name, file = functions[places[place][1]]
+    def function(line):
+        name, file = functions[line[1]]
 
-        return strings[name], strings[file], places[place].get(2, 0)
+        return strings[name], strings[file], line.get(2, 0)
 
-    return [strings[kind] for kind in kinds], [([function(place) for place in stack], counts) for stack, counts in samples]
+    return [strings[kind] for kind in kinds], [([function(line) for place in stack for line in places[place]], counts) for stack, counts in samples]
 
 
 def profiled(skrun, aot, shiton, libsk, work):
@@ -272,7 +274,7 @@ def profiled(skrun, aot, shiton, libsk, work):
     plain = does(skrun, "-gc-stats", str(code))
     made = float(re.search(r"made ([0-9.]+) MiB", plain[2].decode())[1]) * (1 << 20)
 
-    for option, (last, among) in PROFILES.items():
+    for option, (last, among, line) in PROFILES.items():
         written = work / ("profiled" + option)
         ran = does(skrun, "-gc-stats", option, str(written), str(code))
 
@@ -285,7 +287,7 @@ def profiled(skrun, aot, shiton, libsk, work):
 
         kinds, samples = profile(written)
         all_ = sum(counts[-1] for _, counts in samples)
-        right = sum(counts[-1] for stack, counts in samples if stack[0][0] == last and stack[-1][0] == "_start" and among in (name for name, _, _ in stack))
+        right = sum(counts[-1] for stack, counts in samples if stack[0][0] == last and stack[-1][0] == "_start" and among in (name for name, _, _ in stack) and ("main", str(source), line) in stack)
         lined = all(line for stack, _ in samples for _, file, line in stack if file.endswith(".sk"))
 
         if len(kinds) != 2 or not lined or right < all_ * 7 // 10 or option == "-alloc-profile" and not 0.8 * made < all_ < 1.2 * made:
@@ -325,7 +327,7 @@ def sections(module):
 
 
 def rows(lines):
-    """The rows of a .debug_line of version 4, one unit: the files, and for each sequence its (address, file, line)s and where it ends."""
+    """The rows of a .debug_line of version 4, one unit: the files, and for each sequence its (address, file, line, column)s and where it ends."""
     size, version, head = (int.from_bytes(lines[a:b], "little") for a, b in ((0, 4), (4, 6), (6, 10)))
     by, base, span, first = lines[10], lines[13] - 256 * (lines[13] > 127), lines[14], lines[15]
     at = lines.index(b"\0", 16 + first - 1) + 1 if lines[16 + first - 1] else 16 + first
@@ -340,7 +342,7 @@ def rows(lines):
             _, at = leb(lines, at)
 
     assert (size, version, at + 1) == (len(lines) - 4, 4, 10 + head), "the head of .debug_line"
-    at, all_, row, address, file, line = 10 + head, [], [], 0, 1, 1
+    at, all_, row, address, file, line, column = 10 + head, [], [], 0, 1, 1, 0
 
     while at < len(lines):
         code = lines[at]
@@ -348,19 +350,19 @@ def rows(lines):
 
         if code >= first:
             address, line = address + (code - first) // span * by, line + base + (code - first) % span
-            row.append((address, file, line))
+            row.append((address, file, line, column))
         elif code == 0:
             length, at = leb(lines, at)
 
             if lines[at] == 1:
                 all_.append((row, address))
-                row, address, file, line = [], 0, 1, 1
+                row, address, file, line, column = [], 0, 1, 1, 0
             elif lines[at] == 2:
                 address = int.from_bytes(lines[at + 1 : at + length], "little")
 
             at += length
         elif code == 1:
-            row.append((address, file, line))
+            row.append((address, file, line, column))
         elif code == 2:
             step, at = leb(lines, at)
             address += step * by
@@ -369,6 +371,8 @@ def rows(lines):
             line += step
         elif code == 4:
             file, at = leb(lines, at)
+        elif code == 5:
+            column, at = leb(lines, at)
         else:
             raise AssertionError("an opcode %d in .debug_line" % code)
 
@@ -385,10 +389,10 @@ def lined(skrun, aot, shiton, libsk, compiler, work):
     subprocess.run([shiton, "cc", "-g", "--name", "shiton", *flags, "-o", str(module), libsk, *sources], check=True)
     made, plain = module.read_bytes(), Path(compiler).read_bytes()
     parts = list(sections(made))
-    cut = [(at, len(made) if k + 1 == len(parts) else parts[k + 1][2]) for k, (_, name, at, _) in enumerate(parts) if name == ".debug_line"]
+    cut = [(at, len(made) if k + 1 == len(parts) else parts[k + 1][2]) for k, (_, name, at, _) in enumerate(parts) if name in (".debug_line", "sk.inlined")]
 
-    if len(cut) != 1 or made[: cut[0][0]] + made[cut[0][1] :] != plain:
-        return "the compiler made with -g is not the same with .debug_line and nothing more"
+    if len(cut) != 2 or cut[0][1] != cut[1][0] or made[: cut[0][0]] + made[cut[1][1] :] != plain:
+        return "the compiler made with -g is not the same with .debug_line and sk.inlined, and nothing more"
 
     # The bodies of the functions, as places in what the code section has.
     bodies, at = [], 0
@@ -403,6 +407,23 @@ def lined(skrun, aot, shiton, libsk, compiler, work):
     files, all_ = rows(next(inside for _, name, _, inside in parts if name == ".debug_line"))
     most = {}
 
+    # The functions put into others: names, then each by the number of its
+    # name, the file and line it was called at and the site of that call,
+    # which is before it. A line's column is the site it came with.
+    inlined = next(inside for _, name, _, inside in parts if name == "sk.inlined")
+    names, at = leb(inlined, 0)
+
+    for _ in range(names):
+        size, at = leb(inlined, at)
+        at += size
+
+    count, at = leb(inlined, at)
+    sites = numbers(inlined[at:])
+    sites = [sites[k : k + 4] for k in range(0, len(sites), 4)]
+
+    if len(sites) != count or any(len(site) != 4 or site[0] >= names or site[1] >= len(files) or site[3] > k for k, site in enumerate(sites)):
+        return "-g: the sites of sk.inlined"
+
     # The library's files are by their names alone, and some of them are made
     # when it is built: their lines are not counted here.
     for name in files[1:]:
@@ -415,12 +436,12 @@ def lined(skrun, aot, shiton, libsk, compiler, work):
     for row, end in all_:
         inside = [body for body in bodies if body[0] <= row[0][0] < body[1]] if row else []
 
-        if not inside or end != inside[0][1] or [place for place, _, _ in row] != sorted(place for place, _, _ in row):
+        if not inside or end != inside[0][1] or [place for place, _, _, _ in row] != sorted(place for place, _, _, _ in row):
             return "-g: lines that are not of one function, in its order: from %r to %d" % (row[:1], end)
 
-        for _, file, line in row:
-            if not 0 < file < len(files) or not 0 < line <= most[files[file]]:
-                return "-g: no line %d of file %d" % (line, file)
+        for _, file, line, site in row:
+            if not 0 < file < len(files) or not 0 < line <= most[files[file]] or site > len(sites):
+                return "-g: no line %d of file %d, or no site %d" % (line, file, site)
 
     if len(all_) < len(bodies) * 9 // 10:
         return "-g: lines of %d functions of %d" % (len(all_), len(bodies))
@@ -439,7 +460,7 @@ def traced(skrun, aot, shiton, libsk, name, work):
     subprocess.run([sys.executable, str(ROOT / "dev" / "aot.py"), aot, str(module), str(code)], check=True)
     of_module, of_code = does(skrun, str(module)), does(skrun, str(code))
     said = of_code[2].decode().splitlines()
-    told = [re.fullmatch(r"    (?:at (.+) \((.+):(\d+)\)|\.\.\. (\d+) more)", line) for line in said[1:]]
+    told = [re.fullmatch(r"    (?:at (.+?)(?: \((.+):(\d+)\))?|\.\.\. (\d+) more)", line) for line in said[1:]]
 
     if of_code[0] != status or of_module[0] != status or said[:1] != [why] or not all(told):
         return "%s with lines: status %d and %r; of the module, %d and %r" % (name, of_code[0], said, of_module[0], of_module[2])
@@ -447,7 +468,7 @@ def traced(skrun, aot, shiton, libsk, name, work):
     own = [(one[1], int(one[3])) for one in told if one[2] == str(source)]
     more = sum(int(one[4]) for one in told if one[4])
 
-    if own != frames or more != skipped or any(not one[2].endswith(".sk") for one in told if one[2]):
+    if own != frames or more != skipped or any(not one[2].endswith(".sk") for one in told if one[2]) or said[-1] != "    at _start":
         return "%s with lines: told %r" % (name, said)
 
     return ""

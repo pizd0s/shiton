@@ -2,6 +2,7 @@ package main
 
 import (
 	"compress/gzip"
+	"encoding/binary"
 	"io"
 	"time"
 )
@@ -19,8 +20,8 @@ type Profile struct {
 	strings   map[string]uint64
 	table     []string
 	functions map[[2]uint64]uint64
-	places    map[[2]uint64]uint64 // a function and its line
-	lines     [][2]uint64
+	places    map[string]uint64 // by the functions and their lines
+	lines     [][][2]uint64
 	files     []uint64 // of each function, after its name
 	samples   map[string]int
 	key       []byte
@@ -32,7 +33,7 @@ type Profile struct {
 func newProfile(kinds [][2]string, period [2]string, every int64, main int) *Profile {
 	p := &Profile{kinds: kinds, period: period, every: every, main: main, began: time.Now()}
 
-	p.strings, p.functions, p.places, p.samples = map[string]uint64{}, map[[2]uint64]uint64{}, map[[2]uint64]uint64{}, map[string]int{}
+	p.strings, p.functions, p.places, p.samples = map[string]uint64{}, map[[2]uint64]uint64{}, map[string]uint64{}, map[string]int{}
 	p.text("")
 
 	return p
@@ -51,24 +52,32 @@ func (p *Profile) text(s string) uint64 {
 }
 
 // A place in the program: a function by its name, in a file if that is known,
-// and a line of it or 0.
-func (p *Profile) Place(name, file string, line uint32) uint64 {
-	of := [2]uint64{p.text(name), p.text(file)}
-	function, ok := p.functions[of]
+// and a line of it or 0; before it, the functions that were put into it there
+// (inlined), the innermost first, each at its line.
+func (p *Profile) Place(frames ...frame) uint64 {
+	lines := make([][2]uint64, len(frames))
+	key := make([]byte, 0, 16*len(frames))
 
-	if !ok {
-		p.files = append(p.files, of[0], of[1])
-		function = uint64(len(p.files) / 2)
-		p.functions[of] = function
+	for k, f := range frames {
+		of := [2]uint64{p.text(f.name), p.text(f.file)}
+		function, ok := p.functions[of]
+
+		if !ok {
+			p.files = append(p.files, of[0], of[1])
+			function = uint64(len(p.files) / 2)
+			p.functions[of] = function
+		}
+
+		lines[k] = [2]uint64{function, uint64(f.line)}
+		key = binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(key, function), uint64(f.line))
 	}
 
-	at := [2]uint64{function, uint64(line)}
-	place, ok := p.places[at]
+	place, ok := p.places[string(key)]
 
 	if !ok {
-		p.lines = append(p.lines, at)
+		p.lines = append(p.lines, lines)
 		place = uint64(len(p.lines))
-		p.places[at] = place
+		p.places[string(key)] = place
 	}
 
 	return place
@@ -164,13 +173,19 @@ func (p *Profile) Write(to io.Writer) error {
 		all.bytes(2, sample)
 	}
 
-	for k, at := range p.lines {
-		var place, line message
+	for k, lines := range p.lines {
+		var place message
 
-		line.number(1, at[0])
-		line.number(2, at[1])
 		place.number(1, uint64(k+1))
-		place.bytes(4, line)
+
+		for _, at := range lines {
+			var line message
+
+			line.number(1, at[0])
+			line.number(2, at[1])
+			place.bytes(4, line)
+		}
+
 		all.bytes(4, place)
 	}
 

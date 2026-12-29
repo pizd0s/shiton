@@ -65,9 +65,26 @@ type region struct {
 	stack    uint32
 }
 
-// Where the text is from, from a place in it on: a line of one of the files.
+// Where the text is from, from a place in it on: a line of one of the files,
+// and the site it came with, if it is of a function that the compiler put
+// into the one it is in (inlined), or 0.
 type lineAt struct {
-	pc, file, line uint32
+	pc, file, line, site uint32
+}
+
+// A function put into another: its name, the file and line it was called
+// at, and the site that call came with, or 0 for the function's own code.
+type site struct {
+	name       string
+	file, line uint32
+	by         uint32
+}
+
+// A function that runs, as it is told of: by its name, at a line of a file,
+// if that is known.
+type frame struct {
+	name, file string
+	line       uint32
 }
 
 type Object struct {
@@ -83,6 +100,7 @@ type Object struct {
 	functions_    []region
 	files         []string // of what the module was made, if it says (cc -g)
 	lines         []lineAt // in the order of the text
+	sites         []site   // by their numbers, which are from 1
 
 	instance  uint32 // the size of the instance's block
 	memory    bool
@@ -354,7 +372,7 @@ func (obj *Object) note(bytes []byte) {
 				wrong("malformed object: its lines")
 			}
 
-			obj.lines = append(obj.lines, lineAt{uint32(pc), n.u32(), n.u32()})
+			obj.lines = append(obj.lines, lineAt{pc: uint32(pc), file: n.u32(), line: n.u32()})
 		}
 	}
 
@@ -380,6 +398,42 @@ func (obj *Object) note(bytes []byte) {
 		name := n.name()
 
 		obj.exports[name] = [2]uint32{n.u32(), n.u32()}
+	}
+
+	// The site of each line, and the sites: what the module has of them, as
+	// the compiler of Shiton wrote it (its part sk.inlined), after its size.
+	if flags&256 != 0 {
+		for k := range obj.lines {
+			obj.lines[k].site = n.u32()
+		}
+
+		if size := n.leb(); size != uint64(len(n.bytes)-n.at) {
+			wrong("malformed object: its note")
+		}
+
+		names := make([]string, n.leb())
+
+		for k := range names {
+			names[k] = n.name()
+		}
+
+		obj.sites = make([]site, 1, n.leb()+1)
+
+		for range cap(obj.sites) - 1 {
+			name, file, line, by := n.u32(), n.u32(), n.u32(), n.u32()
+
+			if name >= uint32(len(names)) || file >= uint32(len(obj.files)) || by >= uint32(len(obj.sites)) {
+				wrong("malformed object: its sites")
+			}
+
+			obj.sites = append(obj.sites, site{names[name], file, line, by})
+		}
+
+		for _, at := range obj.lines {
+			if at.site >= uint32(len(obj.sites)) {
+				wrong("malformed object: its sites")
+			}
+		}
 	}
 
 	if n.at != len(n.bytes) {
@@ -504,27 +558,51 @@ func (r region) isFunction() bool {
 	return r.number() != 0
 }
 
-// A function as it is told of: its name, without its number, and where a
-// place of its code is from, if the object says.
+// A function as it is told of in a word: its name, without its number, and
+// where a place of its code is from, if the object says.
 func (obj *Object) named(r region, pc uint32) string {
 	name := r.name[r.number():]
 
-	if file, line := obj.from(r, pc); line != 0 {
+	if file, line, _ := obj.from(r, pc); line != 0 {
 		return fmt.Sprintf("%s (%s:%d)", name, file, line)
 	}
 
 	return name
 }
 
-// Where a place in the text is from: the file and its line, if the object
-// says and it is of the function's own. What a function begins with, before
-// the first of its lines, is of that one.
-func (obj *Object) from(r region, pc uint32) (string, uint32) {
+func (f frame) String() string {
+	if f.line != 0 {
+		return fmt.Sprintf("%s (%s:%d)", f.name, f.file, f.line)
+	}
+
+	return f.name
+}
+
+// The functions that a place in the text is of, the innermost first: the
+// function whose code it is, the last, and before it those that the compiler
+// put into it there, each at the line it is at and the next at the line it
+// called that one.
+func (obj *Object) frames(r region, pc uint32, to []frame) []frame {
+	file, line, at := obj.from(r, pc)
+
+	for at != 0 {
+		its := obj.sites[at]
+		to = append(to, frame{its.name, file, line})
+		file, line, at = obj.files[its.file], its.line, its.by
+	}
+
+	return append(to, frame{r.name[r.number():], file, line})
+}
+
+// Where a place in the text is from: the file and its line, and the site it
+// came with, if the object says and it is of the function's own. What a
+// function begins with, before the first of its lines, is of that one.
+func (obj *Object) from(r region, pc uint32) (string, uint32, uint32) {
 	k := sort.Search(len(obj.lines), func(k int) bool { return obj.lines[k].pc > pc })
 
 	if k == 0 || obj.lines[k-1].pc < r.from {
 		if k == len(obj.lines) || obj.lines[k].pc >= r.to {
-			return "", 0
+			return "", 0, 0
 		}
 
 		k++
@@ -533,10 +611,10 @@ func (obj *Object) from(r region, pc uint32) (string, uint32) {
 	at := obj.lines[k-1]
 
 	if at.file >= uint32(len(obj.files)) {
-		return "", 0
+		return "", 0, 0
 	}
 
-	return obj.files[at.file], at.line
+	return obj.files[at.file], at.line, at.site
 }
 
 // A name as the compiler writes one in a symbol: what is no letter or digit
