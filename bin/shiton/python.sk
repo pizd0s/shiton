@@ -90,10 +90,11 @@ struct InstGroup:
 // A loop or labeled block. plain is true when a block-if is emitted directly
 // without an enclosing `while True:` loop.
 struct Level:
-    label:   ?*mut Label
-    out:     ?Str
-    through: Vec<Str>
-    plain:   bool
+    label:       ?*mut Label
+    out:         ?Str
+    through:     Vec<Str>
+    plain:       bool
+    plainReturn: bool
 
 
 struct PyDefer:
@@ -140,20 +141,29 @@ struct Py:
     inLambda:       u32
     emittedClasses: HashSet<*Type>
     // Current emission state.
-    lines:     Vec<Str>
-    globals:   Vec<Str>
-    deep:      u32
-    count:     u32
-    frame:     *mut PyFrame
-    homes:     HashMap<u32, *mut PyFrame>
-    aliased:   HashMap<u32, bool>
-    usedTop:   HashMap<Str, bool>
-    boxLoop:   u32
-    inLoop:    HashMap<u32, bool>
-    varFrame:  HashMap<u32, usize>
-    boxFrames: Vec<*mut PyCap>
-    pyCaps:    Vec<*mut PyCap>
-    at:        ?*Token
+    lines:         Vec<Str>
+    globals:       Vec<Str>
+    deep:          u32
+    count:         u32
+    frame:         *mut PyFrame
+    homes:         HashMap<u32, *mut PyFrame>
+    aliased:       HashMap<u32, bool>
+    usedTop:       HashMap<Str, bool>
+    boxLoop:       u32
+    boxDefer:      u32
+    inLoop:        HashMap<u32, bool>
+    varFrame:      HashMap<u32, usize>
+    varLoop:       HashMap<u32, u32>
+    remUses:       HashMap<u32, u32>
+    varInLambda:   HashSet<u32>
+    varUnsafeMove: HashSet<u32>
+    inTry:         u32
+    moveVarId:     u32
+    exitMove:      bool
+    exitExpr:      ?*Value
+    boxFrames:     Vec<*mut PyCap>
+    pyCaps:        Vec<*mut PyCap>
+    at:            ?*Token
 
 
 fn noPython(at: *Token, what: Str, of: []Str) -> Wrong:
@@ -654,20 +664,24 @@ fn isCtorSelfPlace(y: *Py, v: *Value, t: *Type) -> bool:
 
 
 fn noteMutWrite(y: *mut Py, place: *Value):
-    y.markRebound(place.t)
-
     is_ = &place.is
 
     if is_.vField:
         recv = place.of[0]
 
-        if not y.isCtorSelfPlace(recv, recv.t):
-            y.markMut(recv.t)
+        if y.isCtorSelfPlace(recv, recv.t):
+            return
+
+        y.markMut(recv.t)
     else if is_.vDeref:
-        if not y.isCtorSelfPlace(place, place.t):
-            y.markMut(place.t)
+        if y.isCtorSelfPlace(place, place.t):
+            return
+
+        y.markMut(place.t)
     else if is_.vLocal if y.inLambda > 0:
         y.markMut(place.t)
+
+    y.markRebound(place.t)
 
 
 fn reachInst(y: *mut Py, of: *mut Instance) throws:
@@ -1596,14 +1610,132 @@ fn isTernaryBlock(x: *DoBlock) -> bool:
     return not vt.hasSteps() and not vo.hasSteps()
 
 
+fn unwrapSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
+    n = all.size()
+
+    if n == 0:
+        return null
+
+    for i in range(n - 1) if hasBreakTo(&all[i], label):
+        return null
+
+    last = &all[n - 1].is
+
+    if b = last.doBreak:
+        if b.label == label:
+            return b.value
+
+        return null
+
+    if inner = last.doBlock if inner.label == null:
+        return unwrapSingleBreak(inner.body.all(), label)
+
+    return null
+
+
+fn singleBreak(x: *DoBlock) -> ?*mut Value:
+    label = x.label else:
+        return null
+
+    return unwrapSingleBreak(x.body.all(), label)
+
+
+fn pureSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
+    if all.size() != 1:
+        return null
+
+    only = &all[0].is
+
+    if b = only.doBreak:
+        if b.label == label:
+            return b.value
+
+        return null
+
+    if inner = only.doBlock if inner.label == null:
+        return pureSingleBreak(inner.body.all(), label)
+
+    return null
+
+
+fn emitSingleBreakPrefix(y: *mut Py, all: []Act) throws:
+    n = all.size()
+
+    if n > 1:
+        y.steps(all.part(0, n - 1))
+
+    if inner = all[n - 1].is.doBlock if inner.label == null:
+        y.emitSingleBreakPrefix(inner.body.all())
+
+
+fn isStmtIntrinsic(v: *Value) -> bool:
+    x = v.is.vCall else:
+        return false
+
+    if not x.fn_.foreign:
+        return false
+
+    id = x.fn_.intrinsic
+
+    return id == INT_MAP_PUT or id == INT_SET_ADD or id == INT_VEC_CUT
+
+
+fn simpleLambdaBody(x: *Frame) -> ?*mut Value:
+    if x.gather or x.body.size() != 1:
+        return null
+
+    for vr in x.vars if vr.boxed:
+        return null
+
+    act = &x.body[0].is
+
+    if s = act.doReturn:
+        v = s.value else:
+            return null
+
+        if v.t == nothing() or v.hasSteps() or isStmtIntrinsic(v):
+            return null
+
+        return v
+
+    if s = act.doSay:
+        if s.value.hasSteps() or isStmtIntrinsic(s.value):
+            return null
+
+        return s.value
+
+    if s = act.doLocal:
+        if s.named.name != "_" or s.named.boxed:
+            return null
+
+        v = s.value else:
+            return null
+
+        if v.hasSteps() or isStmtIntrinsic(v):
+            return null
+
+        return v
+
+    return null
+
+
 fn hasSteps(v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.vLambda or is_.vCaught:
+    if is_.vCaught:
         return true
 
+    if x = is_.vLambda:
+        return x.simpleLambdaBody() == null
+
     if x = is_.vBlock:
-        return not x.isTernaryBlock()
+        if x.isTernaryBlock():
+            return false
+
+        if label = x.label if bv = pureSingleBreak(x.body.all(), label):
+            return bv.hasSteps()
+
+        return true
 
     if x = is_.vLater:
         return x.hasSteps()
@@ -1612,6 +1744,38 @@ fn hasSteps(v: *Value) -> bool:
         return true
 
     return false
+
+
+fn isSafeContainerIntrinsic(id: u32) -> bool:
+    return (
+        id == INT_VEC_SIZE
+        or id == INT_VEC_ALL
+        or id == INT_VEC_PART
+        or id == INT_VEC_PUSH_BACK
+        or id == INT_VEC_POP
+        or id == INT_VEC_APPEND
+        or id == INT_VEC_EACH
+        or id == INT_VEC_CUT
+        or id == INT_VEC_CLEAR
+        or id == INT_VEC_RESIZE
+        or id == INT_VEC_ONLY
+        or id == INT_VEC_NEXT
+        or id == INT_VEC_COMMIT
+        or id == INT_MAP_SIZE
+        or id == INT_MAP_HAS
+        or id == INT_MAP_GET
+        or id == INT_MAP_PUT
+        or id == INT_MAP_REMOVE
+        or id == INT_MAP_CLEAR
+        or id == INT_MAP_EACH
+        or id == INT_SET_SIZE
+        or id == INT_SET_HAS
+        or id == INT_SET_ADD
+        or id == INT_SET_REMOVE
+        or id == INT_SET_CLEAR
+        or id == INT_SET_EACH
+        or id == INT_SWAP
+    )
 
 
 fn isSame(v: *Value) -> bool:
@@ -1623,6 +1787,7 @@ fn noteVar(y: *mut Py, x: *Var):
         return
 
     y.varFrame[x.number] = y.boxFrames.size()
+    y.varLoop[x.id]      = y.boxLoop
 
     if y.boxLoop > 0:
         y.inLoop[x.number] = true
@@ -1637,27 +1802,55 @@ fn box(y: *mut Py, v: *mut Value):
         else:
             x.boxed = true
 
-    if x = is_.vLocal if y.boxFrames.size() > 0 if y.inLoop.has(x.number):
-        own = y.varFrame[x.number].orElse(0)
+    if x = is_.vLocal:
+        y.remUses[x.id] = y.remUses[x.id].orElse(0) + 1
 
-        if own < y.boxFrames.size():
-            if y.isThing(x.t):
-                y.aliased[x.number] = true
-            else:
-                x.boxed = true
+        if y.boxFrames.size() > 0:
+            y.varInLambda.add(x.id)
+            y.varUnsafeMove.add(x.id)
+        else if y.boxDefer > 0 or y.boxLoop > y.varLoop[x.id].orElse(0):
+            y.varUnsafeMove.add(x.id)
 
-            for i in range(own, y.boxFrames.size()):
-                cap = y.boxFrames[i]
-                has = false
+        if y.boxFrames.size() > 0 if y.inLoop.has(x.number):
+            own = y.varFrame[x.number].orElse(0)
 
-                for existing in cap.vars if existing.number == x.number:
-                    has = true
+            if own < y.boxFrames.size():
+                if y.isThing(x.t):
+                    y.aliased[x.number] = true
+                else:
+                    x.boxed = true
 
-                if not has:
-                    cap.vars.pushBack(x)
+                for i in range(own, y.boxFrames.size()):
+                    cap = y.boxFrames[i]
+                    has = false
+
+                    for existing in cap.vars if existing.number == x.number:
+                        has = true
+
+                    if not has:
+                        cap.vars.pushBack(x)
 
     if x = is_.vCall:
-        if not x.fn_.foreign if pf = y.byInst[x.id] if pf.owner == null:
+        if x.fn_.foreign:
+            id = x.fn_.intrinsic
+
+            if isSafeContainerIntrinsic(id):
+                for i in range(v.of.size()):
+                    a     = v.of[i]
+                    noRef = i == 0 or id == INT_SWAP and i == 1
+                    skip  = false
+
+                    if noRef and a.is.vAddress != null:
+                        if lv = a.of[0].is.vLocal if y.isThing(lv.t):
+                            y.box(a.of[0])
+
+                            skip = true
+
+                    if not skip:
+                        y.box(a)
+
+                return
+        else if pf = y.byInst[x.id] if pf.owner == null:
             y.usedTop[pf.name] = true
     else if x = is_.vConstruct:
         if not x.fn_.foreign if pf = y.byInst[x.id] if cls = pf.owner:
@@ -1762,7 +1955,9 @@ fn box(y: *mut Py, s: *DoOtherwise):
 
 
 fn box(y: *mut Py, s: *DoAssign):
-    y.box(s.to)
+    if s.to.is.vLocal == null:
+        y.box(s.to)
+
     y.box(s.value)
 
 
@@ -1772,7 +1967,16 @@ fn box(y: *mut Py, s: *DoChange):
 
 
 fn box(y: *mut Py, s: *DoBlock) y.box(s.body.all())
-fn box(y: *mut Py, s: *DoDefer) y.box(s.body.all())
+
+
+fn box(y: *mut Py, s: *DoDefer):
+    y.boxDefer += 1
+
+    y.box(s.body.all())
+
+    y.boxDefer -= 1
+
+
 fn box(y: *mut Py, s: *DoBreak) y.box(s.value)
 fn box(y: *mut Py, s: *DoYield) y.box(s.value)
 fn box(y: *mut Py, s: *DoReturn) y.box(s.value)
@@ -1826,13 +2030,22 @@ fn precOf(y: *Py, v: *Value) -> u32:
 
     is_ = &v.is
 
+    if x = is_.vLambda if x.simpleLambdaBody() != null:
+        return 1
+
     if x = is_.vBlock:
         if x.isTernaryBlock():
             return u32(5)
-        else:
-            return u32(100)
+
+        if label = x.label if bv = pureSingleBreak(x.body.all(), label):
+            return y.precOf(bv)
+
+        return u32(100)
 
     if op = is_.vLogic:
+        if y.isSingleInFold(v, op):
+            return 40
+
         if op == "and":
             return u32(20)
         else:
@@ -1840,6 +2053,12 @@ fn precOf(y: *Py, v: *Value) -> u32:
 
     if is_.vNot:
         inner = v.of[0]
+
+        if inner.is.vNot:
+            return y.precOf(inner.of[0])
+
+        if inner.is.vCompare if inner.of[0].t.kind != IS_FLOAT:
+            return 40
 
         if inner.is.vTruth != null or inner.isNullSameCall() != null:
             return 40
@@ -1961,10 +2180,140 @@ fn pySub(y: *mut Py, v: *mut Value, need: u32) throws -> Str:
     return y.paren(y.py(v), v, need)
 
 
-fn given(y: *mut Py, v: *mut Value) throws -> Str:
-    of = y.py(v)
+fn countUsesIn(v: *Value, id: u32) -> u32:
+    is_ = &v.is
 
-    if v.place:
+    if x = is_.vLocal:
+        if x.id == id:
+            return 1
+
+        return 0
+
+    if x = is_.vLambda:
+        if countUsesInSteps(x.body.all(), id) > 0:
+            return 2
+
+        return 0
+
+    if x = is_.vBlock:
+        return countUsesInSteps(x.body.all(), id)
+
+    if x = is_.vLater:
+        return countUsesIn(x, id)
+
+    total = u32(0)
+
+    for a in v.of:
+        total += countUsesIn(a, id)
+
+    return total
+
+
+fn countUsesInOpt(v: ?*Value, id: u32) -> u32:
+    if x = v:
+        return countUsesIn(x, id)
+
+    return 0
+
+
+fn countUsesInSteps(all: []Act, id: u32) -> u32:
+    total = u32(0)
+
+    for i in range(all.size()):
+        is_ = &all[i].is
+
+        if s = is_.doIf:
+            total += countUsesIn(s.test, id)
+            total += countUsesInSteps(s.then.all(), id)
+            total += countUsesInSteps(s.other.all(), id)
+        else if s = is_.doEach:
+            total += countUsesIn(s.of, id)
+
+            if countUsesInSteps(s.body.all(), id) > 0:
+                total += 2
+        else if s = is_.doLoop:
+            if (
+                countUsesInOpt(s.test, id) > 0
+                or countUsesInSteps(s.body.all(), id) > 0
+            ):
+                total += 2
+        else if s = is_.doStep:
+            total += countUsesInSteps(s.body.all(), id)
+            total += countUsesInSteps(s.steps.all(), id)
+        else if s = is_.doBlock:
+            total += countUsesInSteps(s.body.all(), id)
+        else if s = is_.doDefer:
+            if countUsesInSteps(s.body.all(), id) > 0:
+                total += 2
+        else if s = is_.doBreak:
+            total += countUsesInOpt(s.value, id)
+        else if s = is_.doYield:
+            total += countUsesIn(s.value, id)
+        else if s = is_.doReturn:
+            total += countUsesInOpt(s.value, id)
+        else if s = is_.doTail:
+            total += countUsesIn(s.value, id)
+        else if s = is_.doThrow:
+            total += countUsesIn(s.value, id)
+        else if s = is_.doLocal:
+            total += countUsesInOpt(s.value, id)
+        else if s = is_.doNames:
+            total += countUsesIn(s.value, id)
+        else if s = is_.doAssign:
+            if s.to.is.vLocal == null:
+                total += countUsesIn(s.to, id)
+
+            total += countUsesIn(s.value, id)
+        else if s = is_.doChange:
+            total += countUsesIn(s.to, id)
+            total += countUsesIn(s.value, id)
+        else if s = is_.doSay:
+            total += countUsesIn(s.value, id)
+        else if s = is_.doOtherwise:
+            total += countUsesIn(s.value, id)
+            total += countUsesInSteps(s.body.all(), id)
+
+            if then = s.then:
+                total += countUsesInSteps([then], id)
+
+    return total
+
+
+fn canMove(y: *Py, v: *Value) -> bool:
+    if not v.place or not y.needsCopy(v.t):
+        return false
+
+    x = v.is.vLocal else:
+        return false
+
+    if (
+        x.boxed
+        or y.aliased.has(x.number)
+        or y.homes[x.id] != y.frame
+        or y.inTry > 0
+        or y.frame.defers.size() > 0
+        or y.frame.around != null
+        or y.varInLambda.has(x.id)
+    ):
+        return false
+
+    if y.moveVarId == x.id:
+        return true
+
+    if y.exitMove if ex = y.exitExpr if countUsesIn(ex, x.id) == 1:
+        return true
+
+    if not y.varUnsafeMove.has(x.id) and y.remUses[x.id].orElse(0) == 1:
+        return true
+
+    return false
+
+
+fn given(y: *mut Py, v: *mut Value) throws -> Str:
+    move = y.canMove(v)
+    of   = y.py(v)
+
+    if v.place and not move:
         return y.another(v.t, of)
 
     return of
@@ -2094,6 +2443,9 @@ fn onSize(_: *mut Py, x: *Type, v: *mut Value) throws -> Str:
 
 
 fn onLocal(y: *mut Py, x: *mut Var, _: *mut Value) throws -> Str:
+    if n = y.remUses[x.id] if n > 0:
+        y.remUses[x.id] = n - 1
+
     return y.local(x, false)
 
 
@@ -2321,8 +2673,39 @@ fn onFlip(y: *mut Py, v: *mut Value) throws -> Str:
     return filled("% ^ %", [y.paren(of, v.of[0], 50), said(num(most))])
 
 
+fn invertCmpOp(op: Str) -> ?Str:
+    if op == "==":
+        return "!="
+
+    if op == "!=":
+        return "=="
+
+    if op == "<":
+        return ">="
+
+    if op == "<=":
+        return ">"
+
+    if op == ">":
+        return "<="
+
+    if op == ">=":
+        return "<"
+
+    return null
+
+
 fn onNot(y: *mut Py, v: *mut Value) throws -> Str:
     inner = v.of[0]
+
+    // Double negation: `not (not x)` -> `x`
+    if inner.is.vNot:
+        return y.py(inner.of[0])
+
+    // Invert non-float comparison: `not (a < b)` -> `a >= b`
+    if op = inner.is.vCompare if inner.of[0].t.kind != IS_FLOAT:
+        if inv = invertCmpOp(op):
+            return y.onCompare(inv, inner)
 
     // Idiomatic `k not in m`, `b not in s`, `a != b`, `x is None`, `x == 0`.
     if inner.is.vTruth:
@@ -2416,11 +2799,342 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> Str:
     return filled("not %", [y.pySub(inner, 30)])
 
 
+struct EqPair:
+    lhs: *mut Value
+    rhs: *mut Value
+
+
+fn sameIdleExpr(a: *Value, b: *Value) -> bool:
+    if ka = a.known:
+        kb = b.known else:
+            return false
+
+        return ka.same(kb)
+
+    if b.known != null:
+        return false
+
+    ia = &a.is
+    ib = &b.is
+
+    if xa = ia.vLocal:
+        xb = ib.vLocal else:
+            return false
+
+        return xa.id == xb.id
+
+    if xa = ia.vGlobal:
+        xb = ib.vGlobal else:
+            return false
+
+        return xa.name == xb.name
+
+    if xa = ia.vField:
+        xb = ib.vField else:
+            return false
+
+        return xa == xb and sameIdleExpr(a.of[0], b.of[0])
+
+    if ia.vDeref != null and ib.vDeref != null:
+        return sameIdleExpr(a.of[0], b.of[0])
+
+    if ia.vIndex != null and ib.vIndex != null:
+        return sameIdleExpr(a.of[0], b.of[0]) and sameIdleExpr(a.of[1], b.of[1])
+
+    if (
+        ia.vAddress != null and ib.vAddress != null
+        or ia.vWiden != null and ib.vWiden != null
+        or ia.vAs != null and ib.vAs != null
+        or ia.vTo != null and ib.vTo != null
+    ):
+        return sameIdleExpr(a.of[0], b.of[0])
+
+    if xa = ia.vCall if xb = ib.vCall:
+        if (
+            xa.fn_.foreign
+            and xb.fn_.foreign
+            and xa.fn_.intrinsic == xb.fn_.intrinsic
+            and a.of.size() == b.of.size()
+        ):
+            id = xa.fn_.intrinsic
+
+            if (
+                id == INT_VEC_AT
+                or id == INT_STR_ALL
+                or id == INT_SPAN_ALL
+                or id == INT_VEC_ALL
+            ):
+                for i in range(a.of.size()):
+                    if not sameIdleExpr(a.of[i], b.of[i]):
+                        return false
+
+                return true
+
+    return false
+
+
+fn isIdleEqLhs(v: *Value) -> bool:
+    if v.known != null:
+        return false
+
+    is_ = &v.is
+
+    if is_.vLocal != null or is_.vGlobal != null:
+        return true
+
+    if (
+        is_.vField != null
+        or is_.vAddress != null
+        or is_.vWiden != null
+        or is_.vTo != null
+    ):
+        return isIdleEqLhs(v.of[0])
+
+    if is_.vIndex != null:
+        return (
+            isIdleEqLhs(v.of[0])
+            and (v.of[1].known != null or isIdleEqLhs(v.of[1]))
+        )
+
+    if is_.vDeref != null:
+        if v.of[0].isVecAt():
+            return (
+                isIdleEqLhs(v.of[0].of[0])
+                and (v.of[0].of[1].known != null or isIdleEqLhs(v.of[0].of[1]))
+            )
+
+        return isIdleEqLhs(v.of[0])
+
+    if x = is_.vCall if x.fn_.foreign:
+        id = x.fn_.intrinsic
+
+        if id == INT_STR_ALL or id == INT_SPAN_ALL or id == INT_VEC_ALL:
+            return isIdleEqLhs(v.of[0])
+
+    return false
+
+
+fn isIdleEqRhs(v: *Value) -> bool:
+    if v.known != null or v.is.vText != null or v.is.vEmbed != null:
+        return true
+
+    return isIdleEqLhs(v)
+
+
+fn extractEq(y: *Py, v: *mut Value, wantEq: bool) -> ?EqPair:
+    is_ = &v.is
+
+    if wantEq:
+        if op = is_.vCompare if op == "==":
+            a = v.of[0]
+            b = v.of[1]
+            t = a.t.there()
+
+            if (
+                a.is.vNull == null
+                and b.is.vNull == null
+                and not (t.kind == IS_POINTER and y.isThing(t.to()))
+                and isIdleEqLhs(a)
+                and isIdleEqRhs(b)
+            ):
+                return EqPair(a, b)
+
+            return null
+
+        if x = is_.vCall if x.fn_.foreign:
+            id = x.fn_.intrinsic
+
+            if id == INT_EQ:
+                a = v.of[0]
+                b = v.of[1]
+                t = a.t.there()
+
+                if (
+                    not (t.kind == IS_POINTER and y.isThing(t.to()))
+                    and isIdleEqLhs(a)
+                    and isIdleEqRhs(b)
+                ):
+                    return EqPair(a, b)
+
+                return null
+
+            if id == INT_STR_SAME or id == INT_SPAN_SAME:
+                a = v.of[0]
+                b = v.of[1]
+
+                if isIdleEqLhs(a) and isIdleEqRhs(b):
+                    return EqPair(a, b)
+
+        return null
+
+    if op = is_.vCompare if op == "!=":
+        a = v.of[0]
+        b = v.of[1]
+        t = a.t.there()
+
+        if (
+            a.is.vNull == null
+            and b.is.vNull == null
+            and not (t.kind == IS_POINTER and y.isThing(t.to()))
+            and isIdleEqLhs(a)
+            and isIdleEqRhs(b)
+        ):
+            return EqPair(a, b)
+
+        return null
+
+    if is_.vNot:
+        return y.extractEq(v.of[0], true)
+
+    return null
+
+
+fn collectLogic(v: *mut Value, op: Str, out: *mut Vec<*mut Value>):
+    if cur = v.is.vLogic if cur == op:
+        collectLogic(v.of[0], op, out)
+        collectLogic(v.of[1], op, out)
+
+        return
+
+    out.pushBack(v)
+
+
+fn isSingleInFold(y: *Py, v: *Value, op: Str) -> bool:
+    if v.of[1].hasSteps():
+        return false
+
+    items = Vec<*mut Value>()
+
+    collectLogic(v.of[0], op, &items)
+    collectLogic(v.of[1], op, &items)
+
+    if items.size() < 2:
+        return false
+
+    wantEq = op == "or"
+
+    first = y.extractEq(items[0], wantEq) else:
+        return false
+
+    for i in range(1, items.size()):
+        if items[i].hasSteps():
+            return false
+
+        ep = y.extractEq(items[i], wantEq) else:
+            return false
+
+        if not sameIdleExpr(first.lhs, ep.lhs):
+            return false
+
+    return true
+
+
+fn hasAnyInFold(y: *Py, v: *Value, op: Str) -> bool:
+    items = Vec<*mut Value>()
+
+    collectLogic(v.of[0], op, &items)
+    collectLogic(v.of[1], op, &items)
+
+    if items.size() < 2:
+        return false
+
+    wantEq = op == "or"
+    prev   = ?*mut Value()
+
+    for item in items:
+        if item.hasSteps():
+            return false
+
+        if ep = y.extractEq(item, wantEq):
+            if pl = prev if sameIdleExpr(pl, ep.lhs):
+                return true
+
+            prev = ep.lhs
+        else:
+            prev = null
+
+    return false
+
+
 fn onLogic(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
     a = v.of[0]
     b = v.of[1]
 
     if not b.hasSteps():
+        items = Vec<*mut Value>()
+
+        collectLogic(a, x, &items)
+        collectLogic(b, x, &items)
+
+        canFold = true
+
+        for item in items if item.hasSteps():
+            canFold = false
+
+        if canFold and items.size() >= 2:
+            wantEq = x == "or"
+            inOp   = block if wantEq break "in" else break "not in"
+            p      = block if x == "and" break u32(20) else break u32(10)
+            parts  = Vec<Str>()
+            i      = usize(0)
+
+            while i < items.size():
+                merged = false
+
+                if ep = y.extractEq(items[i], wantEq):
+                    j = i + 1
+
+                    block scan while j < items.size():
+                        nxt = y.extractEq(items[j], wantEq) else:
+                            break scan
+
+                        if not sameIdleExpr(ep.lhs, nxt.lhs):
+                            break scan
+
+                        j += 1
+
+                    if j - i >= 2:
+                        lhsStr = y.pySub(ep.lhs, 41)
+                        rhss   = Vec<Str>()
+
+                        for k in range(i, j):
+                            ek = y.extractEq(items[k], wantEq) else:
+                                fatal("shiton: in fold")
+
+                            rhss.pushBack(y.py(ek.rhs))
+
+                        parts.pushBack(
+                            filled(
+                                "% % (%)",
+                                [lhsStr, inOp, rhss.all().listed()]
+                            )
+                        )
+
+                        i      = j
+                        merged = true
+
+                if not merged:
+                    need = block if i + 1 == items.size():
+                        break p + 1
+                    else:
+                        break p
+
+                    parts.pushBack(y.pySub(items[i], need))
+
+                    i += 1
+
+            if parts.size() == 1:
+                return parts[0]
+
+            sep = filled(" % ", [x])
+
+            return fmtStr fn(o):
+                for k in range(parts.size()):
+                    if k > 0:
+                        _ = o.out(sep)
+
+                    _ = o.out(parts[k])
+
         p = block if x == "and" break u32(20) else break u32(10)
 
         return filled("% % %", [y.pySub(a, p), x, y.pySub(b, p + 1)])
@@ -2640,14 +3354,21 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> Str:
 
         et   = block if vt.isNumber() break vt.numbered(v.t) else break vt
         eo   = block if vo.isNumber() break vo.numbered(v.t) else break vo
+        cond = y.pyCond(s.test)
         a    = y.given(et)
-        cond = y.py(s.test)
         b    = y.given(eo)
 
         return filled(
             "% if % else %",
-            [y.paren(a, et, 6), y.paren(cond, s.test, 6), y.paren(b, eo, 5)]
+            [y.paren(a, et, 6), y.parenCond(cond, s.test, 6), y.paren(b, eo, 5)]
         )
+
+    if bv = x.singleBreak():
+        y.emitSingleBreakPrefix(x.body.all())
+
+        of = block if bv.isNumber() break bv.numbered(v.t) else break bv
+
+        return y.given(of)
 
     if label.last:
         y.steps(x.allButLast())
@@ -3392,6 +4113,55 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
 
     v.notByHand()
 
+    if bodyVal = x.simpleLambdaBody():
+        was = Vec<Str>()
+
+        swap(&was, &y.lines)
+
+        y.frame = &PyFrame:
+            around = y.frame
+
+        names = Vec<Str>()
+
+        for vr in x.vars:
+            names.pushBack(y.target(vr))
+
+            y.homes[vr.id] = y.frame
+
+        headStr = names.all().listed()
+
+        for cap in y.pyCaps if cap.frame == x if cap.vars.size():
+            caps = Vec<Str>()
+
+            for cv in cap.vars:
+                cname = cv.called.orElse(y.own(cv.name))
+
+                caps.pushBack(filled("%=%", [cname, cname]))
+
+            headStr = block if headStr.all().size():
+                break filled("%, *, %", [headStr, caps.all().listed()])
+            else:
+                break filled("*, %", [caps.all().listed()])
+
+        isRet = x.body[0].is.doReturn != null
+
+        bodyExpr = block if isRet:
+            break y.given(bodyVal)
+        else:
+            break y.py(bodyVal)
+
+        y.frame = y.frame.around else fatal("shiton: a lambda in none")
+
+        if y.lines.size() == 0:
+            swap(&was, &y.lines)
+
+            if headStr.all().size() > 0:
+                return filled("lambda %: %", [headStr, bodyExpr])
+
+            return filled("lambda: %", [bodyExpr])
+
+        swap(&was, &y.lines)
+
     vars = Vec<?*mut Var>()
 
     for of in x.vars:
@@ -3457,17 +4227,31 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
     y.usedTop.clear()
     y.inLoop.clear()
     y.varFrame.clear()
+    y.varLoop.clear()
+    y.remUses.clear()
+    y.varInLambda.clear()
+    y.varUnsafeMove.clear()
     y.boxFrames.clear()
     y.pyCaps.clear()
 
-    y.boxLoop = 0
-
-    y.box(of.body.all())
+    y.boxLoop   = 0
+    y.boxDefer  = 0
+    y.inTry     = 0
+    y.moveVarId = 0
+    y.exitMove  = false
+    y.exitExpr  = null
 
     vars = Vec<?*mut Var>()
 
     for i in range(of.params.size()):
-        vars.pushBack(of.given(i))
+        v_ = of.given(i)
+
+        if x = v_:
+            y.noteVar(x)
+
+        vars.pushBack(v_)
+
+    y.box(of.body.all())
 
     isMethod   = pf.owner != null and not pf.ctor
     directCtor = false
@@ -3533,6 +4317,12 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     swap(&lines, &y.lines)
     swap(&y.lines, &before)
+
+    if pf.ctor and not directCtor:
+        foldCtorLines(&lines, indent + 1)
+
+    foldDeadElse(&lines)
+    foldAliasLines(&lines)
 
     y.deep = indent
 
@@ -3614,6 +4404,107 @@ fn within(y: *mut Py, steps: []Act, vars: []*mut Var) throws:
     y.steps(steps)
 
 
+fn boolReturnOf(all: []Act) -> ?bool:
+    if all.size() != 1:
+        return null
+
+    return boolReturnAct(&all[0])
+
+
+fn boolReturnAct(act: *Act) -> ?bool:
+    s = act.is.doReturn else:
+        return null
+
+    v = s.value else:
+        return null
+
+    if v.t.kind != IS_BOOL:
+        return null
+
+    n = v.known else:
+        return null
+
+    return not n.isZero()
+
+
+fn negateBoolExpr(y: *mut Py, v: *mut Value) throws -> Str:
+    if v.is.vNot:
+        return y.py(v.of[0])
+
+    if op = v.is.vCompare if v.of[0].t.kind != IS_FLOAT:
+        if inv = invertCmpOp(op):
+            return y.onCompare(inv, v)
+
+    if nullIdx = v.isNullSameCall():
+        arg = v.of[nullIdx]
+
+        if idx = arg.is.vVariant:
+            u = arg.of[0]
+
+            return filled(
+                "%.tag == %",
+                [y.pySub(u, 100), y.variantTag(u.t, idx)]
+            )
+
+        return filled("% is not None", [y.pySub(arg, 41)])
+
+    if x = v.is.vCall if x.fn_.foreign:
+        id = x.fn_.intrinsic
+
+        if id == INT_EQ:
+            two = y.several(v.of.all(), true)
+            t   = v.of[0].t.there()
+
+            op = block if t.kind == IS_POINTER and y.isThing(t.to()):
+                break "is not"
+            else:
+                break "!="
+
+            return filled(
+                "% % %",
+                [
+                    y.paren(two.of[0], v.of[0], 41),
+                    op,
+                    y.paren(two.of[1], v.of[1], 41)
+                ]
+            )
+
+        if id == INT_STR_SAME or id == INT_SPAN_SAME:
+            two = y.several(v.of.all())
+
+            return filled(
+                "% != %",
+                [
+                    y.paren(two.of[0], v.of[0], 41),
+                    y.paren(two.of[1], v.of[1], 41)
+                ]
+            )
+
+        if id == INT_MAP_HAS or id == INT_SET_HAS:
+            two = y.several(v.of.all(), true)
+            k   = y.mapKey(two.of[1], v.of[1], x.params[1])
+
+            ks = block if k != two.of[1]:
+                break k
+            else:
+                break y.paren(k, v.of[1], 41)
+
+            return filled("% not in %", [ks, y.paren(two.of[0], v.of[0], 41)])
+
+        if id == INT_SPAN_HAS:
+            two = y.several(v.of.all())
+
+            return filled(
+                "% not in %",
+                [
+                    y.paren(two.of[1], v.of[1], 41),
+                    y.paren(two.of[0], v.of[0], 41)
+                ]
+            )
+
+    return filled("not %", [y.pySub(v, 30)])
+
+
 fn steps(y: *mut Py, all: []Act) throws:
     i = usize(0)
 
@@ -3630,9 +4521,54 @@ fn steps(y: *mut Py, all: []Act) throws:
 
             i += 2
         else:
-            y.doStep(&all[i])
+            done = false
 
-            i += 1
+            // Fold `if cond: return True; [else:] return False` -> `return
+            // cond`.
+            if s = all[i].is.doIf if s.named == null:
+                if tb = boolReturnOf(s.then.all()):
+                    if ob = boolReturnOf(s.other.all()) if tb != ob:
+                        expr = block if tb:
+                            break y.py(s.test)
+                        else:
+                            break y.negateBoolExpr(s.test)
+
+                        y.say("return %", expr)
+
+                        i    += 1
+                        done  = true
+
+                    if not done and s.other.size() == 0 and i + 1 < all.size():
+                        if nb = boolReturnAct(&all[i + 1]) if tb != nb:
+                            expr = block if tb:
+                                break y.py(s.test)
+                            else:
+                                break y.negateBoolExpr(s.test)
+
+                            y.say("return %", expr)
+
+                            i    += 2
+                            done  = true
+
+            // Fold `x = expr; return x` -> `return expr`.
+            if not done if loc = all[i].is.doLocal:
+                if (
+                    not loc.named.boxed
+                    and loc.named.name != "_"
+                    and i + 1 < all.size()
+                ):
+                    if v = loc.value if ret = all[i + 1].is.doReturn:
+                        if rv = ret.value if lv = rv.is.vLocal:
+                            if lv.id == loc.named.id:
+                                y.emitReturnVal(v)
+
+                                i    += 2
+                                done  = true
+
+            if not done:
+                y.doStep(&all[i])
+
+                i += 1
 
 
 fn deferred(y: *mut Py, d: *DoDefer, rest: []Act) throws:
@@ -3713,7 +4649,8 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
 
     y.say("try:")
 
-    y.deep += 1
+    y.deep  += 1
+    y.inTry += 1
 
     gotName = ?Str()
 
@@ -3742,7 +4679,8 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
 
         y.say("% = %", [gn, rhs])
 
-    y.deep -= 1
+    y.inTry -= 1
+    y.deep  -= 1
 
     if ev = errVar:
         en = y.named("err")
@@ -3801,7 +4739,19 @@ fn doStep(y: *mut Py, act: *Act) throws:
     else if s = is_.doTail:
         y.doTail(&s)
     else if s = is_.doThrow:
-        y.say("raise Thrown_(%)", y.given(s.value))
+        wasExit = y.exitMove
+        wasExpr = y.exitExpr
+
+        if y.inTry == 0 and y.frame.defers.size() == 0:
+            y.exitMove = true
+            y.exitExpr = s.value
+
+        thrown = y.given(s.value)
+
+        y.exitMove = wasExit
+        y.exitExpr = wasExpr
+
+        y.say("raise Thrown_(%)", thrown)
     else if s = is_.doLocal:
         y.doLocal(&s)
     else if s = is_.doNames:
@@ -3817,19 +4767,36 @@ fn doStep(y: *mut Py, act: *Act) throws:
 
 
 // Checks whether a labeled DoBlock's breaks are all tail-position branches of
-// an if/elif/else tree, so it can be emitted directly without `while True:`.
+// an if/elif/else tree (including `if c: break a; break b`), so it can be
+// emitted directly without `while True:`.
 fn isPlainBlock(steps: []Act, label: *Label) -> bool:
-    if not steps.size():
+    n = steps.size()
+
+    if n == 0:
         return false
 
-    // None of the earlier steps may mention this label.
-    for i in range(steps.size() - 1) if hasBreakTo(&steps[i], label):
-        return false
+    for i in range(n - 1) if hasBreakTo(&steps[i], label):
+        s = steps[i].is.doIf else:
+            return false
 
-    last = &steps[steps.size() - 1].is
+        if s.other.size() != 0:
+            return false
+
+        return (
+            isPlainBlock(s.then.all(), label)
+            and isPlainBlock(steps.rest(i + 1), label)
+        )
+
+    last = &steps[n - 1].is
 
     if b = last.doBreak:
         return b.label == label
+
+    if last.doReturn != null or last.doTail != null or last.doThrow != null:
+        return true
+
+    if inner = last.doBlock if inner.label == null:
+        return isPlainBlock(inner.body.all(), label)
 
     if s = last.doIf:
         if s.other.size() == 0:
@@ -3841,6 +4808,158 @@ fn isPlainBlock(steps: []Act, label: *Label) -> bool:
         )
 
     return false
+
+
+fn endsJump(all: []Act) -> bool:
+    if all.size() == 0:
+        return false
+
+    last = &all[all.size() - 1].is
+
+    if (
+        last.doBreak != null
+        or last.doReturn != null
+        or last.doTail != null
+        or last.doThrow != null
+    ):
+        return true
+
+    if inner = last.doBlock if inner.label == null:
+        return endsJump(inner.body.all())
+
+    if s = last.doIf:
+        return (
+            s.other.size() > 0
+            and endsJump(s.then.all())
+            and endsJump(s.other.all())
+        )
+
+    return false
+
+
+fn plainBlockOf(y: *Py, v: *mut Value) -> ?*mut DoBlock:
+    cur = v
+
+    while true:
+        if b = cur.is.vBlock:
+            label = b.label else:
+                return null
+
+            if (
+                not b.isTernaryBlock()
+                and b.singleBreak() == null
+                and not label.last
+                and isPlainBlock(b.body.all(), label)
+            ):
+                return b
+
+            return null
+        else if cur.is.vWiden != null:
+            cur = cur.of[0]
+        else if cur.is.vAs != null:
+            if y.isDouble(cur.t) and maybes(cur.t) > maybes(cur.of[0].t):
+                return null
+
+            cur = cur.of[0]
+        else:
+            return null
+
+    return null
+
+
+fn emitPlainIf(
+    y: *mut Py,
+    s: *DoIf,
+    word: Str,
+    label: *Label,
+    fallback: []Act
+) throws:
+    t = s.test.t
+
+    if x = s.named:
+        if y.isDouble(t):
+            got = y.kept(y.given(s.test), "got")
+
+            y.say("if % is not None:", got)
+            y.say("    % = %[0]", [y.target(x), got])
+        else:
+            of = y.given(s.test)
+
+            if y.isAlwaysTruthy(t.to()):
+                y.say("% % := %:", [word, y.target(x), of])
+            else:
+                y.say("% (% := %) is not None:", [word, y.target(x), of])
+
+        y.deep += 1
+
+        y.boxes(x)
+        y.emitPlainSteps(s.then.all(), label)
+
+        y.deep -= 1
+    else:
+        y.say("% %:", [word, y.pyCond(s.test)])
+
+        y.deep += 1
+
+        y.emitPlainSteps(s.then.all(), label)
+
+        y.deep -= 1
+
+    otherSteps = block if s.other.size() > 0:
+        break s.other.all()
+    else:
+        break fallback
+
+    if otherSteps.size() == 0:
+        return
+
+    if otherSteps.size() == 1 if other = otherSteps[0].is.doIf:
+        if not other.test.hasSteps():
+            if other.named == null or not y.isDouble(other.test.t):
+                y.emitPlainIf(other, "elif", label, [])
+
+                return
+
+    y.say("else:")
+
+    y.deep += 1
+
+    y.emitPlainSteps(otherSteps, label)
+
+    y.deep -= 1
+
+
+fn emitPlainSteps(y: *mut Py, all: []Act, label: *Label) throws:
+    i = usize(0)
+    n = all.size()
+
+    while i < n:
+        y.at = all[i].at
+
+        if all.isThrowsPair(i):
+            y.throwsElse(&all[i], &all[i + 1])
+
+            i += 2
+        else:
+            if i + 1 < n and hasBreakTo(&all[i], label) if s = all[i].is.doIf:
+                if s.other.size() == 0:
+                    y.emitPlainIf(s, "if", label, all.rest(i + 1))
+
+                    return
+
+            if i + 1 == n if s = all[i].is.doIf if s.other.size() > 0:
+                y.emitPlainIf(s, "if", label, [])
+
+                return
+
+            if i + 1 == n if inner = all[i].is.doBlock if inner.label == null:
+                y.emitPlainSteps(inner.body.all(), label)
+
+                return
+
+            y.doStep(&all[i])
+
+            i += 1
 
 
 fn hasBreakTo(act: *Act, label: *Label) -> bool:
@@ -3892,9 +5011,11 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
         if v = s.value:
             is_ = &v.is
 
-            if (
+            if lv = is_.vLocal:
+                if n = y.remUses[lv.id] if n > 0:
+                    y.remUses[lv.id] = n - 1
+            else if (
                 v.known == null
-                and is_.vLocal == null
                 and is_.vGlobal == null
                 and is_.vUnit == null
                 and is_.vNull == null
@@ -3904,28 +5025,23 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
         return
 
     // Emit `x = block if ...:` directly into `x` without `while True:`.
-    if v = s.value if not x.boxed if b = v.is.vBlock if label = b.label:
-        if (
-            not b.isTernaryBlock()
-            and not label.last
-            and isPlainBlock(b.body.all(), label)
-        ):
-            tname = y.target(x)
+    if v = s.value if not x.boxed if b = y.plainBlockOf(v) if label = b.label:
+        tname = y.target(x)
 
-            label.into = tname
-            label.t    = x.t
+        label.into = tname
+        label.t    = x.t
 
-            level_ = &Level:
-                label = label
-                plain = true
+        level_ = &Level:
+            label = label
+            plain = true
 
-            y.frame.levels.pushBack(level_)
-            y.steps(b.body.all())
-            y.frame.levels.pop()
+        y.frame.levels.pushBack(level_)
+        y.emitPlainSteps(b.body.all(), label)
+        y.frame.levels.pop()
 
-            y.homes[x.id] = y.frame
+        y.homes[x.id] = y.frame
 
-            return
+        return
 
     value = block if v = s.value break y.given(v) else break y.zero(x.t)
     form  = block if x.boxed break "% = Box_(%)" else break "% = %"
@@ -3951,18 +5067,53 @@ fn doNames(y: *mut Py, s: *DoNames) throws:
 fn doAssign(y: *mut Py, s: *DoAssign) throws:
     place          = s.to
     inPlace        = y.isThing(place.t) and y.needsCopy(place.t)
-    v              = y.given(s.value)
     local_         = place.is.vLocal
     unaliasedLocal = false
 
     if x = local_:
         unaliasedLocal = not y.aliased.has(x.number)
 
+    // Emit `x = block if ...:` directly without `while True:` for simple
+    // places.
+    if (not inPlace or unaliasedLocal) and place.isIdle():
+        if b = y.plainBlockOf(s.value) if label = b.label:
+            to_ = block if x = local_:
+                break y.local(x, true)
+            else:
+                break y.py(place)
+
+            label.into = to_
+            label.t    = place.t
+
+            level_ = &Level:
+                label = label
+                plain = true
+
+            y.frame.levels.pushBack(level_)
+            y.emitPlainSteps(b.body.all(), label)
+            y.frame.levels.pop()
+
+            return
+
+    wasMove = y.moveVarId
+
+    if x = local_:
+        if (
+            unaliasedLocal
+            and not x.boxed
+            and y.inTry == 0
+            and y.frame.defers.size() == 0
+            and countUsesIn(s.value, x.id) == 1
+        ):
+            y.moveVarId = x.id
+
+    v = y.given(s.value)
+
+    y.moveVarId = wasMove
+
     if (
         place.hasSteps()
-        or inPlace
-        and not unaliasedLocal
-        and not (place.isIdle() and s.value.isIdle())
+        or inPlace and not unaliasedLocal and not place.isIdle()
     ):
         v = y.kept(v, "t")
 
@@ -3985,7 +5136,7 @@ fn doChange(y: *mut Py, s: *DoChange) throws:
     place = s.to
     by    = y.py(s.value)
 
-    if not s.value.isIdle():
+    if not place.isIdle() and not s.value.isIdle():
         by = y.kept(by, "t")
 
     to_ = block if x = place.is.vLocal:
@@ -4059,6 +5210,122 @@ fn emitVoid(y: *mut Py, v: *mut Value) throws:
 fn doSay(y: *mut Py, s: *DoSay) throws y.emitVoid(s.value)
 
 
+fn lenOf(v: *Value) -> ?*mut Value:
+    x = v.is.vCall else:
+        return null
+
+    if not x.fn_.foreign:
+        return null
+
+    id = x.fn_.intrinsic
+
+    if (
+        id == INT_VEC_SIZE
+        or id == INT_MAP_SIZE
+        or id == INT_SET_SIZE
+        or id == INT_STR_SIZE
+        or id == INT_SPAN_SIZE
+    ):
+        return v.of[0]
+
+    return null
+
+
+fn isZeroConst(v: *Value) -> bool:
+    if n = v.known:
+        return n.isZero()
+
+    return false
+
+
+struct LenTruth:
+    of:       *mut Value
+    positive: bool
+
+
+// Matches `len(x) == 0` -> (x, false) or `len(x) != 0` / `len(x) > 0` -> (x,
+// true).
+fn lenTruth(v: *Value) -> ?LenTruth:
+    if v.is.vTruth if x = lenOf(v.of[0]):
+        return LenTruth(x, true)
+
+    if v.is.vNot:
+        inner = v.of[0]
+
+        if inner.is.vTruth if x = lenOf(inner.of[0]):
+            return LenTruth(x, false)
+
+        if cal = inner.is.vCall:
+            if cal.fn_.foreign and cal.fn_.intrinsic == INT_EQ:
+                if isZeroConst(inner.of[1]) if x = lenOf(inner.of[0]):
+                    return LenTruth(x, true)
+
+                if isZeroConst(inner.of[0]) if x = lenOf(inner.of[1]):
+                    return LenTruth(x, true)
+
+    if cal = v.is.vCall if cal.fn_.foreign and cal.fn_.intrinsic == INT_EQ:
+        if isZeroConst(v.of[1]) if x = lenOf(v.of[0]):
+            return LenTruth(x, false)
+
+        if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
+            return LenTruth(x, false)
+
+    if op = v.is.vCompare:
+        if op == "==":
+            if isZeroConst(v.of[1]) if x = lenOf(v.of[0]):
+                return LenTruth(x, false)
+
+            if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
+                return LenTruth(x, false)
+
+        if op == "!=":
+            if isZeroConst(v.of[1]) if x = lenOf(v.of[0]):
+                return LenTruth(x, true)
+
+            if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
+                return LenTruth(x, true)
+
+        if op == ">" if isZeroConst(v.of[1]) if x = lenOf(v.of[0]):
+            return LenTruth(x, true)
+
+        if op == "<" if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
+            return LenTruth(x, true)
+
+    return null
+
+
+fn precOfCond(y: *Py, v: *Value) -> u32:
+    if v.is.vTruth:
+        of = v.of[0]
+
+        if of.is.vVariant == null and y.isTruthyMaybe(of.t):
+            return y.precOf(of)
+
+    if v.is.vNot:
+        inner = v.of[0]
+
+        if inner.is.vTruth:
+            of = inner.of[0]
+
+            if of.is.vVariant == null and y.isTruthyMaybe(of.t):
+                return 30
+
+    if lt = lenTruth(v):
+        if lt.positive:
+            return y.precOf(lt.of)
+
+        return 30
+
+    return y.precOf(v)
+
+
+fn parenCond(y: *Py, s: Str, v: *Value, need: u32) -> Str:
+    if y.precOfCond(v) < need:
+        return filled("(%)", [s])
+
+    return s
+
+
 fn pyCond(y: *mut Py, v: *mut Value) throws -> Str:
     if v.is.vTruth:
         of = v.of[0]
@@ -4075,11 +5342,91 @@ fn pyCond(y: *mut Py, v: *mut Value) throws -> Str:
             if of.is.vVariant == null and y.isTruthyMaybe(of.t):
                 return filled("not %", [y.pySub(of, 30)])
 
+    if lt = lenTruth(v):
+        if lt.positive:
+            return y.py(lt.of)
+
+        return filled("not %", [y.pySub(lt.of, 30)])
+
+    if op = v.is.vLogic if not v.of[1].hasSteps() and not y.hasAnyInFold(v, op):
+        p = block if op == "and" break u32(20) else break u32(10)
+        a = y.pyCond(v.of[0])
+        b = y.pyCond(v.of[1])
+
+        return filled(
+            "% % %",
+            [y.parenCond(a, v.of[0], p), op, y.parenCond(b, v.of[1], p + 1)]
+        )
+
     return y.py(v)
+
+
+fn pyCondSub(y: *mut Py, v: *mut Value, need: u32) throws -> Str:
+    return y.parenCond(y.pyCond(v), v, need)
+
+
+fn canMergeIf(y: *Py, s: *DoIf) -> bool:
+    if s.other.size() != 0:
+        return false
+
+    if bx = s.named:
+        return not y.isDouble(s.test.t) and not bx.boxed
+
+    return true
 
 
 fn conditional(y: *mut Py, s: *DoIf, word: Str) throws:
     t = s.test.t
+
+    // Merge nested `if A:\n    if B:` (all without else) into `if A and B:`.
+    if y.canMergeIf(s):
+        chain = Vec<*DoIf>()
+
+        chain.pushBack(s)
+
+        cur = s
+
+        block gather while cur.then.size() == 1:
+            nxt = cur.then[0].is.doIf else:
+                break gather
+
+            if not y.canMergeIf(nxt) or nxt.test.hasSteps():
+                break gather
+
+            chain.pushBack(nxt)
+
+            cur = nxt
+
+        if chain.size() > 1:
+            conds = Vec<Str>()
+            bound = Vec<*mut Var>()
+
+            for c_ in chain:
+                if bx = c_.named:
+                    of = y.given(c_.test)
+
+                    if y.isAlwaysTruthy(c_.test.t.to()):
+                        conds.pushBack(filled("(% := %)", [y.target(bx), of]))
+                    else:
+                        conds.pushBack(
+                            filled("(% := %) is not None", [y.target(bx), of])
+                        )
+
+                    bound.pushBack(bx)
+                else:
+                    conds.pushBack(y.pyCondSub(c_.test, 20))
+
+            joined = fmtStr fn(o):
+                for i in range(conds.size()):
+                    if i > 0:
+                        _ = o.out(" and ")
+
+                    _ = o.out(conds[i])
+
+            y.say("% %:", [word, joined])
+            y.under(cur.then.all(), bound.all())
+
+            return
 
     if x = s.named:
         if y.isDouble(t):
@@ -4140,7 +5487,7 @@ fn level(
 
     y.within(steps, vars)
 
-    if label:
+    if label != null and not endsJump(steps):
         y.say("break")
 
     if y.lines.size() == before:
@@ -4212,19 +5559,30 @@ fn doBlock(y: *mut Py, s: *DoBlock) throws:
 
 
 fn doBreak(y: *mut Py, s: *DoBreak) throws:
-    label = s.label
-
-    if v = s.value if into = label.into if t = label.t:
-        of = block if v.isNumber() break v.numbered(t) else break v
-
-        y.say("% = %", [into, y.given(of)])
-
+    label  = s.label
     levels = &y.frame.levels
     last   = levels.size() - 1
     at     = last
 
     while levels[at].label != label:
         at -= 1
+
+    if levels[at].plainReturn:
+        if v = s.value if t = label.t:
+            of = block if v.isNumber() break v.numbered(t) else break v
+
+            y.emitReturnVal(of)
+
+            return
+
+        y.say("return")
+
+        return
+
+    if v = s.value if into = label.into if t = label.t:
+        of = block if v.isNumber() break v.numbered(t) else break v
+
+        y.say("% = %", [into, y.given(of)])
 
     if levels[at].plain:
         return
@@ -4272,22 +5630,390 @@ fn doTail(y: *mut Py, s: *DoTail) throws:
 
         return
 
-    y.say("return %", y.given(s.value))
+    y.emitReturnVal(s.value)
+
+
+fn emitReturnVal(y: *mut Py, v: *mut Value) throws:
+    if v.t == nothing():
+        if not v.is.vUnit:
+            y.emitVoid(v)
+
+        y.say("return")
+
+        return
+
+    if b = y.plainBlockOf(v) if label = b.label:
+        label.t = v.t
+
+        level_ = &Level:
+            label       = label
+            plain       = true
+            plainReturn = true
+
+        y.frame.levels.pushBack(level_)
+        y.emitPlainSteps(b.body.all(), label)
+        y.frame.levels.pop()
+
+        return
+
+    wasExit = y.exitMove
+    wasExpr = y.exitExpr
+
+    if y.inTry == 0 and y.frame.defers.size() == 0:
+        y.exitMove = true
+        y.exitExpr = v
+
+    res = y.given(v)
+
+    y.exitMove = wasExit
+    y.exitExpr = wasExpr
+
+    y.say("return %", res)
 
 
 fn doReturn(y: *mut Py, s: *DoReturn) throws:
     if v = s.value:
-        if v.t == nothing():
-            if not v.is.vUnit:
-                y.emitVoid(v)
-
-            y.say("return")
-
-            return
-
-        y.say("return %", y.given(v))
+        y.emitReturnVal(v)
     else:
         y.say("return")
+
+
+// ---- post-emission folding pass ---------------------------------------------
+
+
+fn leadingSpaces(s: []u8) -> usize:
+    i = usize(0)
+
+    while i < s.size() and s[i] == ' ':
+        i += 1
+
+    return i
+
+
+fn isSimpleIdent(s: []u8) -> bool:
+    if s.size() == 0 or not isIdentStart(s[0]):
+        return false
+
+    for i in range(1, s.size()) if not isIdentChar(s[i]):
+        return false
+
+    return true
+
+
+fn hasIdent(src: []u8, name: []u8) -> bool:
+    n = src.size()
+    i = usize(0)
+
+    while i < n:
+        ch = src[i]
+
+        if ch == '\'' or ch == '"':
+            q = ch
+
+            i += 1
+
+            while i < n and src[i] != q:
+                if src[i] == '\\' and i + 1 < n:
+                    i += 2
+                else:
+                    i += 1
+
+            if i < n:
+                i += 1
+        else if isIdentStart(ch):
+            start = i
+
+            i += 1
+
+            while i < n and isIdentChar(src[i]):
+                i += 1
+
+            if src.part(start, i - start) == name:
+                return true
+        else:
+            i += 1
+
+    return false
+
+
+fn replaceStandaloneIdent(src: []u8, from: []u8, to: []u8) -> Str:
+    return fmtStr fn(o):
+        n = src.size()
+        i = usize(0)
+
+        while i < n:
+            ch = src[i]
+
+            if ch == '\'' or ch == '"':
+                q     = ch
+                start = i
+
+                i += 1
+
+                while i < n and src[i] != q:
+                    if src[i] == '\\' and i + 1 < n:
+                        i += 2
+                    else:
+                        i += 1
+
+                if i < n:
+                    i += 1
+
+                _ = o.out(src.part(start, i - start))
+            else if isIdentStart(ch):
+                start    = i
+                afterDot = start > 0 and src[start - 1] == '.'
+
+                i += 1
+
+                while i < n and isIdentChar(src[i]):
+                    i += 1
+
+                tok = src.part(start, i - start)
+
+                if not afterDot and tok == from:
+                    _ = o.out(to)
+                else:
+                    _ = o.out(tok)
+            else:
+                _ = o.outChar(ch)
+
+                i += 1
+
+
+fn isJumpText(s: []u8) -> bool:
+    return (
+        s == "return".all()
+        or s == "break".all()
+        or s == "continue".all()
+        or s.begins("return ".all())
+        or s.begins("raise ".all())
+    )
+
+
+// Fold `self = cls(); self.f1 = e1; ...; return self` -> `return cls(f1=e1,
+// ...)` and `self = cls(); self = expr; return self` -> `return expr`.
+fn foldCtorLines(lines: *mut Vec<Str>, deep: u32):
+    n = lines.size()
+
+    if n < 2:
+        return
+
+    pad = usize(deep) * 4
+    s0  = (*lines)[0].all()
+    sl  = (*lines)[n - 1].all()
+
+    if leadingSpaces(s0) != pad or s0.rest(pad) != "self = cls()".all():
+        return
+
+    if leadingSpaces(sl) != pad or sl.rest(pad) != "return self".all():
+        return
+
+    if n == 2:
+        lines.clear()
+
+        lines.pushBack(
+            fmtStr(fn(o) _ = o.outRepeat(' ', pad).out("return cls()"))
+        )
+
+        return
+
+    if n == 3:
+        s1 = (*lines)[1].all()
+
+        if leadingSpaces(s1) == pad if expr = s1.rest(pad).after("self = "):
+            if not hasIdent(expr, "self".all()):
+                lines.clear()
+
+                lines.pushBack(
+                    fmtStr(
+                        fn(o) _ = o.outRepeat(' ', pad).out("return ").out(expr)
+                    )
+                )
+
+                return
+
+    seen  = HashSet<Str>()
+    parts = Vec<Str>()
+
+    for i in range(1, n - 1):
+        si = (*lines)[i].all()
+
+        if leadingSpaces(si) != pad:
+            return
+
+        rest = si.rest(pad).after("self.") else:
+            return
+
+        field = rest.upTo(' ')
+
+        if not isSimpleIdent(field):
+            return
+
+        eq = rest.rest(field.size()).after(" = ") else:
+            return
+
+        if hasIdent(eq, "self".all()):
+            return
+
+        fkey = Str(field)
+
+        if seen.has(fkey):
+            return
+
+        seen.add(fkey)
+        parts.pushBack(filled("%=%", [fkey, Str(eq)]))
+
+    lines.clear()
+
+    lines.pushBack(
+        fmtStr(
+            fn(o) _ = o.outRepeat(' ', pad)
+                .out("return cls(")
+                .out(parts.all().listed())
+                .out(")")
+        )
+    )
+
+
+// Fold 2-line trivial alias `p = x; <stmt using p>` -> `<stmt using x>`.
+fn foldAliasLines(lines: *mut Vec<Str>):
+    if lines.size() != 2:
+        return
+
+    s0  = (*lines)[0].all()
+    s1  = (*lines)[1].all()
+    ind = leadingSpaces(s0)
+
+    if leadingSpaces(s1) != ind:
+        return
+
+    body0 = s0.rest(ind)
+    body1 = s1.rest(ind)
+    lhs   = body0.upTo(' ')
+
+    if not isSimpleIdent(lhs):
+        return
+
+    rhs = body0.rest(lhs.size()).after(" = ") else:
+        return
+
+    if not isSimpleIdent(rhs) or lhs == rhs:
+        return
+
+    // Ensure line 2 does not assign to `lhs` or use walrus `lhs :=`.
+    if body1.begins(lhs):
+        after = body1.rest(lhs.size())
+
+        if (
+            after.begins(" =".all())
+            or after.begins(" +=".all())
+            or after.begins(" -=".all())
+            or after.begins(" *=".all())
+        ):
+            return
+
+    if body1.contains(":=".all()):
+        return
+
+    replaced = replaceStandaloneIdent(body1, lhs, rhs)
+
+    lines.clear()
+    lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(' ', ind).out(replaced)))
+
+
+// Remove redundant `else:` (and dedent its body) when every preceding branch
+// of the `if`/`elif` chain unconditionally exits (return/raise/break/continue).
+fn foldDeadElse(lines: *mut Vec<Str>):
+    changed = true
+
+    while changed:
+        changed = false
+
+        n = lines.size()
+        i = usize(0)
+
+        block scan while i < n:
+            si   = (*lines)[i].all()
+            ind  = leadingSpaces(si)
+            trim = si.rest(ind)
+
+            if trim.begins("if ".all()) and trim.ends(":".all()):
+                j      = i
+                allJmp = true
+
+                block chain while j < n:
+                    sj  = (*lines)[j].all()
+                    jnd = leadingSpaces(sj)
+                    jt  = sj.rest(jnd)
+
+                    if jnd != ind:
+                        break chain
+
+                    isHead = (
+                        j == i and jt.begins("if ".all())
+                        or j > i and jt.begins("elif ".all())
+                    )
+
+                    if not isHead or not jt.ends(":".all()):
+                        break chain
+
+                    k = j + 1
+
+                    while k < n and leadingSpaces((*lines)[k].all()) > ind:
+                        k += 1
+
+                    if k == j + 1:
+                        allJmp = false
+
+                        break chain
+
+                    lastLine = (*lines)[k - 1].all()
+
+                    if (
+                        leadingSpaces(lastLine) != ind + 4
+                        or not isJumpText(lastLine.rest(ind + 4))
+                    ):
+                        allJmp = false
+
+                    j = k
+
+                if allJmp and j < n:
+                    sj = (*lines)[j].all()
+
+                    if (
+                        leadingSpaces(sj) == ind
+                        and sj.rest(ind) == "else:".all()
+                    ):
+                        eEnd = j + 1
+
+                        while (
+                            eEnd < n
+                            and leadingSpaces((*lines)[eEnd].all()) > ind
+                        ):
+                            eEnd += 1
+
+                        next = Vec<Str>()
+
+                        for m in range(j):
+                            next.pushBack((*lines)[m])
+
+                        for m in range(j + 1, eEnd):
+                            line = (*lines)[m].all()
+
+                            if line.size() >= 4:
+                                next.pushBack(Str(line.rest(4)))
+
+                        for m in range(eEnd, n):
+                            next.pushBack((*lines)[m])
+
+                        swap(lines, &next)
+
+                        changed = true
+
+                        break scan
+
+            i += 1
 
 
 fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
