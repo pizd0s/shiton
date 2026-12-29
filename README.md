@@ -136,7 +136,7 @@ To refresh the bootstrap seed after language or compiler changes:
     ./build libsk         # build unified libsk.a (stdlib + JSON/TOML parsers)
     ./build ragel         # build Ragel-to-Shiton compiler
     ./build skrun         # build WASI+GC runner (wazero and native objects)
-    ./build aot           # fetch the kernel's aot.sk (pinned in build.py) and build it
+    ./build aot           # build the kernel's aot.sk (bin/aot)
     ./build shiton_aot    # the compiler as a Wasm module, compiled to x86-64
     ./build language      # render LANGUAGE.md to HTML
     ./build test          # run test_sk, test_shiton, test_language, test_parse, and test_aot
@@ -144,3 +144,18 @@ To refresh the bootstrap seed after language or compiler changes:
 The compiler itself runs as such an object:
 
     .build/bin/skrun/skrun .build/bin/shiton/shiton.aot cc -o OUT.wasm .build/lib/sk/libsk.a FILES.sk
+
+## Debugging and Profiling
+
+A program is made with where its code is from, and run as an object:
+
+    shiton cc -g -o PROGRAM.wasm .build/lib/sk/libsk.a FILES.sk
+    python3 dev/aot.py .build/bin/aot/aot PROGRAM.wasm PROGRAM.aot
+    skrun PROGRAM.aot ARGS                    # where it ended, if where it was not to
+    skrun -gc-stats PROGRAM.aot ARGS          # what the collector did
+    skrun -cpu-profile CPU.pb -alloc-profile MADE.pb PROGRAM.aot ARGS
+    go tool pprof -top CPU.pb                 # or -lines, -traces, -peek NAME, -http :8080
+    perf record skrun -perf-lines PROGRAM.aot ARGS && perf report
+
+Without `-g` all of these but the first tell of functions, with no lines and
+with those put into others as the others.
