@@ -77,7 +77,8 @@ To refresh the bootstrap seed after language or compiler changes:
   (`bin/aot/README.md`).
 - `bin/skrun/` — WASI + `shiton_gc` runner of Wasm modules and of their
   ahead-of-time compiled objects (supports `-interpreter`, `-chaos`,
-  `-chaos-inplace`, `-memory SIZE`, and `-perf`): `gc.go` is the collector,
+  `-chaos-inplace`, `-memory SIZE`, `-gc-stats`, and `-perf`): `gc.go` is the
+  collector, which `-gc-stats` has say what it did when the program ends,
   `wazero.go` runs a `.wasm` by `wazero`, and `object.go`,
   `native_linux_amd64.{go,s}` and `wasi_linux_amd64.go` load and run a `.aot`
   object (format `PZO4`) on a stack of its own under the stock Go runtime,
