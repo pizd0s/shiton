@@ -112,7 +112,8 @@ To refresh the bootstrap seed after language or compiler changes:
   if it was made with `-g`. The cycles are sampled by Linux's perf events, one
   sample in 2M cycles; of what is made, one byte in about 64K is counted,
   with the thing it is of, and the collector does what it does with nothing
-  counted.
+  counted. With `-g` what is made is counted to its type, `new Fam<VecHead,
+  u32>`, which is told as a function that was put into the one that makes it.
 - `dev/` — build helpers: `go.py` (hermetic `go build`), `fetch.py` (pinned
   downloads), `aot.py` (the three passes of the kernel's `aot` over a module).
 - `lib/sk/` — layered standard library packed into `libsk.a`, covering core
@@ -157,5 +158,6 @@ A program is made with where its code is from, and run as an object:
     go tool pprof -top CPU.pb                 # or -lines, -traces, -peek NAME, -http :8080
     perf record skrun -perf-lines PROGRAM.aot ARGS && perf report
 
-Without `-g` all of these but the first tell of functions, with no lines and
-with those put into others as the others.
+`go tool pprof -top MADE.pb` is what was made by types, and `-peek 'new NAME'`
+is who made one of them. Without `-g` all of these tell of functions alone:
+with no lines and no types, and of one put into another as the other.

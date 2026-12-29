@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -28,6 +29,7 @@ type profiled struct {
 	n      *Native
 	p      *Profile
 	places map[uint32]uint64
+	made   map[uint32]uint64 // places where a thing is made, from its type on
 	deeper uint64
 	unread uint64
 	stack  []uint64
@@ -35,7 +37,7 @@ type profiled struct {
 }
 
 func newProfiled(n *Native, p *Profile) *profiled {
-	return &profiled{n: n, p: p, places: map[uint32]uint64{}, deeper: p.Place(frame{name: "[deeper]"}), unread: p.Place(frame{name: "[stack not read]"})}
+	return &profiled{n: n, p: p, places: map[uint32]uint64{}, made: map[uint32]uint64{}, deeper: p.Place(frame{name: "[deeper]"}), unread: p.Place(frame{name: "[stack not read]"})}
 }
 
 func (t *profiled) place(r region, pc uint32) uint64 {
@@ -45,6 +47,29 @@ func (t *profiled) place(r region, pc uint32) uint64 {
 		t.frames = t.n.obj.frames(r, pc, t.frames[:0])
 		place = t.p.Place(t.frames...)
 		t.places[pc] = place
+	}
+
+	return place
+}
+
+// The place where a thing is made, with none of the functions before the one
+// that is named by its type (new T, as cc -g has it), or 0 if there is no such
+// one there.
+func (t *profiled) making(r region, pc uint32) uint64 {
+	place, ok := t.made[pc]
+
+	if !ok {
+		t.frames = t.n.obj.frames(r, pc, t.frames[:0])
+
+		for k, f := range t.frames {
+			if strings.HasPrefix(f.name, "new ") {
+				place = t.p.Place(t.frames[k:]...)
+
+				break
+			}
+		}
+
+		t.made[pc] = place
 	}
 
 	return place
@@ -74,16 +99,35 @@ func (t *profiled) live(stack []uint64) []uint64 {
 // so many bytes, as all of them.
 const allocRate = 64 << 10
 
+// How many functions of the code may be of the language where a thing is made,
+// the one with its type too.
+const makingMost = 3
+
 func (n *Native) allocations() *Profile {
 	p := newProfile([][2]string{{"alloc_objects", "count"}, {"alloc_space", "bytes"}}, [2]string{"space", "bytes"}, allocRate, 1)
 	t := newProfiled(n, p)
 
 	// The first of the functions is the one that asks the host for what the
-	// program has no room for, which is of the language and not told.
+	// program has no room for, which is of the language and not told. Nor is
+	// any other that is before the type of the thing, when the object has it:
+	// then what is made is counted to its type first.
 	n.gc.counts = newAllocCounts(allocRate, func(size uint32, bytes uint64) {
 		t.stack = t.live(t.stack[:0])
+		from, at := min(1, len(t.stack)), 0
 
-		p.Add(t.stack[min(1, len(t.stack)):], int64(max(bytes/keptSize(size), 1)), int64(bytes))
+		n.Stack(func(r region, pc uint32) bool {
+			if place := t.making(r, pc); place != 0 {
+				from, t.stack[at] = at, place
+
+				return false
+			}
+
+			at++
+
+			return at < min(makingMost, len(t.stack))
+		})
+
+		p.Add(t.stack[from:], int64(max(bytes/keptSize(size), 1)), int64(bytes))
 	})
 
 	return p

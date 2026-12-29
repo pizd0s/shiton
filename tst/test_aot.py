@@ -182,9 +182,9 @@ fn main(args: []Str) -> i32:
 
 # A program that spends its time in one function and makes nearly all it makes
 # in another, each by a name of its own, and what each of its profiles is to
-# have most of: the function that is counted (the last called), one that is
-# among those that called it, and the line of main (which is put into the
-# first function) that all of it is called at.
+# have most of: what is counted (the function last called, or the type of what
+# is made), one that is among those that called it, and the line of main (which
+# is put into the first function) that all of it is called at.
 PROFILED = """
 fn fib(n: u64) -> u64:
     if n < 2:
@@ -207,7 +207,7 @@ fn main(args: []Str) -> i32:
 
     return i32(sum & 1)
 """
-PROFILES = {"-cpu-profile": ("fib", "fib", 10), "-alloc-profile": ("resizedFam", "growTo(*mut Vec<u64>, u32, u32)", 16)}
+PROFILES = {"-cpu-profile": ("fib", "fib", 10), "-alloc-profile": ("new Fam<VecHead, u64>", "growTo(*mut Vec<u64>, u32, u32)", 16)}
 
 
 def fields(message):
