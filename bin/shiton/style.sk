@@ -1030,6 +1030,8 @@ fn simple(o: *mut Pieces, s: *Tail):
 
 
 fn simple(o: *mut Pieces, _: *Throw) o.add("throw ")
+fn simple(o: *mut Pieces, s: *Mark) o.add(s.name)
+fn simple(o: *mut Pieces, s: *Jump) o.add(s.name)
 
 
 fn simple(o: *mut Pieces, s: *Const):

@@ -1,0 +1,221 @@
+// sk:build wasm
+
+
+// End-to-end stress test for KEPT_DYNAMIC (1-bit-per-word dynamic pointer tags)
+// across collectYoung, collectAll (copy & in-place slide), untagged union
+// reuse, interior pointers, static dynamic globals, realloc, memcpy/memmove,
+// and memory compaction after heavy churn.
+
+
+var STATIC_C_STRUCT = [64]u8()
+
+
+fn check(cond: bool, msg: Str):
+    if not cond:
+        fatal(msg)
+
+
+// Linked list node allocated with cMalloc (untyped dynamic block):
+//   0:  next (?*mut u8)
+//   4:  union { ptr: ?*mut u8 | val: u32 }
+//   8:  isPtr (u32)
+//   12: id (u32)
+//   16: interior (?*mut u8) -> points to payload + 20!
+//   20..36: 16 bytes of payload (u32[4])
+@unsafe
+fn makeNode(id: u32, next: ?*mut u8, sub: ?*mut u8) -> ?*mut u8:
+    p = cMalloc(36)
+
+    cStorePtr(p, next)
+
+    if sub != null:
+        cStorePtr(cPtrAdd(p, 4), sub)
+        cStoreU32(cPtrAdd(p, 8), 1)
+    else:
+        cStoreU32(cPtrAdd(p, 4), id * 13 + 7)
+        cStoreU32(cPtrAdd(p, 8), 0)
+
+    cStoreU32(cPtrAdd(p, 12), id)
+
+    // Interior pointer into the same dynamic object (offset +20)
+    cStorePtr(cPtrAdd(p, 16), cPtrAdd(p, 20))
+    cStoreU32(cPtrAdd(p, 20), id ^ 0x5a5a_1234)
+    cStoreU32(cPtrAdd(p, 24), id + 100)
+
+    return p
+
+
+@unsafe
+fn verifyList(head: ?*mut u8, count: u32):
+    cur = head
+
+    for i in range(count):
+        wantId = count - 1 - i
+
+        check(cur != null, "list truncated")
+        check(cLoadU32(cPtrAdd(cur, 12)) == wantId, "node id mismatch")
+
+        ip = cLoadPtr(cPtrAdd(cur, 16))
+
+        check(cPtrEq(ip, cPtrAdd(cur, 20)), "interior ptr did not relocate")
+
+        check(
+            cLoadU32(ip) == (wantId ^ 0x5a5a_1234),
+            "interior payload corrupt"
+        )
+
+        check(
+            cLoadU32(cPtrAdd(ip, 4)) == wantId + 100,
+            "interior payload+4 corrupt"
+        )
+
+        isPtr = cLoadU32(cPtrAdd(cur, 8))
+
+        if isPtr == 1:
+            sub = cLoadPtr(cPtrAdd(cur, 4))
+
+            check(sub != null, "union ptr lost")
+            check(cLoadU32(sub) == wantId * 3 + 11, "union target corrupt")
+        else:
+            check(
+                cLoadU32(cPtrAdd(cur, 4)) == wantId * 13 + 7,
+                "union int corrupt"
+            )
+
+        cur = cLoadPtr(cur)
+
+    check(cur == null, "list tail non-null")
+
+
+@unsafe
+fn testDynamicListAndUnions():
+    head = ?*mut u8()
+
+    for i in range(u32(200)):
+        sub = ?*mut u8()
+
+        if (i & 1) == 0:
+            sub = cMalloc(16)
+
+            cStoreU32(sub, i * 3 + 11)
+
+        head = makeNode(i, head, sub)
+
+        // Churn garbage so minor + major GCs fire while building
+        if (i & 7) == 0:
+            _ = cMalloc(4096)
+
+    // Store head into a static C aggregate global (via cStorePtr ->
+    // C_TAGS[0..low))
+    cStorePtr(cast<?*mut u8>(&STATIC_C_STRUCT[8]), head)
+    gcCollect()
+    verifyList(cLoadPtr(cast<?*mut u8>(&STATIC_C_STRUCT[8])), 200)
+    gcCollectAll()
+    verifyList(cLoadPtr(cast<?*mut u8>(&STATIC_C_STRUCT[8])), 200)
+
+    // Flip untagged union fields: pointer -> integer and integer -> pointer!
+    // Write barrier must record old->young pointers written into existing old
+    // nodes!
+    cur = cLoadPtr(cast<?*mut u8>(&STATIC_C_STRUCT[8]))
+
+    while cur != null:
+        id    = cLoadU32(cPtrAdd(cur, 12))
+        isPtr = cLoadU32(cPtrAdd(cur, 8))
+
+        if isPtr == 1:
+            // Overwrite pointer with a value that LOOKS like a heap address!
+            // Because cStoreU32 clears the tag bit, GC MUST NOT treat it as a
+            // pointer!
+            cStoreU32(cPtrAdd(cur, 4), id * 13 + 7)
+            cStoreU32(cPtrAdd(cur, 8), 0)
+        else:
+            // Allocate a fresh YOUNG object and store into OLD node!
+            fresh = cMalloc(16)
+
+            cStoreU32(fresh, id * 3 + 11)
+            cStorePtr(cPtrAdd(cur, 4), fresh)
+            cStoreU32(cPtrAdd(cur, 8), 1)
+
+        cur = cLoadPtr(cur)
+
+    // Trigger young GC first (tests old->young card barrier on KEPT_DYNAMIC!)
+    gcCollect()
+    verifyList(cLoadPtr(cast<?*mut u8>(&STATIC_C_STRUCT[8])), 200)
+
+    // Trigger full GC
+    gcCollectAll()
+    verifyList(cLoadPtr(cast<?*mut u8>(&STATIC_C_STRUCT[8])), 200)
+
+    // Clear static root via cMemSet (clears tag bits!)
+    _ = cMemSet(cast<?*mut u8>(&STATIC_C_STRUCT[0]), 0x55, 64)
+
+    gcCollectAll()
+
+
+@unsafe
+fn testMemcpyMemmoveRealloc():
+    // Build an array of 16 dynamic structs [ptr, val] and copy/move/realloc it!
+    arr = cCalloc(16, 8)
+
+    for i in range(u32(16)):
+        box = cMalloc(8)
+
+        cStoreU32(box, i * 100 + 5)
+        cStorePtr(cPtrAdd(arr, i32(i * 8)), box)
+        cStoreU32(cPtrAdd(arr, i32(i * 8 + 4)), i + 1)
+
+    // Grow via cRealloc (copies bytes + tag bits across GC!)
+    arr = cRealloc(arr, 32 * 8)
+
+    gcCollect()
+
+    // Overlapping memmove: shift elements 0..16 up to 4..20
+    _ = cMemMove(cPtrAdd(arr, 4 * 8), arr, 16 * 8)
+
+    // Overwrite 0..4 with junk ints (clearing their tag bits!)
+    _ = cMemSet(arr, 0xaa, 4 * 8)
+
+    gcCollectAll()
+
+    for i in range(u32(16)):
+        box = cLoadPtr(cPtrAdd(arr, i32((i + 4) * 8)))
+        val = cLoadU32(cPtrAdd(arr, i32((i + 4) * 8 + 4)))
+
+        check(val == i + 1, "memmove scalar mismatch")
+
+        check(
+            box != null and cLoadU32(box) == i * 100 + 5,
+            "memmove ptr corrupt"
+        )
+
+
+@unsafe
+fn testHeapGrowthAndCompaction():
+    // Allocate > 4 MiB of churn to force multiple C_TAGS growths + full GCs
+    keep = cMalloc(8)
+    leaf = cMalloc(16)
+
+    cStoreU32(leaf, 0x1234_5678)
+    cStorePtr(keep, leaf)
+
+    for i in range(u32(400)):
+        tmp = cMalloc(16384)
+
+        cStorePtr(tmp, leaf)
+        cStoreU32(cPtrAdd(tmp, 16380), i)
+
+    gcCollectAll()
+
+    got = cLoadPtr(keep)
+
+    check(got != null and cLoadU32(got) == 0x1234_5678, "compaction broke ptr")
+
+
+@entry
+fn main(_: []Str) -> i32:
+    unsafe:
+        testDynamicListAndUnions()
+        testMemcpyMemmoveRealloc()
+        testHeapGrowthAndCompaction()
+
+    return 0

@@ -52,6 +52,7 @@
 "gc_manual": {"params": [["on", "u32"]], "result": "void", "module": "shiton_gc"},
 "gc_new": {"params": [["size", "u32"], ["map", ["*", "u8"]]], "result": ["*mut", "u8"], "module": "shiton_gc", "collects": true},
 "gc_room": {"params": [["heap", ["*mut", "u8"]], ["size", "u32"]], "result": "void", "module": "shiton_gc"},
+"gc_tags": {"params": [["state", ["*mut", "u8"]]], "result": "void", "module": "shiton_gc"},
 "path_open": {"params": [["dirfd", "i32"], ["dirflags", "u32"], ["path", ["*", "u8"]], ["path_len", "u32"], ["oflags", "u32"], ["fs_rights_base", "u64"], ["fs_rights_inheriting", "u64"], ["fdflags", "u32"], ["opened_fd", ["*mut", "i32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},
 "proc_exit": {"params": [["rval", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1"}
 },

@@ -1,0 +1,685 @@
+// sk:build wasm
+
+
+// Dynamic 1-bit-per-4-byte-word tagged memory and C allocator runtime on top
+// of Shiton's moving/compacting GC (header map = 2 / KEPT_DYNAMIC).
+
+
+struct CTagState:
+    base: usize
+    cap:  usize
+
+
+var C_TAGS = CTagState()
+
+
+@unsafe
+@cold
+fn cTagsInit():
+    if not C_TAGS.base:
+        c.gc_tags(cast<*mut u8>(&C_TAGS))
+
+
+@unsafe
+@inline
+fn cTagSet(addr: usize):
+    base = C_TAGS.base
+
+    if base:
+        p = cast<*mut u8>(base + (addr >> 5))
+
+        *p = *p | u8(u32(1) << ((addr >> 2) & 7))
+
+    *cast<*mut u8>((addr >> 12) & 0xffff) = 1
+
+
+@unsafe
+@inline
+fn cTagClear(addr: usize):
+    base = C_TAGS.base
+
+    if base:
+        p = cast<*mut u8>(base + (addr >> 5))
+
+        *p = *p & u8(0xff ^ (u32(1) << ((addr >> 2) & 7)))
+
+
+@unsafe
+@inline
+fn cTagClear2(addr: usize):
+    cTagClear(addr)
+    cTagClear(wrapAdd(addr, 4))
+
+
+@unsafe
+fn cTagClearRange(addr: usize, n: usize):
+    base = C_TAGS.base
+
+    if not base or not n:
+        return
+
+    cur = addr & 0xffff_fffc
+    end = wrapAdd(wrapAdd(addr, n), 3) & 0xffff_fffc
+
+    while cur < end:
+        if (cur & 31) == 0 and wrapSub(end, cur) >= 32:
+            *cast<*mut u8>(base + (cur >> 5)) = 0
+            cur                               = wrapAdd(cur, 32)
+        else:
+            p = cast<*mut u8>(base + (cur >> 5))
+
+            *p  = *p & u8(0xff ^ (u32(1) << ((cur >> 2) & 7)))
+            cur = wrapAdd(cur, 4)
+
+
+@unsafe
+fn cTagCopyRange(dst: usize, src: usize, n: usize):
+    base = C_TAGS.base
+
+    if not base or not n:
+        return
+
+    if (dst & 3) != 0 or (src & 3) != 0:
+        cTagClearRange(dst, n)
+
+        return
+
+    words = n & 0xffff_fffc
+
+    if dst > src and dst < wrapAdd(src, words):
+        off = words
+
+        while off > 0:
+            off -= 4
+
+            sa   = wrapAdd(src, off)
+            da   = wrapAdd(dst, off)
+            sb   = *cast<*u8>(base + (sa >> 5))
+            bit  = (sb >> u8((sa >> 2) & 7)) & 1
+            dp   = cast<*mut u8>(base + (da >> 5))
+            mask = u8(u32(1) << ((da >> 2) & 7))
+
+            if bit:
+                *dp = *dp | mask
+            else:
+                *dp = *dp & (0xff ^ mask)
+    else:
+        off = usize(0)
+
+        while off < words step off += 4:
+            sa   = wrapAdd(src, off)
+            da   = wrapAdd(dst, off)
+            sb   = *cast<*u8>(base + (sa >> 5))
+            bit  = (sb >> u8((sa >> 2) & 7)) & 1
+            dp   = cast<*mut u8>(base + (da >> 5))
+            mask = u8(u32(1) << ((da >> 2) & 7))
+
+            if bit:
+                *dp = *dp | mask
+            else:
+                *dp = *dp & (0xff ^ mask)
+
+    if (n & 3) != 0:
+        cTagClear(wrapAdd(dst, words))
+
+    marked(cast<*u8>(dst), n)
+
+
+// ---- C scalar and pointer memory accessors ----------------------------------
+
+
+@unsafe
+@inline
+fn cNonNull(p: ?*mut u8) -> *mut u8:
+    if q = p:
+        return q
+
+    stopped("null pointer dereference")
+
+
+@unsafe
+@inline
+fn cPtrAddr(p: ?*mut u8) -> usize:
+    if q = p:
+        return cast<usize>(q)
+
+    return 0
+
+
+@unsafe
+@inline
+fn cLoadI8(p: ?*mut u8) -> i8 return *cast<*i8>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadU8(p: ?*mut u8) -> u8 return *cast<*u8>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadI16(p: ?*mut u8) -> i16 return *cast<*i16>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadU16(p: ?*mut u8) -> u16 return *cast<*u16>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadI32(p: ?*mut u8) -> i32 return *cast<*i32>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadU32(p: ?*mut u8) -> u32 return *cast<*u32>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadI64(p: ?*mut u8) -> i64 return *cast<*i64>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadU64(p: ?*mut u8) -> u64 return *cast<*u64>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cLoadPtr(p: ?*mut u8) -> ?*mut u8 return *cast<*?*mut u8>(cNonNull(p))
+
+
+@unsafe
+@inline
+fn cStoreI8(p: ?*mut u8, v: i8):
+    q = cNonNull(p)
+
+    *cast<*mut i8>(q) = v
+
+    cTagClear(cast<usize>(q) & 0xffff_fffc)
+
+
+@unsafe
+@inline
+fn cStoreU8(p: ?*mut u8, v: u8):
+    q = cNonNull(p)
+
+    *cast<*mut u8>(q) = v
+
+    cTagClear(cast<usize>(q) & 0xffff_fffc)
+
+
+@unsafe
+@inline
+fn cStoreI16(p: ?*mut u8, v: i16):
+    q = cNonNull(p)
+
+    *cast<*mut i16>(q) = v
+
+    cTagClear(cast<usize>(q) & 0xffff_fffc)
+
+
+@unsafe
+@inline
+fn cStoreU16(p: ?*mut u8, v: u16):
+    q = cNonNull(p)
+
+    *cast<*mut u16>(q) = v
+
+    cTagClear(cast<usize>(q) & 0xffff_fffc)
+
+
+@unsafe
+@inline
+fn cStoreI32(p: ?*mut u8, v: i32):
+    q = cNonNull(p)
+
+    *cast<*mut i32>(q) = v
+
+    cTagClear(cast<usize>(q))
+
+
+@unsafe
+@inline
+fn cStoreU32(p: ?*mut u8, v: u32):
+    q = cNonNull(p)
+
+    *cast<*mut u32>(q) = v
+
+    cTagClear(cast<usize>(q))
+
+
+@unsafe
+@inline
+fn cStoreI64(p: ?*mut u8, v: i64):
+    q = cNonNull(p)
+
+    *cast<*mut i64>(q) = v
+
+    cTagClear2(cast<usize>(q))
+
+
+@unsafe
+@inline
+fn cStoreU64(p: ?*mut u8, v: u64):
+    q = cNonNull(p)
+
+    *cast<*mut u64>(q) = v
+
+    cTagClear2(cast<usize>(q))
+
+
+@unsafe
+@inline
+fn cStorePtr(p: ?*mut u8, v: ?*mut u8):
+    if not C_TAGS.base:
+        cTagsInit()
+
+    q = cNonNull(p)
+
+    *cast<*mut usize>(q) = cPtrAddr(v)
+
+    cTagSet(cast<usize>(q))
+
+
+// ---- pointer arithmetic -----------------------------------------------------
+
+
+@unsafe
+@inline
+fn cPtrAdd(p: ?*mut u8, off: i32) -> ?*mut u8:
+    a = wrapAdd(cPtrAddr(p), wrap<usize>(off))
+
+    if not a:
+        return null
+
+    return cast<*mut u8>(a)
+
+
+@unsafe
+@inline
+fn cPtrSub(a: ?*mut u8, b: ?*mut u8) -> i32:
+    return wrap<i32>(wrapSub(cPtrAddr(a), cPtrAddr(b)))
+
+
+@unsafe
+@inline
+fn cPtrEq(a: ?*mut u8, b: ?*mut u8) -> bool return cPtrAddr(a) == cPtrAddr(b)
+
+
+@unsafe
+@inline
+fn cPtrLt(a: ?*mut u8, b: ?*mut u8) -> bool return cPtrAddr(a) < cPtrAddr(b)
+
+
+@unsafe
+@inline
+fn cPtrLe(a: ?*mut u8, b: ?*mut u8) -> bool return cPtrAddr(a) <= cPtrAddr(b)
+
+
+@unsafe
+@inline
+fn cPtrGt(a: ?*mut u8, b: ?*mut u8) -> bool return cPtrAddr(a) > cPtrAddr(b)
+
+
+@unsafe
+@inline
+fn cPtrGe(a: ?*mut u8, b: ?*mut u8) -> bool return cPtrAddr(a) >= cPtrAddr(b)
+
+
+// ---- C allocators and bulk memory ops ---------------------------------------
+
+
+@unsafe
+fn cMalloc(size: usize) -> ?*mut u8:
+    if not C_TAGS.base:
+        cTagsInit()
+
+    n = block if size break size else break usize(1)
+
+    return cast<*mut u8>(newKept(n, cast<*u8>(usize(2))))
+
+
+@unsafe
+fn cCalloc(count: usize, size: usize) -> ?*mut u8:
+    if count and size and count > 0x4000_0000 / size:
+        return null
+
+    return cMalloc(count * size)
+
+
+@unsafe
+fn cFree(_: ?*mut u8) return
+
+
+@unsafe
+fn cMemCopy(dst: ?*mut u8, src: ?*mut u8, n: usize) -> ?*mut u8:
+    if n if d = dst if s = src:
+        rawCopy(d, s, n)
+        cTagCopyRange(cast<usize>(d), cast<usize>(s), n)
+
+    return dst
+
+
+@unsafe
+fn cMemMove(dst: ?*mut u8, src: ?*mut u8, n: usize) -> ?*mut u8:
+    return cMemCopy(dst, src, n)
+
+
+@unsafe
+fn cMemSet(dst: ?*mut u8, val: i32, n: usize) -> ?*mut u8:
+    if n if d = dst:
+        rawFill(d, val & 0xff, n)
+        cTagClearRange(cast<usize>(d), n)
+
+    return dst
+
+
+@unsafe
+fn cRealloc(p: ?*mut u8, size: usize) -> ?*mut u8:
+    q = p else:
+        return cMalloc(size)
+
+    if not size:
+        return null
+
+    oldSize = (*cast<*Kept>(cast<usize>(q) - 8)).size
+    dst     = cMalloc(size)
+    copyN   = min(oldSize, size)
+
+    if copyN:
+        _ = cMemCopy(dst, q, copyN)
+
+    return dst
+
+
+@unsafe
+fn cMemCmp(a: ?*mut u8, b: ?*mut u8, n: usize) -> i32:
+    for i in range(n):
+        ca = cLoadU8(cPtrAdd(a, wrap<i32>(i)))
+        cb = cLoadU8(cPtrAdd(b, wrap<i32>(i)))
+
+        if ca != cb:
+            return i32(ca) - i32(cb)
+
+    return 0
+
+
+@unsafe
+fn cStrLen(s: ?*mut u8) -> usize:
+    n = usize(0)
+
+    while cLoadU8(cPtrAdd(s, wrap<i32>(n))) != 0:
+        n += 1
+
+    return n
+
+
+@unsafe
+fn cStrCmp(a: ?*mut u8, b: ?*mut u8) -> i32:
+    i = usize(0)
+
+    while true step i += 1:
+        ca = cLoadU8(cPtrAdd(a, wrap<i32>(i)))
+        cb = cLoadU8(cPtrAdd(b, wrap<i32>(i)))
+
+        if ca != cb or ca == 0:
+            return i32(ca) - i32(cb)
+
+    return 0
+
+
+@unsafe
+fn cStrNCmp(a: ?*mut u8, b: ?*mut u8, n: usize) -> i32:
+    for i in range(n):
+        ca = cLoadU8(cPtrAdd(a, wrap<i32>(i)))
+        cb = cLoadU8(cPtrAdd(b, wrap<i32>(i)))
+
+        if ca != cb or ca == 0:
+            return i32(ca) - i32(cb)
+
+    return 0
+
+
+@unsafe
+fn cStrCpy(dst: ?*mut u8, src: ?*mut u8) -> ?*mut u8:
+    i = usize(0)
+
+    while true step i += 1:
+        ch = cLoadU8(cPtrAdd(src, wrap<i32>(i)))
+
+        cStoreU8(cPtrAdd(dst, wrap<i32>(i)), ch)
+
+        if ch == 0:
+            return dst
+
+    return dst
+
+
+@unsafe
+fn cStrNCpy(dst: ?*mut u8, src: ?*mut u8, n: usize) -> ?*mut u8:
+    ended = false
+
+    for i in range(n):
+        ch = block if ended:
+            break u8(0)
+        else:
+            break cLoadU8(cPtrAdd(src, wrap<i32>(i)))
+
+        cStoreU8(cPtrAdd(dst, wrap<i32>(i)), ch)
+
+        if ch == 0:
+            ended = true
+
+    return dst
+
+
+@unsafe
+fn cStrChr(s: ?*mut u8, ch: i32) -> ?*mut u8:
+    want = u8(ch & 0xff)
+    i    = usize(0)
+
+    while true step i += 1:
+        p = cPtrAdd(s, wrap<i32>(i))
+        b = cLoadU8(p)
+
+        if b == want:
+            return p
+
+        if b == 0:
+            return null
+
+    return null
+
+
+@unsafe
+fn cStrRChr(s: ?*mut u8, ch: i32) -> ?*mut u8:
+    want = u8(ch & 0xff)
+    last = ?*mut u8()
+    i    = usize(0)
+
+    while true step i += 1:
+        p = cPtrAdd(s, wrap<i32>(i))
+        b = cLoadU8(p)
+
+        if b == want:
+            last = p
+
+        if b == 0:
+            return last
+
+    return last
+
+
+// ---- C bitfield & bit-manipulation helpers ----------------------------------
+
+
+@unsafe
+@inline
+fn cPtrFromInt(addr: usize) -> ?*mut u8:
+    if not addr:
+        return null
+
+    return cast<*mut u8>(addr)
+
+
+@unsafe
+fn cBitLoadU64(p: ?*mut u8, bitOff: u32, width: u32) -> u64:
+    if not width:
+        return 0
+
+    byteOff   = bitOff >> 3
+    bitInByte = bitOff & 7
+    nBytes    = (bitInByte + width + 7) >> 3
+    raw       = u64(0)
+
+    for i in range(nBytes):
+        b = u64(cLoadU8(cPtrAdd(p, i32(byteOff + i))))
+
+        raw = raw | (b << u64(i * 8))
+
+    val = raw >> u64(bitInByte)
+
+    if width < 64:
+        val = val & ((u64(1) << u64(width)) - 1)
+
+    return val
+
+
+@unsafe
+fn cBitLoadI64(p: ?*mut u8, bitOff: u32, width: u32) -> i64:
+    v = cBitLoadU64(p, bitOff, width)
+
+    if width > 0 and width < 64:
+        signBit = u64(1) << u64(width - 1)
+
+        if (v & signBit) != 0:
+            v = v | ~(signBit - 1)
+
+    return wrap<i64>(v)
+
+
+@unsafe
+fn cBitStore(p: ?*mut u8, bitOff: u32, width: u32, val: u64):
+    if not width:
+        return
+
+    byteOff   = bitOff >> 3
+    bitInByte = bitOff & 7
+    nBytes    = (bitInByte + width + 7) >> 3
+    mask      = u64(0xffff_ffff_ffff_ffff)
+
+    if width < 64:
+        mask = (u64(1) << u64(width)) - 1
+
+    v = val & mask
+
+    for i in range(nBytes):
+        at      = cPtrAdd(p, i32(byteOff + i))
+        cur     = u64(cLoadU8(at))
+        lo      = u32(0)
+        hi      = u32(8)
+        byteBit = i * 8
+
+        if byteBit < bitInByte:
+            lo = bitInByte - byteBit
+
+        if byteBit + 8 > bitInByte + width:
+            hi = bitInByte + width - byteBit
+
+        bmask = u64(((u32(1) << (hi - lo)) - 1) << lo)
+        shift = byteBit + lo - bitInByte
+        bits  = ((v >> u64(shift)) << u64(lo)) & bmask
+
+        cStoreU8(at, u8((cur & ~bmask) | bits))
+
+
+@inline
+fn cBswap16(x: u16) -> u16 return ((x & 0xff) << 8) | (x >> 8)
+
+
+@inline
+fn cBswap32(x: u32) -> u32:
+    return (
+        ((x & 0x0000_00ff) << 24)
+        | ((x & 0x0000_ff00) << 8)
+        | ((x & 0x00ff_0000) >> 8)
+        | ((x & 0xff00_0000) >> 24)
+    )
+
+
+@inline
+fn cBswap64(x: u64) -> u64:
+    lo = u64(cBswap32(wrap<u32>(x)))
+    hi = u64(cBswap32(wrap<u32>(x >> 32)))
+
+    return (lo << 32) | hi
+
+
+fn cClz32(x: u32) -> i32:
+    if not x:
+        return 32
+
+    n = i32(0)
+    v = x
+
+    while (v & 0x8000_0000) == 0:
+        n += 1
+        v  = v << 1
+
+    return n
+
+
+fn cCtz32(x: u32) -> i32:
+    if not x:
+        return 32
+
+    n = i32(0)
+    v = x
+
+    while (v & 1) == 0:
+        n += 1
+        v  = v >> 1
+
+    return n
+
+
+fn cPopcnt32(x: u32) -> i32:
+    n = i32(0)
+    v = x
+
+    while v:
+        v  = v & (v - 1)
+        n += 1
+
+    return n
+
+
+fn cClz64(x: u64) -> i32:
+    if not x:
+        return 64
+
+    hi = wrap<u32>(x >> 32)
+
+    if hi:
+        return cClz32(hi)
+
+    return 32 + cClz32(wrap<u32>(x))
+
+
+fn cCtz64(x: u64) -> i32:
+    if not x:
+        return 64
+
+    lo = wrap<u32>(x)
+
+    if lo:
+        return cCtz32(lo)
+
+    return 32 + cCtz32(wrap<u32>(x >> 32))
+
+
+fn cPopcnt64(x: u64) -> i32:
+    return cPopcnt32(wrap<u32>(x)) + cPopcnt32(wrap<u32>(x >> 32))

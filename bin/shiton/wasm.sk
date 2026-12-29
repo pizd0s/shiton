@@ -2088,8 +2088,9 @@ struct Made:
     has:    Vec<u32>
     // Of the body of a for: the ways out of it that are of another, and where
     // it says which was gone.
-    out:  ?*mut Spot
-    outs: Vec<*mut Exit>
+    out:   ?*mut Spot
+    outs:  Vec<*mut Exit>
+    marks: HashMap<Str, *mut Basic>
 
 
 // What a return and a yield are of: a function of the program's, one made in a
@@ -5262,6 +5263,29 @@ fn do_(w: *mut Low, s: *DoBreak) throws:
         w.into(of, w.reach(into_))
 
     w.leave(left_.exit)
+
+
+fn markBlock(w: *mut Low, name: Str) -> *mut Basic:
+    if b = w.now.marks[name]:
+        return b
+
+    b = w.now.f.newBlock()
+
+    w.now.marks[name] = b
+
+    return b
+
+
+fn do_(w: *mut Low, s: *DoMark) throws:
+    b = w.markBlock(s.name)
+
+    if not w.now.dead:
+        w.now.b.jumps(b, [])
+
+    w.go(b)
+
+
+fn do_(w: *mut Low, s: *DoJump) throws w.jump(w.markBlock(s.name))
 
 
 fn do_(w: *mut Low, s: *DoReturn) throws:

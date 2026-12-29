@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""End-to-end tests for the C-to-Shiton AST frontend under moving/compacting GC.
+
+Compiles multi-TU C + Shiton programs and standalone C programs via `shiton cc`
+and runs every binary under skrun normal, -chaos, and -chaos-inplace modes.
+"""
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+
+
+C_TU_A = r"""
+typedef unsigned int u32;
+typedef unsigned long size_t;
+typedef signed char i8;
+typedef unsigned char u8;
+
+extern void *malloc(size_t n);
+extern void *calloc(size_t cnt, size_t sz);
+extern void *realloc(void *p, size_t n);
+extern void free(void *p);
+extern void *memcpy(void *dst, const void *src, size_t n);
+extern void *memmove(void *dst, const void *src, size_t n);
+extern void *memset(void *dst, int v, size_t n);
+extern int memcmp(const void *a, const void *b, size_t n);
+extern size_t strlen(const char *s);
+extern int strcmp(const char *a, const char *b);
+extern int strncmp(const char *a, const char *b, size_t n);
+extern char *strcpy(char *dst, const char *src);
+extern char *strchr(const char *s, int c);
+extern char *strrchr(const char *s, int c);
+
+/* Shiton callback defined in harness.sk */
+extern int sk_callback(int x, int y);
+extern void sk_force_gc(int full);
+
+/* Cross-TU function defined in b.c */
+extern int tu_b_compute(int x);
+extern int shared_counter;
+
+/* Static symbol with same name as in b.c (tests per-TU mangling) */
+static int helper(int x) { return x * 3 + 1; }
+static int local_state = 10;
+
+struct Bits {
+    int s3 : 3;
+    unsigned u5 : 5;
+    unsigned big : 12;
+    union {
+        int ival;
+        void *pval;
+    };
+    int is_ptr;
+};
+
+struct Pair {
+    int a;
+    int *p;
+};
+
+struct Node {
+    struct Node *next;
+    struct Bits bits;
+    int id;
+    int *self_ref;
+    int payload[4];
+};
+
+static struct Node *global_head = (struct Node *)0;
+static struct Bits global_bits = { .s3 = -3, .u5 = 19, .big = 0xabc, .ival = 777, .is_ptr = 0 };
+static const char magic_bytes[8] = "\0asm\1\0\0\0";
+
+typedef int (*binop_fn)(int, int);
+
+static int fn_add(int a, int b) { return a + b; }
+static int fn_mul(int a, int b) { return a * b; }
+
+struct Ops {
+    void *raw_fn;
+    binop_fn op;
+};
+
+/* Pass and return struct containing a GC pointer by value! */
+struct Pair bump_pair(struct Pair in, int delta) {
+    int *fresh = (int *)malloc(sizeof(int));
+    *fresh = *(in.p) + delta;
+    sk_force_gc(0);
+    in.a += delta;
+    in.p = fresh;
+    return in;
+}
+
+static int bump_param_addr(int x) {
+    int *p = &x;
+    *p += 5;
+    return x;
+}
+
+static int static_local_counter(void) {
+    static int hits = 100;
+    hits += 7;
+    return hits;
+}
+
+static int test_switch_and_goto(int n) {
+    int acc = 0;
+    int i = 0;
+again:
+    switch (i) {
+    case 0:
+        acc += 1;
+        /* intentional fallthrough */
+    case 1:
+        acc += 2;
+        break;
+    case 2 ... 4:
+        acc += i * 10;
+        break;
+    default:
+        acc += 100;
+        break;
+    }
+    i++;
+    if (i < n)
+        goto again;
+    return acc;
+}
+
+int c_run_all_tests(void) {
+    /* 1. Multi-TU static isolation & shared globals */
+    if (helper(4) != 13) return 1;
+    if (tu_b_compute(4) != 24) return 2;
+    if (local_state != 10) return 3;
+    shared_counter += 5;
+    if (shared_counter != 47) return 4;
+
+    /* 2. Global struct init & bitfields */
+    if (global_bits.s3 != -3) return 5;
+    if (global_bits.u5 != 19) return 6;
+    if (global_bits.big != 0xabc) return 7;
+    if (global_bits.ival != 777) return 8;
+    global_bits.s3 += 1;
+    global_bits.u5 -= 4;
+    if (global_bits.s3 != -2 || global_bits.u5 != 15) return 9;
+
+    /* 3. Embedded NUL string literal & string ops */
+    if (memcmp(magic_bytes, "\0asm\1\0\0\0", 8) != 0) return 10;
+    char sbuf[32] = "hello";
+    if (strlen(sbuf) != 5) return 11;
+    strcpy(sbuf + 5, "_world");
+    if (strcmp(sbuf, "hello_world") != 0) return 12;
+    if (strncmp(sbuf, "hello_xyz", 6) != 0) return 13;
+    char *ch1 = strchr(sbuf, 'o');
+    char *ch2 = strrchr(sbuf, 'o');
+    if (!ch1 || !ch2 || (int)(ch2 - ch1) != 3) return 14;
+
+    /* 4. Dynamic GC heap list + untagged unions + interior pointers */
+    struct Node *head = (struct Node *)0;
+    for (int i = 0; i < 64; i++) {
+        struct Node *nd = (struct Node *)malloc(sizeof(struct Node));
+        nd->next = head;
+        nd->id = i;
+        nd->bits.s3 = (i & 3) - 2;
+        nd->bits.u5 = (unsigned)(i & 31);
+        nd->bits.big = (unsigned)(i * 17);
+        nd->self_ref = &nd->payload[2];
+        nd->payload[2] = i * 11 + 3;
+        if ((i & 1) == 0) {
+            int *box = (int *)malloc(sizeof(int));
+            *box = i * 100 + 9;
+            nd->bits.pval = (void *)box;
+            nd->bits.is_ptr = 1;
+        } else {
+            nd->bits.ival = i * 7 + 5;
+            nd->bits.is_ptr = 0;
+        }
+        head = nd;
+        if ((i & 7) == 0) {
+            (void)malloc(2048);
+        }
+    }
+    global_head = head;
+    sk_force_gc(0);
+    sk_force_gc(1);
+
+    /* Flip union variants (ptr <-> int) across old objects + young allocations */
+    struct Node *cur = global_head;
+    while (cur != (struct Node *)0) {
+        if (cur->self_ref != &cur->payload[2]) return 20;
+        if (*(cur->self_ref) != cur->id * 11 + 3) return 21;
+        if (cur->bits.is_ptr) {
+            int *box = (int *)cur->bits.pval;
+            if (*box != cur->id * 100 + 9) return 22;
+            cur->bits.ival = cur->id * 7 + 5;
+            cur->bits.is_ptr = 0;
+        } else {
+            if (cur->bits.ival != cur->id * 7 + 5) return 23;
+            int *fresh = (int *)malloc(sizeof(int));
+            *fresh = cur->id * 100 + 9;
+            cur->bits.pval = (void *)fresh;
+            cur->bits.is_ptr = 1;
+        }
+        cur = cur->next;
+    }
+    sk_force_gc(0);
+    sk_force_gc(1);
+
+    int seen = 0;
+    for (cur = global_head; cur != (struct Node *)0; cur = cur->next) {
+        if (cur->self_ref != &cur->payload[2]) return 24;
+        if (cur->bits.is_ptr) {
+            int *box = (int *)cur->bits.pval;
+            if (*box != cur->id * 100 + 9) return 25;
+        } else {
+            if (cur->bits.ival != cur->id * 7 + 5) return 26;
+        }
+        seen++;
+    }
+    if (seen != 64) return 27;
+    global_head = (struct Node *)0;
+
+    /* 5. Pass & return struct containing pointer by value */
+    int *v0 = (int *)malloc(sizeof(int));
+    *v0 = 50;
+    struct Pair p0 = { .a = 10, .p = v0 };
+    struct Pair p1 = bump_pair(p0, 7);
+    sk_force_gc(1);
+    if (p0.a != 10 || *(p0.p) != 50) return 30;
+    if (p1.a != 17 || *(p1.p) != 57) return 31;
+
+    /* 6. Function pointers (C functions, void* cast, Shiton callback!) */
+    struct Ops ops;
+    ops.raw_fn = (void *)fn_add;
+    ops.op = fn_mul;
+    binop_fn f1 = (binop_fn)ops.raw_fn;
+    if (f1(6, 7) != 13) return 40;
+    if (ops.op(6, 7) != 42) return 41;
+    binop_fn cb = sk_callback;
+    if (cb(10, 20) != 130) return 42;
+
+    /* 7. Switch fallthrough, GNU range, goto, stmt-expr, compound literal */
+    if (test_switch_and_goto(6) != 195) return 50;
+    int st_res = ({ int q = 4; q *= 5; q + 2; });
+    if (st_res != 22) return 51;
+    int cl_res = ((struct Pair){ .a = 99, .p = v0 }).a;
+    if (cl_res != 99) return 52;
+
+    /* 8. Address-taken param, static local, realloc/memmove, builtins */
+    if (bump_param_addr(12) != 17) return 60;
+    if (static_local_counter() != 107) return 61;
+    if (static_local_counter() != 114) return 62;
+
+    int *arr = (int *)calloc(4, sizeof(int));
+    for (int i = 0; i < 4; i++) arr[i] = i + 10;
+    arr = (int *)realloc(arr, 8 * sizeof(int));
+    memmove(arr + 2, arr, 4 * sizeof(int));
+    memset(arr, 0, 2 * sizeof(int));
+    sk_force_gc(1);
+    if (arr[0] != 0 || arr[1] != 0 || arr[2] != 10 || arr[5] != 13) return 63;
+
+    if (__builtin_bswap32(0x12345678u) != 0x78563412u) return 64;
+    if (__builtin_clz(1u << 20) != 11) return 65;
+    if (__builtin_ctz(1u << 20) != 20) return 66;
+    if (__builtin_popcount(0x55555555u) != 16) return 67;
+
+    /* 9. Short-circuit evaluation */
+    int sc = 0;
+    if (0 && (++sc)) return 68;
+    if (1 || (++sc)) { /* ok */ }
+    if (sc != 0) return 69;
+
+    free(arr);
+    return 0;
+}
+"""
+
+C_TU_B = r"""
+/* Second translation unit: tests static symbol isolation and tentative globals */
+int shared_counter = 42;
+
+static int helper(int x) { return x * 5 + 4; }
+
+int tu_b_compute(int x) {
+    return helper(x);
+}
+"""
+
+SK_HARNESS = r"""// sk:build wasm
+
+
+fn sk_callback(x: i32, y: i32) -> i32 return x + y + 100
+
+
+fn sk_force_gc(full: i32):
+    if full != 0:
+        gcCollectAll()
+    else:
+        gcCollect()
+
+
+@entry
+fn main(_: []Str) -> i32:
+    rc = block unsafe break c_run_all_tests()
+
+    if rc != 0:
+        fatal("c_run_all_tests failed", rc)
+
+    return 0
+"""
+
+C_STANDALONE = r"""
+extern int strcmp(const char *a, const char *b);
+
+int main(int argc, char **argv) {
+    if (argc != 3) return 10;
+    if (strcmp(argv[1], "alpha") != 0) return 11;
+    if (strcmp(argv[2], "beta") != 0) return 12;
+    return 0;
+}
+"""
+
+
+def run(cmd, label):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.stderr.write(f"FAIL [{label}]: rc={r.returncode}\n{r.stdout}{r.stderr}\n")
+        sys.exit(1)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--shiton", required=True)
+    p.add_argument("--libsk", required=True)
+    p.add_argument("--skrun", required=True)
+    p.add_argument("--clang", required=True)
+    p.add_argument("--shiton-py")
+    p.add_argument("--ragel")
+    p.add_argument("--ragel-wasm")
+    p.add_argument("--go-tool")
+    p.add_argument("--wasi")
+    p.add_argument("--mock-c")
+    args = p.parse_args()
+
+    with tempfile.TemporaryDirectory(prefix="shiton-cfront-") as tmp:
+        a_c = os.path.join(tmp, "a.c")
+        b_c = os.path.join(tmp, "b.c")
+        h_sk = os.path.join(tmp, "harness.sk")
+        mix_wasm = os.path.join(tmp, "mix.wasm")
+        with open(a_c, "w") as f:
+            f.write(C_TU_A)
+        with open(b_c, "w") as f:
+            f.write(C_TU_B)
+        with open(h_sk, "w") as f:
+            f.write(SK_HARNESS)
+
+        run(
+            [args.shiton, "cc", "--clang", args.clang, "-o", mix_wasm, args.libsk, h_sk, a_c, b_c],
+            "compile multi-TU C+Shiton",
+        )
+        run([args.skrun, mix_wasm], "mix skrun normal")
+        run([args.skrun, "-chaos", mix_wasm], "mix skrun chaos")
+        run([args.skrun, "-chaos", "-chaos-inplace", mix_wasm], "mix skrun chaos-inplace")
+
+        # Standalone C main(argc, argv) with synthesized @entry
+        s_c = os.path.join(tmp, "standalone.c")
+        s_wasm = os.path.join(tmp, "standalone.wasm")
+        with open(s_c, "w") as f:
+            f.write(C_STANDALONE)
+        run(
+            [args.shiton, "cc", "--clang", args.clang, "-o", s_wasm, args.libsk, s_c],
+            "compile standalone C main",
+        )
+        run([args.skrun, s_wasm, "alpha", "beta"], "standalone normal")
+        run([args.skrun, "-chaos", s_wasm, "alpha", "beta"], "standalone chaos")
+        run([args.skrun, "-chaos", "-chaos-inplace", s_wasm, "alpha", "beta"], "standalone chaos-inplace")
+
+
+if __name__ == "__main__":
+    main()

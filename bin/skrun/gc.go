@@ -35,9 +35,10 @@ const (
 	keptMarks     = 64 << 10
 	keptTodo      = 64 << 10
 
-	keptTagged = uint32(1 << 31)
-	keptFam    = uint32(1 << 30)
-	keptWide   = uint32(1 << 31)
+	keptTagged  = uint32(1 << 31)
+	keptFam     = uint32(1 << 30)
+	keptWide    = uint32(1 << 31)
+	keptDynamic = uint32(2)
 )
 
 type gcFatal struct {
@@ -65,6 +66,10 @@ type GC struct {
 	times  uint32
 	stacks []KeptStack
 	starts []uint32
+
+	tagsState uint32
+	tagsAt    uint32
+	tagsCap   uint32
 }
 
 func (g *GC) register(ctx context.Context, rt wazero.Runtime) error {
@@ -81,6 +86,9 @@ func (g *GC) register(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().
 		WithGoModuleFunction(api.GoModuleFunc(g.hostManual), []api.ValueType{api.ValueTypeI32}, nil).
 		Export("gc_manual").
+		NewFunctionBuilder().
+		WithGoModuleFunction(api.GoModuleFunc(g.hostTags), []api.ValueType{api.ValueTypeI32}, nil).
+		Export("gc_tags").
 		Instantiate(ctx)
 	return err
 }
@@ -204,6 +212,130 @@ func (g *GC) hostManual(_ context.Context, mod api.Module, stack []uint64) {
 	g.manual = uint32(stack[0]) != 0
 }
 
+func (g *GC) hostTags(_ context.Context, mod api.Module, stack []uint64) {
+	g.mod = mod
+	state := uint32(stack[0])
+	if state&3 != 0 || uint64(state)+8 > uint64(g.low) {
+		g.broken()
+	}
+	if g.tagsState != 0 {
+		if g.tagsState != state {
+			g.broken()
+		}
+		return
+	}
+	g.tagsState = state
+	top := g.keptTop()
+	g.nursery(top)
+}
+
+func tagsNeeded(bytes uint64) uint32 {
+	return uint32((((bytes + 31) >> 5) + 7) &^ 7)
+}
+
+func tagBit(tags []byte, addr, base uint32) bool {
+	if addr < base {
+		return false
+	}
+	d := addr - base
+	i := d >> 5
+	return i < uint32(len(tags)) && tags[i]&(1<<((d>>2)&7)) != 0
+}
+
+func setTagBit(tags []byte, addr, base uint32) {
+	d := addr - base
+	i := d >> 5
+	if i < uint32(len(tags)) {
+		tags[i] |= 1 << ((d >> 2) & 7)
+	}
+}
+
+func clearTagBit(tags []byte, addr, base uint32) {
+	d := addr - base
+	i := d >> 5
+	if i < uint32(len(tags)) {
+		tags[i] &^= 1 << ((d >> 2) & 7)
+	}
+}
+
+func copyTagBits(dst []byte, dstBase, dstAddr uint32, src []byte, srcBase, srcAddr, size uint32, clearZero bool) {
+	n := size &^ 3
+	for off := uint32(0); off < n; {
+		s := srcAddr + off
+		if !clearZero && (s-srcBase)&31 == 0 && off+32 <= n {
+			si := (s - srcBase) >> 5
+			if si < uint32(len(src)) && src[si] == 0 {
+				off += 32
+				continue
+			}
+		}
+		if tagBit(src, s, srcBase) {
+			setTagBit(dst, dstAddr+off, dstBase)
+		} else if clearZero {
+			clearTagBit(dst, dstAddr+off, dstBase)
+		}
+		off += 4
+	}
+}
+
+func clearTagBits(tags []byte, base, addr, size uint32) {
+	n := size &^ 3
+	for off := uint32(0); off < n; {
+		a := addr + off
+		if (a-base)&31 == 0 && off+32 <= n {
+			i := (a - base) >> 5
+			if i < uint32(len(tags)) {
+				tags[i] = 0
+			}
+			off += 32
+			continue
+		}
+		clearTagBit(tags, a, base)
+		off += 4
+	}
+}
+
+func (g *GC) syncTags(top *uint32) {
+	if g.tagsState == 0 {
+		return
+	}
+	memLen := uint64(len(g.mem()))
+	if g.tagsAt != 0 && uint64(g.tagsCap)*32 >= memLen {
+		return
+	}
+	wantCap := max(tagsNeeded(memLen), g.tagsCap*2)
+	for {
+		need := keptSize(wantCap)
+		end := uint64(*top) + need
+		if end > math.MaxUint32 || !g.ensure(end) {
+			g.fail("out of memory")
+		}
+		memLen = uint64(len(g.mem()))
+		if uint64(wantCap)*32 >= memLen {
+			break
+		}
+		wantCap = tagsNeeded(memLen)
+	}
+	at := *top
+	need := keptSize(wantCap)
+	mem := g.mem()
+	put32(mem, at, 0)
+	put32(mem, at+4, wantCap)
+	clear(mem[at+keptHead : at+uint32(need)])
+	if g.tagsAt != 0 && g.tagsCap > 0 {
+		copy(mem[at+keptHead:], mem[g.tagsAt+keptHead:g.tagsAt+keptHead+g.tagsCap])
+	}
+	oldTop := at
+	*top = at + uint32(need)
+	if oldTop == g.young {
+		g.holds(oldTop, *top)
+	}
+	g.tagsAt = at
+	g.tagsCap = wantCap
+	put32(mem, g.tagsState, at+keptHead)
+	put32(mem, g.tagsState+4, wantCap)
+}
+
 func (g *GC) gcNew(size, of uint32) uint32 {
 	if size > 1<<30 {
 		g.fail("out of memory")
@@ -252,6 +384,19 @@ func (g *GC) nursery(top uint32) {
 		if end = uint64(top) + (end-uint64(top))/2; end < cur+pageSize {
 			end = cur
 			break
+		}
+	}
+	if g.tagsState != 0 {
+		g.syncTags(&top)
+		if end < uint64(top) {
+			end = uint64(top)
+		}
+		if !g.ensure(end) {
+			end = uint64(g.mod.Memory().Size())
+		}
+		g.syncTags(&top)
+		if end < uint64(top) {
+			end = uint64(top)
 		}
 	}
 	end32 := uint32(min(end, math.MaxUint32) &^ 7)
@@ -369,6 +514,10 @@ type collection struct {
 	todo         []uint32
 	missed       uint32
 	lines        []keptLine
+
+	oldTags     []byte
+	newTags     []byte
+	newTagsBase uint32
 }
 
 var keptSpares = sync.Pool{New: func() any { return new([]byte) }}
@@ -397,8 +546,17 @@ func (g *GC) collectYoung(top uint32) {
 		g: g, from: mem, to: *spare, own: mem,
 		least: g.young, top: top, base: g.young, next: g.young, starts: g.starts,
 	}
+	if g.tagsState != 0 && g.tagsAt != 0 {
+		m.oldTags = mem[g.tagsAt+keptHead : g.tagsAt+keptHead+g.tagsCap]
+		m.newTagsBase = g.young &^ 31
+		m.newTags = make([]byte, tagsNeeded(uint64(top-m.newTagsBase)+keptYoung))
+	}
 	m.chain()
 	m.roots()
+	newTagsObj := g.tagsAt
+	if g.tagsState != 0 && g.tagsAt >= g.young {
+		newTagsObj = m.moved(g.tagsAt)
+	}
 	for _, f := range m.frames {
 		m.points(&m.from, get32(mem, f), f, get32(mem, get32(mem, f)))
 	}
@@ -406,6 +564,19 @@ func (g *GC) collectYoung(top uint32) {
 	m.lives()
 	if m.next > g.young {
 		copy(mem[g.young:], m.to[:m.next-g.young])
+	}
+	if g.tagsState != 0 && g.tagsAt != 0 {
+		if g.tagsAt >= g.young {
+			g.tagsAt = newTagsObj
+			put32(mem, g.tagsState, g.tagsAt+keptHead)
+		}
+		dstTags := mem[g.tagsAt+keptHead : g.tagsAt+keptHead+g.tagsCap]
+		if m.next > g.young {
+			copyTagBits(dstTags, 0, g.young, m.newTags, m.newTagsBase, g.young, m.next-g.young, true)
+		}
+		if top > m.next {
+			clearTagBits(dstTags, 0, m.next, top-m.next)
+		}
 	}
 	marks := min((uint64(len(mem))+1<<keptPage-1)>>keptPage, keptMarks)
 	clear(mem[:marks])
@@ -426,6 +597,11 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 	mem = g.mem()
 	m.from = mem
 	m.own = mem
+	if g.tagsState != 0 && g.tagsAt != 0 {
+		m.oldTags = append([]byte(nil), mem[g.tagsAt+keptHead:g.tagsAt+keptHead+g.tagsCap]...)
+		m.newTags = make([]byte, tagsNeeded(uint64(top)+more))
+		copyTagBits(m.newTags, 0, keptMarks, m.oldTags, 0, keptMarks, g.low-keptMarks, false)
+	}
 
 	if !g.chaosInPlace {
 		// Copy-compact into a fresh buffer, then write back into linear memory.
@@ -447,6 +623,35 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 	} else {
 		m.to = mem
 		m.slide(stack)
+	}
+
+	if g.tagsState != 0 {
+		memLen := uint64(len(g.mem()))
+		tagCap := tagsNeeded(memLen)
+		for {
+			needTags := keptSize(tagCap)
+			if uint64(m.next)+needTags > math.MaxUint32 || !g.ensure(uint64(m.next)+needTags) {
+				g.fail("out of memory")
+			}
+			memLen = uint64(len(g.mem()))
+			if uint64(tagCap)*32 >= memLen {
+				break
+			}
+			tagCap = tagsNeeded(memLen)
+		}
+		mem = g.mem()
+		needTags := keptSize(tagCap)
+		tagObj := m.next
+		put32(mem, tagObj, 0)
+		put32(mem, tagObj+4, tagCap)
+		clear(mem[tagObj+keptHead : tagObj+uint32(needTags)])
+		copy(mem[tagObj+keptHead:], m.newTags[:min(len(m.newTags), int(tagCap))])
+		m.starts = covers(m.starts, tagObj, tagObj+uint32(needTags))
+		g.tagsAt = tagObj
+		g.tagsCap = tagCap
+		m.next = tagObj + uint32(needTags)
+		put32(mem, g.tagsState, tagObj+keptHead)
+		put32(mem, g.tagsState+4, tagCap)
 	}
 
 	clear(mem[:keptMarks])
@@ -553,43 +758,68 @@ func (m *collection) settle(room uint64) {
 }
 
 func (m *collection) roots() {
-	at := get32(m.own, m.g.at+heapRoots)
-	if at == 0 {
-		return
-	}
-	low := uint64(m.g.low)
-	if uint64(at)+4 > low {
-		m.g.broken()
-	}
-	raw := get32(m.own, at)
-	count := raw &^ keptTagged
-	if uint64(at)+4+4*uint64(count) > low {
-		m.g.broken()
-	}
-	for n := range count {
-		x := get32(m.own, at+4+4*n)
-		if uint64(x&^1)+4 > low {
+	if at := get32(m.own, m.g.at+heapRoots); at != 0 {
+		low := uint64(m.g.low)
+		if uint64(at)+4 > low {
 			m.g.broken()
 		}
-		m.point(&m.own, x&^1, x&1 != 0)
-	}
-	if raw&keptTagged == 0 {
-		return
-	}
-	pos := uint64(at) + 4 + 4*uint64(count)
-	if pos+4 > low {
-		m.g.broken()
-	}
-	tagCount := get32(m.own, uint32(pos))
-	pos += 4
-	if pos+16*uint64(tagCount) > low {
-		m.g.broken()
-	}
-	tags := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
-	for i := 0; i < len(tags); i += 4 {
-		if sub, subAt := m.tagged(m.own, 0, m.g.low, tags[i:i+4]); sub != 0 {
-			m.points(&m.own, sub, subAt, get32(m.own, sub))
+		raw := get32(m.own, at)
+		count := raw &^ keptTagged
+		if uint64(at)+4+4*uint64(count) > low {
+			m.g.broken()
 		}
+		for n := range count {
+			x := get32(m.own, at+4+4*n)
+			if uint64(x&^1)+4 > low {
+				m.g.broken()
+			}
+			m.point(&m.own, x&^1, x&1 != 0)
+		}
+		if raw&keptTagged != 0 {
+			pos := uint64(at) + 4 + 4*uint64(count)
+			if pos+4 > low {
+				m.g.broken()
+			}
+			tagCount := get32(m.own, uint32(pos))
+			pos += 4
+			if pos+16*uint64(tagCount) > low {
+				m.g.broken()
+			}
+			tags := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
+			for i := 0; i < len(tags); i += 4 {
+				if sub, subAt := m.tagged(m.own, 0, m.g.low, tags[i:i+4]); sub != 0 {
+					m.points(&m.own, sub, subAt, get32(m.own, sub))
+				}
+			}
+		}
+	}
+	if m.oldTags != nil && m.g.low > keptMarks {
+		m.scanDynamic(&m.own, 0, keptMarks, m.g.low-keptMarks, m.oldTags, 0)
+	}
+}
+
+func (m *collection) scanDynamic(in *[]byte, baseAddr, at, size uint32, tags []byte, tagsBase uint32) {
+	n := size &^ 3
+	guestAt := baseAddr + at
+	for off := uint32(0); off < n; {
+		g := guestAt + off
+		if (g-tagsBase)&31 == 0 && off+32 <= n {
+			bi := (g - tagsBase) >> 5
+			if bi+8 <= uint32(len(tags)) && off+256 <= n && binary.LittleEndian.Uint64(tags[bi:]) == 0 {
+				off += 256
+				continue
+			}
+			if bi < uint32(len(tags)) && tags[bi] == 0 {
+				off += 32
+				continue
+			}
+		}
+		if tagBit(tags, g, tagsBase) {
+			if to := get32(*in, at+off); to-m.least <= m.top-m.least {
+				m.point(in, at+off, true)
+			}
+		}
+		off += 4
 	}
 }
 
@@ -618,7 +848,17 @@ func (m *collection) page(page uint32) {
 	for at < end {
 		size := m.sizeAt(at)
 		if of := get32(m.from, at); of != 0 {
-			m.part(of, at+keptHead, get32(m.from, at+4), from, end)
+			if of == keptDynamic {
+				if m.oldTags != nil {
+					objFrom := (max(at+keptHead, from) + 3) &^ 3
+					objEnd := min(at+keptHead+(get32(m.from, at+4)&^3), end)
+					if objFrom < objEnd {
+						m.scanDynamic(&m.from, 0, objFrom, objEnd-objFrom, m.oldTags, 0)
+					}
+				}
+			} else {
+				m.part(of, at+keptHead, get32(m.from, at+4), from, end)
+			}
 		}
 		at += size
 	}
@@ -674,7 +914,13 @@ func (m *collection) lives() {
 	for at < m.next {
 		size := get32(m.to, at-m.base+4)
 		if of := get32(m.to, at-m.base); of != 0 {
-			m.points(&m.to, of, at-m.base+keptHead, size)
+			if of == keptDynamic {
+				if m.newTags != nil {
+					m.scanDynamic(&m.to, m.base, at-m.base+keptHead, size, m.newTags, m.newTagsBase)
+				}
+			} else {
+				m.points(&m.to, of, at-m.base+keptHead, size)
+			}
 		}
 		at += uint32(keptSize(size))
 	}
@@ -892,6 +1138,17 @@ func (m *collection) moved(at uint32) uint32 {
 	}
 	copy(m.to[to-m.base:], m.from[at:at+size])
 	put32(m.from, at, to|1)
+	if of == keptDynamic && m.oldTags != nil && m.newTags != nil {
+		rawSize := get32(m.to, to-m.base+4)
+		need := tagsNeeded(uint64(to-m.newTagsBase) + uint64(size))
+		if uint64(need) > uint64(len(m.newTags)) {
+			grow := max(uint64(need), uint64(len(m.newTags))*2)
+			buf := make([]byte, grow)
+			copy(buf, m.newTags)
+			m.newTags = buf
+		}
+		copyTagBits(m.newTags, m.newTagsBase, to+keptHead, m.oldTags, 0, at+keptHead, rawSize, false)
+	}
 	if (to-1)>>keptPage != (to+size-1)>>keptPage {
 		m.starts = covers(m.starts, to, to+size)
 	}
@@ -980,7 +1237,14 @@ func (m *collection) mark(at uint32) {
 
 func (m *collection) looks(at uint32) {
 	m.sizeAt(at)
-	m.points(&m.from, get32(m.from, at)&^1, at+keptHead, get32(m.from, at+4))
+	of := get32(m.from, at) &^ 1
+	if of == keptDynamic {
+		if m.oldTags != nil {
+			m.scanDynamic(&m.from, 0, at+keptHead, get32(m.from, at+4), m.oldTags, 0)
+		}
+		return
+	}
+	m.points(&m.from, of, at+keptHead, get32(m.from, at+4))
 }
 
 func (m *collection) look() {
@@ -1034,7 +1298,13 @@ func (m *collection) down() {
 		size := m.sizeAt(at)
 		if of := get32(m.from, at); of&1 != 0 {
 			put32(m.from, at, of-1)
-			if of != 1 {
+			if of-1 == keptDynamic {
+				if m.oldTags != nil {
+					rawSize := get32(m.from, at+4)
+					m.scanDynamic(&m.from, 0, at+keptHead, rawSize, m.oldTags, 0)
+					copyTagBits(m.newTags, 0, next+keptHead, m.oldTags, 0, at+keptHead, rawSize, false)
+				}
+			} else if of != 1 {
 				m.points(&m.from, of-1, at+keptHead, get32(m.from, at+4))
 			}
 			if next != at {

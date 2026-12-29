@@ -24,11 +24,13 @@ const WASI_NAMES = embed("wasi.json")
 
 const USAGE = [
     "usage: shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME]",
-    "           [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...",
+    "           [--flag NAME]... [--c NAMES.json]... [--clang PATH]",
+    "           [--cflag FLAG]... FILE.sk|FILE.c|LIB.a...",
     "       shiton ar -o OUT.a [--c NAMES.json]... FILE...",
     "       shiton ar -t LIB.a",
     "       shiton bind CLANG OUT.json LIBC-INCLUDE [--of DIR|TAR] [--with DIR|TAR]... HEADER...",
-    "       shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...",
+    "       shiton check [--flag NAME]... [--c NAMES.json]... [--clang PATH]",
+    "           [--cflag FLAG]... FILE.sk|FILE.c|LIB.a...",
     "       shiton fmt FILE.sk..."
 ]
 
@@ -36,6 +38,8 @@ const USAGE = [
 // What a command says of a program.
 struct Options:
     flags:    Vec<Str>
+    clang:    ?Str
+    cflags:   Vec<Str>
     names:    *mut NamesOfC
     assets:   HashMap<Str, Str>
     archives: HashMap<Str, *LoadedArchive>
@@ -122,6 +126,19 @@ fn options(o: *mut Options, args: []Str) throws:
             o.names.add(Str(of.all()))
 
             o.given = true
+        else if arg == "--clang":
+            if i + 1 >= args.size():
+                throw placeOf("shiton", 0).error("--clang needs a value")
+
+            i       += 1
+            o.clang  = args[i]
+        else if arg == "--cflag":
+            if i + 1 >= args.size():
+                throw placeOf("shiton", 0).error("--cflag needs a value")
+
+            i += 1
+
+            o.cflags.pushBack(args[i])
         else if arg == "--name":
             if i + 1 >= args.size():
                 throw placeOf("shiton", 0).error("--name needs a value")
@@ -249,6 +266,7 @@ fn program(args: []Str, emit: bool) throws:
         throw e
 
     seenAr = HashSet<Str>()
+    cFiles = Vec<Str>()
 
     for i in o.files:
         path = args[i]
@@ -263,6 +281,8 @@ fn program(args: []Str, emit: bool) throws:
                     saidOf(path, e)
 
                     throw e
+        else if path.all().ends(".c".all()) or path.all().ends(".c.json".all()):
+            cFiles.pushBack(path)
         else:
             o.parsed(path) else e:
                 saidOf(path, e)
@@ -277,6 +297,18 @@ fn program(args: []Str, emit: bool) throws:
 
     if not o.given:
         o.names.add(Str(WASI_NAMES))
+
+    when sk.bind if cFiles.size():
+        lowerCFiles(
+            o.clang,
+            o.cflags.all(),
+            cFiles.all(),
+            o.names,
+            &o.items
+        ) else e:
+            saidOf("shiton", e)
+
+            throw e
 
     p = checked(&o.items, o.names, &o.assets) else e:
         saidOf("shiton", e)
