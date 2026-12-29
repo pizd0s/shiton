@@ -92,8 +92,8 @@ To refresh the bootstrap seed after language or compiler changes:
   (`bin/aot/README.md`).
 - `bin/skrun/` — WASI + `shiton_gc` runner of Wasm modules and of their
   ahead-of-time compiled objects (supports `-interpreter`, `-chaos`,
-  `-chaos-inplace`, `-memory SIZE`, `-gc-stats`, `-perf` and `-perf-lines`):
-  `gc.go` is the
+  `-chaos-inplace`, `-memory SIZE`, `-gc-stats`, `-perf`, `-perf-lines`,
+  `-cpu-profile FILE` and `-alloc-profile FILE`): `gc.go` is the
   collector, which `-gc-stats` has say what it did when the program ends,
   `wazero.go` runs a `.wasm` by `wazero`, and `object.go`,
   `native_linux_amd64.{go,s}` and `wasi_linux_amd64.go` load and run a `.aot`
@@ -101,7 +101,15 @@ To refresh the bootstrap seed after language or compiler changes:
   with `-perf` writing `/tmp/perf-PID.map` so `perf` names the program's
   functions, and `-perf-lines` naming there each line of each function by
   itself, if the object says where its code is from (`cc -g`), so `perf`
-  counts by lines.
+  counts by lines. `-cpu-profile` and `-alloc-profile` write where the code
+  of an object spends its cycles and where it makes what it makes, as `go
+  tool pprof FILE` reads them (`pprof.go`, `sampler_linux_amd64.go`): each
+  count with all the functions that ran then, of the program and of the host
+  alike, read off the stack by what the object says of it, with their lines
+  if it was made with `-g`. The cycles are sampled by Linux's perf events, one
+  sample in 2M cycles; of what is made, one byte in about 64K is counted,
+  with the thing it is of, and the collector does what it does with nothing
+  counted.
 - `dev/` — build helpers: `go.py` (hermetic `go build`), `fetch.py` (pinned
   downloads), `aot.py` (the three passes of the kernel's `aot` over a module).
 - `lib/sk/` — layered standard library packed into `libsk.a`, covering core

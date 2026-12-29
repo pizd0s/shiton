@@ -517,12 +517,17 @@ func (obj *Object) named(r region, pc uint32) string {
 }
 
 // Where a place in the text is from: the file and its line, if the object
-// says and it is of the function's own.
+// says and it is of the function's own. What a function begins with, before
+// the first of its lines, is of that one.
 func (obj *Object) from(r region, pc uint32) (string, uint32) {
 	k := sort.Search(len(obj.lines), func(k int) bool { return obj.lines[k].pc > pc })
 
 	if k == 0 || obj.lines[k-1].pc < r.from {
-		return "", 0
+		if k == len(obj.lines) || obj.lines[k].pc >= r.to {
+			return "", 0
+		}
+
+		k++
 	}
 
 	at := obj.lines[k-1]

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -102,6 +103,8 @@ type Native struct {
 
 	ended  bool
 	status int
+
+	sampler *sampler
 }
 
 func mmap(size int, prot int) []byte {
@@ -132,7 +135,7 @@ func at(b []byte) uintptr {
 	return uintptr(unsafe.Pointer(unsafe.SliceData(b)))
 }
 
-func runNative(file []byte, args []string, gc *GC, perf, perfLines bool) (status int) {
+func runNative(file []byte, args []string, gc *GC, asked nativeOptions) (status int) {
 	defer func() {
 		if r := recover(); r != nil {
 			m, ok := r.(malformed)
@@ -161,14 +164,40 @@ func runNative(file []byte, args []string, gc *GC, perf, perfLines bool) (status
 	n.link()
 	n.instantiate()
 
-	if perf {
-		n.mapped(perfLines)
+	if asked.perf {
+		n.mapped(asked.perfLines)
 	}
 
 	start, ok := obj.exports[symExport+mangled("_start")+".."]
 
 	if !ok {
 		wrong("the module exports no _start")
+	}
+
+	if asked.allocs != "" {
+		defer written(n.allocations(), asked.allocs)
+	}
+
+	if asked.cpu != "" {
+		// The thread that is sampled is the one the code runs on.
+		runtime.LockOSThread()
+
+		s, err := n.samples()
+
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "skrun: -cpu-profile: %v\n", err)
+
+			return 1
+		}
+
+		n.sampler = s
+
+		defer func() {
+			s.end()
+			written(s.t.p, asked.cpu)
+		}()
+
+		s.begin()
 	}
 
 	n.run(n.text + uintptr(start[0]))
@@ -448,6 +477,11 @@ func (n *Native) run(function uintptr) {
 		}
 
 		n.hosts[c.call](&c.ints)
+
+		// What was sampled is counted while the code that called is there.
+		if s := n.sampler; s != nil && s.pending() {
+			s.drain(true)
+		}
 	}
 }
 

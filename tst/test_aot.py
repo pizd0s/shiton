@@ -7,10 +7,13 @@ the module it was made of; and what ends a program of WebAssembly by itself
 ends this one, with the same word of it. A module made with where its code is
 from (cc -g) is the same but for that, which is of every function and of no
 place outside one; and the code of such a program, ended where it is not to
-be, is told which functions ran then, and at which lines.
+be, is told which functions ran then, and at which lines. What skrun writes of
+where a program makes what it makes and of where it spends its time
+(-alloc-profile, -cpu-profile) is of the functions that do, from the first.
 
     test_aot.py <skrun> <aot> <shiton> <libsk.a> <shiton.wasm> <shiton.aot> <tst/sk/run.wasm> <its .aot> <language.wasm> <its .aot> <tst/parse/run.wasm> <its .aot>
 """
+import gzip
 import os
 import re
 import subprocess
@@ -174,6 +177,121 @@ fn main(args: []Str) -> i32:
         0,
     ),
 }
+
+
+# A program that spends its time in one function and makes nearly all it makes
+# in another, each by a name of its own, and what each of its profiles is to
+# have most of: the function that is counted (the last called) and one that is
+# among those that called it.
+PROFILED = """
+fn fib(n: u64) -> u64:
+    if n < 2:
+        return n
+
+    return wrapAdd(fib(n - 1), fib(n - 2))
+
+
+@entry
+fn main(args: []Str) -> i32:
+    sum = fib(u64(args.size()) + 36)
+
+    for round in range(usize(64)):
+        v = Vec<u64>()
+
+        for i in range(usize(100_000)):
+            v.pushBack(u64(i))
+
+        sum = wrapAdd(sum, v[round])
+
+    return i32(sum & 1)
+"""
+PROFILES = {"-cpu-profile": ("fib", "fib"), "-alloc-profile": ("resizedFam", "growTo(*mut Vec<u64>, u32, u32)")}
+
+
+def fields(message):
+    """The fields of a message of protocol buffers: the number of each and its value, a number or bytes."""
+    at = 0
+
+    while at < len(message):
+        key, at = leb(message, at)
+
+        if key & 7 == 0:
+            value, at = leb(message, at)
+        elif key & 7 == 2:
+            size, at = leb(message, at)
+            value, at = message[at : at + size], at + size
+        else:
+            raise AssertionError("a field of kind %d in a profile" % (key & 7))
+
+        yield key >> 3, value
+
+
+def numbers(packed):
+    """Numbers one after another."""
+    at, all_ = 0, []
+
+    while at < len(packed):
+        value, at = leb(packed, at)
+        all_.append(value)
+
+    return all_
+
+
+def profile(path):
+    """A profile as pprof reads it: what its samples count, and each sample as its functions (name, file, line), the last called first, with its counts."""
+    kinds, samples, places, functions, strings = [], [], {}, {}, []
+
+    for number, value in fields(gzip.decompress(Path(path).read_bytes())):
+        of = dict(fields(value)) if number in (1, 4, 5) else {}
+
+        if number == 1:
+            kinds.append(of[1])
+        elif number == 2:
+            samples.append([numbers(part) for _, part in fields(value)])
+        elif number == 4:
+            places[of[1]] = dict(fields(of[4]))
+        elif number == 5:
+            functions[of[1]] = (of[2], of.get(4, 0))
+        elif number == 6:
+            strings.append(value.decode())
+
+    def function(place):
+        name, file = functions[places[place][1]]
+
+        return strings[name], strings[file], places[place].get(2, 0)
+
+    return [strings[kind] for kind in kinds], [([function(place) for place in stack], counts) for stack, counts in samples]
+
+
+def profiled(skrun, aot, shiton, libsk, work):
+    """Says that a profile of a program is not of its functions, or not as much as the program did."""
+    source, module, code = (work / ("profiled" + kind) for kind in (".sk", ".wasm", ".aot"))
+    source.write_text(PROFILED.lstrip("\n"))
+    subprocess.run([shiton, "cc", "-g", "-o", str(module), libsk, str(source)], check=True)
+    subprocess.run([sys.executable, str(ROOT / "dev" / "aot.py"), aot, str(module), str(code)], check=True)
+    plain = does(skrun, "-gc-stats", str(code))
+    made = float(re.search(r"made ([0-9.]+) MiB", plain[2].decode())[1]) * (1 << 20)
+
+    for option, (last, among) in PROFILES.items():
+        written = work / ("profiled" + option)
+        ran = does(skrun, "-gc-stats", option, str(written), str(code))
+
+        # Linux may let no one count: then there is nothing to read.
+        if option == "-cpu-profile" and ran[0] == 1 and b"perf events" in ran[2]:
+            continue
+
+        if (ran[0], ran[1], re.sub(rb"time [0-9.]+ s", b"", ran[2])) != (plain[0], plain[1], re.sub(rb"time [0-9.]+ s", b"", plain[2])):
+            return "%s: status %d and %r, with none %d and %r" % (option, ran[0], ran[2], plain[0], plain[2])
+
+        kinds, samples = profile(written)
+        all_ = sum(counts[-1] for _, counts in samples)
+        right = sum(counts[-1] for stack, counts in samples if stack[0][0] == last and stack[-1][0] == "_start" and among in (name for name, _, _ in stack))
+        lined = all(line for stack, _ in samples for _, file, line in stack if file.endswith(".sk"))
+
+        if len(kinds) != 2 or not lined or right < all_ * 7 // 10 or option == "-alloc-profile" and not 0.8 * made < all_ < 1.2 * made:
+            return "%s: %r, %d of %d as they are to be, and %d made" % (option, kinds, right, all_, made)
+
+    return ""
 
 
 def leb(data, at, signed=False):
@@ -427,6 +545,7 @@ def main():
         parts.append(pool.submit(copies, skrun, aot, shiton, libsk, work))
         parts.append(pool.submit(lined, skrun, aot, shiton, libsk, compiler, work))
         parts += [pool.submit(traced, skrun, aot, shiton, libsk, name, work) for name in TRACED]
+        parts.append(pool.submit(profiled, skrun, aot, shiton, libsk, work))
 
         for options in COLLECTED:
             said = " ".join(["tst/sk/run", *options])
@@ -443,7 +562,7 @@ def main():
         failed = [said for part in parts if (said := part.result())]
 
     print("\n".join(failed), end="\n" * bool(failed))
-    print("the code of %d programs, %d runs: %s" % (6 + len(ENDS) + len(TRACED), len(parts), "%d failed" % len(failed) if failed else "OK"))
+    print("the code of %d programs, %d runs: %s" % (7 + len(ENDS) + len(TRACED), len(parts), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

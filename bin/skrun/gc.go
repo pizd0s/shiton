@@ -86,6 +86,7 @@ type GC struct {
 	starts []uint32
 	space  []byte // where collectAll puts what lives, kept from one to the next
 	stats  *gcStats
+	counts *allocCounts
 
 	tagsState uint32
 	tagsAt    uint32
@@ -118,6 +119,88 @@ func (g *GC) report(to io.Writer) {
 	mb := func(n uint64) float64 { return float64(n) / (1 << 20) }
 	fmt.Fprintf(to, "skrun: gc: young %d, whole %d, time %.3f s, made %.1f MiB, aged %.1f MiB, alive %.1f MiB, memory %.1f MiB\n",
 		s.young, s.whole, s.spent.Seconds(), mb(made), mb(s.aged), mb(s.lived), mb(memory))
+}
+
+// Counts what the program makes, for whoever tells where it is made (skrun
+// -alloc-profile): of all the bytes made, one in about every so many (rate)
+// is counted, as that many, with the size of the thing it is of. The program
+// is shown its nursery only as far as the next byte that is counted, so the
+// thing that has it is asked of the host, which gives it where the program
+// would have made it by itself: all is collected when it would be with nothing
+// counted.
+type allocCounts struct {
+	rate  uint64
+	count func(size uint32, bytes uint64)
+	left  uint64 // how far the next counted byte is from where the top was shown
+	from  uint32 // where the top was shown
+	end   uint32 // where the nursery ends
+	seed  uint64
+}
+
+func newAllocCounts(rate uint64, count func(size uint32, bytes uint64)) *allocCounts {
+	c := &allocCounts{rate: rate, count: count, seed: 0x9e3779b97f4a7c15}
+	c.left = c.next()
+
+	return c
+}
+
+// How far the next counted byte is from the last: about the rate, but in
+// step with nothing that the program does again and again, and the same each
+// time the program runs.
+func (c *allocCounts) next() uint64 {
+	c.seed ^= c.seed << 13
+	c.seed ^= c.seed >> 7
+	c.seed ^= c.seed << 17
+
+	return uint64(-math.Log(float64(c.seed>>11+1)/(1<<53))*float64(c.rate)) + 1
+}
+
+// The program made things by itself up to its top: the next counted byte is
+// so much nearer.
+func (g *GC) passed() {
+	if c := g.counts; c != nil && g.begun {
+		top := g.keptTop()
+		c.left -= min(c.left, uint64(top-c.from))
+		c.from = top
+	}
+}
+
+// Shows the program where its nursery is: from the top to the end, or to the
+// next byte that is counted.
+func (g *GC) shows(top, end uint32) {
+	if c := g.counts; c != nil {
+		c.from, c.end = top, end
+		end = uint32(min(uint64(end), uint64(top)+c.left))
+	}
+	g.put32(g.at+heapTop, top)
+	g.put32(g.at+heapEnd, end)
+}
+
+// Counts a thing that is made now, if a counted byte is of it, and gives it
+// if there is room for it where the program was not shown any.
+func (g *GC) counted(size uint32, of uint32, need uint64) uint32 {
+	c := g.counts
+	g.passed()
+	bytes := uint64(0)
+	for c.left < need {
+		bytes += c.rate
+		c.left += c.next()
+	}
+	c.left -= need
+	at := c.from
+	if bytes == 0 {
+		return 0
+	}
+	c.count(size, bytes)
+	if uint64(at)+need > uint64(c.end) {
+		return 0
+	}
+	b := g.mem()[at : at+uint32(need)]
+	binary.LittleEndian.PutUint32(b, of)
+	binary.LittleEndian.PutUint32(b[4:], size)
+	clear(b[keptHead:])
+	g.shows(at+uint32(need), c.end)
+	return at + keptHead
 }
 
 func (g *GC) fail(msg string) {
@@ -206,6 +289,7 @@ func (g *GC) keptTop() uint32 {
 // What the program asks of its host, as lib/sk/gc_wasm.sk names it.
 
 func (g *GC) gcCollect(whole bool) {
+	g.passed()
 	g.collect(0, whole)
 	g.nursery(g.young)
 }
@@ -341,6 +425,11 @@ func (g *GC) gcNew(size, of uint32) uint32 {
 		g.fail("out of memory")
 	}
 	need := keptSize(size)
+	if g.counts != nil {
+		if at := g.counted(size, of, need); at != 0 {
+			return at
+		}
+	}
 	if !g.manual {
 		g.collect(need, false)
 	}
@@ -399,9 +488,7 @@ func (g *GC) nursery(top uint32) {
 			end = uint64(top)
 		}
 	}
-	end32 := uint32(min(end, math.MaxUint32) &^ 7)
-	g.put32(g.at+heapTop, top)
-	g.put32(g.at+heapEnd, end32)
+	g.shows(top, uint32(min(end, math.MaxUint32)&^7))
 }
 
 func (g *GC) holds(at, end uint32) {
@@ -449,11 +536,11 @@ func (g *GC) gcRoom(at, size uint32) {
 			return
 		}
 	}
+	g.passed()
 	g.stacks = g.stacks[:n+1]
 	g.moreStack(uint64(size))
 	g.whole = true
-	g.put32(g.at+heapTop, g.young)
-	g.put32(g.at+heapEnd, g.young)
+	g.shows(g.young, g.young)
 }
 
 func (g *GC) stackOf(at uint32) int {
@@ -609,7 +696,7 @@ func (g *GC) collectYoung(top uint32) {
 		keptSpares.Put(spare)
 	}
 	g.starts, g.young = m.starts, m.next
-	g.put32(g.at+heapTop, g.young)
+	g.tops(g.young)
 }
 
 func (g *GC) collectAll(top uint32, _ uint64) {
@@ -690,7 +777,15 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 	// lives now: each copies all that lives, so the fewer the better, and what
 	// is dead meanwhile is only memory.
 	g.limit = uint32(min(uint64(m.next)+max(keptGrowth*uint64(m.next-g.low), keptLeast), math.MaxUint32))
-	g.put32(g.at+heapTop, g.young)
+	g.tops(g.young)
+}
+
+// The top is elsewhere, after what lives.
+func (g *GC) tops(top uint32) {
+	g.put32(g.at+heapTop, top)
+	if c := g.counts; c != nil {
+		c.from = top
+	}
 }
 
 func get32(b []byte, at uint32) uint32 {

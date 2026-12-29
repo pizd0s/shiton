@@ -13,8 +13,17 @@ import (
 // kernel's compiler made of one, by itself (native.go).
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: skrun [-interpreter] [-chaos] [-chaos-inplace] [-memory SIZE] [-gc-stats] [-perf] [-perf-lines] module.wasm|module.aot [args...]")
+	fmt.Fprintln(os.Stderr, "usage: skrun [-interpreter] [-chaos] [-chaos-inplace] [-memory SIZE] [-gc-stats] [-perf] [-perf-lines] [-cpu-profile FILE] [-alloc-profile FILE] module.wasm|module.aot [args...]")
 	os.Exit(2)
+}
+
+// What is asked of the code of an object, and not of a module: that perf is
+// told its functions (-perf), each line by itself (-perf-lines), and that
+// where it spends its time and where it makes what it makes are written, as
+// pprof reads them (-cpu-profile, -alloc-profile).
+type nativeOptions struct {
+	perf, perfLines bool
+	cpu, allocs     string
 }
 
 func parseSize(s string) (uint64, bool) {
@@ -49,8 +58,9 @@ func run(args []string) (code int) {
 		}
 	}()
 
-	interpreter, chaos, chaosInPlace, perf, perfLines, stats := false, false, false, false, false, false
+	interpreter, chaos, chaosInPlace, stats := false, false, false, false
 	var memLimit uint64
+	var native nativeOptions
 
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
@@ -62,9 +72,19 @@ func run(args []string) (code int) {
 			chaos = true
 			chaosInPlace = true
 		case "-perf":
-			perf = true
+			native.perf = true
 		case "-perf-lines":
-			perf, perfLines = true, true
+			native.perf, native.perfLines = true, true
+		case "-cpu-profile", "-alloc-profile":
+			if len(args) < 2 {
+				usage()
+			}
+			if args[0] == "-cpu-profile" {
+				native.cpu = args[1]
+			} else {
+				native.allocs = args[1]
+			}
+			args = args[1:]
 		case "-gc-stats":
 			stats = true
 		case "-memory":
@@ -110,10 +130,10 @@ doneFlags:
 		if interpreter {
 			usage()
 		}
-		return runNative(program, args, gc, perf, perfLines)
+		return runNative(program, args, gc, native)
 	}
 
-	if perf {
+	if native != (nativeOptions{}) {
 		usage()
 	}
 
