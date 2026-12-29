@@ -66,6 +66,7 @@ struct Said:
     errorAt:    ?*Token
     auto_:      bool
     autoThrows: bool
+    cStack:     bool
 
 
 // A block around what is read, and whether it gives a value: one that does need

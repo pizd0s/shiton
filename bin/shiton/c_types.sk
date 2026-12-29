@@ -181,29 +181,32 @@ struct CStrEntry:
 
 
 struct CLinker:
-    names:         *mut NamesOfC
-    skFns:         HashSet<Str>
-    skBlocked:     HashSet<Str>
-    extFns:        Map<Str, *mut CFunc>
-    extVars:       Map<Str, *mut CGlobal>
-    allFns:        Vec<*mut CFunc>
-    allVars:       Vec<*mut CGlobal>
-    strings:       Map<Str, Str>
-    strList:       Vec<CStrEntry>
-    fnIdNext:      u32
-    addrFns:       Vec<*mut CFunc>
-    extAddrFns:    Map<Str, *mut CExtAddrFn>
-    extBridgeFns:  Map<Str, *mut CExtCallInfo>
-    icallSigs:     Map<Str, *mut CICallSig>
-    linkerSets:    Map<Str, *mut Vec<CSetMember>>
-    setGlobals:    HashMap<Str, Str>
-    setEndGlobals: HashMap<Str, Str>
-    tuInitFns:     Vec<Str>
-    globalSeq:     u32
-    strSeq:        u32
-    icallSeq:      u32
-    hasCMain:      ?*mut CFunc
-    skHasEntry:    bool
+    names:            *mut NamesOfC
+    skFns:            HashSet<Str>
+    skBlocked:        HashSet<Str>
+    extFns:           Map<Str, *mut CFunc>
+    extVars:          Map<Str, *mut CGlobal>
+    allFns:           Vec<*mut CFunc>
+    allVars:          Vec<*mut CGlobal>
+    strings:          Map<Str, Str>
+    strList:          Vec<CStrEntry>
+    stackStructs:     Map<Str, Str>
+    stackStructItems: Vec<Item>
+    stackStructSeq:   u32
+    fnIdNext:         u32
+    addrFns:          Vec<*mut CFunc>
+    extAddrFns:       Map<Str, *mut CExtAddrFn>
+    extBridgeFns:     Map<Str, *mut CExtCallInfo>
+    icallSigs:        Map<Str, *mut CICallSig>
+    linkerSets:       Map<Str, *mut Vec<CSetMember>>
+    setGlobals:       HashMap<Str, Str>
+    setEndGlobals:    HashMap<Str, Str>
+    tuInitFns:        Vec<Str>
+    globalSeq:        u32
+    strSeq:           u32
+    icallSeq:         u32
+    hasCMain:         ?*mut CFunc
+    skHasEntry:       bool
 
 
 // ---- basic CType constructors & queries -------------------------------------
@@ -345,6 +348,64 @@ fn cLoadFnName(t: *CType) -> Str:
         return "cLoadU64"
 
     return "cLoadPtr"
+
+
+fn cStoreFnNameEx(t: *CType, aligned: bool, noTag: bool) -> Str:
+    if noTag:
+        if t.kind == CK_BOOL or t.kind == CK_U8:
+            return "cStoreU8NoTag"
+
+        if t.kind == CK_I8:
+            return "cStoreI8NoTag"
+
+        if t.kind == CK_I16:
+            return "cStoreI16NoTag"
+
+        if t.kind == CK_U16:
+            return "cStoreU16NoTag"
+
+        if t.kind == CK_I32:
+            return "cStoreI32NoTag"
+
+        if t.kind == CK_U32 or t.kind == CK_FNPTR:
+            return "cStoreU32NoTag"
+
+        if t.kind == CK_I64:
+            return "cStoreI64NoTag"
+
+        if t.kind == CK_U64:
+            return "cStoreU64NoTag"
+
+        return "cStorePtrNoTag"
+
+    if aligned:
+        if t.kind == CK_BOOL or t.kind == CK_U8:
+            return "cStoreU8"
+
+        if t.kind == CK_I8:
+            return "cStoreI8"
+
+        if t.kind == CK_I16:
+            return "cStoreI16A"
+
+        if t.kind == CK_U16:
+            return "cStoreU16A"
+
+        if t.kind == CK_I32:
+            return "cStoreI32A"
+
+        if t.kind == CK_U32 or t.kind == CK_FNPTR:
+            return "cStoreU32A"
+
+        if t.kind == CK_I64:
+            return "cStoreI64A"
+
+        if t.kind == CK_U64:
+            return "cStoreU64A"
+
+        return "cStorePtr"
+
+    return cStoreFnName(t)
 
 
 fn cStoreFnName(t: *CType) -> Str:

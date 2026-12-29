@@ -524,7 +524,7 @@ fn evalForeign(
 
         return NODE_NONE
 
-    if id == INT_MEM_COPY:
+    if id == INT_MEM_COPY or id == INT_MEM_COPY_BYTES:
         _  = e.eval(g, args[0])
         a1 = e.eval(g, args[1])
         _  = e.eval(g, args[2])
@@ -1272,8 +1272,16 @@ fn analyzeEscapes(p: *mut Program) throws:
             changed = true
 
     for g in e.order:
+        isCStack = false
+
+        if of = g.inst.fn_.of if of.said.cStack:
+            isCStack = true
+
         for ev in g.vars:
-            ev.var_.escapes = (g.flags[ev.addrNode] & REACH_ANY) != 0
+            if isCStack:
+                ev.var_.escapes = false
+            else:
+                ev.var_.escapes = (g.flags[ev.addrNode] & REACH_ANY) != 0
 
         for al in g.allocs:
             al.val.escapes = (g.flags[al.addrNode] & REACH_ANY) != 0

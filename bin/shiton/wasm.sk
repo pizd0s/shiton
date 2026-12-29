@@ -638,7 +638,7 @@ fn const_(f: *mut Func, kind: u32, n: u64) -> u32:
 fn past(f: *mut Func, p: u32, count: u32) -> u32:
     v = f.vals[p]
 
-    if v.op == OP_AT:
+    if v.op == OP_AT and v.n + u64(count) < 0x1000_0000:
         return f.pure(OP_AT, PTR, [v.args[0]], v.n + count)
 
     if not count and v.kind == PTR:
@@ -4861,6 +4861,11 @@ fn foreignWith(
 
         return 0
 
+    if id == INT_MEM_COPY_BYTES:
+        w.op(OP_COPY, 0, NOTHING, [args[0], args[1], args[2]], 0)
+
+        return 0
+
     if id == INT_PTR_OFFSET:
         size = w.lay(v.t.to()).size
         base = w.asPointer(args[0])
@@ -6194,6 +6199,14 @@ fn lessOfOne(f: *mut Func, op: u32, kind: u32, a: u32, n: u64) -> u32:
         if x.op == OP_POINTER:
             return x.args[0]
 
+        if x.op == OP_AT:
+            base = f.less(OP_NUMBER, W32, [x.args[0]], 0)
+
+            if not x.n:
+                return base
+
+            return f.less(OP_ADD, W32, [base, f.const_(W32, x.n)], 0)
+
         if x.op == OP_CONST:
             return f.const_(W32, x.n)
     else if op == OP_POINTER:
@@ -6208,6 +6221,23 @@ fn lessOfOne(f: *mut Func, op: u32, kind: u32, a: u32, n: u64) -> u32:
 
             if kind == PTR:
                 return f.past(from, 0)
+
+        if kind == PTR and x.op == OP_ADD and x.count == 2:
+            if off = f.constOf(x.args[1]) if off < 0x1000_0000:
+                lhs = f.vals[x.args[0]]
+
+                if lhs.op == OP_NUMBER:
+                    return f.past(lhs.args[0], u32(off))
+
+                if lhs.op == OP_ADD and lhs.count == 2:
+                    if (
+                        f.vals[lhs.args[0]].op == OP_NUMBER
+                        or f.vals[lhs.args[1]].op == OP_NUMBER
+                    ):
+                        return f.past(
+                            f.less(OP_POINTER, PTR, [x.args[0]], 0),
+                            u32(off)
+                        )
     else if op == OP_LONG or op == OP_LONGS:
         if x.op == OP_CONST:
             if op == OP_LONG:

@@ -314,7 +314,9 @@ func (g *GC) gcTags(state uint32) {
 }
 
 func tagsNeeded(bytes uint64) uint32 {
-	return uint32((((bytes + 31) >> 5) + 7) &^ 7)
+	// Include 8 trailing guard bytes so 8-byte u64 tag reads at (addr >> 5)
+	// stay strictly in bounds up to the end of linear memory.
+	return uint32((((bytes + 31) >> 5) + 15) &^ 7)
 }
 
 func tagBit(tags []byte, addr, base uint32) bool {
@@ -344,38 +346,121 @@ func clearTagBit(tags []byte, addr, base uint32) {
 
 func copyTagBits(dst []byte, dstBase, dstAddr uint32, src []byte, srcBase, srcAddr, size uint32, clearZero bool) {
 	n := size &^ 3
-	for off := uint32(0); off < n; {
-		s := srcAddr + off
-		if !clearZero && (s-srcBase)&31 == 0 && off+32 <= n {
-			si := (s - srcBase) >> 5
-			if si < uint32(len(src)) && src[si] == 0 {
-				off += 32
-				continue
+	if n == 0 || srcAddr < srcBase || dstAddr < dstBase {
+		return
+	}
+	off := uint32(0)
+	if (dstAddr-dstBase)&31 == (srcAddr-srcBase)&31 {
+		for off < n && (srcAddr+off-srcBase)&31 != 0 {
+			if tagBit(src, srcAddr+off, srcBase) {
+				setTagBit(dst, dstAddr+off, dstBase)
+			} else if clearZero {
+				clearTagBit(dst, dstAddr+off, dstBase)
+			}
+			off += 4
+		}
+		if rem := (n - off) >> 5; rem > 0 {
+			si := (srcAddr + off - srcBase) >> 5
+			di := (dstAddr + off - dstBase) >> 5
+			if si < uint32(len(src)) && di < uint32(len(dst)) {
+				count := min(rem, uint32(len(src))-si, uint32(len(dst))-di)
+				if clearZero {
+					copy(dst[di:di+count], src[si:si+count])
+				} else {
+					i := uint32(0)
+					for ; i+8 <= count; i += 8 {
+						if w := binary.LittleEndian.Uint64(src[si+i:]); w != 0 {
+							cur := binary.LittleEndian.Uint64(dst[di+i:])
+							binary.LittleEndian.PutUint64(dst[di+i:], cur|w)
+						}
+					}
+					for ; i < count; i++ {
+						if b := src[si+i]; b != 0 {
+							dst[di+i] |= b
+						}
+					}
+				}
+			}
+			off += rem << 5
+		}
+		for ; off < n; off += 4 {
+			if tagBit(src, srcAddr+off, srcBase) {
+				setTagBit(dst, dstAddr+off, dstBase)
+			} else if clearZero {
+				clearTagBit(dst, dstAddr+off, dstBase)
 			}
 		}
-		if tagBit(src, s, srcBase) {
+		return
+	}
+	if !clearZero {
+		for off < n && (srcAddr+off-srcBase)&31 != 0 {
+			if tagBit(src, srcAddr+off, srcBase) {
+				setTagBit(dst, dstAddr+off, dstBase)
+			}
+			off += 4
+		}
+		for off+256 <= n {
+			si := (srcAddr + off - srcBase) >> 5
+			if si+8 > uint32(len(src)) {
+				break
+			}
+			w := binary.LittleEndian.Uint64(src[si:])
+			for w != 0 {
+				b := uint32(bits.TrailingZeros64(w))
+				w &= w - 1
+				setTagBit(dst, dstAddr+off+b*4, dstBase)
+			}
+			off += 256
+		}
+		for off+32 <= n {
+			si := (srcAddr + off - srcBase) >> 5
+			if si >= uint32(len(src)) {
+				break
+			}
+			tb := src[si]
+			for tb != 0 {
+				b := uint32(bits.TrailingZeros8(tb))
+				tb &= tb - 1
+				setTagBit(dst, dstAddr+off+b*4, dstBase)
+			}
+			off += 32
+		}
+		for ; off < n; off += 4 {
+			if tagBit(src, srcAddr+off, srcBase) {
+				setTagBit(dst, dstAddr+off, dstBase)
+			}
+		}
+		return
+	}
+	for ; off < n; off += 4 {
+		if tagBit(src, srcAddr+off, srcBase) {
 			setTagBit(dst, dstAddr+off, dstBase)
-		} else if clearZero {
+		} else {
 			clearTagBit(dst, dstAddr+off, dstBase)
 		}
-		off += 4
 	}
 }
 
 func clearTagBits(tags []byte, base, addr, size uint32) {
 	n := size &^ 3
-	for off := uint32(0); off < n; {
-		a := addr + off
-		if (a-base)&31 == 0 && off+32 <= n {
-			i := (a - base) >> 5
-			if i < uint32(len(tags)) {
-				tags[i] = 0
-			}
-			off += 32
-			continue
-		}
-		clearTagBit(tags, a, base)
+	if n == 0 || addr < base {
+		return
+	}
+	off := uint32(0)
+	for off < n && (addr+off-base)&31 != 0 {
+		clearTagBit(tags, addr+off, base)
 		off += 4
+	}
+	if rem := (n - off) >> 5; rem > 0 {
+		i := (addr + off - base) >> 5
+		if i < uint32(len(tags)) {
+			count := min(rem, uint32(len(tags))-i)
+			clear(tags[i : i+count])
+		}
+		off += rem << 5
+	}
+	for ; off < n; off += 4 {
+		clearTagBit(tags, addr+off, base)
 	}
 }
 
@@ -930,32 +1015,83 @@ func (m *collection) roots() {
 		}
 	}
 	if m.oldTags != nil && m.g.low > keptMarks {
-		m.scanDynamic(&m.own, 0, keptMarks, m.g.low-keptMarks, m.oldTags, 0)
+		if m.least == m.g.low {
+			m.scanDynamic(&m.own, 0, keptMarks, m.g.low-keptMarks, m.oldTags, 0)
+		} else {
+			marks := m.own[:keptMarks]
+			end := (uint64(m.g.low) + 1<<keptPage - 1) >> keptPage
+			for page := uint64(keptMarks) >> keptPage; page < end; {
+				if page&7 == 0 && page+8 <= end && binary.LittleEndian.Uint64(marks[page%keptMarks:]) == 0 {
+					page += 8
+					continue
+				}
+				if marks[page%keptMarks] != 0 {
+					from := max(uint32(page<<keptPage), keptMarks)
+					to := min(uint32((page+1)<<keptPage), m.g.low)
+					m.scanDynamic(&m.own, 0, from, to-from, m.oldTags, 0)
+				}
+				page++
+			}
+		}
 	}
 }
 
 func (m *collection) scanDynamic(in *[]byte, baseAddr, at, size uint32, tags []byte, tagsBase uint32) {
 	n := size &^ 3
+	if n == 0 {
+		return
+	}
 	guestAt := baseAddr + at
-	for off := uint32(0); off < n; {
-		g := guestAt + off
-		if (g-tagsBase)&31 == 0 && off+32 <= n {
-			bi := (g - tagsBase) >> 5
-			if bi+8 <= uint32(len(tags)) && off+256 <= n && binary.LittleEndian.Uint64(tags[bi:]) == 0 {
-				off += 256
-				continue
-			}
-			if bi < uint32(len(tags)) && tags[bi] == 0 {
-				off += 32
-				continue
-			}
-		}
-		if tagBit(tags, g, tagsBase) {
+	if guestAt < tagsBase {
+		return
+	}
+	off := uint32(0)
+	for off < n && (guestAt+off-tagsBase)&31 != 0 {
+		if tagBit(tags, guestAt+off, tagsBase) {
 			if to := get32(*in, at+off); to-m.least <= m.top-m.least {
 				m.point(in, at+off, true)
 			}
 		}
 		off += 4
+	}
+	for off+256 <= n {
+		bi := (guestAt + off - tagsBase) >> 5
+		if bi+8 > uint32(len(tags)) {
+			break
+		}
+		w := binary.LittleEndian.Uint64(tags[bi:])
+		for w != 0 {
+			b := uint32(bits.TrailingZeros64(w))
+			w &= w - 1
+			o := off + b*4
+			if to := get32(*in, at+o); to-m.least <= m.top-m.least {
+				m.point(in, at+o, true)
+			}
+		}
+		off += 256
+	}
+	for off+32 <= n {
+		bi := (guestAt + off - tagsBase) >> 5
+		if bi >= uint32(len(tags)) {
+			break
+		}
+		tb := tags[bi]
+		for tb != 0 {
+			b := uint32(bits.TrailingZeros8(tb))
+			tb &= tb - 1
+			o := off + b*4
+			if to := get32(*in, at+o); to-m.least <= m.top-m.least {
+				m.point(in, at+o, true)
+			}
+		}
+		off += 32
+	}
+	for ; off < n; off += 4 {
+		if tagBit(tags, guestAt+off, tagsBase) {
+			if to := get32(*in, at+off); to-m.least <= m.top-m.least {
+				m.point(in, at+off, true)
+			}
+		}
 	}
 }
 

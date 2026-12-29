@@ -15,11 +15,12 @@ struct CLocal:
     isParam:   bool
     paramName: Str
     addrTaken: bool
-    // true: cMalloc (KEPT_DYNAMIC); false: stack [K]u64 or scalar
-    onHeap:   bool
-    isScalar: bool
-    bufWords: u32
-    at:       *Token
+    // true: cMalloc (KEPT_DYNAMIC); false: stack [K]u64, CStack_N, or scalar
+    onHeap:      bool
+    isScalar:    bool
+    bufWords:    u32
+    stackStruct: Str
+    at:          *Token
 
 
 struct CSwitchCase:
@@ -45,11 +46,14 @@ enum:
 
 
 struct CLVal:
-    kind:   u32
-    skName: Str
-    addr:   ?Expr
-    ty:     *CType
-    field:  CField
+    kind:    u32
+    skName:  Str
+    addr:    ?Expr
+    ty:      *CType
+    field:   CField
+    aligned: bool
+    noTag:   bool
+    recSize: u32
 
 
 struct CFnGen:
@@ -457,6 +461,152 @@ fn cPrescanGlobalInit(
     cPrescanNode(dummy, node, false, false)
 
 
+fn cCollectPtrWords(
+    tu: *mut CUnit,
+    ty: *CType,
+    baseOff: u32,
+    words: u32,
+    ptrBits: *mut Vec<bool>
+) -> bool:
+    if ty.kind == CK_PTR:
+        if (baseOff & 3) != 0:
+            return false
+
+        w = usize(baseOff >> 2)
+
+        if w >= usize(words):
+            return false
+
+        (*ptrBits)[w] = true
+
+        return true
+
+    if ty.kind == CK_ARRAY:
+        if not ty.hasCount:
+            return false
+
+        el = ty.elem else:
+            return true
+
+        if not cTypeHasPtr(tu, el):
+            return true
+
+        elSz = cSizeOf(tu, el)
+
+        for i in range(ty.count):
+            if not cCollectPtrWords(tu, el, baseOff + i * elSz, words, ptrBits):
+                return false
+
+        return true
+
+    if ty.kind == CK_RECORD:
+        r = tu.records[ty.recKey] else:
+            return false
+
+        if not cTypeHasPtr(tu, ty):
+            return true
+
+        if r.isUnion:
+            return false
+
+        for i in range(r.fields.size()):
+            f = r.fields[i]
+
+            if cTypeHasPtr(tu, f.ty):
+                if f.isBitfield:
+                    return false
+
+                if not cCollectPtrWords(
+                    tu,
+                    f.ty,
+                    baseOff + f.byteOff,
+                    words,
+                    ptrBits
+                ):
+                    return false
+
+        return true
+
+    return true
+
+
+fn cEnsureStackStruct(
+    lnk: *mut CLinker,
+    words: u32,
+    ptrBits: []bool,
+    at: *Token
+) -> Str:
+    b = Buffer()
+
+    b.append(toStr(words))
+    b.pushBack('_')
+
+    for i in range(ptrBits.size()):
+        b.pushBack(block if ptrBits[i] break u8('1') else break u8('0'))
+
+    key = Str(b.all())
+
+    if existing = lnk.stackStructs[key]:
+        return existing
+
+    name = filled("CStack_%", [toStr(lnk.stackStructSeq)])
+
+    lnk.stackStructSeq += 1
+
+    fields = Vec<Slot>()
+
+    for i in range(usize(words)):
+        fnm = filled("w%", [toStr(i)])
+
+        sh = block if i < ptrBits.size() and ptrBits[i]:
+            break cPtrShape(at)
+        else:
+            break simpleShape("u32", at)
+
+        fields.pushBack(Slot(cIdent(at, fnm), sh))
+
+    made = &Struct(Vec<Str>(), fields, false, false, Said())
+
+    lnk.stackStructItems.pushBack(asItem(made, cIdent(at, name), at))
+
+    lnk.stackStructs[key] = name
+
+    return name
+
+
+fn cTryStackStruct(
+    lnk: *mut CLinker,
+    tu: *mut CUnit,
+    ty: *CType,
+    sz: u32,
+    at: *Token
+) -> Str:
+    if sz == 0 or sz > 512:
+        return ""
+
+    words = (sz + 3) / 4
+
+    if words == 0:
+        words = 1
+
+    ptrBits = Vec<bool>()
+
+    ptrBits.resize(usize(words))
+
+    if not cCollectPtrWords(tu, ty, 0, words, &ptrBits):
+        return ""
+
+    return cEnsureStackStruct(lnk, words, ptrBits.all(), at)
+
+
+fn cAddrOfStruct(varName: Str, at: *Token) -> Expr:
+    return cCastExpr(
+        cPtrShape(at),
+        cUnExpr("&", cNameExpr(varName, at), at),
+        at
+    )
+
+
 fn cFinalizeLocalStorage(g: *mut CFnGen):
     for i in range(g.localList.size()):
         loc = g.localList[i]
@@ -471,11 +621,17 @@ fn cFinalizeLocalStorage(g: *mut CFnGen):
 
             hasPtr = cTypeHasPtr(g.tu, loc.ty)
 
-            // Pointer-containing locals, address-taken pointer scalars, unions
-            // with pointers, and by-value aggregate parameters (already passed
-            // as ?*mut u8 pointers) use pointer representation directly.
-            if hasPtr or (loc.isParam and not cIsScalar(loc.ty)):
+            // By-value aggregate parameters are already passed as ?*mut u8.
+            if loc.isParam and not cIsScalar(loc.ty):
                 loc.onHeap = true
+            else if hasPtr:
+                ss = cTryStackStruct(g.lnk, g.tu, loc.ty, sz, loc.at)
+
+                if ss.size():
+                    loc.onHeap      = false
+                    loc.stackStruct = ss
+                else:
+                    loc.onHeap = true
             else:
                 loc.onHeap   = false
                 loc.bufWords = (sz + 7) / 8
@@ -594,11 +750,13 @@ fn cLoadAddr(addr: Expr, ty: *CType, at: *Token) -> Expr:
     return cCallExpr(cLoadFnName(ty), [addr], at)
 
 
-fn cStoreAddr(
+fn cStoreAddrEx(
     tu: *CUnit,
     addr: Expr,
     ty: *CType,
     val: Expr,
+    aligned: bool,
+    noTag: bool,
     at: *Token
 ) -> Step:
     if cIsAggregate(ty):
@@ -623,23 +781,189 @@ fn cStoreAddr(
 
     if ty.kind == CK_BOOL:
         bval = cBoolToInt(val, cPrimType(CK_U8), at)
+        fnm  = block if noTag break "cStoreU8NoTag" else break "cStoreU8"
 
-        return cSayStep(cCallExpr("cStoreU8", [addr, bval], at), at)
+        return cSayStep(cCallExpr(fnm, [addr, bval], at), at)
 
     if ty.kind == CK_FNPTR:
+        fnm = block if noTag:
+            break "cStoreU32NoTag"
+        else if aligned:
+            break "cStoreU32A"
+        else:
+            break "cStoreU32"
+
         return cSayStep(
-            cCallExpr(
-                "cStoreU32",
-                [addr, cCallExpr("cPtrAddr", [val], at)],
-                at
-            ),
+            cCallExpr(fnm, [addr, cCallExpr("cPtrAddr", [val], at)], at),
             at
         )
 
-    return cSayStep(cCallExpr(cStoreFnName(ty), [addr, val], at), at)
+    return cSayStep(
+        cCallExpr(cStoreFnNameEx(ty, aligned, noTag), [addr, val], at),
+        at
+    )
 
 
-fn cLoadBitfield(addr: Expr, f: CField, at: *Token) -> Expr:
+fn cStoreAddr(
+    tu: *CUnit,
+    addr: Expr,
+    ty: *CType,
+    val: Expr,
+    at: *Token
+) -> Step:
+    return cStoreAddrEx(tu, addr, ty, val, false, false, at)
+
+
+fn cPtrAddConst(addr: Expr, off: u32, at: *Token) -> Expr:
+    if off == 0:
+        return addr
+
+    return cCallExpr(
+        "cPtrAdd",
+        [
+            addr,
+            cMakeExpr(simpleShape("i32", at), [cUIntExpr(u64(off), at)], at)
+        ],
+        at
+    )
+
+
+fn cLoadBitfieldEx(addr: Expr, f: CField, recSize: u32, at: *Token) -> Expr:
+    w = f.bitWidth
+
+    if w == 0:
+        return cZeroOf(f.ty, at)
+
+    bitInByte = f.bitOff & 7
+
+    if bitInByte + w <= 8:
+        byteOff = f.bitOff >> 3
+        b       = cCallExpr("cLoadU8", [cPtrAddConst(addr, byteOff, at)], at)
+        raw     = cMakeExpr(simpleShape("u32", at), [b], at)
+
+        if bitInByte > 0:
+            raw = cBinExpr(
+                ">>",
+                raw,
+                cMakeExpr(
+                    simpleShape("u32", at),
+                    [cUIntExpr(u64(bitInByte), at)],
+                    at
+                ),
+                at
+            )
+
+        if bitInByte + w < 8:
+            mask = (u64(1) << u64(w)) - 1
+
+            raw = cBinExpr(
+                "&",
+                raw,
+                cMakeExpr(simpleShape("u32", at), [cUIntExpr(mask, at)], at),
+                at
+            )
+
+        if f.ty.kind == CK_BOOL:
+            return cBinExpr("!=", raw, cUIntExpr(0, at), at)
+
+        if cIsSigned(f.ty):
+            sh  = u64(32 - w)
+            shE = cMakeExpr(simpleShape("i32", at), [cUIntExpr(sh, at)], at)
+
+            s32 = cBinExpr(
+                ">>",
+                cWrapExpr(
+                    simpleShape("i32", at),
+                    cBinExpr(
+                        "<<",
+                        raw,
+                        cMakeExpr(
+                            simpleShape("u32", at),
+                            [cUIntExpr(sh, at)],
+                            at
+                        ),
+                        at
+                    ),
+                    at
+                ),
+                shE,
+                at
+            )
+
+            return cWrapExpr(simpleShape(cSkTypeName(f.ty), at), s32, at)
+
+        return cWrapExpr(simpleShape(cSkTypeName(f.ty), at), raw, at)
+
+    wordOff = (f.bitOff >> 5) * 4
+
+    if (
+        w <= 32
+        and (f.bitOff >> 5) == ((f.bitOff + w - 1) >> 5)
+        and wordOff + 4 <= recSize
+    ):
+        bitInWord = f.bitOff & 31
+        raw       = cCallExpr("cLoadU32", [cPtrAddConst(addr, wordOff, at)], at)
+
+        if bitInWord > 0:
+            raw = cBinExpr(
+                ">>",
+                raw,
+                cMakeExpr(
+                    simpleShape("u32", at),
+                    [cUIntExpr(u64(bitInWord), at)],
+                    at
+                ),
+                at
+            )
+
+        if w < 32 and bitInWord + w < 32:
+            mask = (u64(1) << u64(w)) - 1
+
+            raw = cBinExpr(
+                "&",
+                raw,
+                cMakeExpr(simpleShape("u32", at), [cUIntExpr(mask, at)], at),
+                at
+            )
+
+        if f.ty.kind == CK_BOOL:
+            return cBinExpr("!=", raw, cUIntExpr(0, at), at)
+
+        if cIsSigned(f.ty):
+            if w == 32:
+                return cWrapExpr(
+                    simpleShape(cSkTypeName(f.ty), at),
+                    cWrapExpr(simpleShape("i32", at), raw, at),
+                    at
+                )
+
+            sh  = u64(32 - w)
+            shE = cMakeExpr(simpleShape("i32", at), [cUIntExpr(sh, at)], at)
+
+            s32 = cBinExpr(
+                ">>",
+                cWrapExpr(
+                    simpleShape("i32", at),
+                    cBinExpr(
+                        "<<",
+                        raw,
+                        cMakeExpr(
+                            simpleShape("u32", at),
+                            [cUIntExpr(sh, at)],
+                            at
+                        ),
+                        at
+                    ),
+                    at
+                ),
+                shE,
+                at
+            )
+
+            return cWrapExpr(simpleShape(cSkTypeName(f.ty), at), s32, at)
+
+        return cWrapExpr(simpleShape(cSkTypeName(f.ty), at), raw, at)
+
     args = [
         addr,
         cMakeExpr(simpleShape("u32", at), [cUIntExpr(u64(f.bitOff), at)], at),
@@ -657,6 +981,215 @@ fn cLoadBitfield(addr: Expr, f: CField, at: *Token) -> Expr:
         return cBinExpr("!=", raw, cUIntExpr(0, at), at)
 
     return cWrapExpr(simpleShape(cSkTypeName(f.ty), at), raw, at)
+
+
+fn cLoadBitfield(addr: Expr, f: CField, at: *Token) -> Expr:
+    return cLoadBitfieldEx(addr, f, 0, at)
+
+
+fn cStoreBitfieldEx(
+    g: *mut CFnGen,
+    addr: Expr,
+    f: CField,
+    val: Expr,
+    aligned: bool,
+    noTag: bool,
+    recSize: u32,
+    at: *Token
+) -> Step:
+    w = f.bitWidth
+
+    if w == 0:
+        return cDiscardStep(val, at)
+
+    bitInByte = f.bitOff & 7
+
+    if bitInByte + w <= 8:
+        byteOff = f.bitOff >> 3
+        storeFn = block if noTag break "cStoreU8NoTag" else break "cStoreU8"
+
+        v32 = block if f.ty.kind == CK_BOOL:
+            break cBoolToInt(val, cPrimType(CK_U32), at)
+        else:
+            break cWrapExpr(simpleShape("u32", at), val, at)
+
+        if bitInByte == 0 and w == 8:
+            return cSayStep(
+                cCallExpr(
+                    storeFn,
+                    [
+                        cPtrAddConst(addr, byteOff, at),
+                        cWrapExpr(simpleShape("u8", at), v32, at)
+                    ],
+                    at
+                ),
+                at
+            )
+
+        mask    = ((u64(1) << u64(w)) - 1) << u64(bitInByte)
+        invMask = 0xff ^ mask
+        bn      = cNewBlock(g)
+        atT     = cNewTmp(g)
+        atRef   = cNameExpr(atT, at)
+
+        cur = cMakeExpr(
+            simpleShape("u32", at),
+            [cCallExpr("cLoadU8", [atRef], at)],
+            at
+        )
+
+        shifted = block if bitInByte == 0:
+            break v32
+        else:
+            break cBinExpr(
+                "<<",
+                v32,
+                cMakeExpr(
+                    simpleShape("u32", at),
+                    [cUIntExpr(u64(bitInByte), at)],
+                    at
+                ),
+                at
+            )
+
+        bits = cBinExpr(
+            "&",
+            shifted,
+            cMakeExpr(simpleShape("u32", at), [cUIntExpr(mask, at)], at),
+            at
+        )
+
+        cleared = cBinExpr(
+            "&",
+            cur,
+            cMakeExpr(simpleShape("u32", at), [cUIntExpr(invMask, at)], at),
+            at
+        )
+
+        merged = cWrapExpr(
+            simpleShape("u8", at),
+            cBinExpr("|", cleared, bits, at),
+            at
+        )
+
+        return cDiscardStep(
+            cGivingExpr(
+                bn,
+                simpleShape("i32", at),
+                [
+                    cVarAssign(atT, cPtrAddConst(addr, byteOff, at), at),
+                    cSayStep(cCallExpr(storeFn, [atRef, merged], at), at),
+                    cBreakValStep(bn, cUIntExpr(0, at), at)
+                ],
+                at
+            ),
+            at
+        )
+
+    wordOff = (f.bitOff >> 5) * 4
+
+    if (
+        w <= 32
+        and (f.bitOff >> 5) == ((f.bitOff + w - 1) >> 5)
+        and wordOff + 4 <= recSize
+    ):
+        bitInWord = f.bitOff & 31
+
+        storeFn = block if noTag:
+            break "cStoreU32NoTag"
+        else if aligned:
+            break "cStoreU32A"
+        else:
+            break "cStoreU32"
+
+        v32 = block if f.ty.kind == CK_BOOL:
+            break cBoolToInt(val, cPrimType(CK_U32), at)
+        else:
+            break cWrapExpr(simpleShape("u32", at), val, at)
+
+        if bitInWord == 0 and w == 32:
+            return cSayStep(
+                cCallExpr(storeFn, [cPtrAddConst(addr, wordOff, at), v32], at),
+                at
+            )
+
+        mask    = (((u64(1) << u64(w)) - 1) << u64(bitInWord)) & 0xffff_ffff
+        invMask = 0xffff_ffff ^ mask
+        bn      = cNewBlock(g)
+        atT     = cNewTmp(g)
+        atRef   = cNameExpr(atT, at)
+        cur     = cCallExpr("cLoadU32", [atRef], at)
+
+        shifted = block if bitInWord == 0:
+            break v32
+        else:
+            break cBinExpr(
+                "<<",
+                v32,
+                cMakeExpr(
+                    simpleShape("u32", at),
+                    [cUIntExpr(u64(bitInWord), at)],
+                    at
+                ),
+                at
+            )
+
+        bits = cBinExpr(
+            "&",
+            shifted,
+            cMakeExpr(simpleShape("u32", at), [cUIntExpr(mask, at)], at),
+            at
+        )
+
+        cleared = cBinExpr(
+            "&",
+            cur,
+            cMakeExpr(simpleShape("u32", at), [cUIntExpr(invMask, at)], at),
+            at
+        )
+
+        merged = cBinExpr("|", cleared, bits, at)
+
+        return cDiscardStep(
+            cGivingExpr(
+                bn,
+                simpleShape("i32", at),
+                [
+                    cVarAssign(atT, cPtrAddConst(addr, wordOff, at), at),
+                    cSayStep(cCallExpr(storeFn, [atRef, merged], at), at),
+                    cBreakValStep(bn, cUIntExpr(0, at), at)
+                ],
+                at
+            ),
+            at
+        )
+
+    v64 = block if f.ty.kind == CK_BOOL:
+        break cBoolToInt(val, cPrimType(CK_U64), at)
+    else:
+        break cWrapExpr(simpleShape("u64", at), val, at)
+
+    return cSayStep(
+        cCallExpr(
+            "cBitStore",
+            [
+                addr,
+                cMakeExpr(
+                    simpleShape("u32", at),
+                    [cUIntExpr(u64(f.bitOff), at)],
+                    at
+                ),
+                cMakeExpr(
+                    simpleShape("u32", at),
+                    [cUIntExpr(u64(f.bitWidth), at)],
+                    at
+                ),
+                v64
+            ],
+            at
+        ),
+        at
+    )
 
 
 fn cStoreBitfield(addr: Expr, f: CField, val: Expr, at: *Token) -> Step:
@@ -695,7 +1228,7 @@ fn cLoadLVal(g: *mut CFnGen, lv: CLVal, at: *Token) -> Expr:
     if lv.kind == CLV_BITFIELD:
         addr = lv.addr.orElse(cNullExpr(at))
 
-        return cLoadBitfield(addr, lv.field, at)
+        return cLoadBitfieldEx(addr, lv.field, lv.recSize, at)
 
     addr = lv.addr.orElse(cNullExpr(at))
 
@@ -709,11 +1242,20 @@ fn cStoreLVal(g: *mut CFnGen, lv: CLVal, rhs: Expr, at: *Token) -> Step:
     if lv.kind == CLV_BITFIELD:
         addr = lv.addr.orElse(cNullExpr(at))
 
-        return cStoreBitfield(addr, lv.field, rhs, at)
+        return cStoreBitfieldEx(
+            g,
+            addr,
+            lv.field,
+            rhs,
+            lv.aligned,
+            lv.noTag,
+            lv.recSize,
+            at
+        )
 
     addr = lv.addr.orElse(cNullExpr(at))
 
-    return cStoreAddr(g.tu, addr, lv.ty, rhs, at)
+    return cStoreAddrEx(g.tu, addr, lv.ty, rhs, lv.aligned, lv.noTag, at)
 
 
 fn cLookupGlobal(g: *CFnGen, refId: Str, refName: Str) -> ?*mut CGlobal:
@@ -788,15 +1330,29 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
                         loc.skName,
                         null,
                         loc.ty,
-                        cEmptyField()
+                        cEmptyField(),
+                        true,
+                        true,
+                        0
                     )
 
                 addr = block if loc.onHeap:
                     break cNameExpr(loc.skName, at)
+                else if loc.stackStruct.size():
+                    break cAddrOfStruct(loc.skName, at)
                 else:
                     break cAddrOfArray(loc.skName, at)
 
-                return CLVal(CLV_ADDR, "", addr, loc.ty, cEmptyField())
+                return CLVal(
+                    CLV_ADDR,
+                    "",
+                    addr,
+                    loc.ty,
+                    cEmptyField(),
+                    not loc.stackStruct.size() or cAlignOf(g.tu, loc.ty) <= 4,
+                    not loc.onHeap,
+                    0
+                )
 
             // Linker set boundary symbols __start_set_X / __stop_set_X
             if rn.all().begins("__start_set_".all()):
@@ -808,7 +1364,10 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
                     "",
                     cAddrOfArray(arrName, at),
                     ty,
-                    cEmptyField()
+                    cEmptyField(),
+                    true,
+                    false,
+                    0
                 )
 
             if rn.all().begins("__stop_set_".all()):
@@ -820,7 +1379,10 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
                     "",
                     cNameExpr(endName, at),
                     ty,
-                    cEmptyField()
+                    cEmptyField(),
+                    true,
+                    false,
+                    0
                 )
 
             if gv = cLookupGlobal(g, ri, rn):
@@ -830,7 +1392,10 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
                         gv.skName,
                         null,
                         gv.ty,
-                        cEmptyField()
+                        cEmptyField(),
+                        true,
+                        false,
+                        0
                     )
 
                 return CLVal(
@@ -838,7 +1403,10 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
                     "",
                     cAddrOfArray(gv.skName, at),
                     gv.ty,
-                    cEmptyField()
+                    cEmptyField(),
+                    true,
+                    false,
+                    0
                 )
 
             // External C variable in NamesOfC (c.vars or c.values)
@@ -857,7 +1425,10 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
                         at
                     ),
                     ty,
-                    cEmptyField()
+                    cEmptyField(),
+                    true,
+                    false,
+                    0
                 )
 
     if kind == "UnaryOperator":
@@ -867,7 +1438,7 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
         if op == "*" and inner.size():
             ptr = cExpr(g, inner[0])
 
-            return CLVal(CLV_ADDR, "", ptr, ty, cEmptyField())
+            return CLVal(CLV_ADDR, "", ptr, ty, cEmptyField(), false, false, 0)
 
     if kind == "ArraySubscriptExpr":
         inner = bindJInner(node)
@@ -880,13 +1451,30 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
             baseNode = inner[0]
             idxNode  = inner[1]
             idxTy    = t1
+            baseTy   = t0
 
             if not cIsPtrLike(t0) and t0.kind != CK_ARRAY:
                 baseNode = inner[1]
                 idxNode  = inner[0]
                 idxTy    = t0
+                baseTy   = t1
 
-            baseExpr = cExpr(g, baseNode)
+            noTag = false
+            algn  = false
+
+            baseExpr = block if baseTy.kind == CK_ARRAY:
+                blv = cLVal(g, baseNode)
+
+                noTag = blv.noTag
+
+                algn = (
+                    blv.aligned
+                    and (cSizeOf(g.tu, ty) % cAlignOf(g.tu, ty)) == 0
+                )
+
+                break blv.addr.orElse(cNullExpr(at))
+            else:
+                break cExpr(g, baseNode)
 
             idxExpr = cConvertScalar(
                 g,
@@ -916,7 +1504,7 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
 
             addr = cCallExpr("cPtrAdd", [baseExpr, offExpr], at)
 
-            return CLVal(CLV_ADDR, "", addr, ty, cEmptyField())
+            return CLVal(CLV_ADDR, "", addr, ty, cEmptyField(), algn, noTag, 0)
 
     if kind == "MemberExpr":
         inner   = bindJInner(node)
@@ -932,17 +1520,49 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
             if isArrow if el = baseTy.elem:
                 recTy = el
 
+            noTag   = false
+            baseAlg = true
+
             baseAddr = block if isArrow:
                 break cExpr(g, baseNode)
             else:
                 lv = cLVal(g, baseNode)
 
+                noTag   = lv.noTag
+                baseAlg = lv.aligned
+
                 break lv.addr.orElse(cNullExpr(at))
+
+            recSize  = u32(0)
+            recAlign = u32(1)
+
+            if recTy.kind == CK_RECORD if r = g.tu.records[recTy.recKey]:
+                recSize  = r.size
+                recAlign = r.align
 
             f = cLookupField(g.tu, recTy, mid, mname)
 
             if f.isBitfield:
-                return CLVal(CLV_BITFIELD, "", baseAddr, ty, f)
+                bfAligned = baseAlg and recAlign >= 4
+
+                return CLVal(
+                    CLV_BITFIELD,
+                    "",
+                    baseAddr,
+                    ty,
+                    f,
+                    bfAligned,
+                    noTag,
+                    recSize
+                )
+
+            needAlg = cAlignOf(g.tu, ty)
+
+            fAligned = (
+                baseAlg
+                and recAlign >= needAlg
+                and (needAlg == 0 or (f.byteOff % needAlg) == 0)
+            )
 
             faddr = block if f.byteOff == 0:
                 break baseAddr
@@ -960,20 +1580,29 @@ fn cLVal(g: *mut CFnGen, node: JsonValue) throws -> CLVal:
                     at
                 )
 
-            return CLVal(CLV_ADDR, "", faddr, ty, f)
+            return CLVal(CLV_ADDR, "", faddr, ty, f, fAligned, noTag, recSize)
 
     if kind == "CompoundLiteralExpr":
         addr = cExpr(g, node)
 
-        return CLVal(CLV_ADDR, "", addr, ty, cEmptyField())
+        return CLVal(CLV_ADDR, "", addr, ty, cEmptyField(), false, false, 0)
 
     if kind == "StringLiteral":
         addr = cExpr(g, node)
 
-        return CLVal(CLV_ADDR, "", addr, ty, cEmptyField())
+        return CLVal(CLV_ADDR, "", addr, ty, cEmptyField(), false, false, 0)
 
     // Fallback: evaluate as pointer address
-    return CLVal(CLV_ADDR, "", cExpr(g, node), ty, cEmptyField())
+    return CLVal(
+        CLV_ADDR,
+        "",
+        cExpr(g, node),
+        ty,
+        cEmptyField(),
+        false,
+        false,
+        0
+    )
 
 
 // ---- arithmetic & binary operation helpers ----------------------------------
@@ -2163,6 +2792,19 @@ fn cPassByValCopy(
     tmp = cNewTmp(g)
 
     if cTypeHasPtr(g.tu, ty):
+        ss = cTryStackStruct(g.lnk, g.tu, ty, sz, at)
+
+        if ss.size():
+            steps.pushBack(
+                cVarAssign(tmp, cMakeExpr(simpleShape(ss, at), [], at), at)
+            )
+
+            addr = cAddrOfStruct(tmp, at)
+
+            steps.pushBack(cStoreAddr(g.tu, addr, ty, srcExpr, at))
+
+            return addr
+
         steps.pushBack(
             cVarAssign(
                 tmp,
@@ -2253,25 +2895,34 @@ fn cCallWithSretAndByVal(
         stmp = cNewTmp(g)
 
         if cTypeHasPtr(g.tu, retTy):
-            steps.pushBack(
-                cVarAssign(
-                    stmp,
-                    cCallExpr(
-                        "cMalloc",
-                        [
-                            cMakeExpr(
-                                simpleShape("usize", at),
-                                [cUIntExpr(u64(sz), at)],
-                                at
-                            )
-                        ],
-                        at
-                    ),
-                    at
-                )
-            )
+            ss = cTryStackStruct(g.lnk, g.tu, retTy, sz, at)
 
-            sretExpr = cNameExpr(stmp, at)
+            if ss.size():
+                steps.pushBack(
+                    cVarAssign(stmp, cMakeExpr(simpleShape(ss, at), [], at), at)
+                )
+
+                sretExpr = cAddrOfStruct(stmp, at)
+            else:
+                steps.pushBack(
+                    cVarAssign(
+                        stmp,
+                        cCallExpr(
+                            "cMalloc",
+                            [
+                                cMakeExpr(
+                                    simpleShape("usize", at),
+                                    [cUIntExpr(u64(sz), at)],
+                                    at
+                                )
+                            ],
+                            at
+                        ),
+                        at
+                    )
+                )
+
+                sretExpr = cNameExpr(stmp, at)
         else:
             words = (sz + 7) / 8
 
@@ -3822,7 +4473,7 @@ fn cIncDec(
     addrRef = cNameExpr(addrT, at)
 
     curVal = block if lv.kind == CLV_BITFIELD:
-        break cLoadBitfield(addrRef, lv.field, at)
+        break cLoadBitfieldEx(addrRef, lv.field, lv.recSize, at)
     else:
         break cConvertScalar(g, cLoadAddr(addrRef, lv.ty, at), lv.ty, subTy, at)
 
@@ -3853,11 +4504,28 @@ fn cIncDec(
 
     if lv.kind == CLV_BITFIELD:
         steps.pushBack(
-            cStoreBitfield(addrRef, lv.field, cNameExpr(newT, at), at)
+            cStoreBitfieldEx(
+                g,
+                addrRef,
+                lv.field,
+                cNameExpr(newT, at),
+                lv.aligned,
+                lv.noTag,
+                lv.recSize,
+                at
+            )
         )
     else:
         steps.pushBack(
-            cStoreAddr(g.tu, addrRef, subTy, cNameExpr(newT, at), at)
+            cStoreAddrEx(
+                g.tu,
+                addrRef,
+                subTy,
+                cNameExpr(newT, at),
+                lv.aligned,
+                lv.noTag,
+                at
+            )
         )
 
     res = block if isPostfix:
@@ -3914,10 +4582,14 @@ fn cAssignExpr(
 
     if lv.kind == CLV_BITFIELD:
         steps.pushBack(
-            cStoreBitfield(
+            cStoreBitfieldEx(
+                g,
                 cNameExpr(addrT, at),
                 lv.field,
                 cNameExpr(valT, at),
+                lv.aligned,
+                lv.noTag,
+                lv.recSize,
                 at
             )
         )
@@ -3925,13 +4597,21 @@ fn cAssignExpr(
         steps.pushBack(
             cBreakValStep(
                 bn,
-                cLoadBitfield(cNameExpr(addrT, at), lv.field, at),
+                cLoadBitfieldEx(cNameExpr(addrT, at), lv.field, lv.recSize, at),
                 at
             )
         )
     else:
         steps.pushBack(
-            cStoreAddr(g.tu, cNameExpr(addrT, at), lTy, cNameExpr(valT, at), at)
+            cStoreAddrEx(
+                g.tu,
+                cNameExpr(addrT, at),
+                lTy,
+                cNameExpr(valT, at),
+                lv.aligned,
+                lv.noTag,
+                at
+            )
         )
 
         steps.pushBack(cBreakValStep(bn, cNameExpr(valT, at), at))
@@ -3971,7 +4651,7 @@ fn cCompoundAssign(g: *mut CFnGen, node: JsonValue, at: *Token) throws -> Expr:
     oldExpr = block if lv.kind == CLV_LOCAL or lv.kind == CLV_GLOBAL_SCALAR:
         break cNameExpr(lv.skName, at)
     else if lv.kind == CLV_BITFIELD:
-        break cLoadBitfield(cNameExpr(addrT, at), lv.field, at)
+        break cLoadBitfieldEx(cNameExpr(addrT, at), lv.field, lv.recSize, at)
     else:
         break cLoadAddr(cNameExpr(addrT, at), lTy, at)
 
@@ -4009,10 +4689,14 @@ fn cCompoundAssign(g: *mut CFnGen, node: JsonValue, at: *Token) throws -> Expr:
         steps.pushBack(cBreakValStep(bn, cNameExpr(newT, at), at))
     else if lv.kind == CLV_BITFIELD:
         steps.pushBack(
-            cStoreBitfield(
+            cStoreBitfieldEx(
+                g,
                 cNameExpr(addrT, at),
                 lv.field,
                 cNameExpr(newT, at),
+                lv.aligned,
+                lv.noTag,
+                lv.recSize,
                 at
             )
         )
@@ -4020,13 +4704,21 @@ fn cCompoundAssign(g: *mut CFnGen, node: JsonValue, at: *Token) throws -> Expr:
         steps.pushBack(
             cBreakValStep(
                 bn,
-                cLoadBitfield(cNameExpr(addrT, at), lv.field, at),
+                cLoadBitfieldEx(cNameExpr(addrT, at), lv.field, lv.recSize, at),
                 at
             )
         )
     else:
         steps.pushBack(
-            cStoreAddr(g.tu, cNameExpr(addrT, at), lTy, cNameExpr(newT, at), at)
+            cStoreAddrEx(
+                g.tu,
+                cNameExpr(addrT, at),
+                lTy,
+                cNameExpr(newT, at),
+                lv.aligned,
+                lv.noTag,
+                at
+            )
         )
 
         steps.pushBack(cBreakValStep(bn, cNameExpr(newT, at), at))
@@ -4267,7 +4959,42 @@ fn cVoidStep(e: Expr, ty: *CType, at: *Token) -> Step:
 
 
 fn cEmitExprStmt(g: *mut CFnGen, node: JsonValue, out: *mut Vec<Step>) throws:
-    at = cNodeAt(g.tu, node)
+    at   = cNodeAt(g.tu, node)
+    kind = bindJStr(node, "kind").orElse("")
+
+    if kind == "BinaryOperator" if bindJStr(node, "opcode").orElse("") == "=":
+        inner = bindJInner(node)
+
+        if inner.size() >= 2:
+            lNode = inner[0]
+            rNode = inner[1]
+            lTy   = cNodeType(g.tu, lNode)
+            rTy   = cNodeType(g.tu, rNode)
+            lv    = cLVal(g, lNode)
+            re    = cExpr(g, rNode)
+
+            if lv.kind == CLV_LOCAL or lv.kind == CLV_GLOBAL_SCALAR:
+                out.pushBack(
+                    cVarAssign(
+                        lv.skName,
+                        cConvertScalar(g, re, rTy, lTy, at),
+                        at
+                    )
+                )
+
+                return
+
+            if cIsAggregate(lTy):
+                out.pushBack(cStoreLVal(g, lv, re, at))
+
+                return
+
+            out.pushBack(
+                cStoreLVal(g, lv, cConvertScalar(g, re, rTy, lTy, at), at)
+            )
+
+            return
+
     ty = cNodeType(g.tu, node)
     e  = cExpr(g, node)
 
@@ -4348,6 +5075,8 @@ fn cStmt(g: *mut CFnGen, node: JsonValue, out: *mut Vec<Step>) throws:
                             if initN = initNode:
                                 addr = block if loc.onHeap:
                                     break cNameExpr(loc.skName, at)
+                                else if loc.stackStruct.size():
+                                    break cAddrOfStruct(loc.skName, at)
                                 else:
                                     break cAddrOfArray(loc.skName, at)
 
@@ -4719,6 +5448,34 @@ fn cStmt(g: *mut CFnGen, node: JsonValue, out: *mut Vec<Step>) throws:
 // ---- function & top-level emission ------------------------------------------
 
 
+fn cCanAutoInline(node: JsonValue, budget: *mut i32) -> bool:
+    if *budget <= 0:
+        return false
+
+    *budget -= 1
+
+    kind = bindJStr(node, "kind").orElse("")
+
+    if (
+        kind == "WhileStmt"
+        or kind == "DoStmt"
+        or kind == "ForStmt"
+        or kind == "GotoStmt"
+        or kind == "SwitchStmt"
+        or kind == "LabelStmt"
+    ):
+        return false
+
+    if kind == "VarDecl":
+        if bindJStr(node, "storageClass").orElse("") == "static":
+            return false
+
+    for ch in bindJInner(node) if not cCanAutoInline(ch, budget):
+        return false
+
+    return true
+
+
 fn cLowerFunction(
     lnk: *mut CLinker,
     tu: *mut CUnit,
@@ -4788,12 +5545,16 @@ fn cLowerFunction(
     steps = Vec<Step>()
 
     // Emit hoisted local declarations & backing slots at function top.
+    hasHeapLocal = false
+
     for i in range(g.localList.size()):
         loc = g.localList[i]
 
         if loc.isParam:
             if not loc.isScalar and cIsScalar(loc.ty):
                 if loc.onHeap:
+                    hasHeapLocal = true
+
                     sz = cSizeOf(tu, loc.ty)
 
                     steps.pushBack(
@@ -4823,6 +5584,26 @@ fn cLowerFunction(
                             at
                         )
                     )
+                else if loc.stackStruct.size():
+                    steps.pushBack(
+                        cVarAssign(
+                            loc.skName,
+                            cMakeExpr(simpleShape(loc.stackStruct, at), [], at),
+                            at
+                        )
+                    )
+
+                    steps.pushBack(
+                        cStoreAddrEx(
+                            tu,
+                            cAddrOfStruct(loc.skName, at),
+                            loc.ty,
+                            cNameExpr(loc.paramName, at),
+                            true,
+                            true,
+                            at
+                        )
+                    )
                 else:
                     steps.pushBack(
                         cVarAssign(
@@ -4833,11 +5614,13 @@ fn cLowerFunction(
                     )
 
                     steps.pushBack(
-                        cStoreAddr(
+                        cStoreAddrEx(
                             tu,
                             cAddrOfArray(loc.skName, at),
                             loc.ty,
                             cNameExpr(loc.paramName, at),
+                            true,
+                            true,
                             at
                         )
                     )
@@ -4845,6 +5628,8 @@ fn cLowerFunction(
             steps.pushBack(cVarAssign(loc.skName, cZeroOf(loc.ty, at), at))
             steps.pushBack(cDiscardStep(cNameExpr(loc.skName, at), at))
         else if loc.onHeap:
+            hasHeapLocal = true
+
             sz = cSizeOf(tu, loc.ty)
 
             if sz == 0:
@@ -4869,6 +5654,16 @@ fn cLowerFunction(
             )
 
             steps.pushBack(cDiscardStep(cNameExpr(loc.skName, at), at))
+        else if loc.stackStruct.size():
+            steps.pushBack(
+                cVarAssign(
+                    loc.skName,
+                    cMakeExpr(simpleShape(loc.stackStruct, at), [], at),
+                    at
+                )
+            )
+
+            steps.pushBack(cDiscardStep(cAddrOfStruct(loc.skName, at), at))
         else:
             steps.pushBack(
                 cVarAssign(
@@ -4898,11 +5693,32 @@ fn cLowerFunction(
     if not fn_.hasSret and retTy.kind != CK_VOID:
         resShape = cShapeOf(retTy, at)
 
-    head = &Head(skParams, false, resShape)
-    body = &Body(cGuardSteps(steps.all()), false)
+    head       = &Head(skParams, false, resShape)
+    body       = &Body(cGuardSteps(steps.all()), false)
+    wantInline = false
+
+    if (
+        (fn_.isInline or fn_.isStatic)
+        and not fn_.isVariadic
+        and not fn_.hasSret
+        and not fn_.addrTaken
+        and not hasHeapLocal
+    ):
+        if bodyN = fn_.bodyNode:
+            budget = i32(block if fn_.isInline break 110 else break 65)
+
+            if cCanAutoInline(bodyN, &budget):
+                wantInline = true
+
+    uSteps = Vec<Step>()
+
+    uSteps.pushBack(asStep(Unsafe(body), at, at))
+
+    body = &Body(uSteps, false)
 
     said = Said:
-        unsafe_ = true
+        inline = wantInline
+        cStack = true
 
     fNode = &Function(Vec<Str>(), head, body, false, said)
 
@@ -4914,8 +5730,9 @@ fn cLowerFunction(
 
 
 struct CICallArm:
-    fnId:  u32
-    steps: Vec<Step>
+    fnId:     u32
+    directFn: Str
+    steps:    Vec<Step>
 
 
 fn cEmitICallTree(
@@ -5201,7 +6018,13 @@ fn cConvertICallRet(
     return cWrapExpr(simpleShape(sigRetName, at), call, at)
 
 
-fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
+fn cEmitICallDispatch(
+    lnk: *mut CLinker,
+    sig: *CICallSig,
+    at: *Token,
+    out: *mut Vec<Item>,
+    initSteps: *mut Vec<Step>
+):
     skParams = Vec<Param>()
 
     skParams.pushBack(Param(cIdent(at, "fp"), cPtrShape(at)))
@@ -5213,14 +6036,6 @@ fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
                 cShapeFromName(sig.params[i], at)
             )
         )
-
-    steps = Vec<Step>()
-
-    steps.pushBack(
-        cVarAssign("id", cCallExpr("cPtrAddr", [cNameExpr("fp", at)], at), at)
-    )
-
-    steps.pushBack(cDiscardStep(cNameExpr("id", at), at))
 
     arms = Vec<CICallArm>()
 
@@ -5243,8 +6058,9 @@ fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
             fFixedCount -= 1
 
         if fFixedCount == sig.params.size():
-            args = Vec<Expr>()
-            ok   = true
+            args       = Vec<Expr>()
+            ok         = true
+            exactMatch = f.hasBody and not f.isVariadic
 
             for j in range(fFixedCount):
                 want = f.paramSkTypes[j]
@@ -5255,18 +6071,21 @@ fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
                     args.pushBack(pe)
                 else if want == "?*mut u8" or got == "?*mut u8":
                     ok = false
-                else if want == "bool":
-                    args.pushBack(cBinExpr("!=", pe, cUIntExpr(0, at), at))
-                else if got == "bool":
-                    args.pushBack(
-                        cWrapExpr(
-                            simpleShape(want, at),
-                            cBoolToInt(pe, cPrimType(CK_I32), at),
-                            at
-                        )
-                    )
                 else:
-                    args.pushBack(cWrapExpr(simpleShape(want, at), pe, at))
+                    exactMatch = false
+
+                    if want == "bool":
+                        args.pushBack(cBinExpr("!=", pe, cUIntExpr(0, at), at))
+                    else if got == "bool":
+                        args.pushBack(
+                            cWrapExpr(
+                                simpleShape(want, at),
+                                cBoolToInt(pe, cPrimType(CK_I32), at),
+                                at
+                            )
+                        )
+                    else:
+                        args.pushBack(cWrapExpr(simpleShape(want, at), pe, at))
 
             if ok:
                 if f.isVariadic:
@@ -5274,6 +6093,13 @@ fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
 
                 fHasRet  = f.hasRetVal
                 fRetName = f.retSkType
+
+                if (
+                    fHasRet != sig.hasRet
+                    or (sig.hasRet and fRetName != sig.retName)
+                ):
+                    exactMatch = false
+
                 call     = cCallExpr(targetSk, args.all(), at)
                 armSteps = Vec<Step>()
 
@@ -5311,7 +6137,9 @@ fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
 
                     armSteps.pushBack(cReturnStep(null, at))
 
-                arms.pushBack(CICallArm(f.fnId, armSteps))
+                direct = block if exactMatch break targetSk else break ""
+
+                arms.pushBack(CICallArm(f.fnId, direct, armSteps))
 
     // Also match address-taken .sk functions
     for _, ef in lnk.extAddrFns if not ef.isCFn:
@@ -5371,10 +6199,164 @@ fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
                         )
                     )
 
-                arms.pushBack(CICallArm(ef.fnId, arm))
+                arms.pushBack(CICallArm(ef.fnId, "", arm))
 
-    // Sort arms by fnId and emit O(log N) binary-search dispatch tree.
+    // Sort arms by fnId.
     arms.all().sort(fn(a, b) return a.fnId < b.fnId)
+
+    resShape = ?Shape()
+
+    if sig.hasRet:
+        resShape = cShapeFromName(sig.retName, at)
+
+    // For large dispatch tables (> 8 arms), emit a static O(1) const table of
+    // ?fn(...) entries compiled to native Wasm call_indirect instead of a giant
+    // binary-search tree (keeps dispatch frameless, O(1), and ~300x smaller).
+    minId = block if arms.size() break arms[0].fnId else break u32(0)
+
+    maxId = block if arms.size():
+        break arms[arms.size() - 1].fnId
+    else:
+        break u32(0)
+
+    span = block if arms.size() break maxId - minId + 1 else break u32(0)
+
+    if arms.size() > 8 and span <= 4096:
+        tblName  = filled("%_TBL", [toUpper(sig.skName)])
+        initName = filled("%_init", [sig.skName])
+        fnParams = Vec<Param>()
+
+        for i in range(sig.params.size()):
+            fnParams.pushBack(Param(null, cShapeFromName(sig.params[i], at)))
+
+        fnShape  = asShape(FnOf(&Head(fnParams, false, resShape)), at)
+        maybeFn  = asShape(&MaybeOf(fnShape), at)
+        arrShape = asShape(&ArrayOf(cUIntExpr(u64(span), at), maybeFn), at)
+        tblGlb   = &Global(false, cMakeExpr(arrShape, [], at), Said())
+
+        out.pushBack(asItem(tblGlb, cIdent(at, tblName), at))
+
+        tblInitSteps = Vec<Step>()
+
+        for i in range(arms.size()):
+            arm     = &arms[i]
+            idxExpr = cUIntExpr(u64(arm.fnId - minId), at)
+
+            valExpr = block if arm.directFn.size():
+                break cNameExpr(arm.directFn, at)
+            else:
+                lamParams = Vec<Param>()
+
+                for j in range(sig.params.size()):
+                    lamParams.pushBack(
+                        Param(cIdent(at, filled("p%", [toStr(j)])), null)
+                    )
+
+                lamHead = &Head(lamParams, false, null)
+                uSteps  = Vec<Step>()
+
+                uSteps.pushBack(asStep(Unsafe(&Body(arm.steps, false)), at, at))
+
+                break asExpr(&Lambda(lamHead, &Body(uSteps, false)), at)
+
+            lhs = asExpr(&Index(cNameExpr(tblName, at), idxExpr), at)
+
+            tblInitSteps.pushBack(cAssignStep(lhs, valExpr, at))
+
+        initFn = &Function(
+            Vec<Str>(),
+            &Head(Vec<Param>(), false, null),
+            &Body(tblInitSteps, false),
+            false,
+            Said()
+        )
+
+        out.pushBack(asItem(initFn, cIdent(at, initName), at))
+        initSteps.pushBack(cSayStep(cCallExpr(initName, [], at), at))
+
+        steps = Vec<Step>()
+
+        steps.pushBack(
+            cVarAssign(
+                "off",
+                cCallExpr(
+                    "wrapSub",
+                    [
+                        cCallExpr("cPtrAddr", [cNameExpr("fp", at)], at),
+                        cMakeExpr(
+                            simpleShape("usize", at),
+                            [cUIntExpr(u64(minId), at)],
+                            at
+                        )
+                    ],
+                    at
+                ),
+                at
+            )
+        )
+
+        callArgs = Vec<Expr>()
+
+        for j in range(sig.params.size()):
+            callArgs.pushBack(cNameExpr(filled("p%", [toStr(j)]), at))
+
+        callF     = cCallExpr("f", callArgs.all(), at)
+        callSteps = Vec<Step>()
+
+        if sig.hasRet:
+            callSteps.pushBack(cReturnStep(callF, at))
+        else:
+            callSteps.pushBack(cSayStep(callF, at))
+            callSteps.pushBack(cReturnStep(null, at))
+
+        ifFound = &If:
+            word = "if"
+            name = cIdent(at, "f")
+            test = asExpr(
+                &Index(cNameExpr(tblName, at), cNameExpr("off", at)),
+                at
+            )
+            body = &Body(callSteps, false)
+
+        inRangeCond = cBinExpr(
+            "<",
+            cNameExpr("off", at),
+            cMakeExpr(simpleShape("usize", at), [cUIntExpr(u64(span), at)], at),
+            at
+        )
+
+        steps.pushBack(cIfStep(inRangeCond, [asStep(ifFound, at, at)], [], at))
+
+        steps.pushBack(
+            cSayStep(
+                cCallExpr(
+                    "stopped",
+                    [cStrLitExpr("invalid C function pointer call".all(), at)],
+                    at
+                ),
+                at
+            )
+        )
+
+        head = &Head(skParams, false, resShape)
+        body = &Body(steps, false)
+
+        said = Said:
+            unsafe_ = true
+
+        fNode = &Function(Vec<Str>(), head, body, false, said)
+
+        out.pushBack(asItem(fNode, cIdent(at, sig.skName), at))
+
+        return
+
+    steps = Vec<Step>()
+
+    steps.pushBack(
+        cVarAssign("id", cCallExpr("cPtrAddr", [cNameExpr("fp", at)], at), at)
+    )
+
+    steps.pushBack(cDiscardStep(cNameExpr("id", at), at))
 
     treeSteps = cEmitICallTree(arms.all(), 0, arms.size(), at)
 
@@ -5392,32 +6374,15 @@ fn cEmitICallDispatch(lnk: *mut CLinker, sig: *CICallSig, at: *Token) -> Item:
         )
     )
 
-    resShape = ?Shape()
-
-    if sig.hasRet:
-        resShape = cShapeFromName(sig.retName, at)
-
     head = &Head(skParams, false, resShape)
     body = &Body(steps, false)
 
-    said = Said(
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        null,
-        null,
-        null,
-        false,
-        false
-    )
+    said = Said:
+        unsafe_ = true
 
     fNode = &Function(Vec<Str>(), head, body, false, said)
 
-    return asItem(fNode, cIdent(at, sig.skName), at)
+    out.pushBack(asItem(fNode, cIdent(at, sig.skName), at))
 
 
 fn cEmitCMainEntry(lnk: *CLinker, mainFn: *CFunc, at: *Token) -> Item:
@@ -5821,6 +6786,10 @@ fn lowerCFiles(
         throw atErr.error("undefined C function %", Str(buf.all()))
 
     // Pass 5: emit all items into `items`:
+    // 5a0. Synthesized stack-layout structs for pointer-containing C locals
+    for it in lnk.stackStructItems:
+        items.pushBack(it)
+
     // 5a. Interned C string constants
     for se in lnk.strList:
         g = &Global(true, cStrLitExpr(se.data.all(), at0), Said())
@@ -5956,7 +6925,7 @@ fn lowerCFiles(
 
     // 5e. Indirect call dispatchers
     for _, sig in lnk.icallSigs:
-        items.pushBack(cEmitICallDispatch(lnk, sig, at0))
+        cEmitICallDispatch(lnk, sig, at0, items, &initSteps)
 
     // 5f. Lowered C functions & per-TU init functions
     for it in fnItems:
