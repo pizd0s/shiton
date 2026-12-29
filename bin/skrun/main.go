@@ -13,7 +13,7 @@ import (
 // kernel's compiler made of one, by itself (native.go).
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: skrun [-interpreter] [-chaos] [-chaos-inplace] [-memory SIZE] [-gc-stats] [-perf] module.wasm|module.aot [args...]")
+	fmt.Fprintln(os.Stderr, "usage: skrun [-interpreter] [-chaos] [-chaos-inplace] [-memory SIZE] [-gc-stats] [-perf] [-perf-lines] module.wasm|module.aot [args...]")
 	os.Exit(2)
 }
 
@@ -49,7 +49,7 @@ func run(args []string) (code int) {
 		}
 	}()
 
-	interpreter, chaos, chaosInPlace, perf, stats := false, false, false, false, false
+	interpreter, chaos, chaosInPlace, perf, perfLines, stats := false, false, false, false, false, false
 	var memLimit uint64
 
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
@@ -63,6 +63,8 @@ func run(args []string) (code int) {
 			chaosInPlace = true
 		case "-perf":
 			perf = true
+		case "-perf-lines":
+			perf, perfLines = true, true
 		case "-gc-stats":
 			stats = true
 		case "-memory":
@@ -108,7 +110,7 @@ doneFlags:
 		if interpreter {
 			usage()
 		}
-		return runNative(program, args, gc, perf)
+		return runNative(program, args, gc, perf, perfLines)
 	}
 
 	if perf {

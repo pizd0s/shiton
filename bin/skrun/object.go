@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -55,10 +56,17 @@ type element struct {
 	funcs []uint32
 }
 
-// A function's code in the text, and what it is called.
+// A function's code in the text, what it is called, and where in the tables
+// is how much of the stack it has at each place of its code.
 type region struct {
 	from, to uint32
 	name     string
+	stack    uint32
+}
+
+// Where the text is from, from a place in it on: a line of one of the files.
+type lineAt struct {
+	pc, file, line uint32
 }
 
 type Object struct {
@@ -71,6 +79,9 @@ type Object struct {
 	data []segment
 
 	tables, names []byte // what regions reads
+	functions_    []region
+	files         []string // of what the module was made, if it says (cc -g)
+	lines         []lineAt // in the order of the text
 
 	instance  uint32 // the size of the instance's block
 	memory    bool
@@ -330,13 +341,19 @@ func (obj *Object) note(bytes []byte) {
 
 	if flags&8 != 0 {
 		for range n.leb() {
-			n.name()
+			obj.files = append(obj.files, n.name())
 		}
 
+		pc := uint64(0)
+
 		for range n.leb() {
-			n.leb()
-			n.leb()
-			n.leb()
+			pc += n.leb()
+
+			if pc > 1<<31 {
+				wrong("malformed object: its lines")
+			}
+
+			obj.lines = append(obj.lines, lineAt{uint32(pc), n.u32(), n.u32()})
 		}
 	}
 
@@ -375,6 +392,10 @@ func (obj *Object) note(bytes []byte) {
 // the sixth word is where the records are, whose second word is where the
 // function's name is among the names.
 func (obj *Object) regions() []region {
+	if obj.functions_ != nil {
+		return obj.functions_
+	}
+
 	le, t := binary.LittleEndian, obj.tables
 
 	if len(t) < 32 {
@@ -393,7 +414,7 @@ func (obj *Object) regions() []region {
 		e := t[entries+8*uint64(k):]
 		record := records + uint64(le.Uint32(e[4:]))
 
-		if record+8 > uint64(len(t)) {
+		if record+20 > uint64(len(t)) {
 			wrong("malformed object: its tables")
 		}
 
@@ -405,10 +426,111 @@ func (obj *Object) regions() []region {
 
 		rest := obj.names[name:]
 
-		out[k] = region{le.Uint32(e), le.Uint32(e[8:]), string(rest[:max(bytes.IndexByte(rest, 0), 0)])}
+		out[k] = region{le.Uint32(e), le.Uint32(e[8:]), string(rest[:max(bytes.IndexByte(rest, 0), 0)]), le.Uint32(t[record+16:])}
 	}
 
+	obj.functions_ = out
+
 	return out
+}
+
+// The function a place in the text is in.
+func (obj *Object) region(pc uint32) (region, bool) {
+	all := obj.regions()
+	k := sort.Search(len(all), func(k int) bool { return all[k].to > pc })
+
+	if k == len(all) || all[k].from > pc {
+		return region{}, false
+	}
+
+	return all[k], true
+}
+
+// How much of the stack a function has at a place in its code, the address
+// it returns to not counted. The tables have it as Go's runtime reads it:
+// from the function's start and -1, how much more it is and for how much of
+// the code, each a number of LEB128 and the first of them with its sign as
+// the lowest bit, to a difference of 0 that is not the first.
+func (obj *Object) depth(r region, pc uint32) (uint32, bool) {
+	t := obj.tables
+
+	if uint64(r.stack)+32 > uint64(len(t)) {
+		return 0, false
+	}
+
+	t = t[32+r.stack:]
+	value, to := int64(-1), uint64(r.from)
+
+	for first := true; ; first = false {
+		by, size := binary.Uvarint(t)
+
+		if size <= 0 || by == 0 && !first {
+			return 0, false
+		}
+
+		t = t[size:]
+		value += int64(by>>1) ^ -int64(by&1)
+
+		code, size := binary.Uvarint(t)
+
+		if size <= 0 {
+			return 0, false
+		}
+
+		t = t[size:]
+		to += code
+
+		if uint64(pc) < to {
+			return uint32(value), value >= 0 && value < 1<<31
+		}
+	}
+}
+
+// How far a function's name is its number in the module, which the object
+// has before the name the module gives it: f12:name. Nothing for what is no
+// function of the module, which the object has code for too.
+func (r region) number() int {
+	k := strings.IndexByte(r.name, ':')
+
+	if k < 2 || r.name[0] != 'f' || strings.Trim(r.name[1:k], "0123456789") != "" {
+		return 0
+	}
+
+	return k + 1
+}
+
+func (r region) isFunction() bool {
+	return r.number() != 0
+}
+
+// A function as it is told of: its name, without its number, and where a
+// place of its code is from, if the object says.
+func (obj *Object) named(r region, pc uint32) string {
+	name := r.name[r.number():]
+
+	if file, line := obj.from(r, pc); line != 0 {
+		return fmt.Sprintf("%s (%s:%d)", name, file, line)
+	}
+
+	return name
+}
+
+// Where a place in the text is from: the file and its line, if the object
+// says and it is of the function's own.
+func (obj *Object) from(r region, pc uint32) (string, uint32) {
+	k := sort.Search(len(obj.lines), func(k int) bool { return obj.lines[k].pc > pc })
+
+	if k == 0 || obj.lines[k-1].pc < r.from {
+		return "", 0
+	}
+
+	at := obj.lines[k-1]
+
+	if at.file >= uint32(len(obj.files)) {
+		return "", 0
+	}
+
+	return obj.files[at.file], at.line
 }
 
 // A name as the compiler writes one in a symbol: what is no letter or digit

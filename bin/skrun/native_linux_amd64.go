@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"syscall"
@@ -132,7 +133,7 @@ func at(b []byte) uintptr {
 	return uintptr(unsafe.Pointer(unsafe.SliceData(b)))
 }
 
-func runNative(file []byte, args []string, gc *GC, perf bool) (status int) {
+func runNative(file []byte, args []string, gc *GC, perf, perfLines bool) (status int) {
 	defer func() {
 		if r := recover(); r != nil {
 			m, ok := r.(malformed)
@@ -162,7 +163,7 @@ func runNative(file []byte, args []string, gc *GC, perf bool) (status int) {
 	n.instantiate()
 
 	if perf {
-		n.mapped()
+		n.mapped(perfLines)
 	}
 
 	start, ok := obj.exports[symExport+mangled("_start")+".."]
@@ -235,12 +236,39 @@ func (n *Native) link() {
 
 // Tells perf what the code's addresses are, where it looks for that of a
 // program whose code no file has: /tmp/perf-PID.map, a line for each function,
-// its address and size in hex and its name.
-func (n *Native) mapped() {
+// its address and size in hex and its name. With lines, a function is as many
+// as the lines its code is from, each named with its file and line too: what
+// perf counts by a name it then counts by a line.
+func (n *Native) mapped(lines bool) {
 	var b strings.Builder
 
-	for _, r := range n.obj.regions() {
-		fmt.Fprintf(&b, "%x %x %s\n", n.text+uintptr(r.from), r.to-r.from, r.name)
+	obj := n.obj
+	next := 0
+
+	for _, r := range obj.regions() {
+		from := r.from
+
+		for lines {
+			for next < len(obj.lines) && obj.lines[next].pc <= from {
+				next++
+			}
+
+			if next == len(obj.lines) || obj.lines[next].pc >= r.to {
+				break
+			}
+
+			fmt.Fprintf(&b, "%x %x %s\n", n.text+uintptr(from), obj.lines[next].pc-from, obj.named(r, from))
+
+			from = obj.lines[next].pc
+		}
+
+		name := r.name
+
+		if lines {
+			name = obj.named(r, from)
+		}
+
+		fmt.Fprintf(&b, "%x %x %s\n", n.text+uintptr(from), r.to-from, name)
 	}
 
 	if err := os.WriteFile(fmt.Sprintf("/tmp/perf-%d.map", os.Getpid()), []byte(b.String()), 0o644); err != nil {
@@ -433,9 +461,111 @@ func (n *Native) trap(code uint32) {
 
 	fmt.Fprintf(os.Stderr, "skrun: %s\n", why)
 
+	n.traced(os.Stderr)
 	n.exit(1)
 }
 
+// The program ends. One that ends as what was not to be (134, an abort's) and
+// says where its code is from is told where it was.
 func (n *Native) exit(status int) {
+	if status == 134 && !n.ended {
+		n.traced(os.Stderr)
+	}
+
 	n.ended, n.status = true, status
+}
+
+// The most functions of those that run which are told of, from each end.
+const traceMost = 48
+
+// The places in the text the code is to go on from: of the function that
+// called the host, of the one that called it, and so on to the first, each
+// given to the caller, which says whether to go on. A function's code has so
+// much of the stack at each place (the object's tables), and past that is
+// where it returns to. What is no function of the module ends it: the code
+// that enters the module, which the first was called by.
+func (n *Native) Stack(each func(r region, pc uint32) bool) {
+	obj, sp := n.obj, n.c.sp
+	low, high := at(n.stack), at(n.stack)+uintptr(len(n.stack))
+
+	// A function that calls itself is as many times the same place.
+	var (
+		was   uintptr
+		r     region
+		rel   uint32
+		depth uint32
+	)
+
+	for sp >= low && sp+8 <= high {
+		pc := *(*uintptr)(unsafe.Pointer(sp))
+
+		if pc != was {
+			if pc <= n.text || pc > n.text+uintptr(obj.text) {
+				return
+			}
+
+			var ok bool
+
+			// The call is before where it returns to, which may be another's.
+			rel = uint32(pc-n.text) - 1
+
+			if r, ok = obj.region(rel); !ok || !r.isFunction() {
+				return
+			}
+
+			if depth, ok = obj.depth(r, rel); !ok {
+				each(r, rel)
+
+				return
+			}
+
+			was = pc
+		}
+
+		if !each(r, rel) {
+			return
+		}
+
+		sp += 8 + uintptr(depth)
+	}
+}
+
+// Says which functions run, the last called first, each with the file and
+// line its code is from: for an object that says that of its code (it was
+// made of a module with lines, cc -g), and nothing for another.
+func (n *Native) traced(to io.Writer) {
+	obj := n.obj
+
+	if len(obj.lines) == 0 {
+		return
+	}
+
+	// The first of them are said as they come, and the last are kept: the
+	// program may be thousands of calls deep, or millions.
+	var last [traceMost]uint32
+
+	count := 0
+
+	n.Stack(func(r region, pc uint32) bool {
+		if count < traceMost {
+			fmt.Fprintf(to, "    at %s\n", obj.named(r, pc))
+		} else {
+			last[count%traceMost] = pc
+		}
+
+		count++
+
+		return true
+	})
+
+	if count > 2*traceMost {
+		fmt.Fprintf(to, "    ... %d more\n", count-2*traceMost)
+	}
+
+	for k := max(traceMost, count-traceMost); k < count; k++ {
+		pc := last[k%traceMost]
+		r, _ := obj.region(pc)
+
+		fmt.Fprintf(to, "    at %s\n", obj.named(r, pc))
+	}
 }

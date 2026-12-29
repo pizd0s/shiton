@@ -5,7 +5,7 @@ specification is in `LANGUAGE.md`, whose code blocks form an executable program
 verified by `tst/test_language.py`; `./build language` renders it as HTML via
 `dev/page.py`.
 
-    shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME]
+    shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME] [-g]
         [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
     shiton ar -o OUT.a [--c NAMES.json]... FILE...
     shiton ar -t LIB.a
@@ -30,12 +30,27 @@ standalone output file (defaulting `--name` to the output basename):
   on linux/amd64, as the x86-64 code that the kernel's ahead-of-time compiler
   (`bin/aot/aot.sk`, that of `pizd0s/kernel`, built as `./build aot`) makes of
   them with `dev/aot.py`, which takes about a third of the cycles (the compiler
-  compiling itself: 13G as such code, 39G by `wazero`, 17G as a Go program);
+  compiling itself: 11G as such code, 36G by `wazero`, 16G as a Go program);
 - **Go (`.go`)**: standalone Go source built with `go build OUT.go`;
 - **Python (`.py`)**: standalone Python source for bootstrapping.
 
 `-o OUT.ir` emits the Wasm IR as text for inspection. `--flag` raises a build
-flag queried by `when sk.NAME` and `// sk:build NAME`.
+flag queried by `when sk.NAME` and `// sk:build NAME`. `-g` writes with a
+`.wasm` where its code is from: the file and line of each place in each
+function, as DWARF's `.debug_line` (version 4), and nothing else of the module
+changes. The kernel's compiler keeps that in the object it makes (which then
+takes about 1% more cycles), and `skrun` tells of such a program that ends
+where it is not to be, by a stop of the language or by a trap, which functions
+ran then, the last called first:
+
+    sk: 7 of 1
+        at abort (os_wasi.sk:98)
+        at outside (os_wasi.sk:152)
+        at depth (vec_generic.sk:269)
+        at depth (walk.sk:8)
+        at _start (walk.sk:24)
+
+A function put into another is told as the other, at its own line.
 
 ## Self-Hosting Bootstrap
 
@@ -77,13 +92,16 @@ To refresh the bootstrap seed after language or compiler changes:
   (`bin/aot/README.md`).
 - `bin/skrun/` — WASI + `shiton_gc` runner of Wasm modules and of their
   ahead-of-time compiled objects (supports `-interpreter`, `-chaos`,
-  `-chaos-inplace`, `-memory SIZE`, `-gc-stats`, and `-perf`): `gc.go` is the
+  `-chaos-inplace`, `-memory SIZE`, `-gc-stats`, `-perf` and `-perf-lines`):
+  `gc.go` is the
   collector, which `-gc-stats` has say what it did when the program ends,
   `wazero.go` runs a `.wasm` by `wazero`, and `object.go`,
   `native_linux_amd64.{go,s}` and `wasi_linux_amd64.go` load and run a `.aot`
   object (format `PZO4`) on a stack of its own under the stock Go runtime,
   with `-perf` writing `/tmp/perf-PID.map` so `perf` names the program's
-  functions.
+  functions, and `-perf-lines` naming there each line of each function by
+  itself, if the object says where its code is from (`cc -g`), so `perf`
+  counts by lines.
 - `dev/` — build helpers: `go.py` (hermetic `go build`), `fetch.py` (pinned
   downloads), `aot.py` (the three passes of the kernel's `aot` over a module).
 - `lib/sk/` — layered standard library packed into `libsk.a`, covering core
