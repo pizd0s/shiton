@@ -93,6 +93,7 @@ type Native struct {
 	distance int     // from the block to the memory
 	reserved []byte  // the memory, all that it may come to be
 	size     uint64  // and how much of it there is
+	opened   uintptr // and how much of it may be touched
 	c        *control
 	stack    []byte
 	hosts    []func(a *[9]uint64)
@@ -115,6 +116,15 @@ func mmap(size int, prot int) []byte {
 	}
 
 	return b
+}
+
+// Linux gives a program its memory when it is first touched, 4 KB for a fault
+// each; or 2 MB, where that is asked for and all of them are open. Where it has
+// no such pages, all is as it would be.
+const hugePage = 2 << 20
+
+func hugely(b []byte) {
+	_ = syscall.Madvise(b, syscall.MADV_HUGEPAGE)
 }
 
 func protect(b []byte, prot int) {
@@ -367,6 +377,7 @@ func (n *Native) instantiate() {
 
 	n.block, n.reserved = whole[:n.distance], whole[n.distance:]
 
+	hugely(n.reserved)
 	protect(n.block, syscall.PROT_READ|syscall.PROT_WRITE)
 
 	put := func(to uint32, v uint64) {
@@ -421,7 +432,8 @@ func (n *Native) Memory() []byte {
 }
 
 // More of the memory. What the code may have written past the end that was is
-// cleared: it is the memory's now.
+// cleared: it is the memory's now. It is open to the end of a page of 2 MB, for
+// that to be one: the code looks by itself where its memory ends.
 func (n *Native) Grow(count uint32) bool {
 	size := n.size + uint64(count)<<16
 
@@ -429,8 +441,15 @@ func (n *Native) Grow(count uint32) bool {
 		return false
 	}
 
-	if syscall.Mprotect(n.reserved[pages(int(n.size)):int(size)+objectPage], syscall.PROT_READ|syscall.PROT_WRITE) != nil {
-		return false
+	from := at(n.reserved)
+	end := min((from+uintptr(size)+objectPage+hugePage-1)&^(hugePage-1)-from, uintptr(len(n.reserved)))
+
+	if end > n.opened {
+		if syscall.Mprotect(n.reserved[n.opened:end], syscall.PROT_READ|syscall.PROT_WRITE) != nil {
+			return false
+		}
+
+		n.opened = end
 	}
 
 	if count != 0 && n.size != 0 {
