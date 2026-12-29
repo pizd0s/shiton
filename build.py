@@ -221,30 +221,16 @@ skrun = command(
 )
 
 # The kernel's compiler of WebAssembly to x86-64, bin/aot/aot.sk of
-# pizd0s/kernel: one program of Shiton, fetched as it is at a commit of the
-# kernel and made a program of this machine by our shiton. What it makes of a
-# module is an object skrun runs (bin/skrun/native_linux_amd64.go).
-KERNEL = "cd89b44a432221061286146e2ecdaf07f9ac17b6"
-aot_sk = command(
-    name="aot_sk",
-    local=True,
-    inputs=["$(S)/dev/fetch.py"],
-    outputs=["$(B)/ext/aot.sk"],
-    cmd=[
-        "python3", "$(S)/dev/fetch.py",
-        f"https://raw.githubusercontent.com/pizd0s/kernel/{KERNEL}/bin/aot/aot.sk",
-        "6cf3ec630e0a7e3e3df7985faa0713108b798827dca5c686c83abd596adf43dd",
-        "$(B)/ext/aot.sk",
-    ],
-    descr="FE",
-    color="blue",
-)
+# pizd0s/kernel: one program of Shiton, kept here for now as it was at a commit
+# of the kernel with what is changed in it here (bin/aot/README.md), and made a
+# program of this machine by our shiton. What it makes of a module is an object
+# skrun runs (bin/skrun/native_linux_amd64.go).
 aot = go_program("aot", command(
     name="aot_go",
-    inputs=[],
+    inputs=["$(S)/bin/aot/aot.sk"],
     outputs=["$(B)/bin/aot/aot.go"],
-    deps=[shiton, libsk, aot_sk],
-    cmd=[shiton.outputs[0], "cc", "--name", "aot", "-o", "$(B)/bin/aot/aot.go", libsk.outputs[0], aot_sk.outputs[0]],
+    deps=[shiton, libsk],
+    cmd=[shiton.outputs[0], "cc", "--name", "aot", "-o", "$(B)/bin/aot/aot.go", libsk.outputs[0], "$(S)/bin/aot/aot.sk"],
     descr="SK",
     color="cyan",
 ), "$(B)/bin/aot/aot")

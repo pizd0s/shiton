@@ -28,7 +28,7 @@ standalone output file (defaulting `--name` to the output basename):
   `--c` / `.a` manifests (e.g. a kernel ABI). Modules can be executed locally
   with `bin/skrun` (Go + generational/compacting GC): either by `wazero`, or,
   on linux/amd64, as the x86-64 code that the kernel's ahead-of-time compiler
-  (`bin/aot/aot.sk` of `pizd0s/kernel`, built here as `./build aot`) makes of
+  (`bin/aot/aot.sk`, that of `pizd0s/kernel`, built as `./build aot`) makes of
   them with `dev/aot.py`, which takes about a third of the cycles (the compiler
   compiling itself: 13G as such code, 39G by `wazero`, 17G as a Go program);
 - **Go (`.go`)**: standalone Go source built with `go build OUT.go`;
@@ -72,6 +72,9 @@ To refresh the bootstrap seed after language or compiler changes:
   leaf-state folding, byte equivalence classes, row deduplication, and
   Tarjan-Yao comb table compression.
 - `bin/sk/shiton.py` — checked-in Python bootstrap seed.
+- `bin/aot/aot.sk` — the ahead-of-time compiler of Wasm to x86-64 of
+  `pizd0s/kernel`, kept here for now with what is changed in it
+  (`bin/aot/README.md`).
 - `bin/skrun/` — WASI + `shiton_gc` runner of Wasm modules and of their
   ahead-of-time compiled objects (supports `-interpreter`, `-chaos`,
   `-chaos-inplace`, `-memory SIZE`, and `-perf`): `gc.go` is the collector,
