@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/binary"
+	"fmt"
+	"io"
 	"math"
 	"math/bits"
 	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -82,10 +85,39 @@ type GC struct {
 	stacks []KeptStack
 	starts []uint32
 	space  []byte // where collectAll puts what lives, kept from one to the next
+	stats  *gcStats
 
 	tagsState uint32
 	tagsAt    uint32
 	tagsCap   uint32
+}
+
+// What a collector did, for whoever asks when the program has ended (skrun
+// -gc-stats): how many times it collected what was new (young) and how many
+// times all (whole), how long that took, how many bytes the program made, how
+// many of them a collection of the new found alive and made old (aged), how
+// many were alive after the last collection of all, and how much memory the
+// program has.
+type gcStats struct {
+	young, whole uint64
+	spent        time.Duration
+	made, aged   uint64
+	lived        uint64
+}
+
+func (g *GC) report(to io.Writer) {
+	s := g.stats
+	if s == nil {
+		return
+	}
+	made, memory := s.made, uint64(0)
+	if g.begun {
+		made += uint64(g.keptTop() - g.young)
+		memory = uint64(len(g.mem()))
+	}
+	mb := func(n uint64) float64 { return float64(n) / (1 << 20) }
+	fmt.Fprintf(to, "skrun: gc: young %d, whole %d, time %.3f s, made %.1f MiB, aged %.1f MiB, alive %.1f MiB, memory %.1f MiB\n",
+		s.young, s.whole, s.spent.Seconds(), mb(made), mb(s.aged), mb(s.lived), mb(memory))
 }
 
 func (g *GC) fail(msg string) {
@@ -375,6 +407,9 @@ func (g *GC) nursery(top uint32) {
 func (g *GC) holds(at, end uint32) {
 	g.starts = covers(g.starts, at, end)
 	g.young = end
+	if g.stats != nil {
+		g.stats.made += uint64(end - at)
+	}
 }
 
 // The thing each block of 1<<keptBlock bytes begins in or with, for whoever
@@ -503,6 +538,20 @@ func (g *GC) collect(need uint64, whole bool) {
 	whole = whole || g.whole || uint64(g.young)+need > uint64(g.limit)
 	if g.chaos {
 		whole = whole || g.times%4 == 0
+	}
+	if s := g.stats; s != nil {
+		began, was := time.Now(), g.young
+		s.made += uint64(top - was)
+		defer func() {
+			s.spent += time.Since(began)
+			if whole {
+				s.whole++
+				s.lived = uint64(g.young - g.low)
+			} else if top > was {
+				s.young++
+				s.aged += uint64(g.young - was)
+			}
+		}()
 	}
 	if whole {
 		g.collectAll(top, need)

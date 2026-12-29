@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """A program as the code the kernel's compiler makes of its module (bin/aot of
 pizd0s/kernel, by dev/aot.py), which skrun runs by itself: it does what wazero
-does of the module, whatever the collector is told; the compiler of Shiton
-run so makes of itself the module it was made of; and what ends a program of
-WebAssembly by itself ends this one, with the same word of it.
+does of the module, whatever the collector is told, and the collector counts
+the same of both (-gc-stats); the compiler of Shiton run so makes of itself
+the module it was made of; and what ends a program of WebAssembly by itself
+ends this one, with the same word of it.
 
     test_aot.py <skrun> <aot> <shiton> <libsk.a> <shiton.wasm> <shiton.aot> <tst/sk/run.wasm> <its .aot> <language.wasm> <its .aot> <tst/parse/run.wasm> <its .aot>
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -120,6 +122,23 @@ def alike(name, skrun, module, code, options=(), arguments=()):
     return "%s: status %d and %r, %r; of the module, %d and %r, %r" % (name, *of_code, *of_module)
 
 
+def counted(skrun, module, code, arguments):
+    """Says that the collector does not count what it did, or not the same of a module and of its code."""
+    counts = []
+
+    for program in (module, code):
+        status, out, err = does(skrun, "-gc-stats", program, *arguments)
+        last = err.decode().splitlines()[-1:]
+        counts.append((status, out, re.sub(r"time [0-9.]+ s", "time", last[0]) if last else ""))
+
+    form = r"skrun: gc: young \d+, whole \d+, time, made [0-9.]+ MiB, aged [0-9.]+ MiB, alive [0-9.]+ MiB, memory [0-9.]+ MiB"
+
+    if counts[0] == counts[1] and re.fullmatch(form, counts[0][2]):
+        return ""
+
+    return "-gc-stats: %r; of the module, %r" % (counts[1], counts[0])
+
+
 def itself(skrun, module, code, libsk, work):
     """Says that the compiler run as code makes another module of itself."""
     made = work / "shiton.wasm"
@@ -184,6 +203,7 @@ def main():
         tight = ["-memory", test_sk.TIGHT]
         parts += [pool.submit(alike, "tst/sk/run in %s %d" % (test_sk.TIGHT, case), skrun, run, run_code, tight, [str(case)]) for case in test_sk.RUNS_TIGHT]
         parts.append(pool.submit(alike, "the language", skrun, language, language_code))
+        parts.append(pool.submit(counted, skrun, run, run_code, ["0"]))
         # The compiler with nothing to do, and with a file that is no program alone.
         parts.append(pool.submit(alike, "shiton", skrun, compiler, compiler_code))
         parts.append(pool.submit(alike, "shiton check", skrun, compiler, compiler_code, (), ["check", wrong]))
