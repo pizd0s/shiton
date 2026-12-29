@@ -239,6 +239,7 @@ struct Val:
     place: u32
     n:     u64
     line:  u32
+    site:  u32 // of the function it was in, put into this one: 0 if none
 
 
 // Where to go, and what to give there.
@@ -370,6 +371,13 @@ struct Module:
     files:   Vec<Str>
     filesBy: HashMap<Str, u32>
     lines:   bool
+    // And the functions that were put into others, each with where the other
+    // called it, by a number that is not 0: what a value came with.
+    sites:   Vec<Site>
+    sitesBy: HashMap<u64, u32>
+    calls:   HashMap<u64, u32>
+    named:   Vec<Str>
+    namedBy: HashMap<Str, u32>
     helps:   Vec<u32> // the functions of HELPS
     times:   Vec<u32> // and of two of 64 bits, with no sign and with one
     heap:    u32      // where in its memory there is nothing from the start
@@ -397,6 +405,47 @@ struct Module:
 
 
 // ---- making one -------------------------------------------------------------
+
+
+// A function put into another: its name by its number, the line it was called
+// at, and the site the call itself came with, or 0 for one of the function
+// that it is in now.
+struct Site:
+    name: u32
+    line: u32
+    by:   u32
+
+
+// The site of a function put into another where that one called it, when
+// where the code is from is written.
+fn site(m: *mut Module, name: Str, line: u32, by: u32) -> u32:
+    if not m.sites.size():
+        m.sites.pushBack(Site(0, 0, 0))
+
+    named = m.namedBy[name].orElse(0)
+
+    if not named:
+        m.named.pushBack(name)
+
+        named           = m.named.size()
+        m.namedBy[name] = named
+
+    call = m.calls[u64(named) << 32 | u64(line)].orElse(0)
+
+    if not call:
+        call                                  = m.calls.size() + 1
+        m.calls[u64(named) << 32 | u64(line)] = call
+
+    key = u64(call) << 32 | u64(by)
+
+    if got = m.sitesBy[key]:
+        return got
+
+    m.sites.pushBack(Site(named - 1, line, by))
+
+    m.sitesBy[key] = m.sites.size() - 1
+
+    return m.sites.size() - 1
 
 
 // The line something is at, as a value has it: with its file, when where the
@@ -6423,6 +6472,11 @@ struct Old:
     map:   Vec<u32>
     slots: Vec<u32>                    // and 1
     gives: HashMap<u32, *mut Several_> // of a call that is no more
+    // The site of it, if it is put into the one that is made, and the last
+    // site of its own that a value came with, as one of the new function.
+    site: u32
+    was:  u32
+    now:  u32
 
 
 struct Maker:
@@ -6431,6 +6485,7 @@ struct Maker:
     g:    *mut Graph
     f:    *mut Func
     b:    *mut Basic
+    site: u32 // what the values that are put now come with
     live: Vec<bool>
     // What a param is always, or 0.
     same:  Vec<u32>
@@ -7653,6 +7708,8 @@ fn line(k: *mut Maker, from: u32) throws:
         for v in b.does:
             k.does(k.old, v)
 
+        k.site = 0
+
         next = k.ends(b)
 
         k.cellsAt[i].append(k.cells.all())
@@ -8127,6 +8184,8 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
     own  = o == k.old
     args = Vec<u32>()
 
+    k.site = k.sited(o, x.site)
+
     if op == OP_LOAD and own:
         if not k.live[v]:
             return
@@ -8298,6 +8357,8 @@ fn reads(k: *mut Maker, o: *mut Old, v: u32) throws:
     of    = u32(x.of)
     p, at = k.f.passed(k.value(o, x.args[0]), x.n)
 
+    k.site = k.sited(o, x.site)
+
     if o != k.old:
         o.map[v] = k.puts(OP_LOAD, of, u32(x.kind), [p], at, x.line)
 
@@ -8412,7 +8473,31 @@ fn puts(
     n: u64,
     line: u32
 ) -> u32:
-    return k.f.put(k.b, op, of, kind, args, n, line)
+    got = k.f.put(k.b, op, of, kind, args, n, line)
+
+    if k.site:
+        k.f.vals[got].site = k.site
+
+    return got
+
+
+// The site a value of a function that is copied came with, as one of the
+// function that is made: the same, or, of a function that is put into this
+// one, with the site of that after all of its own.
+fn sited(k: *mut Maker, o: *mut Old, site: u32) -> u32:
+    if not o.site:
+        return site
+
+    if not site:
+        return o.site
+
+    if o.was != site:
+        its = k.m.sites[site]
+
+        o.now = k.m.site(k.m.named[its.name], its.line, k.sited(o, its.by))
+        o.was = site
+
+    return o.now
 
 
 fn isAs(a: *Shape_, b: *Shape_) -> bool:
@@ -8729,6 +8814,12 @@ fn within(
     in_ = old(f)
     g   = graph(f)
 
+    // What it does is then of the call, where that is told.
+    site = k.site
+
+    if k.m.lines:
+        in_.site = k.m.site(f.name, o.f.vals[v].line, site)
+
     k.more += 1
 
     for n in range(args.size()):
@@ -8766,6 +8857,7 @@ fn within(
         for x in was.does:
             k.does(in_, x)
 
+        k.site  = in_.site
         k.b.end = was.end
 
         if was.end == BRANCHES:
@@ -8823,7 +8915,8 @@ fn within(
 
             k.b.to.pushBack(out)
 
-    k.b = after
+    k.b    = after
+    k.site = site
 
     if all.size():
         o.map[v] = all[0]
@@ -10373,10 +10466,12 @@ struct Wasm:
     rows: Vec<LineAt>
 
 
-// Where code is from, from one place in it on: a line with its file.
+// Where code is from, from one place in it on: a line with its file, and the
+// site it came with, if it is of a function put into this one.
 struct LineAt:
     at:   u32
     line: u32
+    site: u32
 
 
 // ---- numbers of the file ----------------------------------------------------
@@ -11274,8 +11369,12 @@ fn does(w: *mut WasmWriter, v: u32):
     if x.line and w.o.m.lines:
         n = w.rows.size()
 
-        if not n or w.rows[n - 1].line != x.line:
-            w.rows.pushBack(LineAt(w.b.size(), x.line))
+        if (
+            not n
+            or w.rows[n - 1].line != x.line
+            or w.rows[n - 1].site != x.site
+        ):
+            w.rows.pushBack(LineAt(w.b.size(), x.line, x.site))
 
     if DOES[op].how == PURE:
         w.made(v)
@@ -12268,12 +12367,12 @@ fn written(o: *mut Wasm, f: *mut Func) throws:
 fn linesOf(o: *mut Wasm, rows: []LineAt, at: u32, head: u32, size: u32):
     first = o.rows.size()
 
-    o.rows.pushBack(LineAt(at, rows[0].line))
+    o.rows.pushBack(LineAt(at, rows[0].line, rows[0].site))
 
     for r in rows:
-        o.rows.pushBack(LineAt(at + head + min(r.at, size), r.line))
+        o.rows.pushBack(LineAt(at + head + min(r.at, size), r.line, r.site))
 
-    o.rows.pushBack(LineAt(at + head + size, 0))
+    o.rows.pushBack(LineAt(at + head + size, 0, 0))
 
     for i in range(1, rows.size() + 1):
         k = first + rows.size() + 1 - i
@@ -12281,9 +12380,68 @@ fn linesOf(o: *mut Wasm, rows: []LineAt, at: u32, head: u32, size: u32):
         o.rows[k - 1].at = min(o.rows[k - 1].at, o.rows[k].at)
 
 
+// The functions that were put into others, for whoever tells where the code
+// is from (a part named sk.inlined): the names there are, each after its
+// size; then each site that code came with, and each that such a one is
+// within: the number of its function's name, the file (by its number in
+// .debug_line) and the line it was called at, and the number of the site the
+// call came with, or 0. The sites are numbered from 1 as they are here, which
+// is what numbers says of each of the module's; all numbers are LEB128.
+fn sitesTo(o: *Wasm, numbers: *mut Vec<u32>) -> Buffer:
+    m     = o.m
+    names = Vec<u32>()
+
+    numbers.resize(m.sites.size())
+    names.resize(m.named.size())
+
+    for r in o.rows:
+        at = r.site
+
+        while at and not numbers[at] step at = m.sites[at].by:
+            numbers[at] = 1
+
+    count  = u32(0)
+    named  = Buffer()
+    called = u32(0)
+
+    for i in range(m.sites.size()) if numbers[i]:
+        count      += 1
+        numbers[i]  = count
+
+        if not names[m.sites[i].name]:
+            name = m.named[m.sites[i].name]
+
+            called                 += 1
+            names[m.sites[i].name]  = called
+
+            named.leb(name.all().size())
+            named.append(name.all())
+
+    b = Buffer()
+
+    if not count:
+        return b
+
+    b.leb(called)
+    b.append(named.all())
+    b.leb(count)
+
+    for i in range(m.sites.size()) if numbers[i]:
+        its = m.sites[i]
+
+        b.leb(names[its.name] - 1)
+        b.leb(its.line >> LINE_BITS)
+        b.leb(its.line & LINE_MOST)
+        b.leb(numbers[its.by])
+
+    return b
+
+
 // The lines of the code, as DWARF has them (.debug_line, version 4): an address
 // is a place among the functions, as wasm's are. Each function is a sequence.
-fn linesTo(o: *Wasm) -> Buffer:
+// The column of a line is the number of the site the code came with (sitesTo),
+// or 0 for what is the function's own.
+fn linesTo(o: *Wasm, numbers: []u32) -> Buffer:
     head = Buffer()
 
     // An instruction is a byte or more, and one operation; all are statements;
@@ -12303,6 +12461,7 @@ fn linesTo(o: *Wasm) -> Buffer:
     at      = u32(0)
     file    = u32(1)
     line    = u32(1)
+    site    = u32(0)
     isBegun = false
 
     for r in o.rows:
@@ -12314,6 +12473,7 @@ fn linesTo(o: *Wasm) -> Buffer:
             at      = 0
             file    = 1
             line    = 1
+            site    = 0
             isBegun = false
         else:
             if not isBegun:
@@ -12328,6 +12488,12 @@ fn linesTo(o: *Wasm) -> Buffer:
 
                 all.pushBack(4)
                 all.leb(file)
+
+            if numbers[r.site] != site:
+                site = numbers[r.site]
+
+                all.pushBack(5)
+                all.leb(site)
 
             to_    = r.line & LINE_MOST
             byLine = wrapAdd(wrapSub(to_, line), 5)
@@ -12646,9 +12812,18 @@ fn finished(o: *mut Wasm, known_: *Buffer) -> Str:
     o.part(&b, "name", &words_)
 
     if m.lines:
-        lines = o.linesTo()
+        numbers = Vec<u32>()
+        sites   = o.sitesTo(&numbers)
+
+        if not numbers.size():
+            numbers.pushBack(0)
+
+        lines = o.linesTo(numbers.all())
 
         o.part(&b, ".debug_line", &lines)
+
+        if sites.size():
+            o.part(&b, "sk.inlined", &sites)
 
     return Str(b.all())
 
