@@ -1,0 +1,219 @@
+// sk:build wasm or go
+
+
+// Wasm codegen & escape analysis bug regressions (Group B Bugs #12, #13, #17,
+// #18).
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+// ---- Bug #12: overlapping OP_COPY for size <= 32 ----------------------------
+
+
+fn testOverlapCopy():
+    buf = [16]u8()
+
+    for i in range(usize(16)):
+        buf[i] = u8(i + 1)
+
+    // Shift 10 bytes right by 1 (size 10 <= 32, dst > src).
+    buf.all().part(1, 10).copy(buf.all().part(0, 10))
+    need(buf[0] == 1, "overlap u8 [0]")
+
+    for i in range(usize(10)):
+        need(buf[i + 1] == u8(i + 1), "overlap u8 shifted")
+
+    need(buf[11] == 12, "overlap u8 tail")
+
+    // Shift 4 u32s right by 1 (size 16 <= 32, dst > src).
+    nums = [u32(10), 20, 30, 40, 50, 60]
+
+    nums.all().part(1, 4).copy(nums.all().part(0, 4))
+
+    need(
+        nums[0] == 10
+        and nums[1] == 10
+        and nums[2] == 20
+        and nums[3] == 30
+        and nums[4] == 40
+        and nums[5] == 60,
+        "overlap u32 shifted"
+    )
+
+
+// ---- Bug #13: shrink-wrapped GC frame pops too early across OP_PARAM --------
+
+
+struct SlotData:
+    a:    u64
+    b:    u64
+    cVal: u64
+    d:    u64
+
+
+var FALLBACK_SLOT = SlotData(1, 2, 3, 4)
+
+
+@cold
+fn zero64() -> u64 return 0
+
+
+@cold
+fn touchSlot(p: *SlotData) -> u64 return p.a + p.b + p.cVal + p.d
+
+
+@cold
+fn clobberAndRead(p: *SlotData) -> u64:
+    s1 = SlotData(0xdeadbeef, 0xdeadbeef, 0xdeadbeef, 0xdeadbeef)
+    s2 = SlotData(0xcafebabe, 0xcafebabe, 0xcafebabe, 0xcafebabe)
+    _  = touchSlot(&s1)
+    _  = touchSlot(&s2)
+
+    return p.a + p.b + p.cVal + p.d
+
+
+@cold
+fn allocOne(v: u64) -> *SlotData return &SlotData(v, v, v, v)
+
+
+@cold
+fn shrinkWrapCaller(fast: bool, useLocal: bool) -> u64:
+    if fast:
+        tail zero64()
+
+    p = block:
+        if useLocal:
+            _     = allocOne(7)
+            local = SlotData(100, 200, 300, 400)
+
+            break &local
+
+        break &FALLBACK_SLOT
+
+    return clobberAndRead(p)
+
+
+// ---- Bug #17: vThrough on vLater iterator discards callee escape node -------
+
+
+struct BoxNum:
+    v: u64
+    w: u64
+
+
+var LEAKED_BOX = ?*BoxNum()
+
+
+@cold
+fn touchBox(p: *BoxNum) -> u64 return p.v + p.w
+
+
+@cold
+fn yieldBox(p: *BoxNum) -> *BoxNum yield p
+
+
+@cold
+fn runIterDirect(it: Iter<*BoxNum>):
+    it fn(p):
+        LEAKED_BOX = p
+
+        return true
+
+
+@cold
+fn leakViaDirectIter(val: u64):
+    local = BoxNum(val, val + 1)
+    it    = yieldBox(&local)
+
+    runIterDirect(it)
+
+
+@cold
+fn trashStack(k: u64) -> u64:
+    a  = BoxNum(k, k ^ 0x55555555)
+    b  = BoxNum(k + 7, k + 9)
+    d1 = BoxNum(k + 11, k + 13)
+    d2 = BoxNum(k + 17, k + 19)
+    d3 = BoxNum(k + 23, k + 29)
+
+    return (
+        touchBox(&a)
+        + touchBox(&b)
+        + touchBox(&d1)
+        + touchBox(&d2)
+        + touchBox(&d3)
+    )
+
+
+// ---- Bug #18: DoEach.err unmodeled in escape analysis -----------------------
+
+
+@error("boxPtr")
+type BoxPtr = *BoxNum
+
+
+fn what(_: BoxPtr) -> Str return "boxPtr"
+
+
+@cold
+fn yieldThenThrow(p: *BoxNum) throws -> i32:
+    yield i32(1)
+
+    throw BoxPtr(p)
+
+
+@cold
+fn callYieldThrow(val: u64) throws:
+    local = BoxNum(val, val + 2)
+
+    for x in yieldThenThrow(&local):
+        _ = x
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u64(args.size())
+
+    // Bug #12.
+    testOverlapCopy()
+
+    // Bug #13.
+    need(shrinkWrapCaller(n > 99, n < 99) == 1000, "shrinkWrap local corrupted")
+    need(shrinkWrapCaller(n > 99, n > 99) == 10, "shrinkWrap fallback failed")
+    need(shrinkWrapCaller(n < 99, n < 99) == 0, "shrinkWrap fast failed")
+
+    // Bug #17.
+    leakViaDirectIter(u64(0x1122334455667788) + n)
+
+    _ = trashStack(0x99999999)
+
+    lb = LEAKED_BOX else:
+        fatal("LEAKED_BOX was null")
+
+    need(
+        lb.v == u64(0x1122334455667788) + n
+        and lb.w == u64(0x1122334455667789) + n,
+        "vLater vThrough UAF"
+    )
+
+    // Bug #18.
+    caughtPtr = ?*BoxNum()
+
+    callYieldThrow(u64(0x2233445566778899) + n) else e if bp = e.boxPtr:
+        caughtPtr = bp
+
+    _ = trashStack(0x77777777)
+
+    cp = caughtPtr else:
+        fatal("caughtPtr was null")
+
+    need(
+        cp.v == u64(0x2233445566778899) + n
+        and cp.w == u64(0x223344556677889b) + n,
+        "DoEach.err UAF"
+    )
+
+    return 0

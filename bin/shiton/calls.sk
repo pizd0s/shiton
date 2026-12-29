@@ -81,7 +81,10 @@ fn isTypeCall(k: *Checker, e: *Call, at: *Token) throws -> bool:
     name = e.name
 
     if name.all().begins("c."):
-        return k.p.names.find(name, C_FUNCTIONS, C_TYPES, at) == null
+        if got = k.p.names.find(name, C_FUNCTIONS, C_TYPES, at):
+            return k.isTypeCtorOfC(name, &got, e.args.of.size(), at)
+
+        return true
 
     if k.find(name) or k.p.globals.has(name):
         return false
@@ -119,9 +122,6 @@ fn newCall(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         got.of.append(made.of.all())
 
         return got
-
-    if made.is.vAs:
-        return asValue(kNew(&VNew()), pointer(t, true), at).with(made.of[0])
 
     if made.is.vWhole != null or t == nothing():
         return asValue(kNew(&VNew()), pointer(t, true), at)
@@ -752,14 +752,18 @@ fn isNamedSo(
                                 and f.params[i].unified(of.takes()[i], asCopy)
                             )
 
-                        if paramsOk if f.instances.size():
-                            k.p.ensureResolved(f.instances[0], at)
+                        if paramsOk:
+                            inst = k.p.instance(f, &Letters(), at)
+
+                            k.p.ensureResolved(inst, at)
 
                             if f.result.unified(of.to(), asCopy):
                                 fits_  = asCopy
                                 count += 1
-                else if of.kind == IS_LETTER and f.instances.size():
-                    k.p.ensureResolved(f.instances[0], at)
+                else if of.kind == IS_LETTER:
+                    inst = k.p.instance(f, &Letters(), at)
+
+                    k.p.ensureResolved(inst, at)
 
                     if (
                         function(f.result, f.params.all(), f.throws_)
@@ -1233,6 +1237,16 @@ fn fits(
         if t.kind == IS_NUMBER:
             letters.types[i] = int(I32)
 
+    for i in range(values.size()):
+        v = values[i]
+
+        if v.t.kind == IS_NUMBER or v.t.kind == IS_NULL or v.t.kind == IS_LIST:
+            if f.params[i].kind != IS_NUMBER:
+                paramT = f.params[i].replaced(letters)
+
+                if not k.matches(v, paramT, letters, &names, widen):
+                    return null
+
     convRank = u32(0)
 
     for i in range(values.size()):
@@ -1285,6 +1299,9 @@ fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
         if of.is.giving != null or of.is.lambda != null or of.is.gather != null:
             return FOUND
 
+        if u = of.is.unary if u.op == "&":
+            return FOUND
+
         if b = of.is.binary if b.op == "and" or b.op == "or":
             return FOUND
 
@@ -1328,6 +1345,23 @@ fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
             .out(by.column)
 
     return Err((block if far break at else break error.at).error(msg))
+
+
+fn paramIsMutated(body: *Body, name: Str) -> bool:
+    return walk(body) fn(s, e):
+        if st = s if a = st.is.assign_ if root = rootOf(&a.to) if root == name:
+            return FOUND
+
+        if of = e:
+            if u = of.is.unary if u.op == "&" if root = rootOf(&u.of):
+                if root == name:
+                    return FOUND
+
+            if call_ = of.is.call if on = call_.on if root = rootOf(&on):
+                if root == name:
+                    return FOUND
+
+        return GO
 
 
 // Specializes a function with one or more compile-time Int parameters directly
@@ -1380,11 +1414,18 @@ fn inlineIntCall(
         sub.enter()
 
         for i in range(f.names.size()) if tok = f.names[i]:
-            v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+            val = one_.values[i]
+
+            if f.params[i].kind != IS_NUMBER and val.place:
+                val         = val.copied()
+                val.place   = false
+                val.changes = false
+
+            v_ = variable(tok.text, val.t, tok, sub.depth())
 
             v_.param = true
             v_.fixed = true
-            v_.subst = one_.values[i]
+            v_.subst = val
 
             sub.scopes[0].of.pushBack(v_)
 
@@ -1437,7 +1478,13 @@ fn inlineIntCall(
                 v_.subst = one_.values[i]
 
                 sub.scopes[0].of.pushBack(v_)
-        else if one_.values[i].known != null:
+        else if (
+            one_.values[i].known != null
+            and (
+                f.names[i] == null
+                or not paramIsMutated(body, f.names[i].orElse(at).text)
+            )
+        ):
             if tok = f.names[i]:
                 v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
 
@@ -1456,6 +1503,7 @@ fn inlineIntCall(
             v_.param = true
             v_.read  = true
 
+            sub.frames[0].vars.pushBack(v_)
             acts.pushBack(asAct(DoLocal(v_, one_.values[i]), at))
         else:
             acts.pushBack(asAct(DoSay(one_.values[i]), at))
@@ -1464,6 +1512,13 @@ fn inlineIntCall(
         throw blamedInline(f, at, e)
 
     k.count = sub.count
+
+    for lv in sub.frames[0].vars:
+        if lv.name != "_":
+            k.count += 1
+            lv.name  = filled("%__%", [lv.name, said(num(k.count))])
+
+        k.frame().vars.pushBack(lv)
 
     resT = block if t = want:
         if t != nothing() and not leaves:
@@ -1509,6 +1564,14 @@ fn inlineIntCall(
 
     if not acts.size() and resT == nothing():
         return asValue(kUnit(), nothing(), at)
+
+    if resT == nothing() and not leaves:
+        if not label.used:
+            label.last = true
+
+        acts.pushBack(
+            asAct(&DoBreak(label, asValue(kUnit(), nothing(), at)), at)
+        )
 
     made = &DoBlock(f.name, label, acts)
 
@@ -1690,17 +1753,44 @@ fn sandbox(k: *Checker) -> *mut Checker:
         sc2.of.append(sc.of.all())
         sub.scopes.pushBack(sc2)
 
+    lblMap = HashMap<u32, *mut Label>()
+
+    for lb in k.labels:
+        cl = newLabel(lb.label.used, lb.label.want)
+
+        cl.last             = lb.label.last
+        cl.passed           = lb.label.passed
+        lblMap[lb.label.id] = cl
+
+        sub.labels.pushBack(Labelled(lb.name, cl))
+
     for f in k.frames:
+        inLbl = ?*mut Label()
+
+        if il = f.inlineTo:
+            if mapped = lblMap[il.id]:
+                inLbl = mapped
+            else:
+                cl = newLabel(il.used, il.want)
+
+                cl.last       = il.last
+                cl.passed     = il.passed
+                lblMap[il.id] = cl
+                inLbl         = cl
+
         cf = &Frame:
             name       = f.name
             result     = f.result
             throws_    = f.throws_
+            autoThrows = f.autoThrows
+            threw      = f.threw
             deferred   = f.deferred
             inUnsafe   = f.inUnsafe
             gather     = f.gather
             constBlock = f.constBlock
             depth      = f.depth
             named      = f.named
+            inlineTo   = inLbl
 
         sub.frames.pushBack(cf)
 

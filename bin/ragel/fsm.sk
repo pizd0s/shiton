@@ -857,51 +857,80 @@ struct ClosItem:
 
 
 fn epsClosure(n: *Nfa, seeds: []u32) -> Vec<ClosItem>:
-    // BFS epsilon closure carrying accumulated epsilon actions & max prio.
-    idxOf = HashMap<u32, usize>()
-    items = Vec<ClosItem>()
+    // Worklist epsilon closure carrying accumulated epsilon actions & max prio.
+    idxOf   = HashMap<u32, usize>()
+    items   = Vec<ClosItem>()
+    queue   = Vec<usize>()
+    inQueue = Vec<bool>()
 
     for s in seeds if not idxOf.has(s):
-        idxOf[s] = items.size()
+        idx = items.size()
+
+        idxOf[s] = idx
 
         items.pushBack(ClosItem(s, Vec<u32>(), 0))
+        queue.pushBack(idx)
+        inQueue.pushBack(true)
 
-    at = usize(0)
+    qHead = usize(0)
 
-    while at < items.size():
-        curSt   = items[at].state
-        curPrio = items[at].prio
+    while qHead < queue.size():
+        curIdx = queue[qHead]
 
-        at += 1
+        qHead           += 1
+        inQueue[curIdx]  = false
+
+        curSt   = items[curIdx].state
+        curPrio = items[curIdx].prio
 
         for edge in n.states[curSt].edges if edge.isEps:
             nxtPrio = curPrio + edge.prio
 
             if existing = idxOf[edge.to]:
-                // Prefer higher priority; otherwise merge actions.
+                // Prefer higher priority; otherwise merge actions. Re-enqueue
+                // downstream propagation whenever prio or action set grows.
                 if nxtPrio > items[existing].prio:
                     items[existing].prio = nxtPrio
 
-                    acts = Vec(items[at - 1].acts.all())
+                    acts = Vec(items[curIdx].acts.all())
 
                     appendUnique(&acts, edge.acts.all())
 
                     items[existing].acts = acts
+
+                    if not inQueue[existing]:
+                        queue.pushBack(existing)
+
+                        inQueue[existing] = true
                 else if nxtPrio == items[existing].prio:
+                    before = items[existing].acts.size()
+
                     appendUnique(
                         &items[existing].acts,
-                        items[at - 1].acts.all()
+                        items[curIdx].acts.all()
                     )
 
                     appendUnique(&items[existing].acts, edge.acts.all())
+
+                    if (
+                        items[existing].acts.size() != before
+                        and not inQueue[existing]
+                    ):
+                        queue.pushBack(existing)
+
+                        inQueue[existing] = true
             else:
-                acts = Vec(items[at - 1].acts.all())
+                acts = Vec(items[curIdx].acts.all())
 
                 appendUnique(&acts, edge.acts.all())
 
-                idxOf[edge.to] = items.size()
+                newIdx = items.size()
+
+                idxOf[edge.to] = newIdx
 
                 items.pushBack(ClosItem(edge.to, acts, nxtPrio))
+                queue.pushBack(newIdx)
+                inQueue.pushBack(true)
 
     // Sort by state id for canonical DFA state key.
     items.all().sort fn(a, b) return a.state < b.state

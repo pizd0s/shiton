@@ -8,9 +8,20 @@
 fn all(s: []T) -> []T return s
 fn all(s: []mut T) -> []mut T return s
 
+
 // Those from one on.
-fn rest(s: []T, off: usize) -> []T return s.part(off, s.size() - off)
-fn rest(s: []mut T, off: usize) -> []mut T return s.part(off, s.size() - off)
+fn rest(s: []T, off: usize) -> []T:
+    if off > s.size():
+        outside(off, s.size())
+
+    return s.part(off, s.size() - off)
+
+
+fn rest(s: []mut T, off: usize) -> []mut T:
+    if off > s.size():
+        outside(off, s.size())
+
+    return s.part(off, s.size() - off)
 
 
 fn same(a: []u8, b: []u8) -> bool:

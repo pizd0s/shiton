@@ -59,7 +59,45 @@ fn pickImplLetter(used: []Str) -> Str:
         if not taken:
             return cand
 
-    fatal("shiton: too many type parameters on interface")
+    return "Impl_"
+
+
+fn exprSame(a: *Expr, b: *Expr) -> bool:
+    if la = a.is.literal:
+        if lb = b.is.literal:
+            return la.text == lb.text
+
+        return false
+
+    if na = a.is.name:
+        if nb = b.is.name:
+            return na.name == nb.name
+
+        return false
+
+    if wa = a.is.within:
+        if wb = b.is.within:
+            return exprSame(&wa.of, &wb.of)
+
+        return false
+
+    if ua = a.is.unary:
+        if ub = b.is.unary:
+            return ua.op == ub.op and exprSame(&ua.of, &ub.of)
+
+        return false
+
+    if ba = a.is.binary:
+        if bb = b.is.binary:
+            return (
+                ba.op == bb.op
+                and exprSame(&ba.left, &bb.left)
+                and exprSame(&ba.right, &bb.right)
+            )
+
+        return false
+
+    return false
 
 
 fn namedShape(name: Str, args: []Shape, at: *Token) -> Shape:
@@ -96,6 +134,12 @@ fn shapeSame(a: *Shape, b: *Shape) -> bool:
     if sa = a.is.sliceOf:
         if sb = b.is.sliceOf:
             return sa.changes == sb.changes and shapeSame(&sa.of, &sb.of)
+
+        return false
+
+    if aa = a.is.arrayOf:
+        if ab = b.is.arrayOf:
+            return exprSame(&aa.count, &ab.count) and shapeSame(&aa.of, &ab.of)
 
         return false
 
@@ -629,6 +673,7 @@ fn buildVTableExpr(
 fn emitIfaceItems(
     infos: *Map<Str, *mut IfaceInfo>,
     info: *IfaceInfo,
+    takenLetters: []Str,
     out: *mut Vec<Item>
 ):
     at      = info.at
@@ -721,24 +766,44 @@ fn emitIfaceItems(
 
         wParams.pushBack(Param(atNamed(sat, p0Name), selfSh))
 
+        usedArgNames = HashSet<Str>()
+
+        usedArgNames.add(p0Name)
+
+        for j in range(sl.params.size()) if tok = sl.paramNames[j + 1]:
+            if tok.text != "_":
+                usedArgNames.add(tok.text)
+
         argNames = Vec<Str>()
+        genIdx   = usize(0)
 
         for j in range(sl.params.size()):
-            an = block if tok = sl.paramNames[j + 1]:
-                if tok.text == "_" or tok.text == p0Name:
-                    break filled("a%_", [said(num(j))])
+            wantName = ?Str()
 
-                taken = false
+            if tok = sl.paramNames[j + 1]:
+                if tok.text != "_" and tok.text != p0Name:
+                    dup = false
 
-                for prev in argNames if prev == tok.text:
-                    taken = true
+                    for prev in argNames if prev == tok.text:
+                        dup = true
 
-                if taken:
-                    break filled("a%_", [said(num(j))])
+                    if not dup:
+                        wantName = tok.text
 
-                break tok.text
+            an = block if w = wantName:
+                break w
             else:
-                break filled("a%_", [said(num(j))])
+                cand = filled("a%_", [said(num(genIdx))])
+
+                while usedArgNames.has(cand.all()):
+                    genIdx += 1
+                    cand    = filled("a%_", [said(num(genIdx))])
+
+                genIdx += 1
+
+                usedArgNames.add(cand)
+
+                break cand
 
             argNames.pushBack(an)
             wParams.pushBack(Param(atNamed(sat, an), sl.params[j]))
@@ -790,7 +855,12 @@ fn emitIfaceItems(
 
     // 5. Generic duck-typing constructor:
     //    fn construct(self_: *mut Name<T...>, val_: *[mut] Impl)
-    implLetter = pickImplLetter(info.ast.types.all())
+    usedImpl = Vec<Str>()
+
+    usedImpl.append(info.ast.types.all())
+    usedImpl.append(takenLetters)
+
+    implLetter = pickImplLetter(usedImpl.all())
     cTypes     = Vec<Str>()
 
     cTypes.append(info.ast.types.all())
@@ -953,13 +1023,26 @@ fn desugarIfaces(items: *Vec<Item>) throws -> Vec<Item>:
     for info in order:
         resolveIface(&infos, info)
 
+    takenLetters = Vec<Str>()
+
+    for i in range(items.size()):
+        item = &(*items)[i]
+
+        if (
+            item.is.struct_ != null
+            or item.is.iface != null
+            or item.is.alias != null
+        ):
+            if item.at.text.all().size() == 1:
+                takenLetters.pushBack(item.at.text)
+
     for i in range(items.size()):
         item = &(*items)[i]
 
         if item.is.iface != null:
             info = infos[item.at.text] else fatal("shiton: missing iface info")
 
-            emitIfaceItems(&infos, info, &out)
+            emitIfaceItems(&infos, info, takenLetters.all(), &out)
         else:
             out.pushBack(*item)
 

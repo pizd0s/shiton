@@ -43,14 +43,14 @@ const PY_WORDS = [
     "ord os pass pow print property quit raise range repr return",
     "reversed round set setattr slice sorted staticmethod str sum super",
     "sys threading time try tuple type vars while with yield zip",
-    "Thrown_ ended_ G Struct_ Union_ Box_ Field_ Item_ Iter_ run_",
-    "signed_ quot_ rem_ cmp_ copy_ set_ swap_ swap_box_ filled_",
-    "pop_ pop_double_ cut_ buf_next_ buf_commit_ resize_buf_ resize_vec_",
-    "added_ added_box_ added_buf_ only_ only_box_ put_ get_double_",
-    "find_map_ remove_ map_iter_ set_iter_ get_bytes_ put_bytes_",
-    "wasi_errno_ py_parse_json_ py_parse_toml_ proc_run_ fs_abs_",
-    "fs_is_dir_ fs_mkdir_all_ fs_temp_dir_ fs_remove_all_ fs_exists_",
-    "fs_read_dir_ os_get_env_"
+    "Thrown_ ended_ G Struct_ Union_ Box_ Field_ Item_ Iter_ PtrKey_ Buf_ run_",
+    "signed_ quot_ rem_ cmp_ copy_ copy_slice_ span_new_ part_ rest_ set_ swap_",
+    "swap_box_ filled_ pop_ pop_double_ cut_ buf_next_ buf_commit_ resize_buf_",
+    "resize_vec_ added_ added_box_ added_buf_ only_ only_box_ put_ get_double_",
+    "find_map_ remove_ map_iter_ map_ptr_iter_ set_iter_ set_ptr_iter_",
+    "get_bytes_ put_bytes_ wasi_errno_ py_parse_json_ py_parse_toml_",
+    "proc_run_ fs_abs_ fs_is_dir_ fs_mkdir_all_ fs_temp_dir_ fs_remove_all_",
+    "fs_exists_ fs_read_dir_ os_get_env_ self cls"
 ]
 
 
@@ -154,7 +154,7 @@ struct Py:
     inLoop:        HashMap<u32, bool>
     varFrame:      HashMap<u32, usize>
     varLoop:       HashMap<u32, u32>
-    remUses:       HashMap<u32, u32>
+    remUses:       Map<u32, u32>
     varInLambda:   HashSet<u32>
     varUnsafeMove: HashSet<u32>
     inTry:         u32
@@ -237,7 +237,7 @@ fn isThing(y: *Py, t: *Type) -> bool:
 
 
 fn needsCopy(y: *Py, t: *Type) -> bool:
-    if t.kind == IS_ARRAY or y.isContainer(t):
+    if t.kind == IS_ARRAY or y.isVec(t):
         return true
 
     if y.isOwnRecord(t):
@@ -272,12 +272,6 @@ fn copyKind(y: *Py, t: *Type) -> u32:
     if y.isOwnRecord(t) or y.isVec(t):
         return 1
 
-    if y.isMap(t) or y.isSet(t):
-        if y.p.typeIntrinsic(t) == INT_T_HASHSET:
-            return 3
-
-        return 2
-
     if t.kind == IS_ARRAY and not y.needsCopy(t.to()):
         return 1
 
@@ -285,14 +279,14 @@ fn copyKind(y: *Py, t: *Type) -> u32:
 
 
 // Types whose Python runtime representation is never falsy (Struct_, Union_,
-// functions, and Box_/Field_/Item_/object pointers, excluding containers/arrays
-// which are falsy when empty).
+// functions, and pointers to Struct_/Union_; pointers to scalars/slices may be
+// empty bytes/bytearray/list from .items()).
 fn isAlwaysTruthy(y: *Py, t: *Type) -> bool:
     if y.isOwnRecord(t) or t.kind == IS_FUNCTION:
         return true
 
     if t.kind == IS_POINTER:
-        return y.isOwnRecord(t.to()) or not y.isThing(t.to())
+        return y.isOwnRecord(t.to())
 
     return false
 
@@ -384,7 +378,7 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
 
     if y.isVec(t):
         if y.isBuffer(t):
-            return "bytearray()"
+            return "Buf_()"
 
         return "[]"
 
@@ -413,12 +407,6 @@ fn another(y: *mut Py, t: *Type, of: Str) throws -> Str:
 
     if y.isOwnRecord(t) or y.isVec(t):
         return filled("%.copy()", [of])
-
-    if y.isMap(t) or y.isSet(t):
-        if y.p.typeIntrinsic(t) == INT_T_HASHSET:
-            return filled("(% or set())", [of])
-
-        return filled("(% or {})", [of])
 
     if t.kind == IS_ARRAY:
         if not y.needsCopy(t.to()):
@@ -1032,30 +1020,34 @@ fn ownerOf(y: *Py, of: *Instance) -> ?*mut PyClass:
     return cls
 
 
+fn samePyRep(y: *Py, a: *Type, b: *Type) -> bool:
+    if (
+        y.isDouble(a) != y.isDouble(b)
+        or y.isThing(a) != y.isThing(b)
+        or y.copyKind(a) != y.copyKind(b)
+        or y.isTruthyMaybe(a) != y.isTruthyMaybe(b)
+        or (a.kind == IS_POINTER) != (b.kind == IS_POINTER)
+    ):
+        return false
+
+    if a.kind == IS_POINTER and y.isThing(a.to()) != y.isThing(b.to()):
+        return false
+
+    return true
+
+
 // Checks that two instances of the same generic Fn produce identical Python
-// code: same parameter shapes (isDouble / copyKind / isThing / isTruthyMaybe)
-// and same call targets (matching method names or identical free functions).
+// code: same parameter/result shapes and same call targets (matching method
+// names or identical free functions).
 fn sameSignature(y: *Py, a: *Instance, b: *Instance) -> bool:
     if a.params.size() != b.params.size():
         return false
 
-    if (
-        y.isDouble(a.result) != y.isDouble(b.result)
-        or y.copyKind(a.result) != y.copyKind(b.result)
-        or y.isTruthyMaybe(a.result) != y.isTruthyMaybe(b.result)
-    ):
+    if not y.samePyRep(a.result, b.result):
         return false
 
     for i in range(a.params.size()):
-        pa = a.params[i]
-        pb = b.params[i]
-
-        if (
-            y.isDouble(pa) != y.isDouble(pb)
-            or y.isThing(pa) != y.isThing(pb)
-            or y.copyKind(pa) != y.copyKind(pb)
-            or y.isTruthyMaybe(pa) != y.isTruthyMaybe(pb)
-        ):
+        if not y.samePyRep(a.params[i], b.params[i]):
             return false
 
     return true
@@ -1132,7 +1124,14 @@ fn callsKey(y: *Py, all: []Act, o: *mut Fmt) throws -> bool:
             if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doAssign:
-            inPlace = y.isThing(s.to.t) and y.needsCopy(s.to.t)
+            inPlace = (
+                y.isThing(s.to.t)
+                and (
+                    y.needsCopy(s.to.t)
+                    or s.to.is.vDeref != null
+                    and (y.isMap(s.to.t) or y.isSet(s.to.t))
+                )
+            )
 
             _ = o.out("A:")
                 .out(u32(inPlace))
@@ -1143,6 +1142,12 @@ fn callsKey(y: *Py, all: []Act, o: *mut Fmt) throws -> bool:
             if not y.valCallsKey(s.to, o) or not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doChange:
+            _ = o.out("CH:")
+                .out(u32(s.to.t.isSigned()))
+                .outChar(':')
+                .out(s.to.t.count)
+                .outChar(';')
+
             if not y.valCallsKey(s.to, o) or not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doSay:
@@ -1202,12 +1207,72 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
                 return false
 
             _ = o.out("B:").out(id).outChar(';')
+
+            if (
+                id == INT_MATH_WRAP_ADD
+                or id == INT_MATH_WRAP_SUB
+                or id == INT_MATH_WRAP_MUL
+            ):
+                _ = o.out("W:")
+                    .out(u32(v.t.isSigned()))
+                    .outChar(':')
+                    .out(v.t.count)
+                    .outChar(';')
+            else if id == INT_EQ:
+                et = v.of[0].t.there()
+
+                _ = o.out("EQ:")
+                    .out(u32(et.kind == IS_POINTER and y.isThing(et.to())))
+                    .outChar(';')
         else if f = y.byInst[x.id]:
             _ = o.out(block if f.owner != null break "M:" else break "F:")
                 .out(f.name)
                 .outChar(';')
         else:
             return false
+    else if op = is_.vBinary:
+        if op == "/" or op == "%" or op == "<<":
+            _ = o.out("OP:")
+                .out(op)
+                .outChar(':')
+                .out(u32(v.t.isSigned()))
+                .outChar(':')
+                .out(v.t.count)
+                .outChar(';')
+    else if is_.vFlip:
+        _ = o.out("FL:")
+            .out(u32(v.t.isSigned()))
+            .outChar(':')
+            .out(v.t.count)
+            .outChar(';')
+    else if is_.vWrap:
+        _ = o.out("WR:")
+            .out(u32(v.of[0].t == boolean()))
+            .outChar(':')
+            .out(u32(v.t.isSigned()))
+            .outChar(':')
+            .out(v.t.count)
+            .outChar(';')
+    else if is_.vTo:
+        _ = o.out("TO:").out(u32(v.of[0].t == boolean())).outChar(';')
+    else if is_.vDeref:
+        _ = o.out("DR:").out(u32(y.isThing(v.t))).outChar(';')
+    else if is_.vAddress:
+        _ = o.out("AD:").out(u32(y.isThing(v.of[0].t))).outChar(';')
+    else if is_.vCompare:
+        ct = v.of[0].t.there()
+
+        _ = o.out("CM:")
+            .out(u32(ct.kind == IS_POINTER and y.isThing(ct.to())))
+            .outChar(':')
+            .out(u32(ct.kind == IS_FLOAT))
+            .outChar(';')
+    else if is_.vList:
+        _ = o.out("LS:").out(u32(v.t.to().isByte())).outChar(';')
+    else if is_.vTruth:
+        _ = o.out("TR:").out(u32(v.of[0].t.kind == IS_MAYBE)).outChar(';')
+    else if is_.vAs:
+        _ = o.out("AS:").out(u32(v.of[0].t == nothing())).outChar(';')
     else if x = is_.vConstruct:
         if f = y.byInst[x.id]:
             _ = o.out("C:")
@@ -1793,6 +1858,36 @@ fn noteVar(y: *mut Py, x: *Var):
         y.inLoop[x.number] = true
 
 
+fn noteLocalUse(y: *mut Py, x: *mut Var, isRead: bool):
+    if isRead:
+        y.remUses[x.id] = y.remUses[x.id].orElse(0) + 1
+
+    if y.boxFrames.size() > 0:
+        y.varInLambda.add(x.id)
+        y.varUnsafeMove.add(x.id)
+    else if y.boxDefer > 0 or y.boxLoop > y.varLoop[x.id].orElse(0):
+        y.varUnsafeMove.add(x.id)
+
+    if y.boxFrames.size() > 0 if y.inLoop.has(x.number):
+        own = y.varFrame[x.number].orElse(0)
+
+        if own < y.boxFrames.size():
+            if y.isThing(x.t):
+                y.aliased[x.number] = true
+            else:
+                x.boxed = true
+
+            for i in range(own, y.boxFrames.size()):
+                cap = y.boxFrames[i]
+                has = false
+
+                for existing in cap.vars if existing.number == x.number:
+                    has = true
+
+                if not has:
+                    cap.vars.pushBack(x)
+
+
 fn box(y: *mut Py, v: *mut Value):
     is_ = &v.is
 
@@ -1803,32 +1898,7 @@ fn box(y: *mut Py, v: *mut Value):
             x.boxed = true
 
     if x = is_.vLocal:
-        y.remUses[x.id] = y.remUses[x.id].orElse(0) + 1
-
-        if y.boxFrames.size() > 0:
-            y.varInLambda.add(x.id)
-            y.varUnsafeMove.add(x.id)
-        else if y.boxDefer > 0 or y.boxLoop > y.varLoop[x.id].orElse(0):
-            y.varUnsafeMove.add(x.id)
-
-        if y.boxFrames.size() > 0 if y.inLoop.has(x.number):
-            own = y.varFrame[x.number].orElse(0)
-
-            if own < y.boxFrames.size():
-                if y.isThing(x.t):
-                    y.aliased[x.number] = true
-                else:
-                    x.boxed = true
-
-                for i in range(own, y.boxFrames.size()):
-                    cap = y.boxFrames[i]
-                    has = false
-
-                    for existing in cap.vars if existing.number == x.number:
-                        has = true
-
-                    if not has:
-                        cap.vars.pushBack(x)
+        y.noteLocalUse(x, true)
 
     if x = is_.vCall:
         if x.fn_.foreign:
@@ -1955,7 +2025,9 @@ fn box(y: *mut Py, s: *DoOtherwise):
 
 
 fn box(y: *mut Py, s: *DoAssign):
-    if s.to.is.vLocal == null:
+    if x = s.to.is.vLocal:
+        y.noteLocalUse(x, false)
+    else:
         y.box(s.to)
 
     y.box(s.value)
@@ -2123,7 +2195,7 @@ fn precOf(y: *Py, v: *Value) -> u32:
     if x = is_.vCall if x.fn_.foreign:
         id = x.fn_.intrinsic
 
-        if id == INT_SPAN_ITEMS or id == INT_SPAN_ALL or id == INT_STR_ALL:
+        if id == INT_SPAN_ALL or id == INT_STR_ALL:
             return y.precOf(v.of[0])
 
         if id == INT_VEC_ALL:
@@ -3513,13 +3585,11 @@ fn foreignOf(
     if id == INT_COPY:
         t = of.letters.types[0] else fatal("shiton: a call of no type")
 
-        r0 = y.paren(args[0], v.of[0], 100)
-
         if not y.needsCopy(t):
-            return filled("%[:len(%)] = %", [r0, args[1], args[1]])
+            return filled("copy_slice_(%, %)", [args[0], args[1]])
 
         return filled(
-            "set_(%, %, %)",
+            "copy_slice_(%, %, %)",
             [args[0], args[1], said(num(y.depth(t) + 1))]
         )
 
@@ -3543,7 +3613,7 @@ fn foreignOf(
         elem = b0.to()
 
         if y.isBuffer(b0):
-            return filled("bytearray(%)", [args[0]])
+            return filled("Buf_(%)", [args[0]])
 
         if id == INT_VEC_FROM_SLICE and y.needsCopy(elem):
             cp = y.another(elem, "_x")
@@ -3562,17 +3632,7 @@ fn foreignOf(
         return args[0]
 
     if id == INT_VEC_PART:
-        r0 = y.paren(args[0], v.of[0], 100)
-
-        sliced = block if args[1] == "0":
-            break filled("%[:%]", [r0, args[2]])
-        else:
-            off = args[1]
-
-            if not v.of[1].isFixed() and v.of[1].is.vLocal == null:
-                off = y.kept(off, "off")
-
-            break filled("%[%:% + %]", [r0, off, off, args[2]])
+        sliced = filled("part_(%, %, %)", [args[0], args[1], args[2]])
 
         if y.isBuffer(b0) and not v.t.sliceMut():
             return filled("bytes(%)", [sliced])
@@ -3719,6 +3779,14 @@ fn foreignOf(
         return filled("%.clear()", [r0])
 
     if id == INT_MAP_EACH:
+        if y.isPtrKey(b0.of[0]):
+            if direct:
+                r0 = y.paren(args[0], v.of[0], 100)
+
+                return filled("[(_k.v, _v) for _k, _v in %.items()]", [r0])
+
+            return filled("Iter_(map_ptr_iter_, %)", [args[0]])
+
         if direct:
             r0 = y.paren(args[0], v.of[0], 100)
 
@@ -3736,6 +3804,12 @@ fn foreignOf(
                 return filled("{bytes(_x) for _x in %}", [args[0]])
 
             return filled("dict.fromkeys(bytes(_x) for _x in %)", [args[0]])
+
+        if y.isPtrKey(elem):
+            if isHash:
+                return filled("{PtrKey_(_x) for _x in %}", [args[0]])
+
+            return filled("dict.fromkeys(PtrKey_(_x) for _x in %)", [args[0]])
 
         if id == INT_SET_FROM_SLICE and y.needsCopy(elem):
             cp = y.another(elem, "_x")
@@ -3780,6 +3854,12 @@ fn foreignOf(
         return filled("%.clear()", [r0])
 
     if id == INT_SET_EACH:
+        if y.isPtrKey(b0.to()):
+            if direct:
+                return filled("[_k.v for _k in %]", [args[0]])
+
+            return filled("Iter_(set_ptr_iter_, %)", [args[0]])
+
         if direct:
             return filled("list(%)", [args[0]])
 
@@ -3853,7 +3933,7 @@ fn foreignOf(
         if v.of[0].is.vNull:
             return y.zero(st)
 
-        return filled("%[:%]", [y.paren(args[0], v.of[0], 100), args[1]])
+        return filled("span_new_(%, %, %)", [args[0], args[1], y.zero(st)])
 
     if id == INT_SPAN_SIZE:
         return filled("len(%)", [args[0]])
@@ -3861,7 +3941,7 @@ fn foreignOf(
     if id == INT_SPAN_ITEMS:
         y.ofNoThings(v, of.params[0].to())
 
-        return args[0]
+        return filled("(% or None)", [y.paren(args[0], v.of[0], 11)])
 
     if id == INT_SPAN_ALL:
         return args[0]
@@ -3873,22 +3953,10 @@ fn foreignOf(
         return filled("Iter_(iter, %)", [args[0]])
 
     if id == INT_SPAN_PART:
-        r0 = y.paren(args[0], v.of[0], 100)
-
-        if args[1] == "0":
-            return filled("%[:%]", [r0, args[2]])
-
-        off = args[1]
-
-        if not v.of[1].isFixed() and v.of[1].is.vLocal == null:
-            off = y.kept(off, "off")
-
-        return filled("%[%:% + %]", [r0, off, off, args[2]])
+        return filled("part_(%, %, %)", [args[0], args[1], args[2]])
 
     if id == INT_SPAN_REST:
-        r0 = y.paren(args[0], v.of[0], 100)
-
-        return filled("%[%:]", [r0, args[1]])
+        return filled("rest_(%, %)", [args[0], args[1]])
 
     if id == INT_SPAN_SAME:
         return filled(
@@ -4006,9 +4074,30 @@ fn isExactBytes(y: *Py, v: *Value) -> bool:
     return false
 
 
+fn isPtrKey(y: *Py, t: *Type) -> bool:
+    if t.kind != IS_POINTER:
+        return false
+
+    to = t.to()
+
+    if not y.isThing(to):
+        return false
+
+    if y.isOwnRecord(to):
+        if cls = y.classes[to]:
+            return cls.hashFn != null and cls.sameFn != null
+
+        return false
+
+    return true
+
+
 // Ensure []u8 (which may come from a bytearray) is hashable bytes as a dict
-// key.
+// key, and wrap pointer keys whose pointee hashes by value or is unhashable.
 fn mapKey(y: *Py, key: Str, v: *Value, t: *Type) -> Str:
+    if y.isPtrKey(t):
+        return filled("PtrKey_(%)", [key])
+
     if t.isSlice() and t.to().isByte():
         if y.isExactBytes(v):
             return key
@@ -4114,6 +4203,15 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
     v.notByHand()
 
     if bodyVal = x.simpleLambdaBody():
+        savedRem    = Map<u32, u32>()
+        savedCalled = Vec<?Str>()
+
+        for k, rv in y.remUses:
+            savedRem[k] = rv
+
+        for vr in x.vars:
+            savedCalled.pushBack(vr.called)
+
         was = Vec<Str>()
 
         swap(&was, &y.lines)
@@ -4161,6 +4259,11 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
             return filled("lambda: %", [bodyExpr])
 
         swap(&was, &y.lines)
+
+        y.remUses = savedRem
+
+        for i in range(x.vars.size()):
+            x.vars[i].called = savedCalled[i]
 
     vars = Vec<?*mut Var>()
 
@@ -5064,9 +5167,148 @@ fn doNames(y: *mut Py, s: *DoNames) throws:
         y.boxes(x)
 
 
+fn hasOuterBreak(v: *Value, inner: *mut Vec<*Label>) -> bool:
+    is_ = &v.is
+
+    if x = is_.vBlock:
+        if lbl = x.label:
+            inner.pushBack(lbl)
+
+        bad = hasOuterBreakSteps(x.body.all(), inner)
+
+        if x.label != null:
+            _ = inner.pop()
+
+        return bad
+
+    if x = is_.vLater:
+        return hasOuterBreak(x, inner)
+
+    for a in v.of if hasOuterBreak(a, inner):
+        return true
+
+    return false
+
+
+fn hasOuterBreakOpt(v: ?*Value, inner: *mut Vec<*Label>) -> bool:
+    if x = v:
+        return hasOuterBreak(x, inner)
+
+    return false
+
+
+fn hasOuterBreakSteps(all: []Act, inner: *mut Vec<*Label>) -> bool:
+    for i in range(all.size()):
+        is_ = &all[i].is
+
+        if s = is_.doBreak:
+            found = false
+
+            for lbl in *inner if lbl == s.label:
+                found = true
+
+            if not found:
+                return true
+
+            if hasOuterBreakOpt(s.value, inner):
+                return true
+        else if s = is_.doBlock:
+            if lbl = s.label:
+                inner.pushBack(lbl)
+
+            bad = hasOuterBreakSteps(s.body.all(), inner)
+
+            if s.label != null:
+                _ = inner.pop()
+
+            if bad:
+                return true
+        else if s = is_.doIf:
+            if (
+                hasOuterBreak(s.test, inner)
+                or hasOuterBreakSteps(s.then.all(), inner)
+                or hasOuterBreakSteps(s.other.all(), inner)
+            ):
+                return true
+        else if s = is_.doEach:
+            if (
+                hasOuterBreak(s.of, inner)
+                or hasOuterBreakSteps(s.body.all(), inner)
+            ):
+                return true
+        else if s = is_.doLoop:
+            if (
+                hasOuterBreakOpt(s.test, inner)
+                or hasOuterBreakSteps(s.body.all(), inner)
+            ):
+                return true
+        else if s = is_.doStep:
+            if (
+                hasOuterBreakSteps(s.body.all(), inner)
+                or hasOuterBreakSteps(s.steps.all(), inner)
+            ):
+                return true
+        else if s = is_.doDefer:
+            if hasOuterBreakSteps(s.body.all(), inner):
+                return true
+        else if s = is_.doYield:
+            if hasOuterBreak(s.value, inner):
+                return true
+        else if s = is_.doReturn:
+            if hasOuterBreakOpt(s.value, inner):
+                return true
+        else if s = is_.doTail:
+            if hasOuterBreak(s.value, inner):
+                return true
+        else if s = is_.doThrow:
+            if hasOuterBreak(s.value, inner):
+                return true
+        else if s = is_.doLocal:
+            if hasOuterBreakOpt(s.value, inner):
+                return true
+        else if s = is_.doNames:
+            if hasOuterBreak(s.value, inner):
+                return true
+        else if s = is_.doAssign:
+            if hasOuterBreak(s.to, inner) or hasOuterBreak(s.value, inner):
+                return true
+        else if s = is_.doChange:
+            if hasOuterBreak(s.to, inner) or hasOuterBreak(s.value, inner):
+                return true
+        else if s = is_.doSay:
+            if hasOuterBreak(s.value, inner):
+                return true
+        else if s = is_.doOtherwise:
+            if (
+                hasOuterBreak(s.value, inner)
+                or hasOuterBreakSteps(s.body.all(), inner)
+            ):
+                return true
+
+            if then = s.then if hasOuterBreakSteps([then], inner):
+                return true
+
+    return false
+
+
+fn hasOuterBreak(v: *Value) -> bool:
+    inner = Vec<*Label>()
+
+    return hasOuterBreak(v, &inner)
+
+
 fn doAssign(y: *mut Py, s: *DoAssign) throws:
-    place          = s.to
-    inPlace        = y.isThing(place.t) and y.needsCopy(place.t)
+    place = s.to
+
+    inPlace = (
+        y.isThing(place.t)
+        and (
+            y.needsCopy(place.t)
+            or place.is.vDeref != null
+            and (y.isMap(place.t) or y.isSet(place.t))
+        )
+    )
+
     local_         = place.is.vLocal
     unaliasedLocal = false
 
@@ -5104,6 +5346,7 @@ fn doAssign(y: *mut Py, s: *DoAssign) throws:
             and y.inTry == 0
             and y.frame.defers.size() == 0
             and countUsesIn(s.value, x.id) == 1
+            and not hasOuterBreak(s.value)
         ):
             y.moveVarId = x.id
 
@@ -5135,9 +5378,11 @@ fn doAssign(y: *mut Py, s: *DoAssign) throws:
 fn doChange(y: *mut Py, s: *DoChange) throws:
     place = s.to
     by    = y.py(s.value)
+    byVal = ?*Value(s.value)
 
-    if not place.isIdle() and not s.value.isIdle():
-        by = y.kept(by, "t")
+    if not place.isIdle() and not s.value.isSame():
+        by    = y.kept(by, "t")
+        byVal = null
 
     to_ = block if x = place.is.vLocal:
         break y.local(x, true)
@@ -5170,7 +5415,7 @@ fn doChange(y: *mut Py, s: *DoChange) throws:
 
         return
 
-    y.say("% = %", [to_, y.operated(op, place.t, to_, by, null, null)])
+    y.say("% = %", [to_, y.operated(op, place.t, to_, by, null, byVal)])
 
 
 fn emitVoid(y: *mut Py, v: *mut Value) throws:
@@ -5659,7 +5904,7 @@ fn emitReturnVal(y: *mut Py, v: *mut Value) throws:
     wasExit = y.exitMove
     wasExpr = y.exitExpr
 
-    if y.inTry == 0 and y.frame.defers.size() == 0:
+    if y.inTry == 0 and y.frame.defers.size() == 0 and not hasOuterBreak(v):
         y.exitMove = true
         y.exitExpr = v
 
@@ -5770,8 +6015,18 @@ fn replaceStandaloneIdent(src: []u8, from: []u8, to: []u8) -> Str:
                     i += 1
 
                 tok = src.part(start, i - start)
+                j   = i
 
-                if not afterDot and tok == from:
+                while j < n and src[j] == ' ':
+                    j += 1
+
+                isKw = (
+                    j < n
+                    and src[j] == '='
+                    and (j + 1 >= n or src[j + 1] != '=')
+                )
+
+                if not afterDot and not isKw and tok == from:
                     _ = o.out(to)
                 else:
                     _ = o.out(tok)
@@ -5876,6 +6131,90 @@ fn foldCtorLines(lines: *mut Vec<Str>, deep: u32):
     )
 
 
+fn assignsIdent(line: []u8, name: []u8) -> bool:
+    if (
+        line.begins("for ".all())
+        or line.begins("del ".all())
+        or line.contains(":=".all())
+    ):
+        return true
+
+    if line.begins(name):
+        after = line.rest(name.size())
+        k     = usize(0)
+
+        while k < after.size() and after[k] == ' ':
+            k += 1
+
+        rest = after.rest(k)
+
+        if (
+            rest.size() > 0
+            and rest[0] == '='
+            and (rest.size() < 2 or rest[1] != '=')
+            or rest.begins("+=".all())
+            or rest.begins("-=".all())
+            or rest.begins("*=".all())
+            or rest.begins("/=".all())
+            or rest.begins("//=".all())
+            or rest.begins("%=".all())
+            or rest.begins("&=".all())
+            or rest.begins("|=".all())
+            or rest.begins("^=".all())
+            or rest.begins("<<=".all())
+            or rest.begins(">>=".all())
+            or rest.begins(",".all())
+        ):
+            return true
+
+    // Also reject tuple-unpack assignments like `a, p = ...`.
+    depth = u32(0)
+    n     = line.size()
+    i     = usize(0)
+
+    while i < n:
+        ch = line[i]
+
+        if ch == '\'' or ch == '"':
+            q = ch
+
+            i += 1
+
+            while i < n and line[i] != q:
+                if line[i] == '\\' and i + 1 < n:
+                    i += 2
+                else:
+                    i += 1
+
+            if i < n:
+                i += 1
+        else if ch == '(' or ch == '[' or ch == '{':
+            depth += 1
+            i     += 1
+        else if ch == ')' or ch == ']' or ch == '}':
+            if depth > 0:
+                depth -= 1
+
+            i += 1
+        else if (
+            depth == 0
+            and ch == '='
+            and (
+                i == 0
+                or line[i - 1] != '!'
+                and line[i - 1] != '<'
+                and line[i - 1] != '>'
+                and line[i - 1] != '='
+            )
+            and (i + 1 >= n or line[i + 1] != '=')
+        ):
+            return hasIdent(line.part(0, i), name)
+        else:
+            i += 1
+
+    return false
+
+
 // Fold 2-line trivial alias `p = x; <stmt using p>` -> `<stmt using x>`.
 fn foldAliasLines(lines: *mut Vec<Str>):
     if lines.size() != 2:
@@ -5901,19 +6240,7 @@ fn foldAliasLines(lines: *mut Vec<Str>):
     if not isSimpleIdent(rhs) or lhs == rhs:
         return
 
-    // Ensure line 2 does not assign to `lhs` or use walrus `lhs :=`.
-    if body1.begins(lhs):
-        after = body1.rest(lhs.size())
-
-        if (
-            after.begins(" =".all())
-            or after.begins(" +=".all())
-            or after.begins(" -=".all())
-            or after.begins(" *=".all())
-        ):
-            return
-
-    if body1.contains(":=".all()):
+    if assignsIdent(body1, lhs):
         return
 
     replaced = replaceStandaloneIdent(body1, lhs, rhs)
@@ -6200,7 +6527,7 @@ fn fieldDefault(y: *mut Py, t: *Type) throws -> Str:
 
     if y.isVec(t):
         if y.isBuffer(t):
-            return "bytearray"
+            return "Buf_"
 
         return "list"
 

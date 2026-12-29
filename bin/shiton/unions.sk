@@ -21,7 +21,12 @@ fn pickVisitorLetter(used: []Str) -> Str:
     if not taken:
         return "V"
 
-    return pickImplLetter(used)
+    got = pickImplLetter(used)
+
+    if got == "Impl_":
+        return "Vis_"
+
+    return got
 
 
 fn strLitExpr(text: Str, at: *Token) -> Expr:
@@ -40,12 +45,18 @@ fn strLitExpr(text: Str, at: *Token) -> Expr:
 fn emitUnionVisit(
     name: Str,
     types: []Str,
+    takenLetters: []Str,
     fieldNames: []Str,
     fieldAts: []*Token,
     at: *Token,
     first: *Token
 ) -> Item:
-    visLetter = pickVisitorLetter(types)
+    usedVis = Vec<Str>()
+
+    usedVis.append(types)
+    usedVis.append(takenLetters)
+
+    visLetter = pickVisitorLetter(usedVis.all())
     fnTypes   = Vec<Str>()
 
     fnTypes.append(types)
@@ -102,6 +113,19 @@ fn emitUnionVisit(
 
 
 fn desugarUnions(items: *Vec<Item>) -> Vec<Item>:
+    takenLetters = Vec<Str>()
+
+    for i in range(items.size()):
+        item = &(*items)[i]
+
+        if (
+            item.is.struct_ != null
+            or item.is.iface != null
+            or item.is.alias != null
+        ):
+            if item.at.text.all().size() == 1:
+                takenLetters.pushBack(item.at.text)
+
     out = Vec<Item>()
 
     for i in range(items.size()):
@@ -121,6 +145,7 @@ fn desugarUnions(items: *Vec<Item>) -> Vec<Item>:
                 emitUnionVisit(
                     item.at.text,
                     st.types.all(),
+                    takenLetters.all(),
                     fnames.all(),
                     fats.all(),
                     item.at,
@@ -243,6 +268,7 @@ fn emitErrFns(p: *mut Program, errRec: *Record) throws:
 
     visitItem = emitUnionVisit(
         errRec.name,
+        none.all(),
         none.all(),
         fnames.all(),
         fats.all(),

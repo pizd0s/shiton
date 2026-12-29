@@ -11,6 +11,15 @@ fn hash(bytes: []u8) -> u32:
     return h
 
 
+fn hash(n: u8) -> u32 return hash(u32(n))
+fn hash(n: u16) -> u32 return hash(u32(n))
+fn hash(n: i8) -> u32 return hash(u32(wrap<u8>(n)))
+fn hash(n: i16) -> u32 return hash(u32(wrap<u16>(n)))
+fn hash(n: i32) -> u32 return hash(wrap<u32>(n))
+fn hash(x: i64) -> u32 return hash(wrap<u64>(x))
+fn hash(b: bool) -> u32 return hash(u32(b))
+
+
 fn hash(n: u32) -> u32:
     h = wrapMul(n ^ n >> 16, 0x9e37_79b1)
 

@@ -172,6 +172,8 @@ fn copy(dst: Writer, src: Reader) throws -> usize:
         n    = src.read(room)
 
         if not n:
+            bw.commit(0)
+
             return total
 
         bw.commit(n)

@@ -419,7 +419,10 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
                 val    = u32(0)
 
                 for i in range(usize(1), digits + 1):
-                    val = val * 16 + parseHexDigit(src[at + i])
+                    d = parseHexDigit(src[at + i]) else:
+                        return p.fail("invalid Unicode escape")
+
+                    val = val * 16 + d
 
                 if not pushUtf8(dst, val):
                     return p.fail("escape is not a Unicode scalar value")
@@ -492,6 +495,25 @@ fn emitTable(p: *mut TomlParser) -> bool:
     return true
 
 
+fn isAsciiDigit(ch: u8) -> bool return ch >= '0' and ch <= '9'
+
+
+fn isTomlDatePrefix(text: []u8) -> bool:
+    return (
+        text.size() >= 10
+        and text[4] == '-'
+        and text[7] == '-'
+        and isAsciiDigit(text[0])
+        and isAsciiDigit(text[1])
+        and isAsciiDigit(text[2])
+        and isAsciiDigit(text[3])
+        and isAsciiDigit(text[5])
+        and isAsciiDigit(text[6])
+        and isAsciiDigit(text[8])
+        and isAsciiDigit(text[9])
+    )
+
+
 fn classifyScalar(text: []u8) -> u8:
     n = text.size()
 
@@ -501,7 +523,7 @@ fn classifyScalar(text: []u8) -> u8:
     if n >= 8 and text[2] == ':':
         return TOML_TIME_LOCAL
 
-    if n >= 10 and text[4] == '-':
+    if isTomlDatePrefix(text):
         if n == 10:
             return TOML_DATE_LOCAL
 
@@ -533,6 +555,9 @@ const TOML_MONTH_DAYS = [u8(31), 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 
 fn validCalendarDate(text: []u8) -> bool:
+    if not isTomlDatePrefix(text):
+        return false
+
     year = (
         u32(text[0] - '0') * 1000
         + u32(text[1] - '0') * 100
@@ -542,6 +567,10 @@ fn validCalendarDate(text: []u8) -> bool:
 
     month = u32(text[5] - '0') * 10 + u32(text[6] - '0')
     day   = u32(text[8] - '0') * 10 + u32(text[9] - '0')
+
+    if month < 1 or month > 12 or day < 1:
+        return false
+
     limit = u32(TOML_MONTH_DAYS[month - 1])
     leap  = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 

@@ -1,0 +1,218 @@
+// Frontend type-system, inlineIntCall, alias new, iface/union & ops tests
+// (Bugs #2, #4, #5, #6, #7, #10).
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+// Bug #4: global initializers taking an inferred function by name.
+fn inferredAnswer() return u32(42)
+fn applyFn(f: fn() -> u32) -> u32 return f()
+
+var GLOBAL_FN    = inferredAnswer
+var GLOBAL_TYPED = applyFn(inferredAnswer)
+
+// Bug #5a: inlineIntCall direct-inline must not alias caller's lvalue.
+fn mutateParam(n: Int, x: i32) -> i32 return bumpRef(&x, i32(n))
+
+
+fn bumpRef(p: *mut i32, delta: i32) -> i32:
+    *p += delta
+
+    return *p
+
+
+// Bug #5b: inlineIntCall general path with constant arg to mutated param.
+fn bumpConst(n: Int, x: i32) -> i32:
+    x += i32(n)
+
+    return x
+
+
+// Bug #5c: void Int function called both directly and via `_ =`.
+fn addConst(n: Int, out: *mut u32) *out += u32(n)
+
+// Bug #6: &TypeAlias(x) where alias is ?i32.
+type OptI32 = ?i32
+
+
+// Bug #7a: interface I (collides with synthetic letter I).
+interface I:
+    fn ping(self: *I) -> u32
+
+
+struct ImplI:
+    v: u32
+
+
+fn ping(s: *ImplI) -> u32 return s.v
+
+
+// Bug #7b: diamond interface deduplication with [N]T parameter.
+interface BaseArr<T>:
+    fn getArr(self: *BaseArr<T>) -> T
+
+
+interface LeftArr:
+    BaseArr<[4]u8>
+
+
+interface RightArr:
+    BaseArr<[4]u8>
+
+
+interface BothArr:
+    LeftArr
+    RightArr
+
+
+struct ArrHolder:
+    data: [4]u8
+
+
+fn getArr(h: *ArrHolder) -> [4]u8 return h.data
+
+
+// Bug #7c: interface method param named `a0_` alongside `_`.
+interface WeirdParams:
+    fn combine(self: *WeirdParams, _: u32, a0_: u32) -> u32
+
+
+struct Adder:
+    base: u32
+
+
+fn combine(a: *Adder, x: u32, y: u32) -> u32 return a.base + x + y
+
+
+// Bug #10b: m[k] += f() else: on indexGet + indexPut container.
+struct SlotMap:
+    slots: [4]u32
+
+
+fn indexGet(s: *SlotMap, k: u32) -> u32 return s.slots[k]
+fn indexPut(s: *mut SlotMap, k: u32, v: u32) s.slots[k] = v
+
+
+fn fallibleDelta(bad: bool) throws -> u32:
+    if bad:
+        throw "no-delta"
+
+    return 5
+
+
+// Bug #10c: comparison() with inferred-return-type same() and compare().
+struct BoxVal:
+    v: i32
+
+
+fn same(a: BoxVal, b: BoxVal) return a.v == b.v
+
+
+fn compare(a: BoxVal, b: BoxVal):
+    if a.v < b.v:
+        return i32(-1)
+
+    if a.v > b.v:
+        return i32(1)
+
+    return i32(0)
+
+
+// Bug #2: compiles(block if true break outer ...) inside labeled block.
+fn testCompilesBreak() -> u32:
+    got = block outer:
+        when compiles(block if true break outer u32(1) else break u32(0)):
+            break outer u32(77)
+
+        break outer u32(0)
+
+    return got
+
+
+@entry
+fn main(args: []Str) -> i32:
+    _ = args
+
+    // Bug #4.
+    need(GLOBAL_FN() == 42, "GLOBAL_FN failed")
+    need(GLOBAL_TYPED == 42, "GLOBAL_TYPED failed")
+
+    // Bug #5a: caller's local `callerVal` must remain unchanged.
+    callerVal = i32(10)
+    got5a     = mutateParam(5, callerVal)
+
+    need(got5a == 15, "mutateParam return wrong")
+    need(callerVal == 10, "mutateParam mutated caller local")
+
+    // Bug #5b: constant arg to mutated param in inlineIntCall.
+    need(bumpConst(5, 10) == 15, "bumpConst failed")
+
+    // Bug #5c: void Int fn as statement and discarded expression.
+    acc = u32(0)
+
+    addConst(3, &acc)
+
+    _ = addConst(4, &acc)
+
+    need(acc == 7, "addConst failed")
+
+    // Bug #6: &OptI32(1) must store present value 1.
+    p = &OptI32(1)
+
+    v = *p else:
+        fatal("OptI32 was null")
+
+    need(v == 1, "OptI32 wrong value")
+
+    // Bug #7a: interface I.
+    implI = ImplI(19)
+    iface = I(&implI)
+
+    need(iface.ping() == 19, "interface I failed")
+
+    // Bug #7b: diamond interface with [4]u8.
+    ah   = ArrHolder([1, 2, 3, 4])
+    both = BothArr(&ah)
+    arr  = both.getArr()
+
+    need(arr[0] == 1 and arr[3] == 4, "diamond [4]u8 failed")
+
+    // Bug #7c: param a0_ alongside _.
+    adder = Adder(10)
+    wp    = WeirdParams(&adder)
+
+    need(wp.combine(2, 3) == 15, "WeirdParams failed")
+
+    // Bug #10b: m[k] += fallibleDelta() else:.
+    m = SlotMap()
+
+    m[1] = 10
+
+    m[1] += fallibleDelta(false) else:
+        fatal("fallibleDelta threw unexpectedly")
+
+    need(m[1] == 15, "slotmap compound assign else failed")
+
+    caught = false
+
+    block done:
+        m[1] += fallibleDelta(true) else:
+            caught = true
+
+            break done
+
+    need(caught and m[1] == 15, "slotmap compound assign else catch failed")
+
+    // Bug #10c: comparison with inferred same/compare.
+    b1 = BoxVal(3)
+    b2 = BoxVal(5)
+
+    need(b1 == BoxVal(3) and b1 != b2 and b1 < b2 and b2 > b1, "inferred cmp")
+
+    // Bug #2: compiles with labeled break.
+    need(testCompilesBreak() == 77, "compiles break outer failed")
+
+    return 0

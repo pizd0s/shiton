@@ -66,12 +66,32 @@ fn commonDir(paths: []Str) -> usize:
     return best
 
 
+fn suffixComponents(p: []u8, count: usize) -> []u8:
+    seen = usize(0)
+    i    = p.size()
+
+    while i > 0:
+        i -= 1
+
+        if p[i] == '/':
+            seen += 1
+
+            if seen == count:
+                return p.rest(i + 1)
+
+    if p.size() > 0 and p[0] == '/':
+        return p.rest(1)
+
+    return p
+
+
 // Computes deterministic archive member names from input file paths. Unique
 // basenames are stored flat so archives never leak build-directory prefixes.
 fn archiveNames(rawPaths: []Str) -> Vec<Str>:
     norms      = Vec<Str>()
     baseCounts = HashMap<Str, u32>()
     seenNorm   = HashSet<Str>()
+    relUsed    = HashSet<Str>()
     allAbs     = rawPaths.size() > 0
 
     for p in rawPaths:
@@ -81,6 +101,8 @@ fn archiveNames(rawPaths: []Str) -> Vec<Str>:
 
         if not n.size() or n[0] != '/':
             allAbs = false
+
+            relUsed.add(n)
 
         if not seenNorm.has(n):
             seenNorm.add(n)
@@ -100,7 +122,25 @@ fn archiveNames(rawPaths: []Str) -> Vec<Str>:
         else if allAbs:
             out.pushBack(Str(n.all().rest(drop)))
         else if n.size() and n[0] == '/':
-            out.pushBack(base)
+            full  = n.all().rest(1)
+            comps = usize(2)
+            cand  = suffixComponents(n.all(), comps)
+
+            block picked while cand != full:
+                clash = relUsed.has(cand)
+
+                if not clash for other in norms:
+                    if other != n and other.size() and other[0] == '/':
+                        if suffixComponents(other.all(), comps) == cand:
+                            clash = true
+
+                if not clash:
+                    break picked
+
+                comps += 1
+                cand   = suffixComponents(n.all(), comps)
+
+            out.pushBack(Str(cand))
         else:
             out.pushBack(n)
 
@@ -217,13 +257,34 @@ fn buildArchive(args: []Str) throws:
     while i < args.size():
         arg = args[i].all()
 
-        if arg == "-o" and i + 1 < args.size():
+        if arg == "-o":
+            if i + 1 >= args.size():
+                e = placeOf("shiton ar", 0).error("-o needs a value")
+
+                saidOf("shiton", Err(e))
+
+                throw e
+
             i       += 1
             outPath  = args[i]
-        else if arg == "-t" and i + 1 < args.size():
+        else if arg == "-t":
+            if i + 1 >= args.size():
+                e = placeOf("shiton ar", 0).error("-t needs a value")
+
+                saidOf("shiton", Err(e))
+
+                throw e
+
             i        += 1
             listPath  = args[i]
-        else if arg == "--c" and i + 1 < args.size():
+        else if arg == "--c":
+            if i + 1 >= args.size():
+                e = placeOf("shiton ar", 0).error("--c needs a value")
+
+                saidOf("shiton", Err(e))
+
+                throw e
+
             i += 1
 
             rawPaths.pushBack(args[i])

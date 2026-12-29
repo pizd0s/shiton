@@ -19,18 +19,21 @@ fn what(e: *ParseError) -> Str:
             .out(e.message)
 
 
-fn parseHexDigit(ch: u8) -> u32:
+fn parseHexDigit(ch: u8) -> ?u32:
     if ch >= '0' and ch <= '9':
         return u32(ch - '0')
 
     if ch >= 'a' and ch <= 'f':
         return u32(ch - 'a') + 10
 
-    return u32(ch - 'A') + 10
+    if ch >= 'A' and ch <= 'F':
+        return u32(ch - 'A') + 10
+
+    return null
 
 
 fn parseAccumU64(digits: []u8, base: u32, limit: u64) -> ?u64:
-    if not digits.size():
+    if not digits.size() or base < 2 or base > 36:
         return null
 
     b   = u64(base)
@@ -48,7 +51,7 @@ fn parseAccumU64(digits: []u8, base: u32, limit: u64) -> ?u64:
         else:
             return null
 
-        if d >= b:
+        if d >= b or d > limit:
             return null
 
         if val > (limit - d) / b:

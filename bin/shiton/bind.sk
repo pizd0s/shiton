@@ -804,7 +804,20 @@ fn declared(
     counts = Vec<BindDim>()
 
     while s.takes("["):
+        block skipQuals loop:
+            if not (
+                s.takes("static")
+                or s.takes("const")
+                or s.takes("restrict")
+                or s.takes("volatile")
+                or s.takes("__restrict")
+                or s.takes("__restrict__")
+            ):
+                break skipQuals
+
         if s.sees("]"):
+            counts.pushBack(BindDim(false, 0))
+        else if s.takes("*"):
             counts.pushBack(BindDim(false, 0))
         else if s.at < s.words.size():
             n = parseU64Base(s.words[s.at].all(), 10).orElse(0)
@@ -813,7 +826,7 @@ fn declared(
 
             s.at += 1
 
-        if s.at < s.words.size():
+        while s.at < s.words.size() and not s.takes("]"):
             s.at += 1
 
     i = counts.size()
@@ -1624,6 +1637,19 @@ fn bindEven(text: []u8) -> bool:
     return pOpen == pClose and bOpen == bClose and cOpen == cClose
 
 
+fn bindIsOwn(path: []u8, own: []u8) -> bool:
+    if not path.begins(own):
+        return false
+
+    if path.size() == own.size():
+        return true
+
+    if own.size() > 0 and own[own.size() - 1] == '/':
+        return true
+
+    return path[own.size()] == '/'
+
+
 fn bindDefined(h: *mut BindHeaders) throws:
     text = h.bindSays(h.source, ["-E", "-dD"], false)
     own  = false
@@ -1635,7 +1661,7 @@ fn bindDefined(h: *mut BindHeaders) throws:
             line = line.part(0, line.size() - 1)
 
         if path = bindMatchMarker(line):
-            own = path.all().begins(h.own.all())
+            own = bindIsOwn(path.all(), h.own.all())
         else if def = bindMatchDefine(line):
             if own:
                 h.macros[def.name] = BindMacro(def.hasArgs, def.body)
@@ -2023,7 +2049,7 @@ fn bindRead(h: *mut BindHeaders) throws:
             bindPlaces(loc, &file)
 
         if not bindJBool(node, "isImplicit"):
-            h.bindDeclared(node, file.all().begins(h.own.all()))
+            h.bindDeclared(node, bindIsOwn(file.all(), h.own.all()))
 
         if obj = node.obj for k, v in obj if k != "loc":
             bindPlaces(v, &file)

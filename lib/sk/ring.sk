@@ -94,7 +94,17 @@ fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
     return count
 
 
-fn last(r: *Ring<T>) -> ?*mut T:
+fn last(r: *Ring<T>) -> ?*T:
+    d = r.data else:
+        return null
+
+    if not d.count:
+        return null
+
+    return d.items.at(ringPlace(d, d.count - 1))
+
+
+fn last(r: *mut Ring<T>) -> ?*mut T:
     d = r.data else:
         return null
 

@@ -1,0 +1,214 @@
+// Frontend error-lowering & recursive autoThrows tests (Bugs #1, #8).
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+fn failUnit(bad: bool) throws:
+    if bad:
+        throw "unit-boom"
+
+
+fn takeUnit(_: Unit) -> u32 return 7
+fn callDiscard(bad: bool) throws _ = failUnit(bad)
+fn callArg(bad: bool) throws -> u32 return takeUnit(failUnit(bad))
+
+
+fn callTuple(bad: bool) throws -> u32:
+    _, n = (failUnit(bad), u32(9))
+
+    return n
+
+
+fn callBlockBreak(bad: bool) throws:
+    _ = block:
+        break failUnit(bad)
+
+
+fn callOptUnit(bad: bool) throws -> ?Unit return failUnit(bad)
+
+
+fn failNever() throws -> Never:
+    throw "never-boom"
+
+
+fn callNeverStmt(bad: bool) throws -> u32:
+    if bad:
+        failNever()
+
+    return 11
+
+
+// Recursive union visit with throwing visitor (autoThrows + mutual recursion).
+union TreeNode:
+    leaf: u32
+    node: *TreeNode
+
+
+struct CheckVis:
+    limit: u32
+
+
+fn visitValue(v: *CheckVis, _: Str, x: u32) throws -> u32:
+    if x > v.limit:
+        throw "too-big"
+
+    return x
+
+
+fn visitValue(v: *CheckVis, _: Str, child: *TreeNode) throws -> u32:
+    return visit(child, v)
+
+
+// Mutually recursive visit <-> inferred visitValue (autoThrows + INST_WAITING).
+struct InferredVis:
+    limit: u32
+
+
+fn visitValue(v: *InferredVis, _: Str, child: *TreeNode) throws:
+    return visit(child, v)
+
+
+fn visitValue(v: *InferredVis, _: Str, x: u32) throws:
+    if x > v.limit:
+        throw "inferred-too-big"
+
+    return x
+
+
+@entry
+fn main(args: []Str) -> i32:
+    _ = args
+
+    // Bug #1a: throwing Unit in expression contexts must propagate errors.
+    caught1 = false
+
+    callDiscard(true) else:
+        caught1 = true
+
+    need(caught1, "discard failUnit did not throw")
+
+    callDiscard(false) else:
+        fatal("discard failUnit threw unexpectedly")
+
+    caught2 = false
+
+    block b2:
+        _ = callArg(true) else:
+            caught2 = true
+
+            break b2
+
+    need(caught2, "arg failUnit did not throw")
+
+    r2 = callArg(false) else:
+        fatal("arg failUnit threw unexpectedly")
+
+    need(r2 == 7, "arg failUnit wrong value")
+
+    caught3 = false
+
+    block b3:
+        _ = callTuple(true) else:
+            caught3 = true
+
+            break b3
+
+    need(caught3, "tuple failUnit did not throw")
+
+    r3 = callTuple(false) else:
+        fatal("tuple failUnit threw unexpectedly")
+
+    need(r3 == 9, "tuple failUnit wrong value")
+
+    caught4 = false
+
+    callBlockBreak(true) else:
+        caught4 = true
+
+    need(caught4, "block break failUnit did not throw")
+
+    callBlockBreak(false) else:
+        fatal("block break failUnit threw unexpectedly")
+
+    caught5 = false
+
+    block b5:
+        _ = callOptUnit(true) else:
+            caught5 = true
+
+            break b5
+
+    need(caught5, "optUnit failUnit did not throw")
+
+    r5 = callOptUnit(false) else:
+        fatal("optUnit failUnit threw unexpectedly")
+
+    need(r5 != null, "optUnit returned null")
+
+    // Bug #1b: throwing Never in DoSay must compile cleanly and propagate.
+    caught6 = false
+
+    block b6:
+        _ = callNeverStmt(true) else:
+            caught6 = true
+
+            break b6
+
+    need(caught6, "never stmt did not throw")
+
+    r6 = callNeverStmt(false) else:
+        fatal("never stmt threw unexpectedly")
+
+    need(r6 == 11, "never stmt wrong value")
+
+    // Bug #8a: recursive visit with throwing visitor must propagate error.
+    leafBad = &TreeNode:
+        leaf = 99
+
+    rootBad = &TreeNode:
+        node = leafBad
+
+    vis     = CheckVis(10)
+    caught7 = false
+
+    block b7:
+        _ = visit(rootBad, &vis) else:
+            caught7 = true
+
+            break b7
+
+    need(caught7, "recursive visit did not throw")
+
+    leafOk = &TreeNode:
+        leaf = 5
+
+    rootOk = &TreeNode:
+        node = leafOk
+
+    r7 = visit(rootOk, &vis) else:
+        fatal("recursive visit threw unexpectedly")
+
+    need(r7 == 5, "recursive visit wrong value")
+
+    // Bug #8a (harder): inferred-return-type mutually recursive visitValue <->
+    // visit.
+    infVis  = InferredVis(10)
+    caught8 = false
+
+    block b8:
+        _ = visit(rootBad, &infVis) else:
+            caught8 = true
+
+            break b8
+
+    need(caught8, "inferred recursive visit did not throw")
+
+    r8 = visit(rootOk, &infVis) else:
+        fatal("inferred recursive visit threw unexpectedly")
+
+    need(r8 == 5, "inferred recursive visit wrong value")
+
+    return 0

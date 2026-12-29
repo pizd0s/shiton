@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Backend-specific checks: Python copy OOB trap (Bug #20c), rt.py _buf_pending_
+cleanup (Bug #25d), and Go/Python procRun signal exit code 128+sig (Bug #26e).
+"""
+import sys
+import tempfile
+from pathlib import Path
+
+import run
+
+
+def test_copy_oob_traps_all_targets(args):
+    """Bug #20c: copy(dst, src) with len(src) > len(dst) must trap on Wasm, Go, and Python."""
+    code = """@entry
+fn main(args: []Str) -> i32:
+    _ = args
+
+    dst = [2]u8()
+    src = [u8(1), 2, 3, 4]
+
+    dst.all().copy(src.all())
+
+    return 0
+"""
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        src = td_path / "copy_oob.sk"
+        src.write_text(code)
+        run.run_cmd([args.shiton, "fmt", str(src)])
+
+        wasm_out = td_path / "copy_oob.wasm"
+        py_out = td_path / "copy_oob.py"
+        go_src = td_path / "copy_oob.go"
+        go_bin = td_path / "copy_oob_go"
+
+        for out in (wasm_out, py_out, go_src):
+            res = run.run_cmd([args.shiton, "cc", "-o", str(out), args.libsk, str(src)])
+            assert res.returncode == 0, f"compile {out.name} failed: {res.stderr.decode()}"
+
+        run.build_go(args.go_tool, go_src, go_bin, td_path / "gowork")
+
+        for label, cmd in (
+            ("wasm", [args.skrun, str(wasm_out)]),
+            ("go", [str(go_bin)]),
+            ("python", [sys.executable, "-B", str(py_out)]),
+        ):
+            ran = run.run_cmd(cmd)
+            assert ran.returncode != 0, f"Bug #20c: copy OOB did not trap on {label}!"
+
+
+def test_buf_pending_no_leak(args):
+    """Bug #25d: rt.py _buf_pending_ must not accumulate buffers after readAll/EOF."""
+    code = """// sk:build python
+
+
+@entry
+fn main(args: []Str) -> i32:
+    _ = args
+
+    for _ in range(u32(50)):
+        r   = BytesReader("hello world".all())
+        got = readAll(Reader(&r)) else:
+            return 1
+
+        if got.all() != "hello world":
+            return 2
+
+    return 0
+"""
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        src = td_path / "buf_leak.sk"
+        py_out = td_path / "buf_leak.py"
+        src.write_text(code)
+        run.run_cmd([args.shiton, "fmt", str(src)])
+        res = run.run_cmd([args.shiton, "cc", "-o", str(py_out), args.libsk, str(src)])
+        assert res.returncode == 0, f"compile failed: {res.stderr.decode()}"
+
+        # Run generated module and inspect _buf_pending_ size after main() completes.
+        probe = td_path / "probe.py"
+        probe.write_text(
+            "import importlib.util, sys\n"
+            f"spec = importlib.util.spec_from_file_location('mod', {str(py_out)!r})\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "rc = mod.main([b'buf_leak'])\n"
+            "assert rc == 0, f'main rc={rc}'\n"
+            "pending = getattr(mod, '_buf_pending_', {})\n"
+            "assert len(pending) == 0, f'Bug #25d: _buf_pending_ leaked {len(pending)} entries!'\n"
+        )
+        ran = run.run_cmd([sys.executable, "-B", str(probe)])
+        assert ran.returncode == 0, (
+            f"Bug #25d failed:\n{ran.stdout.decode()}\n{ran.stderr.decode()}"
+        )
+
+
+def test_proc_run_signal_exit_code(args):
+    """Bug #26e: procRun on signal-killed child must return 128 + sig (e.g. 137 for SIGKILL) on Go & Python."""
+    code = """// sk:build go or python
+
+
+@entry
+fn main(args: []Str) -> i32:
+    _ = args
+
+    argv = ["/bin/sh", "-c", "kill -9 $$"]
+    res  = runProcess(argv.all(), "".all()) else:
+        return 1
+
+    if res.status != 137:
+        return res.status
+
+    return 0
+"""
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        src = td_path / "sig.sk"
+        src.write_text(code)
+        run.run_cmd([args.shiton, "fmt", str(src)])
+
+        py_out = td_path / "sig.py"
+        go_src = td_path / "sig.go"
+        go_bin = td_path / "sig_go"
+
+        for out in (py_out, go_src):
+            res = run.run_cmd([args.shiton, "cc", "-o", str(out), args.libsk, str(src)])
+            assert res.returncode == 0, f"compile {out.name} failed: {res.stderr.decode()}"
+
+        run.build_go(args.go_tool, go_src, go_bin, td_path / "gowork")
+
+        for label, cmd in (
+            ("go", [str(go_bin)]),
+            ("python", [sys.executable, "-B", str(py_out)]),
+        ):
+            ran = run.run_cmd(cmd)
+            assert ran.returncode == 0, (
+                f"Bug #26e: procRun signal code wrong on {label} (got exit {ran.returncode}): "
+                f"{ran.stderr.decode()}"
+            )
+
+
+def main():
+    args = run.parse_args()
+    failed = []
+    for fn in (
+        test_copy_oob_traps_all_targets,
+        test_buf_pending_no_leak,
+        test_proc_run_signal_exit_code,
+    ):
+        try:
+            fn(args)
+        except Exception as exc:
+            failed.append(f"{fn.__name__}: {exc}")
+    if failed:
+        raise SystemExit("\n\n".join(failed))
+
+
+if __name__ == "__main__":
+    main()

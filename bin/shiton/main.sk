@@ -101,11 +101,17 @@ fn options(o: *mut Options, args: []Str) throws:
     while i < args.size():
         arg = args[i].all()
 
-        if arg == "--flag" and i + 1 < args.size():
+        if arg == "--flag":
+            if i + 1 >= args.size():
+                throw placeOf("shiton", 0).error("--flag needs a value")
+
             i += 1
 
             o.flags.pushBack(args[i])
-        else if arg == "--c" and i + 1 < args.size():
+        else if arg == "--c":
+            if i + 1 >= args.size():
+                throw placeOf("shiton", 0).error("--c needs a value")
+
             i += 1
 
             of = readFile(args[i]) else e:
@@ -116,10 +122,16 @@ fn options(o: *mut Options, args: []Str) throws:
             o.names.add(Str(of.all()))
 
             o.given = true
-        else if arg == "--name" and i + 1 < args.size():
+        else if arg == "--name":
+            if i + 1 >= args.size():
+                throw placeOf("shiton", 0).error("--name needs a value")
+
             i      += 1
             o.name  = args[i]
-        else if arg == "-o" and i + 1 < args.size():
+        else if arg == "-o":
+            if i + 1 >= args.size():
+                throw placeOf("shiton", 0).error("-o needs a value")
+
             i    += 1
             o.to  = args[i]
         else:
@@ -271,14 +283,14 @@ fn program(args: []Str, emit: bool) throws:
 
         throw e
 
-    to_ = o.to else:
-        return
-
     if not isRaised("python".all()):
         p.unthrown() else e:
             saidOf("shiton", e)
 
             throw e
+
+    to_ = o.to else:
+        return
 
     outName = o.name.orElse(pathStem(to_))
 

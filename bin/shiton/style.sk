@@ -2233,6 +2233,8 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
             or struct_.said.opaque
             or struct_.said.intrinsic != null
             or struct_.said.errorName != null
+            or struct_.said.zero
+            or struct_.said.nozero
         )
 
     if alias = item.is.alias:
@@ -2383,25 +2385,43 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         o.add(":")
         y.line(line, &o, small)
 
-        for i in range(iface.embeds.size()):
-            sh = &iface.embeds[i]
+        ei      = usize(0)
+        mi      = usize(0)
+        first   = true
+        lastTok = ?*Token()
 
-            o.add(typed(sh))
-            y.column(sh.at, "", &o, i == 0)
+        while ei < iface.embeds.size() or mi < iface.methods.size():
+            pickEmbed = (
+                ei < iface.embeds.size()
+                and (
+                    mi >= iface.methods.size()
+                    or iface.embeds[ei].at.line < iface.methods[mi].first.line
+                )
+            )
 
-        if iface.embeds.size():
-            y.columned(iface.embeds[iface.embeds.size() - 1].at)
+            if pickEmbed:
+                sh = &iface.embeds[ei]
 
-        for i in range(iface.methods.size()):
-            m = iface.methods[i]
+                o.add(typed(sh))
+                y.column(sh.at, "", &o, first)
 
-            o.add("fn ")
-            o.add(m.name.text)
-            o.signed(m.head)
-            y.column(m.name, "", &o, i == 0 and not iface.embeds.size())
+                lastTok  = sh.at
+                ei      += 1
+            else:
+                m = iface.methods[mi]
 
-        if iface.methods.size():
-            y.columned(iface.methods[iface.methods.size() - 1].name)
+                o.add("fn ")
+                o.add(m.name.text)
+                o.signed(m.head)
+                y.column(m.first, "", &o, first)
+
+                lastTok  = m.first
+                mi      += 1
+
+            first = false
+
+        if tok = lastTok:
+            y.columned(tok)
 
     if e = item.is.enum_:
         o.add("enum:")

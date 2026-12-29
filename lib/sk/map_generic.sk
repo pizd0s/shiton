@@ -81,7 +81,7 @@ fn get(m: *Map<K, V>, key: Q) -> ?V return m.indexGet(key)
 
 
 // Where the value of a key is, until another key has one.
-fn find(m: *Map<K, V>, key: Q) -> ?*V:
+fn findBy(m: *Map<K, V>, key: Q) -> ?*V:
     d = m.data else:
         return null
 
@@ -91,7 +91,7 @@ fn find(m: *Map<K, V>, key: Q) -> ?*V:
     return &d.entries[i].value
 
 
-fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V:
+fn findBy(m: *mut Map<K, V>, key: Q) -> ?*mut V:
     d = m.data else:
         return null
 
@@ -99,6 +99,12 @@ fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V:
         return null
 
     return &d.entries[i].value
+
+
+fn find(m: *Map<K, V>, key: K) -> ?*V return m.findBy(key)
+fn find(m: *Map<K, V>, key: Q) -> ?*V return m.findBy(key)
+fn find(m: *mut Map<K, V>, key: K) -> ?*mut V return m.findBy(key)
+fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V return m.findBy(key)
 
 
 // Twice the slots, and each entry where it is to be.

@@ -424,6 +424,17 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
 
         return later(v)
 
+    if of = v.callOf() if of.fn_.autoThrows and of.state != INST_DONE:
+        k.p.pendingThrows.pushBack(
+            PendingThrow(
+                v,
+                of,
+                k.frame(),
+                by == TAKEN or by == TAKEN_PENDING,
+                k.frame().deferred
+            )
+        )
+
     if v.throws_ and by != TAKEN and by != TAKEN_PENDING:
         k.passes(v)
 
@@ -711,8 +722,10 @@ fn nameFitted(
                         sameParams = false
 
                 if sameParams:
-                    if f.inferred if f.instances.size():
-                        k.p.ensureResolved(f.instances[0], v.at)
+                    if f.inferred:
+                        inst = k.p.instance(f, &Letters(), v.at)
+
+                        k.p.ensureResolved(inst, v.at)
 
                     if f.result == asFn.to():
                         of = k.p.instance(f, &Letters(), null)
@@ -2141,6 +2154,11 @@ fn comparison(
     if op == "==" or op == "!=":
         res = k.chosen("same", at, [a, b], null, [])
 
+        k.resolved(res)
+
+        if res.isYielding():
+            throw at.error("a same() of % cannot yield", op)
+
         if res.throws_:
             throw at.error("a same() of % cannot throw", op)
 
@@ -2161,6 +2179,11 @@ fn comparison(
         return made
 
     res = k.chosen("compare", at, [a, b], null, [])
+
+    k.resolved(res)
+
+    if res.isYielding():
+        throw at.error("a compare() of % cannot yield", op)
 
     if res.throws_:
         throw at.error("a compare() of % cannot throw", op)

@@ -649,6 +649,9 @@ func procRun__(argv []string, stdin []byte, out *string, errOut *string) int32 {
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int32(ws.Signal())
+		}
 		code := ee.ExitCode()
 		if code < 0 {
 			return 128

@@ -66,6 +66,9 @@ class Field_:
     def __eq__(self, other):
         return isinstance(other, Field_) and self.of is other.of and self.name == other.name
 
+    def __hash__(self):
+        return hash((id(self.of), self.name))
+
 
 class Item_:
     __slots__ = ("of", "at")
@@ -84,11 +87,27 @@ class Item_:
     def __eq__(self, other):
         return isinstance(other, Item_) and self.of is other.of and self.at == other.at
 
+    def __hash__(self):
+        return hash((id(self.of), self.at))
+
     def __getitem__(self, s):
         if isinstance(s, slice):
             stop = None if s.stop is None else self.at + s.stop
             return self.of[self.at + (s.start or 0):stop:s.step]
         return self.of[self.at + s]
+
+
+class PtrKey_:
+    __slots__ = ("v",)
+
+    def __init__(self, v):
+        self.v = v
+
+    def __hash__(self):
+        return id(self.v)
+
+    def __eq__(self, other):
+        return isinstance(other, PtrKey_) and self.v is other.v
 
 
 class Struct_:
@@ -109,7 +128,7 @@ class Struct_:
         cls._const = const
         cls._make = tuple(make)
 
-    def __init__(self, *args, **kw):
+    def __init__(self, /, *args, **kw):
         d = self.__dict__
         d.update(self._const)
         if args:
@@ -196,13 +215,37 @@ def copy_(x, deep=0):
         return [copy_(e, deep - 1) for e in x]
     if isinstance(x, (Struct_, Union_, bytearray, list)):
         return x.copy()
-    if isinstance(x, dict):
-        return x or {}
-    if isinstance(x, set):
-        return x or set()
     if isinstance(x, tuple):
         return tuple(copy_(e) for e in x)
     return x
+
+
+def copy_slice_(to, src, deep=0):
+    n = len(src)
+    if n > len(to):
+        raise IndexError(n)
+    if not n:
+        return
+    if deep:
+        set_(to, src, deep)
+    else:
+        to[:n] = src
+
+
+def span_new_(p, n, empty):
+    return empty if p is None else p[:n]
+
+
+def part_(s, off, n):
+    if off < 0 or n < 0 or off + n > len(s):
+        raise IndexError((off, n, len(s)))
+    return s[off:off + n]
+
+
+def rest_(s, off):
+    if off < 0 or off > len(s):
+        raise IndexError((off, len(s)))
+    return s[off:]
 
 
 def set_(to, src, deep=0):
@@ -267,17 +310,26 @@ def cut_(v, n):
     del v[n:]
 
 
-_buf_pending_ = {}
+class Buf_(bytearray):
+    __slots__ = ("_pending",)
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._pending = None
+
+    def copy(self):
+        return Buf_(self)
 
 
 def buf_next_(v, need):
     buf = bytearray(need)
-    _buf_pending_[id(v)] = buf
+    v._pending = buf
     return buf
 
 
 def buf_commit_(v, n):
-    pending = _buf_pending_.pop(id(v), None)
+    pending = v._pending
+    v._pending = None
     if not n:
         return
     if pending is None or n > len(pending):
@@ -345,8 +397,16 @@ def map_iter_(d):
     return iter(list(d.items()))
 
 
+def map_ptr_iter_(d):
+    return iter([(k.v, v) for k, v in d.items()])
+
+
 def set_iter_(d):
     return iter(list(d))
+
+
+def set_ptr_iter_(d):
+    return iter([k.v for k in d])
 
 
 class Iter_:

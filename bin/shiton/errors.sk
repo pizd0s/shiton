@@ -38,12 +38,14 @@ struct Steps:
 
 // What a function gives that throws, and says it gives this.
 fn errorOf(p: *Program, says_: *Type) -> *Type:
+    t = block if says_.kind == IS_NEVER break nothing() else break says_
+
     if rec = p.hookRecord(INT_HOOK_ERROR):
         kind = u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
 
-        return compound(kind, rec.name, [says_])
+        return compound(kind, rec.name, [t])
 
-    return compound(IS_UNION, "Error", [says_])
+    return compound(IS_UNION, "Error", [t])
 
 
 // What type `throw` carries (parameter type of @intrinsic("error.why")).
@@ -284,7 +286,8 @@ fn raised(
     e: *mut Errors,
     v: *mut Value,
     caught_: ?*Type,
-    s: *mut Steps
+    s: *mut Steps,
+    asStmt: bool
 ) throws -> *mut Value:
     e.parts(v)
 
@@ -348,8 +351,11 @@ fn raised(
 
         return s.gives(gives_, true)
 
-    if says_ == nothing():
+    if asStmt:
         return v
+
+    if says_ == nothing():
+        return s.gives(asValue(kUnit(), nothing(), s.at), true)
 
     return s.gives(got, true)
 
@@ -377,7 +383,7 @@ fn caught(e: *mut Errors, v: *mut Value) throws -> *mut Value:
     of_ = v.of[0]
 
     if of_.is.vConstruct != null or of_.is.vNewConstruct != null:
-        return e.raised(of_, v.t, begun(v.at))
+        return e.raised(of_, v.t, begun(v.at), false)
 
     e.parts(of_)
 
@@ -394,7 +400,7 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
     is_ = &v.is
 
     if is_.vRaise:
-        return e.raised(v.of[0], null, begun(v.at))
+        return e.raised(v.of[0], null, begun(v.at), false)
 
     if is_.vCaught:
         return e.caught(v)
@@ -673,7 +679,7 @@ fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
 
     if none and v.is.vRaise != null:
         of_  = begun(at)
-        _    = e.raised(v.of[0], null, of_)
+        _    = e.raised(v.of[0], null, of_, true)
         made = &DoBlock("_", null, of_.of)
 
         to_.pushBack(asAct(made, at))

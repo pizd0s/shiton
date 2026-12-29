@@ -65,7 +65,8 @@ fn jsonScanInit(parser: *mut JsonParser):
 
 
 fn jsonScanExec(parser: *mut JsonParser, data: []u8):
-    p  = usize(0)
-    pe = data.size()
+    p   = usize(0)
+    pe  = data.size()
+    eof = pe
 
     %% write exec;

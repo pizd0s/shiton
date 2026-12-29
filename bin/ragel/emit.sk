@@ -1,6 +1,12 @@
 // Canonical Shiton code emitter for compiled Ragel state machines.
 
 
+const ACT_TRANS   = u32(0)
+const ACT_SCANNER = u32(1)
+const ACT_ERR     = u32(2)
+const ACT_EOF     = u32(3)
+
+
 struct ActionFlags:
     usesCh:    bool
     usesHold:  bool
@@ -383,7 +389,7 @@ fn emitExpandedBody(
     spec: *MachineSpec,
     body: Str,
     indent: Str,
-    isScanner: bool,
+    ctx: u32,
     usesHold: bool
 ) throws:
     // Split body into lines, compute minimum non-empty indentation, expand
@@ -427,14 +433,7 @@ fn emitExpandedBody(
 
             subInd = fmtStr(fn(f) _ = f.out(indent).outRepeat(' ', extra))
 
-            emitExpandedLine(
-                o,
-                spec,
-                line.lstrip(),
-                subInd,
-                isScanner,
-                usesHold
-            )
+            emitExpandedLine(o, spec, line.lstrip(), subInd, ctx, usesHold)
 
 
 fn emitExpandedLine(
@@ -442,7 +441,7 @@ fn emitExpandedLine(
     spec: *MachineSpec,
     src: []u8,
     indent: Str,
-    isScanner: bool,
+    ctx: u32,
     usesHold: bool
 ) throws:
     // Strip optional trailing ';' common in Ragel actions.
@@ -459,7 +458,7 @@ fn emitExpandedLine(
         else:
             break clean.size() - 8
 
-        head = expandTokens(spec, clean.part(0, colonPos), isScanner)
+        head = expandTokens(spec, clean.part(0, colonPos), ctx)
         _    = o.out(indent).out(head).out(":\n")
 
         emitSingleStmt(
@@ -467,7 +466,7 @@ fn emitExpandedLine(
             spec,
             "fbreak".all(),
             indentMore(indent),
-            isScanner,
+            ctx,
             usesHold
         )
 
@@ -480,7 +479,7 @@ fn emitExpandedLine(
         s = st.strip()
 
         if s.size():
-            emitSingleStmt(o, spec, s, indent, isScanner, usesHold)
+            emitSingleStmt(o, spec, s, indent, ctx, usesHold)
 
 
 fn splitTopSemi(src: []u8) -> Vec<[]u8>:
@@ -533,11 +532,16 @@ fn emitSingleStmt(
     spec: *MachineSpec,
     s: []u8,
     indent: Str,
-    isScanner: bool,
+    ctx: u32,
     usesHold: bool
 ) throws:
     if s == "fbreak":
-        if not isScanner:
+        if ctx == ACT_EOF:
+            _ = o.out(indent).out("break ragelEofDone_\n")
+
+            return
+
+        if ctx == ACT_TRANS:
             if usesHold:
                 _ = o.out(indent)
                     .out("if not ragelHold_:\n")
@@ -553,11 +557,12 @@ fn emitSingleStmt(
         return
 
     if s == "fhold":
-        _ = o.out(indent).out("ragelHold_ = true\n")
+        if ctx == ACT_TRANS or ctx == ACT_ERR:
+            _ = o.out(indent).out("ragelHold_ = true\n")
 
         return
 
-    if (s.begins("fgoto ") or s.begins("fnext ")) and not isScanner:
+    if (s.begins("fgoto ") or s.begins("fnext ")) and ctx != ACT_SCANNER:
         target = Str(s.rest(6).strip())
 
         _ = o.out(indent)
@@ -568,14 +573,21 @@ fn emitSingleStmt(
 
         return
 
-    if s.begins("fcall ") and not isScanner:
+    if s.begins("fcall ") and ctx != ACT_SCANNER:
         target = Str(s.rest(6).strip())
+
+        retState = block if ctx == ACT_TRANS:
+            break "ragelNextSt_"
+        else:
+            break spec.exprCs()
 
         _ = o.out(indent)
             .out(spec.exprStack())
             .outChar('[')
             .out(spec.exprTop())
-            .out("] = ragelNextSt_\n")
+            .out("] = ")
+            .out(retState)
+            .nl()
             .out(indent)
             .out(spec.exprTop())
             .out(" += 1\n")
@@ -587,7 +599,7 @@ fn emitSingleStmt(
 
         return
 
-    if s == "fret" and not isScanner:
+    if s == "fret" and ctx != ACT_SCANNER:
         _ = o.out(indent)
             .out(spec.exprTop())
             .out(" -= 1\n")
@@ -602,18 +614,18 @@ fn emitSingleStmt(
         return
 
     if s.begins("fexec "):
-        expr = expandTokens(spec, s.rest(6).strip(), isScanner)
+        expr = expandTokens(spec, s.rest(6).strip(), ctx)
         _    = o.out(indent).out(spec.varP).out(" = ").out(expr).nl()
 
-        if not isScanner:
+        if ctx == ACT_TRANS or ctx == ACT_ERR:
             _ = o.out(indent).out("ragelHold_ = true\n")
 
         return
 
-    _ = o.out(indent).out(expandTokens(spec, s, isScanner)).nl()
+    _ = o.out(indent).out(expandTokens(spec, s, ctx)).nl()
 
 
-fn expandTokens(spec: *MachineSpec, src: []u8, isScanner: bool) -> Str:
+fn expandTokens(spec: *MachineSpec, src: []u8, ctx: u32) -> Str:
     return fmtStr fn(o):
         at = usize(0)
 
@@ -659,11 +671,11 @@ fn expandTokens(spec: *MachineSpec, src: []u8, isScanner: bool) -> Str:
                 prevDot = start > 0 and src[start - 1] == '.'
 
                 if not prevDot and word == "fc":
-                    if isScanner:
+                    if ctx == ACT_SCANNER:
                         _ = o.out(spec.varData)
                             .outChar('[')
-                            .out(spec.varP)
-                            .outChar(']')
+                            .out(spec.exprTe())
+                            .out(" - 1]")
                     else:
                         _ = o.out("ragelCh_")
                 else if not prevDot and word == "fpc":
@@ -692,6 +704,7 @@ fn emitScannerExec(
     te     = spec.exprTe()
     p      = spec.varP
     pe     = spec.varPe
+    eof    = spec.varEof
     data   = spec.varData
     ind1   = indentMore(indent)
     ind2   = indentMore(ind1)
@@ -722,7 +735,7 @@ fn emitScannerExec(
         .out(ind1)
         .out("ragelRule_ = u32(0)\n\n")
 
-    // EOF branch: flush pending backtrack match or exit cleanly.
+    // EOF branch: flush pending backtrack match at EOF or pause cleanly.
     _ = o.out(ind1)
         .out("if ")
         .out(p)
@@ -731,10 +744,16 @@ fn emitScannerExec(
         .out(":\n")
         .out(ind2)
         .out("if ")
+        .out(p)
+        .out(" < ")
+        .out(eof)
+        .out(" or ")
         .out(act)
         .out(" == 0:\n")
         .out(ind3)
         .out("if ")
+        .out(act)
+        .out(" == 0 and ")
         .out(cs)
         .out(" == ")
         .out(pStart)
@@ -939,7 +958,7 @@ fn emitScannerExec(
                     spec,
                     spec.actions[u32(aid)].body,
                     ind3,
-                    true,
+                    ACT_SCANNER,
                     false
                 )
 
@@ -1106,19 +1125,30 @@ fn emitGeneralExec(
     _ = o.nl()
 
     if hasErr:
-        _ = o.out(ind1)
-            .out("if ragelNextSt_ == 0:\n")
-            .out(ind2)
-            .out("ragelErr_ = u32(")
-            .out(pfx(spec, "ERR_ACT"))
-            .outChar('[')
-            .out(cs)
-            .out("])\n")
-            .out(ind2)
-            .out(cs)
-            .out(" = ")
-            .out(pErr)
-            .out("\n\n")
+        ind3 = indentMore(ind2)
+        _    = o.out(ind1).out("if ragelNextSt_ == 0:\n")
+        wErr = max(usize(9), cs.size())
+
+        emitAlignedAssign(
+            o,
+            ind2,
+            "ragelErr_",
+            wErr,
+            fmtStr(
+                fn(f) _ = f.out("u32(")
+                    .out(pfx(spec, "ERR_ACT"))
+                    .outChar('[')
+                    .out(cs)
+                    .out("])")
+            )
+        )
+
+        emitAlignedAssign(o, ind2, cs, wErr, pErr)
+
+        if fl.usesHold:
+            _ = o.out(ind2).out("ragelHold_ = false\n")
+
+        _ = o.nl()
 
         emitActSeqDispatch(
             o,
@@ -1127,41 +1157,90 @@ fn emitGeneralExec(
             "ragelErr_",
             ind2,
             d.errAct.all(),
-            true,
-            false
-        )
-
-        _ = o.out(ind2).out("break ragelExec_\n\n")
-
-    if fl.usesHold:
-        _ = o.out(ind1).out("ragelHold_ = false\n")
-
-    _ = o.out(ind1).out(cs).out(" = ragelNextSt_\n\n")
-
-    if tbl.hasTransAct:
-        emitActSeqDispatch(
-            o,
-            spec,
-            d,
-            "ragelAct_",
-            ind1,
-            d.transAct.all(),
-            false,
+            ACT_ERR,
             fl.usesHold
         )
 
         _ = o.nl()
-
-    if fl.usesHold:
-        _ = o.out(ind1)
-            .out("if not ragelHold_:\n")
             .out(ind2)
-            .out(p)
-            .out(" += 1\n")
+            .out("if ")
+            .out(cs)
+            .out(" == ")
+            .out(pErr)
+            .out(":\n")
+            .out(ind3)
+            .out("break ragelExec_\n\n")
+
+        if fl.usesHold:
+            _ = o.out(ind2)
+                .out("if not ragelHold_:\n")
+                .out(ind3)
+                .out(p)
+                .out(" += 1\n")
+        else:
+            _ = o.out(ind2).out(p).out(" += 1\n")
+
+        _ = o.out(ind1).out("else:\n")
+
+        if fl.usesHold:
+            _ = o.out(ind2).out("ragelHold_ = false\n")
+
+        _ = o.out(ind2).out(cs).out(" = ragelNextSt_\n\n")
+
+        if tbl.hasTransAct:
+            emitActSeqDispatch(
+                o,
+                spec,
+                d,
+                "ragelAct_",
+                ind2,
+                d.transAct.all(),
+                ACT_TRANS,
+                fl.usesHold
+            )
+
+            _ = o.nl()
+
+        if fl.usesHold:
+            _ = o.out(ind2)
+                .out("if not ragelHold_:\n")
+                .out(ind3)
+                .out(p)
+                .out(" += 1\n")
+        else:
+            _ = o.out(ind2).out(p).out(" += 1\n")
     else:
-        _ = o.out(ind1).out(p).out(" += 1\n")
+        if fl.usesHold:
+            _ = o.out(ind1).out("ragelHold_ = false\n")
+
+        _ = o.out(ind1).out(cs).out(" = ragelNextSt_\n\n")
+
+        if tbl.hasTransAct:
+            emitActSeqDispatch(
+                o,
+                spec,
+                d,
+                "ragelAct_",
+                ind1,
+                d.transAct.all(),
+                ACT_TRANS,
+                fl.usesHold
+            )
+
+            _ = o.nl()
+
+        if fl.usesHold:
+            _ = o.out(ind1)
+                .out("if not ragelHold_:\n")
+                .out(ind2)
+                .out(p)
+                .out(" += 1\n")
+        else:
+            _ = o.out(ind1).out(p).out(" += 1\n")
 
     if hasEof:
+        eofHasBreak = tableHasBreak(spec, d, d.eofAct.all())
+
         _ = o.nl()
             .out(indent)
             .out("if ")
@@ -1173,7 +1252,15 @@ fn emitGeneralExec(
             .out(" != ")
             .out(pErr)
             .out(":\n")
-            .out(ind1)
+
+        eofInd = block if eofHasBreak:
+            _ = o.out(ind1).out("block ragelEofDone_:\n")
+
+            break ind2
+        else:
+            break ind1
+
+        _ = o.out(eofInd)
             .out("ragelEof_ = u32(")
             .out(pfx(spec, "EOF_ACT"))
             .outChar('[')
@@ -1185,11 +1272,23 @@ fn emitGeneralExec(
             spec,
             d,
             "ragelEof_",
-            ind1,
+            eofInd,
             d.eofAct.all(),
-            true,
+            ACT_EOF,
             false
         )
+
+
+fn tableHasBreak(spec: *MachineSpec, d: *Dfa, usedTable: []u32) -> bool:
+    for seqId in usedTable if seqId != 0 for aid in d.actSeqs[seqId]:
+        fl = ActionFlags()
+
+        scanBodyFlags(spec.actions[aid].body.all(), &fl)
+
+        if fl.usesBreak:
+            return true
+
+    return false
 
 
 fn emitActSeqDispatch(
@@ -1199,7 +1298,7 @@ fn emitActSeqDispatch(
     varName: Str,
     indent: Str,
     usedTable: []u32,
-    isNoAdvance: bool,
+    ctx: u32,
     usesHold: bool
 ) throws:
     ind1 = indentMore(indent)
@@ -1236,6 +1335,6 @@ fn emitActSeqDispatch(
                     spec,
                     spec.actions[aid].body,
                     ind2,
-                    isNoAdvance,
+                    ctx,
                     usesHold
                 )

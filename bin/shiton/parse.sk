@@ -1664,11 +1664,13 @@ fn iface_(p: *mut Parser, first: *Token, _: *Token, noted: Said) throws -> Item:
     p.begins()
 
     while not p.takes(DEDENT):
+        fnTok = p.now()
+
         if p.takes("fn"):
             mname = p.name()
             head  = p.head(true, true)
 
-            methods.pushBack(IfaceMethod(mname, head))
+            methods.pushBack(IfaceMethod(fnTok, mname, head))
             p.ends()
         else:
             embeds.pushBack(p.shape())

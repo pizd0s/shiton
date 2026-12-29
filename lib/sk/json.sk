@@ -231,12 +231,19 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
             esc = inner[at]
 
             if esc == 'u':
-                cp = (
-                    (parseHexDigit(inner[at + 1]) << 12)
-                    | (parseHexDigit(inner[at + 2]) << 8)
-                    | (parseHexDigit(inner[at + 3]) << 4)
-                    | parseHexDigit(inner[at + 4])
-                )
+                h0 = parseHexDigit(inner[at + 1]) else:
+                    return p.fail("invalid Unicode escape")
+
+                h1 = parseHexDigit(inner[at + 2]) else:
+                    return p.fail("invalid Unicode escape")
+
+                h2 = parseHexDigit(inner[at + 3]) else:
+                    return p.fail("invalid Unicode escape")
+
+                h3 = parseHexDigit(inner[at + 4]) else:
+                    return p.fail("invalid Unicode escape")
+
+                cp = (h0 << 12) | (h1 << 8) | (h2 << 4) | h3
 
                 at += 5
 
@@ -249,12 +256,19 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
                     ):
                         return p.fail("unpaired high surrogate escape")
 
-                    lo = (
-                        (parseHexDigit(inner[at + 2]) << 12)
-                        | (parseHexDigit(inner[at + 3]) << 8)
-                        | (parseHexDigit(inner[at + 4]) << 4)
-                        | parseHexDigit(inner[at + 5])
-                    )
+                    l0 = parseHexDigit(inner[at + 2]) else:
+                        return p.fail("invalid low surrogate escape")
+
+                    l1 = parseHexDigit(inner[at + 3]) else:
+                        return p.fail("invalid low surrogate escape")
+
+                    l2 = parseHexDigit(inner[at + 4]) else:
+                        return p.fail("invalid low surrogate escape")
+
+                    l3 = parseHexDigit(inner[at + 5]) else:
+                        return p.fail("invalid low surrogate escape")
+
+                    lo = (l0 << 12) | (l1 << 8) | (l2 << 4) | l3
 
                     if lo < 0xdc00 or lo > 0xdfff:
                         return p.fail("invalid low surrogate escape")

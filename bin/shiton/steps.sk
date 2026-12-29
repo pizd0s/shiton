@@ -974,7 +974,7 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
 
     by = u32(
         block
-        if frame.result == null and frame.named
+        if frame.result == null and frame.named and frame.inlineTo == null
         break PENDING
         else
         break NOBODY
@@ -1089,8 +1089,15 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
         if x.fn_.yields:
             throw at.error("% yields: no call is the last", x.fn_.name)
 
-    by = u32(block if frame.result == null break TAKEN_PENDING else break TAKEN)
-    v  = k.value(&s.value, null, by)
+    by = u32(
+        block
+        if frame.result == null and frame.named
+        break TAKEN_PENDING
+        else
+        break TAKEN
+    )
+
+    v = k.value(&s.value, null, by)
 
     if v.is.vCall == null and v.is.vThrough == null:
         throw at.error("tail is of a call")
@@ -1526,8 +1533,19 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
     if s.op == "=":
         return k.assign(&s.to, e, null, at)
 
-    if idx = s.to.unwrapped().is.index:
-        name = rootOf(&s.to)
+    return k.compound(&s.to, s.op, e, null, at)
+
+
+fn compound(
+    k: *mut Checker,
+    to_: *Expr,
+    opText: Str,
+    rhsExpr: ?*Expr,
+    given_: ?*mut Value,
+    at: *Token
+) throws -> Done:
+    if idx = to_.unwrapped().is.index:
+        name = rootOf(to_)
         x    = block if of = name break k.find(of) else break null
         was  = block if of = x break of.read else break false
         v    = k.value(&idx.of).some()
@@ -1549,43 +1567,48 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
                 ahead = Vec<Act>()
                 base  = k.aside(v, &ahead)
                 key   = k.hoistVal(i, &ahead)
-                got   = k.chosen("indexGet", s.to.at, [key], base, [])
+                got   = k.chosen("indexGet", to_.at, [key], base, [])
 
                 k.resolved(got)
 
                 if got.t == nothing():
-                    throw s.to.at.error(
+                    throw to_.at.error(
                         "an indexGet() of an index gives a value"
                     )
 
                 if got.isYielding():
-                    throw s.to.at.error(
+                    throw to_.at.error(
                         "an indexGet() of an index yields nothing"
                     )
 
                 if got.throws_:
                     k.passes(got)
 
-                    got = asValue(kRaise(), got.t, s.to.at).with(got)
+                    got = asValue(kRaise(), got.t, to_.at).with(got)
 
                 if of = pendingOf(got):
                     k.p.pending.pushBack(PendingCall(got, of))
 
                 got.numeric(at)
 
-                op     = Str(s.op.all().part(0, s.op.all().size() - 1))
+                op     = Str(opText.all().part(0, opText.all().size() - 1))
                 shifts = op == "<<" or op == ">>"
                 want   = ?*Type()
 
                 if not shifts:
                     want = got.t
 
-                rhs = k.value(e, want).numeric(at)
+                rhsRaw = block if g = given_:
+                    break g.numeric(at)
+                else if re = rhsExpr:
+                    break k.value(re, want).numeric(at)
+                else:
+                    fatal("shiton: a compound assign of nothing")
 
                 rhs = block if shifts:
-                    break k.concrete(rhs)
+                    break k.concrete(rhsRaw)
                 else:
-                    break k.given(rhs, got.t, rhs.at)
+                    break k.given(rhsRaw, got.t, rhsRaw.at)
 
                 if n = rhs.known:
                     wrong_ = block if shifts:
@@ -1596,7 +1619,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
                     if wrong_:
                         throw at.error(
                             "% % of a %",
-                            [s.op, said(n), said(got.t)]
+                            [opText, said(n), said(got.t)]
                         )
 
                 res = asValue(kBinary(op), got.t, at).with(got).with(rhs)
@@ -1631,28 +1654,42 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
                 )
 
         place = k.checkPlace(
-            k.indexed(v, i, idx.index.at, s.to.at),
+            k.indexed(v, i, idx.index.at, to_.at),
             name,
             x,
             was,
-            s.to.at
+            to_.at
         )
 
         want = ?*Type()
 
-        if s.op != "<<=" and s.op != ">>=":
+        if opText != "<<=" and opText != ">>=":
             want = place.t
 
-        return done(k.change(place, s.op, k.value(e, want), at))
+        rhsVal = block if g = given_:
+            break g
+        else if re = rhsExpr:
+            break k.value(re, want)
+        else:
+            fatal("shiton: a compound assign of nothing")
 
-    place = k.target(&s.to)
+        return done(k.change(place, opText, rhsVal, at))
+
+    place = k.target(to_)
     t     = place.t
     want  = ?*Type()
 
-    if s.op != "<<=" and s.op != ">>=":
+    if opText != "<<=" and opText != ">>=":
         want = t
 
-    return done(k.change(place, s.op, k.value(e, want), at))
+    rhsVal = block if g = given_:
+        break g
+    else if re = rhsExpr:
+        break k.value(re, want)
+    else:
+        fatal("shiton: a compound assign of nothing")
+
+    return done(k.change(place, opText, rhsVal, at))
 
 
 // x += v
@@ -1720,8 +1757,10 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     if f.unsafe_:
         throw v.at.error("% is @unsafe: wrap it in a fn(...) with unsafe", name)
 
-    if f.inferred if f.instances.size():
-        k.p.ensureResolved(f.instances[0], v.at)
+    if f.inferred:
+        inst = k.p.instance(f, &Letters(), v.at)
+
+        k.p.ensureResolved(inst, v.at)
 
     return k.given(v, function(f.result, f.params.all(), f.throws_), v.at)
 
@@ -1741,11 +1780,16 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
 
     v = k.value(&s.value, null, PENDING)
 
+    inlinedCall = (
+        e.is.call != null and (v.is.vBlock != null or v.is.vUnit != null)
+    )
+
     if (
         not v.is.vCall
         and v.is.vCallOfC == null
         and not v.is.vThrough
         and not v.is.vRaise
+        and not inlinedCall
     ):
         throw at.error("this says nothing by itself")
 
@@ -1922,7 +1966,7 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
 
     if x = of.is.assign_:
         if x.op != "=":
-            made.then = k.change(k.target(&x.to), x.op, got, of.at)
+            made.then = k.compound(&x.to, x.op, null, got, of.at).act
 
             return
 

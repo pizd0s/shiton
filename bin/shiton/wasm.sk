@@ -1280,8 +1280,8 @@ fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
             .out(f.named(x.gives.all()))
             .outChar(')')
     else if x.end == TAILS_BY:
-        _ = o.out("tail_by ")
-            .out(f.named(x.test))
+        _ = o.out("tail_by s")
+            .out(x.test)
             .outChar('(')
             .out(f.named(x.gives.all()))
             .outChar(')')
@@ -5279,7 +5279,7 @@ fn do_(w: *mut Low, s: *DoReturn) throws:
 fn canTail(w: *mut Low, v: *Value) throws -> bool:
     t = w.turn
 
-    if w.now != t.ret.of:
+    if w.now != t.ret.of or t.around != null:
         return false
 
     if x = v.is.vCall:
@@ -5358,7 +5358,11 @@ fn do_(w: *mut Low, s: *DoTail) throws:
 
             return
 
-    if w.now == t.ret.of and w.now.ends.size() > t.ret.left:
+    if (
+        w.now == t.ret.of
+        and t.around == null
+        and w.now.ends.size() > t.ret.left
+    ):
         // Fallback non-tail call with active defers: evaluate arguments first,
         // run pending defers before the call, then invoke and jump to return.
         to_ = block if w.lay(v.t).size break w.reach(t.into) else break u32(0)
@@ -6151,13 +6155,16 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
                     and px.args[0] == qx.args[1]
                     and px.args[1] == qx.args[0]
                 ):
-                    if op == OP_LTS:
-                        return p
+                    its = f.kindOf(px.args[0])
 
-                    if op == OP_LES:
-                        most = either(px.op == OP_LT, OP_LE, OP_LES)
+                    if its != F32 and its != F64:
+                        if op == OP_LTS:
+                            return p
 
-                        return f.lessOfAsked(most, px.args[0], px.args[1])
+                        if op == OP_LES:
+                            most = either(px.op == OP_LT, OP_LE, OP_LES)
+
+                            return f.lessOfAsked(most, px.args[0], px.args[1])
 
         return f.pure(op, W32, [a, b], 0)
 
@@ -6205,16 +6212,19 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
                 and px.args[0] == qx.args[1]
                 and px.args[1] == qx.args[0]
             ):
-                if op == OP_LTS:
-                    return q
+                its = f.kindOf(px.args[0])
 
-                if op == OP_LES:
-                    most = either(px.op == OP_LT, OP_LE, OP_LES)
+                if its != F32 and its != F64:
+                    if op == OP_LTS:
+                        return q
 
-                    return f.lessOfAsked(most, qx.args[0], qx.args[1])
+                    if op == OP_LES:
+                        most = either(px.op == OP_LT, OP_LE, OP_LES)
 
-                if is_ or op == OP_NE:
-                    return f.lessOfAsked(op, qx.args[0], qx.args[1])
+                        return f.lessOfAsked(most, qx.args[0], qx.args[1])
+
+                    if is_ or op == OP_NE:
+                        return f.lessOfAsked(op, qx.args[0], qx.args[1])
 
         // It is not so that it is so.
         if is_ and x.op >= OP_EQ and x.op <= OP_LES:
@@ -9219,8 +9229,13 @@ fn chooseWrapAt(k: *mut Saver):
                 ):
                     return
 
-                if g.isOver(at, u) and ub.end != JUMPS:
-                    return
+                if g.isOver(at, u):
+                    if ub.end != JUMPS:
+                        return
+
+                    if k.f.slots.size() != 0 for gv in e.gives:
+                        if k.f.kindOf(gv) == PTR:
+                            return
 
             if not reach[v]:
                 reach[v] = true
@@ -10654,6 +10669,8 @@ fn copies(w: *mut WasmWriter, args: []u32):
         return
 
     size = u32(w.f.vals[args[2]].n)
+    offs = Vec<u32>()
+    ofs  = Vec<u32>()
     at   = u32(0)
 
     while at < size:
@@ -10663,9 +10680,17 @@ fn copies(w: *mut WasmWriter, args: []u32):
         from  = w.reached(args[1], at)
 
         w.memory(LOADS[of], 1, from)
-        w.memory(STORES[of], 1, count)
+        offs.pushBack(count)
+        ofs.pushBack(of)
 
         at += its
+
+    i = offs.size()
+
+    while i:
+        i -= 1
+
+        w.memory(STORES[ofs[i]], 1, offs[i])
 
 
 fn fills(w: *mut WasmWriter, args: []u32):

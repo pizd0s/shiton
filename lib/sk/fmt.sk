@@ -154,13 +154,48 @@ fn fmtU64Base(
     f.w.commit(total)
 
 
-fn fmtI64(f: *mut Fmt, v: i64) throws:
+fn fmtI64Width(f: *mut Fmt, v: i64, width: usize) throws:
     if v < 0:
-        _ = f.outChar('-')
+        _   = f.outChar('-')
+        rem = block if width > 1 break width - 1 else break usize(0)
 
-        f.fmtU64Base(wrap<u64>(wrapSub(0, v)), 10, false, 0, '0')
+        f.fmtU64Base(wrap<u64>(wrapSub(0, v)), 10, false, rem, '0')
     else:
-        f.fmtU64Base(u64(v), 10, false, 0, '0')
+        f.fmtU64Base(u64(v), 10, false, width, '0')
+
+
+fn fmtI64(f: *mut Fmt, v: i64) throws f.fmtI64Width(v, 0)
+
+
+fn fmtDecVal(f: *mut Fmt, v: u8, width: usize) throws:
+    f.fmtU64Base(u64(v), 10, false, width, '0')
+
+
+fn fmtDecVal(f: *mut Fmt, v: u16, width: usize) throws:
+    f.fmtU64Base(u64(v), 10, false, width, '0')
+
+
+fn fmtDecVal(f: *mut Fmt, v: u32, width: usize) throws:
+    f.fmtU64Base(u64(v), 10, false, width, '0')
+
+
+fn fmtDecVal(f: *mut Fmt, v: u64, width: usize) throws:
+    f.fmtU64Base(v, 10, false, width, '0')
+
+
+fn fmtDecVal(f: *mut Fmt, v: i8, width: usize) throws:
+    f.fmtI64Width(i64(v), width)
+
+
+fn fmtDecVal(f: *mut Fmt, v: i16, width: usize) throws:
+    f.fmtI64Width(i64(v), width)
+
+
+fn fmtDecVal(f: *mut Fmt, v: i32, width: usize) throws:
+    f.fmtI64Width(i64(v), width)
+
+
+fn fmtDecVal(f: *mut Fmt, v: i64, width: usize) throws f.fmtI64Width(v, width)
 
 
 fn outHex(f: *mut Fmt, v: T) throws -> *mut Fmt:
@@ -212,7 +247,7 @@ fn outOct(f: *mut Fmt, v: T, width: usize) throws -> *mut Fmt:
 
 
 fn outDec(f: *mut Fmt, v: T, width: usize) throws -> *mut Fmt:
-    f.fmtU64Base(fmtAsU64(v), 10, false, width, '0')
+    f.fmtDecVal(v, width)
 
     return f
 

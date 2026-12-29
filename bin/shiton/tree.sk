@@ -879,8 +879,9 @@ struct Struct:
 
 
 struct IfaceMethod:
-    name: *Token
-    head: *Head
+    first: *Token
+    name:  *Token
+    head:  *Head
 
 
 struct Interface:

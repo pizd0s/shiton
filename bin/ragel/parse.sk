@@ -8,7 +8,7 @@ struct RagelParser:
     path:     Str
     incDirs:  Vec<Str>
     spec:     *mut MachineSpec
-    included: HashSet<Str>
+    included: *mut HashSet<Str>
 
 
 @error("ragel")
@@ -133,7 +133,10 @@ fn parseRagelFile(
     src: []u8,
     incDirs: Vec<Str>
 ) throws -> *mut MachineSpec:
-    spec = newMachineSpec()
+    spec   = newMachineSpec()
+    incSet = &HashSet<Str>()
+
+    incSet.add(path)
 
     p = RagelParser:
         src      = src
@@ -142,7 +145,7 @@ fn parseRagelFile(
         path     = path
         incDirs  = incDirs
         spec     = spec
-        included = HashSet<Str>()
+        included = incSet
 
     p.parseHost(true)
 
@@ -1193,6 +1196,11 @@ fn parseRegexLiteral(p: *mut RagelParser) throws -> *Expr:
         else if ch == '[':
             raw.pushBack('[')
 
+            ccFirst = true
+
+            if p.at < p.src.size() and p.src[p.at] == '^':
+                raw.pushBack(p.bump())
+
             block ccDone while p.at < p.src.size():
                 cc = p.bump()
 
@@ -1200,8 +1208,10 @@ fn parseRegexLiteral(p: *mut RagelParser) throws -> *Expr:
 
                 if cc == '\\' and p.at < p.src.size():
                     raw.pushBack(p.bump())
-                else if cc == ']':
+                else if cc == ']' and not ccFirst:
                     break ccDone
+
+                ccFirst = false
         else:
             raw.pushBack(ch)
 
@@ -1215,9 +1225,13 @@ struct RegexReader:
 
 
 fn parseRegexInner(p: *RagelParser, src: []u8, ci: bool) throws -> *Expr:
-    r = RegexReader(src, 0, ci)
+    r   = RegexReader(src, 0, ci)
+    res = r.reUnion(p)
 
-    return r.reUnion(p)
+    if r.at < r.src.size():
+        throw p.parseFail("unexpected ')' in regex")
+
+    return res
 
 
 fn reUnion(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
@@ -1286,11 +1300,12 @@ fn reAtom(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
 
     if ch == '[':
         sub = RagelParser:
-            src  = r.src
-            at   = r.at - 1
-            line = p.line
-            path = p.path
-            spec = p.spec
+            src      = r.src
+            at       = r.at - 1
+            line     = p.line
+            path     = p.path
+            spec     = p.spec
+            included = p.included
 
         bs = sub.parseCharClass()
 
@@ -1303,11 +1318,12 @@ fn reAtom(r: *mut RegexReader, p: *RagelParser) throws -> *Expr:
 
     if ch == '\\':
         sub = RagelParser:
-            src  = r.src
-            at   = r.at
-            line = p.line
-            path = p.path
-            spec = p.spec
+            src      = r.src
+            at       = r.at
+            line     = p.line
+            path     = p.path
+            spec     = p.spec
+            included = p.included
 
         b = sub.decodeEscape()
 

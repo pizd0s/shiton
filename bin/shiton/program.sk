@@ -327,16 +327,30 @@ fn indexGet(f: *Fields, name: Str) -> ?*Type:
     return f.types[i]
 
 
+struct PendingThrow:
+    value:    *mut Value
+    target:   *mut Instance
+    frame:    *mut Frame
+    taken:    bool
+    deferred: bool
+
+
 struct Probe:
-    prev:        ?*mut Probe
-    allLen:      usize
-    count:       u32
-    waiting:     Vec<*mut Waiting>
-    pending:     Vec<PendingCall>
-    within:      Vec<*Type>
-    instFns:     Vec<*mut Fn>
-    globalKeys:  Vec<Str>
-    closureKeys: Vec<*Type>
+    prev:          ?*mut Probe
+    allLen:        usize
+    count:         u32
+    waiting:       Vec<*mut Waiting>
+    pending:       Vec<PendingCall>
+    pendingThrows: Vec<PendingThrow>
+    within:        Vec<*Type>
+    instFns:       Vec<*mut Fn>
+    ensured:       Vec<*mut Instance>
+    globalKeys:    Vec<Str>
+    closureKeys:   Vec<*Type>
+    fieldedKeys:   Vec<*Type>
+    zeroKeys:      Vec<*Type>
+    knownKeys:     Vec<*Type>
+    behindKeys:    Vec<*Type>
 
 
 struct Program:
@@ -348,30 +362,48 @@ struct Program:
     functions:   Map<Str, *mut Fns>
     errVariants: Vec<ErrorVariant>
     // What is known of types.
-    fielded: HashMap<*Type, *Fields>
-    zeros:   HashMap<*Type, ?Str>
-    known:   HashMap<*Type, bool>
-    behind:  HashMap<*Type, bool>
-    within:  Vec<*Type>
+    fielded:    HashMap<*Type, *Fields>
+    zeros:      HashMap<*Type, ?Str>
+    known:      HashMap<*Type, bool>
+    behind:     HashMap<*Type, bool>
+    seenBehind: Vec<*Type>
+    soundDepth: u32
+    within:     Vec<*Type>
     // The types there are functions made in a call of.
-    closures:    HashMap<*Type, bool>
-    intFn:       HashMap<u32, *mut Fn>
-    intRecord:   HashMap<u32, *mut Record>
-    intGlobal:   HashMap<u32, *mut Global_>
-    entry:       ?*mut Fn
-    initActs:    Vec<Act>
-    initVars:    Vec<*mut Var>
-    initFn:      ?*mut Instance
-    all:         Vec<*mut Instance>
-    waiting:     Vec<*mut Waiting>
-    pending:     Vec<PendingCall>
-    probe:       ?*mut Probe
-    checked:     usize // so many of all are
-    count:       u32
-    inlineDepth: u32
-    spanOk:      bool
-    mspanOk:     bool
-    strOk:       bool
+    closures:      HashMap<*Type, bool>
+    intFn:         HashMap<u32, *mut Fn>
+    intRecord:     HashMap<u32, *mut Record>
+    intGlobal:     HashMap<u32, *mut Global_>
+    entry:         ?*mut Fn
+    initActs:      Vec<Act>
+    initVars:      Vec<*mut Var>
+    initFn:        ?*mut Instance
+    all:           Vec<*mut Instance>
+    waiting:       Vec<*mut Waiting>
+    pending:       Vec<PendingCall>
+    pendingThrows: Vec<PendingThrow>
+    probe:         ?*mut Probe
+    checked:       usize // so many of all are
+    count:         u32
+    inlineDepth:   u32
+    spanOk:        bool
+    mspanOk:       bool
+    strOk:         bool
+
+
+fn resetInstance(x: *mut Instance):
+    x.state   = INST_NONE
+    x.waiting = null
+    x.leaves  = false
+    x.gives   = null
+    x.result  = x.fn_.result.replaced(x.letters)
+    x.throws_ = x.fn_.throws_
+
+    x.vars.clear()
+    x.body.clear()
+
+    if not x.fn_.letters.size() and x.fn_.inferred:
+        x.fn_.result = nothing()
 
 
 fn beginProbe(p: *mut Program) -> *mut Probe:
@@ -382,6 +414,7 @@ fn beginProbe(p: *mut Program) -> *mut Probe:
 
     pr.waiting.append(p.waiting.all())
     pr.pending.append(p.pending.all())
+    pr.pendingThrows.append(p.pendingThrows.all())
     pr.within.append(p.within.all())
 
     p.probe = pr
@@ -397,17 +430,34 @@ fn endProbe(p: *mut Program, pr: *mut Probe):
 
         _ = pr.instFns[i].instances.pop()
 
+    for x in pr.ensured:
+        resetInstance(x)
+
     for key in pr.globalKeys:
         _ = p.globals.remove(key)
 
     for t in pr.closureKeys:
         _ = p.closures.remove(t)
 
+    for t in pr.fieldedKeys:
+        _ = p.fielded.remove(t)
+
+    for t in pr.zeroKeys:
+        _ = p.zeros.remove(t)
+
+    for t in pr.knownKeys:
+        _ = p.known.remove(t)
+
+    for t in pr.behindKeys:
+        _ = p.behind.remove(t)
+
     p.all.cut(pr.allLen)
     p.waiting.clear()
     p.waiting.append(pr.waiting.all())
     p.pending.clear()
     p.pending.append(pr.pending.all())
+    p.pendingThrows.clear()
+    p.pendingThrows.append(pr.pendingThrows.all())
     p.within.clear()
     p.within.append(pr.within.all())
 
@@ -452,22 +502,15 @@ fn checked(
     for item in *items if f = item.is.function:
         p.function(item.at, f)
 
-    p.apart()
-
     for _, alias in p.aliases:
         letters = alias.types.asLetters()
 
         p.aliased(alias, letters.types.all(), alias.at)
 
     p.synthesizeErr(items)
+    p.apart()
     p.checkZeroConstructs()
     p.synthesizeConstructs()
-
-    for _, g in p.globals:
-        p.knownGlobal(g)
-
-    if p.initActs.size():
-        p.makeInitFn()
 
     for _, fns in p.functions for f in fns.of:
         if (
@@ -477,6 +520,12 @@ fn checked(
             and not f.hasIntParam()
         ):
             p.instance(f, &Letters(), null)
+
+    for _, g in p.globals:
+        p.knownGlobal(g)
+
+    if p.initActs.size():
+        p.makeInitFn()
 
     for _, record in p.records if not record.types.size():
         for i in range(record.fields.size()):
@@ -523,10 +572,13 @@ fn ensure(p: *mut Program, x: *mut Instance) throws:
     if x.state != INST_NONE:
         return
 
+    if pr = p.probe if x.id <= pr.count:
+        pr.ensured.pushBack(x)
+
     x.state = INST_CHECKING
 
     w = p.runBody(x) else e:
-        x.state = INST_NONE
+        resetInstance(x)
 
         throw x.blamed(e)
 
@@ -542,7 +594,7 @@ fn ensure(p: *mut Program, x: *mut Instance) throws:
         p.waiting.pushBack(waiting)
     else:
         finishOne(waiting) else e:
-            x.state = INST_NONE
+            resetInstance(x)
 
             throw x.blamed(e)
 
@@ -580,19 +632,59 @@ fn patchFrame(p: *mut Program, w: *mut Waiting) throws -> bool:
 
 
 fn patchCalls(p: *mut Program) throws:
-    if not p.pending.size():
-        return
+    if p.pending.size():
+        kept = Vec<PendingCall>()
 
-    kept = Vec<PendingCall>()
+        for call in p.pending:
+            if call.target.state == INST_DONE:
+                patchPending(call.value, call.target.result)
+                p.sound(call.target.result, call.value.at)
+            else:
+                kept.pushBack(call)
 
-    for call in p.pending:
-        if call.target.state == INST_DONE:
-            patchPending(call.value, call.target.result)
-            p.sound(call.target.result, call.value.at)
-        else:
-            kept.pushBack(call)
+        p.pending = kept
 
-    p.pending = kept
+    if p.pendingThrows.size():
+        keptT = Vec<PendingThrow>()
+
+        for pt in p.pendingThrows:
+            if pt.target.state == INST_DONE:
+                if pt.target.throws_:
+                    if pt.taken:
+                        pt.value.throws_ = true
+                    else:
+                        if pt.frame.autoThrows:
+                            pt.frame.threw = true
+                        else if not pt.frame.throws_:
+                            if pt.deferred:
+                                throw pt.value.at.error(
+                                    [
+                                        "% throws, and a defer does not: an ",
+                                        "else takes the error"
+                                    ],
+                                    pt.value.callee()
+                                )
+
+                            throw pt.value.at.error(
+                                [
+                                    "% throws, and % does not say so: an else ",
+                                    "takes the error"
+                                ],
+                                [pt.value.callee(), pt.frame.name]
+                            )
+
+                        inner = pt.value.copied()
+
+                        inner.throws_    = true
+                        pt.value.is      = kRaise()
+                        pt.value.throws_ = false
+
+                        pt.value.of.clear()
+                        pt.value.of.pushBack(inner)
+            else:
+                keptT.pushBack(pt)
+
+        p.pendingThrows = keptT
 
 
 // Resolves any closed subset of p.waiting that does not reach an INST_CHECKING
@@ -707,6 +799,22 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
 
     if seeded:
         propagateReady(ready)
+
+    moreThrew = true
+
+    while moreThrew:
+        moreThrew = false
+
+        for pt in p.pendingThrows if not pt.taken if pt.frame.autoThrows:
+            if not pt.frame.threw:
+                tThrew = pt.target.throws_
+
+                if tw = pt.target.waiting:
+                    tThrew = tThrew or tw.first.threw
+
+                if tThrew:
+                    pt.frame.threw = true
+                    moreThrew      = true
 
     for w in ready:
         t = w.cur else:
@@ -1668,11 +1776,9 @@ fn aliased(
 
     of.open = true
 
-    t = p.typeOf(&of.of, l)
+    defer of.open = false
 
-    of.open = false
-
-    return t
+    return p.typeOf(&of.of, l)
 
 
 fn aliased(
@@ -1734,6 +1840,25 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
 
     p.fielded[t] = made
 
+    found = p.buildFields(t, record, letters) else e:
+        _ = p.fielded.remove(t)
+
+        throw e
+
+    p.fielded[t] = found
+
+    if pr = p.probe:
+        pr.fieldedKeys.pushBack(t)
+
+    return found
+
+
+fn buildFields(
+    p: *mut Program,
+    t: *Type,
+    record: *Record,
+    letters: *Letters
+) throws -> *Fields:
     found = &Fields()
 
     for i in range(record.fields.size()):
@@ -1745,8 +1870,6 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
 
         found.names.pushBack(name)
         found.types.pushBack(p.typeOf(field, letters))
-
-    p.fielded[t] = found
 
     return found
 
@@ -1772,21 +1895,27 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
 
     p.zeros[t] = null
 
+    why = p.lacksRecord(t) else e:
+        _ = p.zeros.remove(t)
+
+        throw e
+
+    p.zeros[t] = why
+
+    if pr = p.probe:
+        pr.zeroKeys.pushBack(t)
+
+    return why
+
+
+fn lacksRecord(p: *mut Program, t: *Type) throws -> ?Str:
     rec = p.record(t.name)
 
     if rec.nozero:
-        why = filled("% is @nozero", [t.name])
-
-        p.zeros[t] = why
-
-        return why
+        return filled("% is @nozero", [t.name])
 
     if rec.foreign and not rec.zero:
-        why = filled("% is not @zero", [t.name])
-
-        p.zeros[t] = why
-
-        return why
+        return filled("% is not @zero", [t.name])
 
     fields = p.fieldsOf(t)
 
@@ -1799,14 +1928,10 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
         of = fields.types[i]
 
         if why = p.lacks(of):
-            all = block if of.isRecord():
-                break why
-            else:
-                break filled("%.% is %", [t.name, fields.names[i], said(of)])
+            if of.isRecord():
+                return why
 
-            p.zeros[t] = all
-
-            return all
+            return filled("%.% is %", [t.name, fields.names[i], said(of)])
 
     return null
 
@@ -2114,23 +2239,48 @@ fn sound(p: *mut Program, t: *Type, at: *Token) throws p.sound(t, at, false)
 // An error for a type that is ill-formed (infinite recursion by value, Never,
 // or an opaque C struct by value).
 fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
-    if not behind for x in p.within if x == t:
-        throw at.error(
-            "a % has a % in it, which has no end: put it behind a *%",
-            [said(t), said(t), said(t)]
-        )
+    if not behind:
+        for x in p.within if x == t:
+            throw at.error(
+                "a % has a % in it, which has no end: put it behind a *%",
+                [said(t), said(t), said(t)]
+            )
 
-    known_ = block if behind break &p.behind else break &p.known
+        if p.known.has(t):
+            return
+    else:
+        if p.behind.has(t):
+            return
 
-    if known_.has(t):
-        return
+        for x in p.seenBehind if x == t:
+            return
 
-    known_[t] = true
+    top = p.soundDepth == 0
 
-    p.soundBody(t, at, behind) else e:
-        _ = known_.remove(t)
+    p.soundDepth += 1
 
-        throw e
+    defer:
+        p.soundDepth -= 1
+
+        if top:
+            p.seenBehind.clear()
+
+    if behind:
+        p.seenBehind.pushBack(t)
+
+    p.soundBody(t, at, behind)
+
+    if not behind:
+        p.known[t] = true
+
+        if pr = p.probe:
+            pr.knownKeys.pushBack(t)
+
+    if top for bt in p.seenBehind if not p.behind.has(bt):
+        p.behind[bt] = true
+
+        if pr = p.probe:
+            pr.behindKeys.pushBack(bt)
 
 
 fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
@@ -2181,17 +2331,17 @@ fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     // like `struct Node: kids: Vec<Node>` are finite, while Never and opaque C
     // types still cannot be stored by value.
     if p.record(t.name).foreign and not t.isSlice() and t.of.size():
-        saved = Vec<*Type>()
-
-        swap(&saved, &p.within)
-
         for of in t.of:
             if of.kind == IS_NEVER:
                 throw at.error("nothing is a Never")
 
-            p.sound(of, at, false)
+            if layout = p.layout(of) if layout.opaque:
+                throw at.error(
+                    "C does not say what is in a %: it is only behind a pointer",
+                    said(of)
+                )
 
-        swap(&saved, &p.within)
+            p.sound(of, at, true)
 
     p.within.pushBack(t)
 
@@ -2238,6 +2388,9 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         checker.enter()
 
         got = checker.value(&value, g.t)
+
+        if g.t == null and got.t.kind == IS_NAME:
+            got = checker.functionOf(got)
 
         if (
             g.t == null

@@ -157,7 +157,8 @@ fn tomlScanInit(parser: *mut TomlParser):
 
 
 fn tomlScanExec(parser: *mut TomlParser, data: []u8):
-    p  = usize(0)
-    pe = data.size()
+    p   = usize(0)
+    pe  = data.size()
+    eof = pe
 
     %% write exec;
