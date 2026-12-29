@@ -361,7 +361,8 @@ struct Module:
     // The maps there are, by what they say; the globals that have pointers in
     // them; the library's of what is made, by its number and 1, and when there
     // is no room for it; what makes room for a frame, or a frame; what notes
-    // where refs were put; and which functions may come to a collection.
+    // where refs were put; which functions may come to a collection; and which
+    // a program comes to, when they are made better.
     maps:      HashMap<Str, u32>
     roots:     Vec<Linked_>
     tagRoots:  Vec<TagRoot>
@@ -375,6 +376,7 @@ struct Module:
     pushed:    u32
     marked:    u32
     collects:  Vec<bool>
+    reached:   Vec<bool>
 
 
 // ---- making one -------------------------------------------------------------
@@ -1072,7 +1074,7 @@ fn output(o: *mut Fmt, m: *Module) throws:
 
         _ = o.nl()
 
-    for f in m.funcs:
+    for f in m.funcs if not f.known or f.state:
         _ = o.nl()
 
         o.emitIr(m, f)
@@ -1306,7 +1308,7 @@ struct Verifier:
 
 
 fn verify(m: *mut Module) throws:
-    for f in m.funcs if f.known:
+    for f in m.funcs if f.known and m.reached[f.id]:
         m.verify(f)
 
 
@@ -2694,7 +2696,12 @@ fn helpOf(w: *mut Low, id: u32) throws -> u32:
 
 // An error when a program does what is made with a function that it has not.
 fn needs(m: *Module) throws:
-    for f in m.funcs if f.known for x in f.vals if DOES[x.op].how == CHECKS:
+    for f in m.funcs if f.known and m.reached[f.id]:
+        m.needs(f)
+
+
+fn needs(m: *Module, f: *Func) throws:
+    for x in f.vals if DOES[x.op].how == CHECKS:
         op      = u32(x.op)
         isTimes = op == OP_TIMES and x.kind == W64
 
@@ -8713,8 +8720,83 @@ fn better(m: *mut Module) throws:
     for f in m.funcs if not f.known for name in KEEP_NONE if f.name == name:
         f.keeps.resize(16)
 
-    for i in range(m.funcs.size()) if m.funcs[i].known and not m.funcs[i].state:
+    // The rest is in no program: nothing is done with it.
+    m.reaches()
+
+    for i in range(m.funcs.size()) if m.isMissed(i):
         m.better(i)
+
+
+// Whether a program comes to a function that is not made better yet.
+fn isMissed(m: *Module, i: u32) -> bool:
+    return m.reached[i] and m.funcs[i].known and not m.funcs[i].state
+
+
+// Which functions a program comes to: from what the kernel may call, and from
+// what is called with nothing said of it, as what makes room for a frame.
+fn reaches(m: *mut Module):
+    data = Vec<bool>()
+
+    m.reached.clear()
+
+    m.comesTo(
+        &m.reached,
+        &data,
+        [m.made - 1, m.more, m.room, m.pushed, m.marked]
+    )
+
+
+// The functions and the data that a program comes to, from what the kernel may
+// call and from more functions.
+fn comesTo(
+    m: *Module,
+    funcs: *mut Vec<bool>,
+    data: *mut Vec<bool>,
+    more: []u32
+):
+    todo  = Vec<u32>() // functions, and data after all of those
+    count = m.funcs.size()
+
+    funcs.resize(count)
+    data.resize(m.data.size())
+
+    for f in m.funcs if f.known and f.given:
+        todo.comesTo(funcs.at(f.id), f.id)
+
+    for f in m.helps if f != NOWHERE:
+        todo.comesTo(funcs.at(f), f)
+
+    for f in m.times if f != NOWHERE:
+        todo.comesTo(funcs.at(f), f)
+
+    for f in more:
+        todo.comesTo(funcs.at(f), f)
+
+    i = u32(0)
+
+    while i < todo.size() step i += 1:
+        if todo[i] >= count:
+            for x in m.data[todo[i] - count].links:
+                if x.code:
+                    todo.comesTo(funcs.at(x.of), x.of)
+                else:
+                    todo.comesTo(data.at(x.of), x.of + count)
+        else:
+            for x in m.funcs[todo[i]].vals:
+                if x.op == OP_CALL or x.op == OP_CODE:
+                    todo.comesTo(funcs.at(u32(x.n)), u32(x.n))
+                else if x.op == OP_DATA:
+                    todo.comesTo(data.at(u32(x.n)), u32(x.n) + count)
+
+            for b in m.funcs[todo[i]].blocks if b.end == TAILS:
+                todo.comesTo(funcs.at(b.test), b.test)
+
+
+fn comesTo(todo: *mut Vec<u32>, is_: *mut bool, x: u32):
+    if not *is_:
+        *is_ = true
+
+        todo.pushBack(x)
 
 
 fn better(m: *mut Module, id: u32) throws:
@@ -8853,7 +8935,14 @@ fn isCollecting(m: *Module, x: *Val) -> bool:
     return x.op == OP_THROUGH or x.op == OP_CALL and m.collects[u32(x.n)]
 
 
-fn saved(m: *mut Module) throws:
+fn saved(m: *mut Module, all: bool) throws:
+    // What a function was put into is of no program any more, when no other
+    // calls it.
+    m.reaches()
+
+    for i in range(m.funcs.size()) if m.isMissed(i):
+        m.better(i)
+
     m.collecting()
 
     // A program ends by these anywhere, and nothing is ready for a collection.
@@ -8861,7 +8950,7 @@ fn saved(m: *mut Module) throws:
         throw nowhere(m.funcs[h].name)
             .error("the end of a program makes nothing")
 
-    for i in range(m.funcs.size()) if m.funcs[i].known:
+    for i in range(m.funcs.size()) if m.isFramed(i, all):
         f = m.funcs[i]
 
         f.saved = true
@@ -8876,6 +8965,14 @@ fn saved(m: *mut Module) throws:
 
         if k.saves():
             m.settle(i)
+
+
+// Whether a function is one to look at: all that were made better are when
+// they are to be said, and else those of the program.
+fn isFramed(m: *Module, i: u32, all: bool) -> bool:
+    f = m.funcs[i]
+
+    return f.known and f.state != 0 and (all or m.reached[i])
 
 
 // The pointers of blocks a value is made of; 0 is the frame, for what is in it.
@@ -11732,57 +11829,6 @@ const MOST_PAGES = 65536
 fn isThere(o: *Wasm, f: *Func) -> bool return o.funcs[f.id]
 
 
-// What a program comes to, from what the kernel may call.
-fn finds(o: *mut Wasm):
-    todo  = Vec<u32>() // functions, and data after all of those
-    count = o.m.funcs.size()
-
-    for f in o.m.funcs if f.known and f.given:
-        o.finds(&todo, f.id)
-
-    for f in o.m.helps if f != NOWHERE:
-        o.finds(&todo, f)
-
-    for f in o.m.times if f != NOWHERE:
-        o.finds(&todo, f)
-
-    i = u32(0)
-
-    while i < todo.size() step i += 1:
-        if todo[i] >= count:
-            for x in o.m.data[todo[i] - count].links:
-                o.finds(&todo, x.of + either(x.code, 0, count))
-        else:
-            for x in o.m.funcs[todo[i]].vals:
-                if x.op == OP_CALL or x.op == OP_CODE:
-                    o.finds(&todo, u32(x.n))
-                else if x.op == OP_DATA:
-                    o.finds(&todo, u32(x.n) + count)
-
-            for b in o.m.funcs[todo[i]].blocks if b.end == TAILS:
-                o.finds(&todo, b.test)
-
-
-fn finds(o: *mut Wasm, todo: *mut Vec<u32>, x: u32):
-    count = o.m.funcs.size()
-
-    was = block if x < count:
-        break swapped(o.funcs.at(x), true)
-    else:
-        break swapped(o.data.at(x - count), true)
-
-    if not was:
-        todo.pushBack(x)
-
-
-fn swapped(of: *mut bool, to_: bool) -> bool:
-    was = *of
-
-    *of = to_
-
-    return was
-
-
 // Where all there is in memory is: what has something in it from the start
 // first.
 fn laid(o: *mut Wasm) -> u32:
@@ -11961,9 +12007,7 @@ fn binary(m: *mut Module) throws -> Str:
     o = &Wasm:
         m = m
 
-    o.funcs.resize(m.funcs.size())
-    o.data.resize(m.data.size())
-    o.finds()
+    m.comesTo(&o.funcs, &o.data, [])
 
     m.heap = o.laid()
 
@@ -12000,7 +12044,7 @@ fn asWasm(p: *mut Program, name: Str, said_: bool) throws -> Str:
     m = lowered(p, name)
 
     m.better()
-    m.saved()
+    m.saved(said_)
 
     if said_:
         return fmtStr(fn(o) _ = o.out(m))
