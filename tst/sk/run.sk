@@ -1224,6 +1224,223 @@ fn interfacesGC():
     )
 
 
+// ---- slots that are one part of the frame -----------------------------------
+
+
+// More than goes from one function to another as it is: it is in memory.
+struct Wide:
+    n:      u64
+    twice:  u64
+    thrice: u64
+    more:   [3]u64
+
+
+union Either:
+    num: u64
+    box: *NestedBox
+    txt: Str
+
+
+struct Holds:
+    of: ?*mut Wide
+
+
+// Much is made that nobody needs, so a collection comes while this is in the
+// memory of who called.
+fn wideOf(n: u64) -> Wide:
+    need(chain(n, null).words[7] == n, 5000)
+
+    made = Wide(n, n * 2, n * 3, [3]u64())
+
+    made.more[2] = n
+
+    return made
+
+
+// One of the two it is given: who called has that yet when this is done.
+fn widerOf(a: *mut Wide, b: *mut Wide) -> *mut Wide:
+    need(chain(a.n, null).words[7] == a.n, 5001)
+
+    if a.n < b.n:
+        return b
+
+    return a
+
+
+// The first holds the second after it.
+fn heldBy(h: *mut Holds, w: *mut Wide):
+    need(chain(w.n, null).words[7] == w.n, 5002)
+
+    h.of = w
+
+
+fn eitherOf(n: u64) -> Either:
+    need(chain(n, null).words[7] == n, 5003)
+
+    if n % 3 == 0:
+        return Either:
+            num = n
+
+    if n % 3 == 1:
+        return Either:
+            box = &NestedBox(n)
+
+    return Either:
+        txt = toStr(n)
+
+
+fn worthOf(e: Either) -> u64:
+    need(chain(1, null).words[7] == 1, 5004)
+
+    if n = e.num:
+        return n
+
+    if b = e.box:
+        return b.val
+
+    t = e.txt else fatal("an Either of nothing")
+
+    return u64(t.all().size())
+
+
+// Fails for what is odd; the rest is in the memory of who called.
+fn evenOf(n: u64) throws -> Wide:
+    if n % 2:
+        throw 33
+
+    return wideOf(n)
+
+
+fn evens() throws -> u64:
+    a   = evenOf(2)
+    b   = evenOf(4)
+    sum = a.n + b.twice
+
+    sum += evenOf(6).thrice
+    sum += evenOf(8).n + evenOf(10).twice
+
+    return sum
+
+
+fn evenOr(n: u64) -> u64:
+    w = evenOf(n) else e:
+        return 1000 + u64(e.errno())
+
+    return w.n
+
+
+// One of two is had by what a function gave, and by nothing else here.
+fn aliased() -> u64:
+    x   = wideOf(10)
+    y   = wideOf(20)
+    w   = widerOf(&x, &y)
+    sum = u64(0)
+
+    for i in range(u64(0), 20):
+        t = wideOf(i)
+
+        sum += t.n + w.n
+
+    return sum + w.twice
+
+
+// One is had by another that was given it, and one by what was put there.
+fn stored() -> u64:
+    x = wideOf(5)
+    z = wideOf(9)
+    h = Holds()
+    g = Holds()
+
+    heldBy(&h, &x)
+
+    g.of = &z
+
+    sum = u64(0)
+
+    for i in range(u64(0), 20):
+        t = wideOf(i)
+
+        sum += t.twice
+
+    of = h.of else fatal("it holds nothing")
+
+    more = g.of else fatal("it holds nothing")
+
+    return sum + of.thrice + more.thrice
+
+
+// What is in the memory of a turn of a loop is there in the next one.
+fn carried() -> u64:
+    last = wideOf(0)
+    sum  = u64(0)
+
+    for i in range(u64(1), 30):
+        now = wideOf(i)
+
+        sum  += now.n - last.n
+        last  = now
+
+    return sum + last.thrice
+
+
+// Each of these is where the one before it was, of another kind.
+fn mixed() -> u64:
+    a = worthOf(eitherOf(1))
+    b = worthOf(eitherOf(3))
+    d = worthOf(eitherOf(2))
+    e = worthOf(eitherOf(4))
+
+    need(a == 1 and b == 3 and d == 1 and e == 4, 5005)
+
+    sum = u64(0)
+
+    for i in range(u64(0), 60):
+        sum += worthOf(eitherOf(i))
+
+    return sum
+
+
+fn sharedSlots():
+    sum = u64(0)
+
+    for i in range(u64(0), 40):
+        a = wideOf(i)
+        b = wideOf(i + 100)
+
+        sum += a.twice + b.thrice
+
+    need(sum == 15900, 5006)
+
+    first  = wideOf(1)
+    second = wideOf(2)
+    third  = wideOf(3)
+
+    need(first.n + second.twice + third.thrice == 14, 5007)
+
+    most = widerOf(&first, &third)
+    hold = Holds()
+
+    heldBy(&hold, &second)
+
+    for i in range(u64(0), 10):
+        t = wideOf(i)
+
+        sum += t.n + t.more[2]
+
+    kept = hold.of else fatal("it holds nothing")
+
+    need(most.thrice == 9 and kept.twice == 4 and sum == 15990, 5014)
+    need(aliased() == 630, 5008)
+    need(stored() == 422, 5009)
+    need(carried() == 116, 5010)
+    need(mixed() == 1197, 5011)
+
+    got = evens() else fatal("an even number is odd")
+
+    need(got == 56, 5012)
+    need(evenOr(7) == 1033 and evenOr(8) == 8, 5013)
+
+
 @entry
 fn main(args: []Str) -> i32:
     which = args[1].all().number() else fatal("no number")
@@ -1245,6 +1462,7 @@ fn main(args: []Str) -> i32:
     auditGC()
     famGC()
     interfacesGC()
+    sharedSlots()
 
     unions() else e:
         return e.errno()

@@ -377,6 +377,8 @@ struct Module:
     marked:    u32
     collects:  Vec<bool>
     reached:   Vec<bool>
+    // whether a function of C's may give a pointer into what it does not keep
+    inward: bool
 
 
 // ---- making one -------------------------------------------------------------
@@ -6380,6 +6382,7 @@ fn anew(of: *Func) -> *mut Func:
         calls  = of.calls
         round  = of.round
         saved  = of.saved
+        keeps  = of.keeps
 
     f.vals.added()
 
@@ -8943,6 +8946,10 @@ fn saved(m: *mut Module, all: bool) throws:
     for i in range(m.funcs.size()) if m.isMissed(i):
         m.better(i)
 
+    for f in m.funcs if not f.known and f.keeps.size() != 0:
+        for kind in f.shape.gives.all() if kind == PTR:
+            m.inward = true
+
     m.collecting()
 
     // A program ends by these anywhere, and nothing is ready for a collection.
@@ -9202,35 +9209,419 @@ fn inFrame(k: *Saver, p: u32) -> u32:
     return either(k.f.kindOf(p) == REF, IN_REF, IN_PTR)
 
 
+// ---- slots that are one part of the frame -----------------------------------
+
+
+// A slot that nobody keeps the address of is looked at only where something
+// here is done with it: from the first of that to the last, by every way there
+// is between them, it is alive, and is whatever outside that. Slots of one
+// size, with pointers at the same places, of which no two are alive together
+// are one part of the frame: what one left there is what a collection may find
+// in another as well. So a function of many calls, each giving something in
+// memory, has a frame of a few such parts, and its maps say as few.
+
+
+// Where in a block a slot is alive: from which of what is done there, and 1,
+// to which; 0 is the start of the block, and ALIVE_ON its end.
+struct Alive:
+    here: u32
+    from: u32
+    to:   u32
+
+
+const ALIVE_ON = u32(0xffff_ffff)
+
+// With more blocks times slots than this, each slot is a part by itself.
+const ALIVE_MOST = u32(1 << 26)
+
+
+// The slots that are one part: the first of them, the blocks that one of them
+// is alive in, those it is alive in from the start to the end, and where they
+// are alive for less than a block.
+struct Shared:
+    first: u32
+    any:   Vec<u64>
+    whole: Vec<u64>
+    some:  Vec<Alive>
+
+
+// What is known of the slots of a function: of each, whether something may
+// have its address, and which of those looked at it is, and 1; of those, the
+// slot, and where it is looked at, a block after another. And of each block a
+// bit for each of them: whether it is looked at there, on a way to there, and
+// on a way from there.
+struct Lives:
+    k:      *mut Saver
+    wild:   Vec<bool>
+    ids:    Vec<u32>
+    slots:  Vec<u32>
+    uses:   Vec<Vec<Alive>>
+    words:  u32
+    used:   Vec<u64>
+    before: Vec<u64>
+    after:  Vec<u64>
+
+
+fn isIn(bits: *Vec<u64>, i: u32) -> bool:
+    return (((*bits)[i >> 6] >> (i & 63)) & 1) != 0
+
+
+fn putIn(bits: *mut Vec<u64>, i: u32):
+    (*bits)[i >> 6] = (*bits)[i >> 6] | (u64(1) << (i & 63))
+
+
+// The slot that a pointer is into, and 1; 0 when it is into none.
+fn slotOf(f: *Func, v: u32) -> u32:
+    x = f.vals.at(f.rootOf(v))
+
+    if x.op == OP_SLOT:
+        return u32(x.n) + 1
+
+    return 0
+
+
+// Whether what is done only looks at what the nth it is given points to, or
+// changes that, and nothing has the pointer after it.
+fn isLooked(k: *Saver, x: *Val, n: u32) -> bool:
+    op = u32(x.op)
+
+    if op == OP_LOAD or op == OP_STORE or op == OP_FILL:
+        return n == 0
+
+    if op == OP_COPY:
+        return n < 2
+
+    if op != OP_CALL:
+        return false
+
+    to_ = k.m.funcs[u32(x.n)]
+
+    if not to_.known or n >= to_.keeps.size() or to_.keeps[n]:
+        return false
+
+    // What it gives may be made by one of C's of what that was given.
+    if k.m.inward for kind in to_.shape.gives.all() if kind == PTR:
+        return false
+
+    return true
+
+
+// Whether two slots are of one size, with pointers at the same places.
+fn isLike(a: *Slot_, b: *Slot_) -> bool:
+    if a.size != b.size or a.align != b.align:
+        return false
+
+    x = a.points else:
+        return b.points == null
+
+    y = b.points else:
+        return false
+
+    if x.of.size() != y.of.size() or x.tags.size() != y.tags.size():
+        return false
+
+    for i in range(x.of.size()):
+        if x.of[i].at != y.of[i].at or x.of[i].of != y.of[i].of:
+            return false
+
+    for i in range(x.tags.size()):
+        s = x.tags[i]
+        t = y.tags[i]
+
+        if s.tagAt != t.tagAt or s.wide != t.wide or s.payAt != t.payAt:
+            return false
+
+        if s.variants != t.variants or s.table != t.table:
+            return false
+
+    return true
+
+
+// Something may have the address of the slot that a value is into.
+fn kept(a: *mut Lives, v: u32):
+    s = a.k.f.slotOf(v)
+
+    if s != 0:
+        a.wild[s - 1] = true
+
+
+// A slot is looked at by what a block does, the one that is so many and 1.
+fn looked(a: *mut Lives, n: u32, here: u32, at: u32):
+    if a.ids[n] == 0:
+        a.slots.pushBack(n)
+
+        _ = a.uses.added()
+
+        a.ids[n] = a.slots.size()
+
+    its = &a.uses[a.ids[n] - 1]
+
+    if its.size() != 0 and (*its)[its.size() - 1].here == here:
+        its.at(its.size() - 1).to = at
+    else:
+        its.pushBack(Alive(here, at, at))
+
+
+// Where each slot is looked at, and which of them something may keep.
+fn looks(a: *mut Lives):
+    k = a.k
+    f = k.f
+
+    for v in range(1, f.vals.size()):
+        x = f.vals.at(v)
+
+        if x.place == NOWHERE:
+            args = f.argsOf(v)
+
+            for i in range(args.size()):
+                if i or x.op != OP_AT and x.op != OP_ITEM:
+                    a.kept(args[i])
+
+    for i in range(k.g.order.size()):
+        b = k.g.order[i]
+
+        for j in range(b.does.size()):
+            x    = f.vals.at(b.does[j])
+            args = f.argsOf(b.does[j])
+
+            for n in range(args.size()):
+                s = f.slotOf(args[n])
+
+                if s != 0:
+                    if k.isLooked(x, n):
+                        a.looked(s - 1, i, j + 1)
+                    else:
+                        a.wild[s - 1] = true
+
+        if b.end == BRANCHES:
+            a.kept(b.test)
+
+        for v in b.gives:
+            a.kept(v)
+
+        for e in b.to for v in e.gives:
+            a.kept(v)
+
+
+// Of each block, which slots are looked at on a way to it and on a way from it.
+fn flows(a: *mut Lives):
+    g     = a.k.g
+    count = g.order.size()
+    words = a.words
+
+    a.used.resize(count * words)
+    a.before.resize(count * words)
+    a.after.resize(count * words)
+
+    for d in range(a.slots.size()) for x in a.uses[d]:
+        w = x.here * words + (d >> 6)
+
+        a.used[w] = a.used[w] | (u64(1) << (d & 63))
+
+    more = true
+
+    while more:
+        more = false
+
+        for i in range(count) for p in g.from[i] for w in range(words):
+            was = a.before[i * words + w]
+            now = was | a.before[p * words + w] | a.used[p * words + w]
+
+            if now != was:
+                a.before[i * words + w] = now
+                more                    = true
+
+    more = true
+
+    while more:
+        more = false
+
+        for n in range(count) for e in g.order[count - 1 - n].to:
+            i = count - 1 - n
+            j = g.at(e.to)
+
+            for w in range(words):
+                was = a.after[i * words + w]
+                now = was | a.after[j * words + w] | a.used[j * words + w]
+
+                if now != was:
+                    a.after[i * words + w] = now
+                    more                   = true
+
+
+// Where one of the slots looked at is alive, a block after another.
+fn alive(a: *Lives, d: u32) -> Vec<Alive>:
+    out  = Vec<Alive>()
+    its  = &a.uses[d]
+    next = u32(0)
+
+    for i in range(a.k.g.order.size()):
+        w      = i * a.words + (d >> 6)
+        isUsed = ((a.used[w] >> (d & 63)) & 1) != 0
+        was    = ((a.before[w] >> (d & 63)) & 1) != 0
+        will   = ((a.after[w] >> (d & 63)) & 1) != 0
+
+        if isUsed or was and will:
+            from = u32(0)
+            to_  = ALIVE_ON
+
+            if isUsed:
+                if not was:
+                    from = (*its)[next].from
+
+                if not will:
+                    to_ = (*its)[next].to
+
+                next += 1
+
+            out.pushBack(Alive(i, from, to_))
+
+    return out
+
+
+// Whether none of the slots of a part is alive where another is.
+fn isFree(p: *Shared, its: []Alive) -> bool:
+    for x in its:
+        if isIn(&p.whole, x.here):
+            return false
+
+        if isIn(&p.any, x.here):
+            if x.from == 0 and x.to == ALIVE_ON:
+                return false
+
+            for y in p.some if y.here == x.here:
+                if y.from <= x.to and x.from <= y.to:
+                    return false
+
+    return true
+
+
+fn takes(p: *mut Shared, n: u32, its: []Alive):
+    p.first = min(p.first, n)
+
+    for x in its:
+        putIn(&p.any, x.here)
+
+        if x.from == 0 and x.to == ALIVE_ON:
+            putIn(&p.whole, x.here)
+        else:
+            p.some.pushBack(x)
+
+
+// The part that a slot is in, alive where it is: the first of its like that is
+// free there, or one more.
+fn sharedOf(
+    k: *Saver,
+    parts: *mut Vec<*mut Shared>,
+    n: u32,
+    its: []Alive
+) -> u32:
+    f = k.f
+
+    for i in range(parts.size()):
+        p = (*parts)[i]
+
+        if isLike(&f.slots[p.first], &f.slots[n]) and p.isFree(its):
+            p.takes(n, its)
+
+            return i
+
+    p = &Shared:
+        first = n
+
+    p.any.resize((k.g.order.size() + 63) >> 6)
+    p.whole.resize((k.g.order.size() + 63) >> 6)
+    p.takes(n, its)
+    parts.pushBack(p)
+
+    return parts.size() - 1
+
+
+// Of each slot, the one whose part of the frame it is in: itself, or one
+// before it.
+fn shares(k: *mut Saver) -> Vec<u32>:
+    count = k.f.slots.size()
+    home  = Vec<u32>()
+
+    for n in range(count):
+        home.pushBack(n)
+
+    if count < 2:
+        return home
+
+    a = &Lives:
+        k = k
+
+    a.wild.resize(count)
+    a.ids.resize(count)
+    a.looks()
+
+    a.words = (a.slots.size() + 63) >> 6
+
+    if k.g.order.size() * a.words > (ALIVE_MOST >> 6):
+        return home
+
+    a.flows()
+
+    parts = Vec<*mut Shared>()
+    in_   = Vec<u32>() // of a slot, its part and 1
+
+    in_.resize(count)
+
+    for d in range(a.slots.size()) if not a.wild[a.slots[d]]:
+        its = a.alive(d)
+
+        in_[a.slots[d]] = k.sharedOf(&parts, a.slots[d], its.all()) + 1
+
+    // One that nothing is done with is alive nowhere.
+    for n in range(count) if not a.wild[n] and a.ids[n] == 0:
+        in_[n] = k.sharedOf(&parts, n, []) + 1
+
+    for n in range(count) if in_[n] != 0:
+        home[n] = parts[in_[n] - 1].first
+
+    return home
+
+
 // Where each slot is in the frame.
 fn lays(k: *mut Saver):
-    for s in k.f.slots:
-        k.size = rounded(k.size, s.align)
+    home = k.shares()
 
-        k.slots.pushBack(k.size)
-
-        if points = s.points:
-            for x in points.of:
-                k.points.of.pushBack(Leaf(k.size + x.at, x.of))
-
-            if points.tags.size():
-                k.tagSlots.pushBack(Leaf(k.size, s.size))
-
-                for tag in points.tags:
-                    k.points.tags.pushBack(
-                        Tagged(
-                            k.size + tag.tagAt,
-                            tag.wide,
-                            k.size + tag.payAt,
-                            tag.variants,
-                            tag.table
-                        )
-                    )
-
-        k.size += s.size
+    for n in range(k.f.slots.size()):
+        if home[n] != n:
+            k.slots.pushBack(k.slots[home[n]])
+        else:
+            k.laysOne(k.f.slots.at(n))
 
     k.size  = rounded(k.size, 8)
     k.alone = k.alone and k.size <= FRAME_SPARE
+
+
+// One more part of the frame, for a slot.
+fn laysOne(k: *mut Saver, s: *Slot_):
+    k.size = rounded(k.size, s.align)
+
+    k.slots.pushBack(k.size)
+
+    if points = s.points:
+        for x in points.of:
+            k.points.of.pushBack(Leaf(k.size + x.at, x.of))
+
+        if points.tags.size():
+            k.tagSlots.pushBack(Leaf(k.size, s.size))
+
+            for tag in points.tags:
+                k.points.tags.pushBack(
+                    Tagged(
+                        k.size + tag.tagAt,
+                        tag.wide,
+                        k.size + tag.payAt,
+                        tag.variants,
+                        tag.table
+                    )
+                )
+
+    k.size += s.size
 
 
 // ---- the function with its frame --------------------------------------------
