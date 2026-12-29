@@ -11,4 +11,12 @@ It was taken as it is at the kernel's commit
 
 ## What is changed here
 
-Nothing yet.
+- The column of a line (`.debug_line`) is kept with the line, through the
+  three passes, and a part of the module named `sk.inlined` is read as it is.
+  When a module has both, the note of its object has them after all else,
+  under the flag 256: the column of each of the note's lines, in their order,
+  then the size of the part and the part. The compiler of Shiton says with
+  them which function, put into another, a line is of (`cc -g`, `linesTo` and
+  `sitesTo` of `bin/shiton/wasm.sk`), and `skrun` reads them
+  (`bin/skrun/object.go`). The object of a module with no such part is as it
+  was, byte for byte.

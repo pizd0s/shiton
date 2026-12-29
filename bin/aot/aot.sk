@@ -676,6 +676,7 @@ struct LineRow:
     addr: u32
     file: u32
     line: u32
+    col:  u32
     seq:  u32
     end:  bool
 
@@ -733,6 +734,7 @@ struct Module:
     debugLine:    Buffer
     debugLineStr: Buffer
     debugStr:     Buffer
+    inlined:      Buffer // the part sk.inlined, as it is: what the columns are
     fileBuf:      Buffer
     sourceFiles:  Vec<Named>
     lineRows:     Vec<LineRow>
@@ -1451,6 +1453,8 @@ fn customFromSource(
         m.readOptionalNamesStream(s, rem, onlyKernel)
     else if nm == ".debug_line":
         s.readIntoBuf(&m.debugLine, rem)
+    else if nm == "sk.inlined":
+        s.readIntoBuf(&m.inlined, rem)
     else if nm == ".debug_line_str":
         s.readIntoBuf(&m.debugLineStr, rem)
     else if nm == ".debug_str":
@@ -1696,6 +1700,7 @@ struct DwarfLineDecoder:
     address:    u64
     file:       u64
     line:       i64
+    column:     u64
 
 
 fn emitRow(d: *mut DwarfLineDecoder, endSeq: bool):
@@ -1704,6 +1709,7 @@ fn emitRow(d: *mut DwarfLineDecoder, endSeq: bool):
             wrap<u32>(d.address),
             d.fileBase + wrap<u32>(d.file),
             wrap<u32>(d.line),
+            wrap<u32>(d.column),
             d.seq,
             endSeq
         )
@@ -1817,6 +1823,7 @@ fn stepExtended(d: *mut DwarfLineDecoder) -> bool:
         d.address = 0
         d.file    = 1
         d.line    = 1
+        d.column  = 0
     else if sub == 2:
         d.address = d.r.dFixed(u32(len) - 1)
     else if sub == 3:
@@ -1836,6 +1843,7 @@ fn runProgram(d: *mut DwarfLineDecoder):
     d.address = 0
     d.file    = 1
     d.line    = 1
+    d.column  = 0
 
     while d.r.ok and d.r.pos < d.unitEnd:
         op = d.r.dByte()
@@ -1858,7 +1866,9 @@ fn runProgram(d: *mut DwarfLineDecoder):
             d.line += d.r.dSleb()
         else if op == 4:
             d.file = d.r.dUleb()
-        else if op == 5 or op == 12:
+        else if op == 5:
+            d.column = d.r.dUleb()
+        else if op == 12:
             _ = d.r.dUleb()
         else if op == 8:
             d.address += (255 - d.opcodeBase) / d.lineRange * d.minInst
@@ -42454,6 +42464,7 @@ fn writePrep1Tail(m: *Module, libcSegs: *LibcSegs, out: *mut Sink):
         out.putWord(row.addr)
         out.putWord(row.file)
         out.putWord(row.line)
+        out.putWord(row.col)
         out.putByte(u8(row.end))
 
     out.putWord(m.inlineIdx.size())
@@ -42846,9 +42857,10 @@ fn readPrep1(
         addr = s.word()
         file = s.word()
         line = s.word()
+        col  = s.word()
         end  = s.byte() != 0
 
-        m.lineRows.pushBack(LineRow(addr, file, line, i, end))
+        m.lineRows.pushBack(LineRow(addr, file, line, col, i, end))
 
     nIn = s.word()
 
@@ -43966,6 +43978,7 @@ struct PrepLine:
     relPc:  u32
     file:   u32
     line:   u32
+    col:    u32
 
 
 // Maps one function's PC->wasmPos marks against sorted DWARF lineRows.
@@ -43996,8 +44009,11 @@ fn resolveFuncLines(
                 and out[n - 1].fnBody == fnBody
                 and out[n - 1].file == row.file
                 and out[n - 1].line == row.line
+                and out[n - 1].col == row.col
             ):
-                out.pushBack(PrepLine(fnBody, mark.pc, row.file, row.line))
+                out.pushBack(
+                    PrepLine(fnBody, mark.pc, row.file, row.line, row.col)
+                )
 
 
 fn skipToCode(s: *mut Source, wantBodies: u32):
@@ -44290,6 +44306,7 @@ fn pass2(o: Options):
         p2.putWord(ln.relPc)
         p2.putWord(ln.file)
         p2.putWord(ln.line)
+        p2.putWord(ln.col)
 
     p2.putWord(c_.sites.of.size())
 
@@ -45111,6 +45128,9 @@ fn encodeMeta(
     if m.shrinks and m.memories:
         flags |= 128
 
+    if p2Lines.size() and m.inlined.size():
+        flags |= 256
+
     b.leb(flags)
 
     if flags & 1:
@@ -45174,6 +45194,15 @@ fn encodeMeta(
         b.named(names.part(s.nameOff, s.nameLen))
         b.leb(s.start)
         b.leb(s.end)
+
+    // The column of each line, in their order, and what the module says the
+    // columns are (its part sk.inlined), after its size.
+    if flags & 256:
+        for ln in p2Lines:
+            b.leb(ln.col)
+
+        b.leb(m.inlined.size())
+        b.append(m.inlined.all())
 
     return b
 
@@ -45396,8 +45425,9 @@ fn readShards(p3: *mut Pass3):
             relPc  = p2.word()
             file   = p2.word()
             line   = p2.word()
+            col    = p2.word()
 
-            shardLines.pushBack(PrepLine(fnBody, relPc, file, line))
+            shardLines.pushBack(PrepLine(fnBody, relPc, file, line, col))
 
         lineEnd.pushBack(shardLines.size())
         siteAt.pushBack(shardSites.size())
