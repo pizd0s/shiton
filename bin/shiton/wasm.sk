@@ -354,13 +354,25 @@ struct Points:
     tags: Vec<Tagged>
 
 
+// The line of a value is with the number of its file, and 1, from this bit on:
+// what a function has of another, put in it, is from another file.
+const LINE_BITS = 20
+const LINE_MOST = (1 << LINE_BITS) - 1
+const FILE_MOST = (1 << 32 - LINE_BITS) - 1
+
+
 struct Module:
     funcs:  Vec<*mut Func>
     data:   Vec<*mut Datum>
     shapes: Vec<*mut Shape_>
-    helps:  Vec<u32> // the functions of HELPS
-    times:  Vec<u32> // and of two of 64 bits, with no sign and with one
-    heap:   u32      // where in its memory there is nothing from the start
+    // The files it is made of, and the number of each, and 1; and whether
+    // where its code is from is written with it (cc -g).
+    files:   Vec<Str>
+    filesBy: HashMap<Str, u32>
+    lines:   bool
+    helps:   Vec<u32> // the functions of HELPS
+    times:   Vec<u32> // and of two of 64 bits, with no sign and with one
+    heap:    u32      // where in its memory there is nothing from the start
     // The maps there are, by what they say; the globals that have pointers in
     // them; the library's of what is made, by its number and 1, and when there
     // is no room for it; what makes room for a frame, or a frame; what notes
@@ -385,6 +397,26 @@ struct Module:
 
 
 // ---- making one -------------------------------------------------------------
+
+
+// The line something is at, as a value has it: with its file, when where the
+// code is from is written.
+fn lineOf(m: *mut Module, at: *Token) -> u32:
+    if not m.lines:
+        return min(at.line, LINE_MOST)
+
+    file = m.filesBy[at.path].orElse(0)
+
+    if not file:
+        m.files.pushBack(at.path)
+
+        file               = m.files.size()
+        m.filesBy[at.path] = file
+
+    if file > FILE_MOST:
+        file = 0
+
+    return min(at.line, LINE_MOST) | file << LINE_BITS
 
 
 fn func(m: *mut Module, name: Str) -> *mut Func:
@@ -1051,7 +1083,7 @@ fn line(p: *mut Placed, at: u32):
 fn wrongOf(p: *Placed, v: u32, what: Str) -> Wrong:
     f = p.g.f
 
-    return placeOf(f.file, f.vals[v].line)
+    return placeOf(f.file, f.vals[v].line & LINE_MOST)
         .error("IR: v% of % %", [said(num(v)), f.name, what])
 
 
@@ -1278,8 +1310,8 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *Func, v: u32) throws:
     else if op == OP_SURE:
         _ = o.out(", ").out(HELP_NAMES[u32(x.n)])
 
-    if x.line:
-        _ = o.out(" // ").out(x.line)
+    if x.line & LINE_MOST:
+        _ = o.out(" // ").out(x.line & LINE_MOST)
 
 
 fn emitIr(o: *mut Fmt, f: *Func, e: *Edge) throws:
@@ -1349,7 +1381,7 @@ fn error(c_: *Verifier, what: Str, of: []Str) -> Wrong:
     all.pushBack(c_.f.name)
     all.append(of)
 
-    return placeOf(c_.f.file, c_.line)
+    return placeOf(c_.f.file, c_.line & LINE_MOST)
         .error(filled(["IR: %: ", what].all(), all.all()))
 
 
@@ -2922,11 +2954,13 @@ fn body(w: *mut Low, of: *Task_) throws:
 
 
 // All that is come to from the way in, and from that.
-fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
+fn lowered(p: *mut Program, name: Str, lines: bool) throws -> *mut Module:
     analyzeEscapes(p)
 
     m    = &Module()
     none = m.func("none")
+
+    m.lines = lines
 
     m.funcs.clear()
 
@@ -5042,7 +5076,7 @@ fn steps(w: *mut Low, all: []Act) throws:
     left_ = w.now.ends.size()
 
     for i in range(all.size()):
-        w.now.line = all[i].at.line
+        w.now.line = w.m.lineOf(all[i].at)
 
         w.do_(&all[i])
 
@@ -10334,6 +10368,15 @@ struct Wasm:
     places: Vec<u32>
     funcs:  Vec<bool>
     data:   Vec<bool>
+    // Where the code is from, when that is written: from a place among the
+    // functions on, the line of one file; a line 0 is where a function ends.
+    rows: Vec<LineAt>
+
+
+// Where code is from, from one place in it on: a line with its file.
+struct LineAt:
+    at:   u32
+    line: u32
 
 
 // ---- numbers of the file ----------------------------------------------------
@@ -10545,6 +10588,8 @@ struct WasmWriter:
     turned: Vec<u32>
     // Why the program ends, for those that all go to one place for it.
     whys: Vec<u32>
+    // Where what is written is from, by how much of it there was.
+    rows: Vec<LineAt>
 
 
 fn byte(w: *mut WasmWriter, n: u32) w.b.pushBack(u8(n))
@@ -11225,6 +11270,12 @@ fn does(w: *mut WasmWriter, v: u32):
     x    = f.vals[v]
     op   = u32(x.op)
     args = f.argsOf(v)
+
+    if x.line and w.o.m.lines:
+        n = w.rows.size()
+
+        if not n or w.rows[n - 1].line != x.line:
+            w.rows.pushBack(LineAt(w.b.size(), x.line))
 
     if DOES[op].how == PURE:
         w.made(v)
@@ -12202,8 +12253,111 @@ fn written(o: *mut Wasm, f: *mut Func) throws:
         head.pushBack(WASM_NONE)
 
     o.b.leb(head.size() + w.b.size())
+
+    if w.rows.size():
+        o.linesOf(w.rows.all(), o.b.size(), head.size(), w.b.size())
+
     o.b.append(head.all())
     o.b.append(w.b.all())
+
+
+// Where a function's code is from, as it is among all of them: the function is
+// at a place there, and its code after a head. What was written may have been
+// taken back, so no place is after one that came later; and all before the
+// first is as the first.
+fn linesOf(o: *mut Wasm, rows: []LineAt, at: u32, head: u32, size: u32):
+    first = o.rows.size()
+
+    o.rows.pushBack(LineAt(at, rows[0].line))
+
+    for r in rows:
+        o.rows.pushBack(LineAt(at + head + min(r.at, size), r.line))
+
+    o.rows.pushBack(LineAt(at + head + size, 0))
+
+    for i in range(1, rows.size() + 1):
+        k = first + rows.size() + 1 - i
+
+        o.rows[k - 1].at = min(o.rows[k - 1].at, o.rows[k].at)
+
+
+// The lines of the code, as DWARF has them (.debug_line, version 4): an address
+// is a place among the functions, as wasm's are. Each function is a sequence.
+fn linesTo(o: *Wasm) -> Buffer:
+    head = Buffer()
+
+    // An instruction is a byte or more, and one operation; all are statements;
+    // a line is -5 to 8 from the last in one byte; and the 12 opcodes there
+    // are.
+    head.bytes([1, 1, 1, 0xfb, 14, 13])
+    head.bytes([0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1])
+    head.pushBack(0)
+
+    for name in o.m.files:
+        head.append(name.all())
+        head.bytes([0, 0, 0, 0])
+
+    head.pushBack(0)
+
+    all     = Buffer()
+    at      = u32(0)
+    file    = u32(1)
+    line    = u32(1)
+    isBegun = false
+
+    for r in o.rows:
+        if not r.line:
+            all.pushBack(2)
+            all.leb(r.at - at)
+            all.bytes([0, 1, 1])
+
+            at      = 0
+            file    = 1
+            line    = 1
+            isBegun = false
+        else:
+            if not isBegun:
+                all.bytes([0, 5, 2])
+                all.word(r.at)
+
+                at      = r.at
+                isBegun = true
+
+            if r.line >> LINE_BITS and r.line >> LINE_BITS != file:
+                file = r.line >> LINE_BITS
+
+                all.pushBack(4)
+                all.leb(file)
+
+            to_    = r.line & LINE_MOST
+            byLine = wrapAdd(wrapSub(to_, line), 5)
+            byAt   = r.at - at
+
+            if byLine < 14 and byAt * 14 + byLine + 13 < 256:
+                all.pushBack(u8(byAt * 14 + byLine + 13))
+            else:
+                if to_ != line:
+                    all.pushBack(3)
+                    all.signedLeb(wrap<u64>(i64(to_) - i64(line)))
+
+                if byAt:
+                    all.pushBack(2)
+                    all.leb(byAt)
+
+                all.pushBack(1)
+
+            at   = r.at
+            line = to_
+
+    b = Buffer()
+
+    b.word(2 + 4 + head.size() + all.size())
+    b.bytes([4, 0])
+    b.word(head.size())
+    b.append(head.all())
+    b.append(all.all())
+
+    return b
 
 
 // ---- the parts of the file --------------------------------------------------
@@ -12491,6 +12645,11 @@ fn finished(o: *mut Wasm, known_: *Buffer) -> Str:
 
     o.part(&b, "name", &words_)
 
+    if m.lines:
+        lines = o.linesTo()
+
+        o.part(&b, ".debug_line", &lines)
+
     return Str(b.all())
 
 
@@ -12532,8 +12691,8 @@ fn binary(m: *mut Module) throws -> Str:
 
 
 // A program as a wasm module, or as text for who looks at it.
-fn asWasm(p: *mut Program, name: Str, said_: bool) throws -> Str:
-    m = lowered(p, name)
+fn asWasm(p: *mut Program, name: Str, said_: bool, lines: bool) throws -> Str:
+    m = lowered(p, name, lines)
 
     m.better()
     m.saved(said_)

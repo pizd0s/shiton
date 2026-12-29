@@ -23,7 +23,7 @@ const WASI_NAMES = embed("wasi.json")
 
 
 const USAGE = [
-    "usage: shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME]",
+    "usage: shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME] [-g]",
     "           [--flag NAME]... [--c NAMES.json]... [--clang PATH]",
     "           [--cflag FLAG]... FILE.sk|FILE.c|LIB.a...",
     "       shiton ar -o OUT.a [--c NAMES.json]... FILE...",
@@ -49,6 +49,8 @@ struct Options:
     // What is made, and of which name: none when a program is only looked at.
     name: ?Str
     to:   ?Str
+    // whether where the code is from is written with it
+    lines: bool
 
 
 fn parsed(o: *mut Options, path: Str) throws:
@@ -156,6 +158,8 @@ fn options(o: *mut Options, args: []Str) throws:
 
             i    += 1
             o.to  = args[i]
+        else if arg == "-g":
+            o.lines = true
         else:
             o.files.pushBack(i)
 
@@ -331,7 +335,7 @@ fn program(args: []Str, emit: bool) throws:
 
     outName = o.name.orElse(pathStem(to_))
 
-    made = p.madeAs(outName, to_) else e:
+    made = p.madeAs(outName, to_, o.lines) else e:
         saidOf("shiton", e)
 
         throw e
@@ -341,7 +345,7 @@ fn program(args: []Str, emit: bool) throws:
 
 // A program as the file of a name. Which outputs there are is for who made the
 // compiler to say: all of them, but in the one it is first made by.
-fn madeAs(p: *mut Program, name: Str, to_: Str) throws -> Str:
+fn madeAs(p: *mut Program, name: Str, to_: Str, lines: bool) throws -> Str:
     when sk.to_go if isRaised("go".all()):
         return asGo(p, name)
 
@@ -349,7 +353,7 @@ fn madeAs(p: *mut Program, name: Str, to_: Str) throws -> Str:
         return asPython(p, name)
 
     when sk.to_wasm if isRaised("wasm".all()):
-        return asWasm(p, name, to_.all().ends(".ir".all()))
+        return asWasm(p, name, to_.all().ends(".ir".all()), lines)
 
     throw placeOf(to_, 0).error("this compiler has no such output")
 
