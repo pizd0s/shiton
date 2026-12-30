@@ -22,6 +22,47 @@ fn tried(what: Str, path: Str):
         fatal("another text is read than is written")
 
 
+// What the host does for a program that is no wasm: each call of it may fail,
+// and what is after goes on with what there is.
+fn hostMade(path: Str):
+    when not sk.wasm:
+        mkdirAll(path) else e:
+            said("directories: ", e.what())
+
+
+fn hostSeen(path: Str):
+    when not sk.wasm:
+        whole = absPath(path) else e:
+            said("all of a path: ", e.what())
+
+            return
+
+        names = readDir(whole) else e:
+            said("what is in a directory: ", e.what())
+
+            return
+
+        if names.size() > 1:
+            fatal("more is in a directory than was put there")
+
+
+fn hostRan():
+    when not sk.wasm:
+        ran = runProcess(["/bin/sh", "-c", "exit 3"], "".all()) else e:
+            said("another program: ", e.what())
+
+            return
+
+        if ran.status != 3:
+            fatal("another program ends with another number")
+
+
+fn hostGone(path: Str):
+    when not sk.wasm:
+        removeAll(path) else e:
+            said("taking a directory away: ", e.what())
+
+
 @entry
 fn main(args: []Str) -> i32:
     // The words it is called by: none, when the system does not say.
@@ -38,6 +79,10 @@ fn main(args: []Str) -> i32:
     // Files, by a name that is not from the root and by one that is.
     tried("here: ", "stdlib_monkey.tmp")
     tried("from the root: ", "/dev/null")
+    hostMade("stdlib_monkey.dir/in/it")
+    hostSeen("stdlib_monkey.dir")
+    hostRan()
+    hostGone("stdlib_monkey.dir")
 
     // Room, more than there is at first, so the system is asked for it.
     kept = Vec<Buffer>()

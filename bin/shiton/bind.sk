@@ -68,9 +68,6 @@ fn bindParentDir(path: Str) -> Str:
 
 
 fn bindJoinPath(a: Str, b: Str) -> Str:
-    if not a.size():
-        return b
-
     sa = a.all()
 
     if sa[sa.size() - 1] == '/':
@@ -84,38 +81,11 @@ fn bindCleanupDir(path: Str):
         return
 
 
-fn bindLastWord(s: []u8) -> []u8:
-    end = s.size()
-
-    while end and bindIsSpace(s[end - 1]):
-        end -= 1
-
-    start = end
-
-    while start and not bindIsSpace(s[start - 1]):
-        start -= 1
-
-    return s.part(start, end - start)
-
-
 fn bindTrimNul(s: []u8) -> []u8:
     for i in range(s.size()) if s[i] == 0:
         return s.part(0, i)
 
     return s
-
-
-fn bindHexVal(ch: u8) -> ?u32:
-    if ch >= '0' and ch <= '9':
-        return u32(ch - '0')
-
-    if ch >= 'a' and ch <= 'f':
-        return u32(ch - 'a' + 10)
-
-    if ch >= 'A' and ch <= 'F':
-        return u32(ch - 'A' + 10)
-
-    return null
 
 
 fn bindJStr(node: JsonValue, key: Str) -> ?Str:
@@ -132,24 +102,34 @@ fn bindJBool(node: JsonValue, key: Str) -> bool:
     return v.flag.orElse(false)
 
 
-fn bindJText(v: JsonValue) -> Str:
-    if s = v.str:
-        return s
+fn bindKind(node: JsonValue) -> Str return bindJStr(node, "kind").orElse("")
 
-    if n = v.num:
-        return n
 
-    return ""
+// The type a node is of, as clang spells it.
+fn bindTypeText(node: JsonValue) -> Str:
+    text = ""
+
+    if of = node["type"] if said = bindJStr(of, "qualType"):
+        text = said
+
+    return text
 
 
 fn bindJInner(node: JsonValue) -> []JsonValue:
-    v = node["inner"] else:
-        return []
+    if v = node["inner"] if a = v.items:
+        return a.all()
 
-    a = v.items else:
-        return []
+    return []
 
-    return a.all()
+
+// The number some digits are: clang says its numbers so.
+fn bindDigits(s: []u8) -> u64:
+    n = u64(0)
+
+    for ch in s:
+        n = n * 10 + u64(ch - '0')
+
+    return n
 
 
 // ---- uncompressed USTAR / PAX tar reader ------------------------------------
@@ -316,26 +296,13 @@ struct BindInt:
     mag: u64  // magnitude (0..2^64-1 if !neg; 1..2^63 if neg)
 
 
-fn bindParseInt(s: []u8) -> ?BindInt:
-    if not s.size():
-        return null
+// A whole number as clang says it: digits, after a minus where it is below
+// zero.
+fn bindParseInt(s: []u8) -> BindInt:
+    if s.begins("-".all()):
+        return BindInt(true, bindDigits(s.rest(1)))
 
-    neg = false
-    p   = s
-
-    if p[0] == '-':
-        neg = true
-        p   = p.rest(1)
-    else if p[0] == '+':
-        p = p.rest(1)
-
-    mag = parseU64Base(p, 10) else:
-        return null
-
-    if mag == 0:
-        neg = false
-
-    return BindInt(neg, mag)
+    return BindInt(false, bindDigits(s))
 
 
 fn bindFormatInt(n: BindInt) -> Str:
@@ -458,9 +425,6 @@ fn bindNumberType(name: Str) -> ?BindType:
     if name == "int" or name == "long" or name == "__ptrdiff_t":
         return bindPrim("i32")
 
-    if name == "__signed_size_t":
-        return bindPrim("i32")
-
     if name == "unsigned int" or name == "unsigned long":
         return bindPrim("u32")
 
@@ -521,35 +485,23 @@ fn bindMatchNamelessAt(s: []u8, start: usize) -> ?BindNamelessHit:
             break scopes
 
     // Match (?:\((?:unnamed|anonymous)[^)]*\)::)*\((?:unnamed|anonymous)[^)]*
-    // at ([^)]*)\)
-    loop:
-        if p >= s.size() or s[p] != '(':
-            return null
+    // at ([^)]*)\): after a tag clang has a ( only before what has no name.
+    while p < s.size() and s[p] == '(':
+        inside, _ = s.rest(p + 1).splitOnce(')')
+        close     = p + 1 + inside.size()
 
-        inner = s.rest(p + 1)
+        if atPos = inside.rfind(" at "):
+            if not s.rest(close).begins(")::".all()):
+                return BindNamelessHit(
+                    start,
+                    close + 1,
+                    tag,
+                    Str(inside.rest(atPos + 4))
+                )
 
-        if not (
-            inner.begins("unnamed".all())
-            or inner.begins("anonymous".all())
-        ):
-            return null
+        p = close + 3
 
-        closeOff = s.rest(p + 1).find(')') else:
-            return null
-
-        close = p + 1 + closeOff
-
-        if close + 2 < s.size() and s[close + 1] == ':' and s[close + 2] == ':':
-            p = close + 3
-        else:
-            inside = s.part(p + 1, close - p - 1)
-
-            atPos = inside.rfind(" at ") else:
-                return null
-
-            place = Str(inside.rest(atPos + 4))
-
-            return BindNamelessHit(start, close + 1, tag, place)
+    return null
 
 
 fn bindFindNameless(s: []u8, from: usize) -> ?BindNamelessHit:
@@ -696,9 +648,6 @@ fn parseType(s: *mut BindSpelled) throws -> BindQualType:
 
             s.at += 1
 
-            if s.at >= s.words.size():
-                throw filled("its type is of %", [joinWords(s.words.all())])
-
             name = s.words[s.at]
 
             s.at += 1
@@ -738,16 +687,7 @@ fn parseType(s: *mut BindSpelled) throws -> BindQualType:
         if nt = bindNumberType(name):
             break nt
 
-        shown = block:
-            if name.size():
-                break name
-
-            break joinWords(s.words.all())
-
-        throw filled("its type is of %", [shown])
-
-    if s.qualifiers():
-        isConst = true
+        throw filled("its type is of %", [name])
 
     return s.declared(base, isConst)
 
@@ -1045,10 +985,7 @@ fn bindComplete(node: JsonValue, out: *mut Vec<JsonValue>):
     for item in bindJInner(node):
         bindComplete(item, out)
 
-    if (
-        bindJStr(node, "kind").orElse("") == "RecordDecl"
-        and bindJBool(node, "completeDefinition")
-    ):
+    if bindKind(node) == "RecordDecl" and bindJBool(node, "completeDefinition"):
         out.pushBack(node)
 
 
@@ -1087,11 +1024,8 @@ fn bindCounted(node: JsonValue) -> ?BindInt:
 
         cur = inner[0]
 
-        if bindJStr(cur, "kind").orElse("") == "ConstantExpr":
-            if v = cur["value"]:
-                return bindParseInt(bindJText(v).all())
-
-            return null
+        if bindKind(cur) == "ConstantExpr" if v = bindJStr(cur, "value"):
+            return bindParseInt(v.all())
 
 
 // ---- record layouts ---------------------------------------------------------
@@ -1104,88 +1038,39 @@ struct BindParsedLayout:
     bits:  Vec<u64>
 
 
+// What clang says of each struct it laid out:
+//
+//     Type: struct Pair
+//
+//     Layout: <ASTRecordLayout
+//       Size:64
+//       DataSize:64
+//       Alignment:32
+//       FieldOffsets: [0, 32]>
 fn bindParseLayouts(text: Str) -> Vec<BindParsedLayout>:
-    lines = Vec<[]u8>()
+    out   = Vec<BindParsedLayout>()
+    name  = ""
+    size  = u64(0)
+    align = u64(0)
 
-    for line in text.all().split('\n'):
-        s = line
+    for raw in text.all().split('\n'):
+        line = raw.strip()
 
-        if s.size() and s[s.size() - 1] == '\r':
-            s = s.part(0, s.size() - 1)
+        if said = line.after("Type: "):
+            name = Str(said)
+        else if said = line.after("Size:"):
+            size = bindDigits(said)
+        else if said = line.after("Alignment:"):
+            align = bindDigits(said)
+        else if said = line.after("FieldOffsets: ["):
+            if not name.contains("__NSConstantString"):
+                inside, _ = said.splitOnce(']')
+                bits      = Vec<u64>()
 
-        lines.pushBack(s)
+                for part in inside.split(',') if part.strip().size():
+                    bits.pushBack(bindDigits(part.strip()))
 
-    out = Vec<BindParsedLayout>()
-    n   = lines.size()
-    i   = usize(0)
-
-    while i < n block nextLine:
-        if not lines[i].begins("Type: ".all()):
-            i += 1
-
-            break nextLine
-
-        tname = lines[i].rest(6)
-        j     = i + 1
-
-        while j < n and lines[j].size() == 0:
-            j += 1
-
-        if j + 4 < n and lines[j].begins("Layout: ".all()):
-            sizeLine  = lines[j + 1].strip()
-            alignLine = lines[j + 3].strip()
-            offLine   = lines[j + 4]
-
-            if (
-                sizeLine.begins("Size:".all())
-                and alignLine.begins("Alignment:".all())
-            ):
-                if fo = offLine.find("FieldOffsets: ["):
-                    restOff = offLine.rest(fo + 15)
-
-                    if close = restOff.find(']'):
-                        sz = parseU64Base(sizeLine.rest(5), 10)
-                        al = parseU64Base(alignLine.rest(10), 10)
-
-                        if szVal = sz if alVal = al:
-                            if not tname.contains("__NSConstantString"):
-                                bits   = Vec<u64>()
-                                inside = restOff.part(0, close)
-                                p      = usize(0)
-
-                                while p < inside.size():
-                                    if inside[p] >= '0' and inside[p] <= '9':
-                                        st = p
-
-                                        while (
-                                            p < inside.size()
-                                            and inside[p] >= '0'
-                                            and inside[p] <= '9'
-                                        ):
-                                            p += 1
-
-                                        if b = parseU64Base(
-                                            inside.part(st, p - st),
-                                            10
-                                        ):
-                                            bits.pushBack(b)
-                                    else:
-                                        p += 1
-
-                                out.pushBack(
-                                    BindParsedLayout(
-                                        Str(tname),
-                                        szVal / 8,
-                                        alVal / 8,
-                                        bits
-                                    )
-                                )
-
-                            i = j + 5
-
-                            break nextLine
-
-        i += 1
+                out.pushBack(BindParsedLayout(name, size / 8, align / 8, bits))
 
     return out
 
@@ -1209,16 +1094,9 @@ fn bindLaid(h: *mut BindHeaders, nodes: []JsonValue) throws:
     for node in nodes:
         bindComplete(node, &records)
 
-    bad = saidL.size() != records.size()
-
-    if not bad for i in range(records.size()):
-        if rname = bindJStr(records[i], "name") if rname.size():
-            lw = bindLastWord(saidL[i].name.all())
-
-            if rname.all() != lw:
-                bad = true
-
-    if bad:
+    // clang lays out a struct that is said in a prototype or in what is
+    // counted, and has it nowhere in what it says is declared.
+    if saidL.size() != records.size():
         throw "shiton bind: the layouts clang says are not of the structs it says"
 
     for i in range(records.size()):
@@ -1246,38 +1124,34 @@ fn bindRecord(h: *mut BindHeaders, node: JsonValue, name: Str, own: bool):
     if place = h.places[id]:
         h.nameless[place] = name
 
-    lay = h.layouts[id] else fatal("shiton bind: missing record layout")
+    if lay = h.layouts[id]:
+        def = &BindStructDef:
+            size  = lay.size
+            align = lay.align
 
-    def = &BindStructDef:
-        size  = lay.size
-        align = lay.align
+        h.structs[name] = BindStructEntry(own, def)
 
-    h.structs[name] = BindStructEntry(own, def)
+        h.bindFields(node, &lay, name, own, 0, &def.fields) else e:
+            h.structs[name] = BindStructEntry(own, null)
 
-    h.bindFields(node, name, own, 0, &def.fields) else e:
-        h.structs[name] = BindStructEntry(own, null)
-
-        if own if msg = e.msg:
-            h.absent[name] = msg
+            if own if msg = e.msg:
+                h.absent[name] = msg
 
 
 fn bindFields(
     h: *mut BindHeaders,
     node: JsonValue,
+    lay: *BindLayout,
     name: Str,
     own: bool,
     base: u64,
     fields: *mut Vec<BindField>
 ) throws:
-    last = ?JsonValue()
-    id   = bindJStr(node, "id").orElse("")
-
-    lay = h.layouts[id] else fatal("shiton bind: missing field layout")
-
+    last   = ?JsonValue()
     bitIdx = usize(0)
 
     for item in bindJInner(node) block nextItem:
-        kind = bindJStr(item, "kind").orElse("")
+        kind = bindKind(item)
 
         if kind == "RecordDecl":
             last = item
@@ -1288,10 +1162,7 @@ fn bindFields(
         if kind != "FieldDecl":
             break nextItem
 
-        tyObj = item["type"] else:
-            break nextItem
-
-        text = bindJStr(tyObj, "qualType").orElse("")
+        text = bindTypeText(item)
         at   = base + lay.bits[bitIdx]
 
         bitIdx += 1
@@ -1304,7 +1175,8 @@ fn bindFields(
                 and bindFindNameless(text.all(), 0) != null
             ):
                 if not field.size():
-                    h.bindFields(l, name, own, at, fields)
+                    if inLay = h.layouts[bindJStr(l, "id").orElse("")]:
+                        h.bindFields(l, &inLay, name, own, at, fields)
 
                     break nextItem
 
@@ -1323,8 +1195,8 @@ fn bindFields(
         else if field.size():
             width = u64(0)
 
-            block findVal for x in bindJInner(item) if v = x["value"]:
-                width = parseU64Base(bindJText(v).all(), 10).orElse(0)
+            block findVal for x in bindJInner(item) if v = bindJStr(x, "value"):
+                width = bindDigits(v.all())
 
                 break findVal
 
@@ -1334,21 +1206,21 @@ fn bindFields(
 
 
 fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
-    tyObj = node["type"] else:
-        return
+    qtype = bindTypeText(node)
 
-    qtype    = bindJStr(tyObj, "qualType").orElse("")
-    ft       = h.bindTyped(qtype)
-    variadic = false
+    if f = h.bindTyped(qtype).fn_:
+        h.bindFunction(node, name, qtype, f)
 
-    res = block:
-        if f = ft.fn_:
-            variadic = f.variadic
 
-            break f.result
-
-        break bindPrim("void")
-
+fn bindFunction(
+    h: *mut BindHeaders,
+    node: JsonValue,
+    name: Str,
+    qtype: Str,
+    of: *BindFn
+) throws:
+    variadic    = of.variadic
+    res         = of.result
     inner       = bindJInner(node)
     params      = Vec<BindParam>()
     hasNoReturn = qtype.contains(BIND_NEVER_ATTR)
@@ -1356,16 +1228,12 @@ fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
     hasTwice    = false
 
     for item in inner:
-        k = bindJStr(item, "kind").orElse("")
+        k = bindKind(item)
 
         if k == "ParmVarDecl":
             pname = bindJStr(item, "name").orElse("")
-            pty   = ""
 
-            if pt = item["type"]:
-                pty = bindJStr(pt, "qualType").orElse("")
-
-            params.pushBack(BindParam(pname, h.bindTyped(pty)))
+            params.pushBack(BindParam(pname, h.bindTyped(bindTypeText(item))))
         else if (
             k == "C11NoReturnAttr"
             or k == "NoReturnAttr"
@@ -1408,7 +1276,7 @@ fn bindFunction(h: *mut BindHeaders, node: JsonValue, name: Str) throws:
 
 
 fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
-    kind = bindJStr(node, "kind").orElse("")
+    kind = bindKind(node)
     name = bindJStr(node, "name").orElse("")
 
     if kind == "RecordDecl":
@@ -1422,14 +1290,13 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
     if kind == "EnumDecl":
         vals = Vec<BindInt>()
 
-        for item in bindJInner(node):
-            if bindJStr(item, "kind").orElse("") == "EnumConstantDecl":
-                if own:
-                    h.members.pushBack(bindJStr(item, "name").orElse(""))
+        for item in bindJInner(node) if bindKind(item) == "EnumConstantDecl":
+            if own:
+                h.members.pushBack(bindJStr(item, "name").orElse(""))
 
-                v = bindCounted(item).orElse(BindInt(false, 0))
+            v = bindCounted(item).orElse(BindInt(false, 0))
 
-                vals.pushBack(v)
+            vals.pushBack(v)
 
         ekey = block:
             if name.size():
@@ -1445,10 +1312,7 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
         if oid = bindOwning(node):
             if rec = h.records[oid]:
                 _     = h.records.remove(oid)
-                qtype = ""
-
-                if tyObj = node["type"]:
-                    qtype = bindJStr(tyObj, "qualType").orElse("")
+                qtype = bindTypeText(node)
 
                 rname = block:
                     if qtype.all().ends(filled(" %", [name]).all()):
@@ -1460,12 +1324,7 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
             else if ek = h.kinds[oid]:
                 h.kinds[name] = ek
 
-        qtype = ""
-
-        if tyObj = node["type"]:
-            qtype = bindJStr(tyObj, "qualType").orElse("")
-
-        qt = h.bindSpelled(qtype) else e:
+        qt = h.bindSpelled(bindTypeText(node)) else e:
             if own if msg = e.msg:
                 h.absent[name] = msg
 
@@ -1482,12 +1341,7 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
         if own and not sameStruct:
             h.owned[name] = true
     else if kind == "VarDecl" and own:
-        qtype = ""
-
-        if tyObj = node["type"]:
-            qtype = bindJStr(tyObj, "qualType").orElse("")
-
-        ty = h.bindTyped(qtype) else e:
+        ty = h.bindTyped(bindTypeText(node)) else e:
             if msg = e.msg:
                 h.absent[name] = msg
 
@@ -1502,24 +1356,12 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
 // ---- macros -----------------------------------------------------------------
 
 
+// # 12 "PATH" 1 3: the file what is next is of.
 fn bindMatchMarker(line: []u8) -> ?Str:
-    if not line.begins("# ".all()):
-        return null
+    if rest = line.after("# ") if a = rest.find('"') if b = rest.rfind('"'):
+        return Str(rest.part(a + 1, b - a - 1))
 
-    i = usize(2)
-
-    while i < line.size() and line[i] >= '0' and line[i] <= '9':
-        i += 1
-
-    if i == 2 or i + 2 > line.size() or line[i] != ' ' or line[i + 1] != '"':
-        return null
-
-    start = i + 2
-
-    end = line.rest(start).rfind('"') else:
-        return null
-
-    return Str(line.part(start, end))
+    return null
 
 
 struct BindDefineHit:
@@ -1528,37 +1370,26 @@ struct BindDefineHit:
     body:    Str
 
 
+// #define NAME BODY, or #define NAME(ARGS) BODY: clang says each in one line,
+// and with one space before the body.
 fn bindMatchDefine(line: []u8) -> ?BindDefineHit:
-    if not line.begins("#define ".all()):
+    rest = line.after("#define ") else:
         return null
 
-    i = usize(8)
+    i = usize(0)
 
-    while i < line.size() and bindIsWord(line[i]):
+    while i < rest.size() and bindIsWord(rest[i]):
         i += 1
 
-    if i == 8:
-        return null
+    name    = Str(rest.part(0, i))
+    hasArgs = i < rest.size() and rest[i] == '('
 
-    name    = Str(line.part(8, i - 8))
-    hasArgs = false
+    if hasArgs:
+        args, _ = rest.rest(i).splitOnce(')')
 
-    if i < line.size() and line[i] == '(':
-        closeOff = line.rest(i + 1).find(')') else:
-            return null
+        i += args.size() + 1
 
-        hasArgs  = true
-        i       += closeOff + 2
-
-    body = ""
-
-    if i < line.size():
-        if line[i] != ' ':
-            return null
-
-        body = Str(line.rest(i + 1))
-
-    return BindDefineHit(name, hasArgs, body)
+    return BindDefineHit(name, hasArgs, Str(rest.rest(i).lstrip()))
 
 
 fn bindHasMoves(text: []u8) -> bool:
@@ -1637,17 +1468,15 @@ fn bindEven(text: []u8) -> bool:
     return pOpen == pClose and bOpen == bClose and cOpen == cClose
 
 
+// Whether a file is in the directory own, which is said with all of its path.
 fn bindIsOwn(path: []u8, own: []u8) -> bool:
     if not path.begins(own):
         return false
 
-    if path.size() == own.size():
+    if own[own.size() - 1] == '/':
         return true
 
-    if own.size() > 0 and own[own.size() - 1] == '/':
-        return true
-
-    return path[own.size()] == '/'
+    return path.rest(own.size()).begins("/".all())
 
 
 fn bindDefined(h: *mut BindHeaders) throws:
@@ -1655,10 +1484,7 @@ fn bindDefined(h: *mut BindHeaders) throws:
     own  = false
 
     for rawLine in text.all().split('\n'):
-        line = rawLine
-
-        if line.size() and line[line.size() - 1] == '\r':
-            line = line.part(0, line.size() - 1)
+        line = rawLine.rstrip("\r")
 
         if path = bindMatchMarker(line):
             own = bindIsOwn(path.all(), h.own.all())
@@ -1679,6 +1505,8 @@ fn bindDefined(h: *mut BindHeaders) throws:
 // ---- macro & enum constant evaluation ---------------------------------------
 
 
+// The bytes of a text as clang says it: a byte that is no letter is said by a
+// \ and up to three digits of eight, or by a \ and a letter.
 fn bindUnescapeC(s: []u8) -> Vec<u32>:
     out = Vec<u32>()
     i   = usize(0)
@@ -1687,23 +1515,7 @@ fn bindUnescapeC(s: []u8) -> Vec<u32>:
         if s[i] == '\\' and i + 1 < s.size():
             nx = s[i + 1]
 
-            if nx == 'x':
-                val = u32(0)
-                j   = i + 2
-
-                block hexLoop while j < s.size() step j += 1:
-                    d = bindHexVal(s[j]) else:
-                        break hexLoop
-
-                    val = val * 16 + d
-
-                if j > i + 2:
-                    out.pushBack(val)
-
-                    i = j
-
-                    break nextCp
-            else if nx >= '0' and nx <= '7':
+            if nx >= '0' and nx <= '7':
                 val = u32(0)
                 j   = i + 1
 
@@ -1749,16 +1561,9 @@ fn bindUnescapeC(s: []u8) -> Vec<u32>:
 
             break nextCp
 
-        // Decode UTF-8 byte sequence into codepoint (preserving raw invalid
-        // bytes).
-        cp, n = s.rest(i).decodeUtf8()
+        out.pushBack(u32(s[i]))
 
-        if n == 1 and cp == UTF8_REPLACEMENT:
-            out.pushBack(u32(s[i]))
-        else:
-            out.pushBack(cp)
-
-        i += n
+        i += 1
 
     return out
 
@@ -1781,8 +1586,6 @@ fn bindFormatFloat(raw: Str, neg: bool) -> Str:
             else:
                 if ch == '.':
                     hasDot = true
-                else if ch == 'e':
-                    hasExp = true
 
                 _ = o.outChar(ch)
 
@@ -1790,46 +1593,35 @@ fn bindFormatFloat(raw: Str, neg: bool) -> Str:
             _ = o.out(".0")
 
 
+struct BindAsked:
+    text:  Str
+    value: JsonValue
+
+
 fn bindConstant(
     h: *mut BindHeaders,
     name: Str,
-    textOpt: ?Str,
-    valOpt: ?JsonValue,
+    asked: ?BindAsked,
     numOpt: ?BindInt,
     ptrOpt: ?BindInt
 ):
-    text = textOpt else:
+    got = asked else:
         h.absent[name] = "a macro, and no value"
 
         return
 
-    val = valOpt else:
-        h.absent[name] = "a macro, and no value"
-
-        return
-
-    t = h.bindTyped(text) else e:
+    t = h.bindTyped(got.text) else e:
         if msg = e.msg:
             h.absent[name] = msg
 
         return
 
-    cur = val
+    cur = got.value
 
-    block unwrap loop:
-        k = bindJStr(cur, "kind").orElse("")
+    while bindKind(cur) == "ParenExpr" or bindKind(cur) == "ImplicitCastExpr":
+        cur = bindJInner(cur)[0]
 
-        if k == "ParenExpr" or k == "ImplicitCastExpr":
-            inner = bindJInner(cur)
-
-            if inner.size():
-                cur = inner[0]
-            else:
-                break unwrap
-        else:
-            break unwrap
-
-    ck = bindJStr(cur, "kind").orElse("")
+    ck = bindKind(cur)
 
     if ck == "StringLiteral":
         sv = bindJStr(cur, "value").orElse("")
@@ -1847,27 +1639,17 @@ fn bindConstant(
     if pn = t.prim if pn == "f32" or pn == "f64":
         neg = false
 
-        block fwrap loop:
-            k = bindJStr(cur, "kind").orElse("")
+        while (
+            bindKind(cur) == "ParenExpr"
+            or bindKind(cur) == "UnaryOperator"
+            or bindKind(cur) == "ImplicitCastExpr"
+        ):
+            if bindJStr(cur, "opcode").orElse("") == "-":
+                neg = not neg
 
-            if (
-                k == "ParenExpr"
-                or k == "UnaryOperator"
-                or k == "ImplicitCastExpr"
-            ):
-                if bindJStr(cur, "opcode").orElse("") == "-":
-                    neg = not neg
+            cur = bindJInner(cur)[0]
 
-                inner = bindJInner(cur)
-
-                if inner.size():
-                    cur = inner[0]
-                else:
-                    break fwrap
-            else:
-                break fwrap
-
-        if bindJStr(cur, "kind").orElse("") == "FloatingLiteral":
+        if bindKind(cur) == "FloatingLiteral":
             fv = bindJStr(cur, "value").orElse("0")
 
             h.consts[name] = BindConst(t):
@@ -1893,27 +1675,18 @@ fn bindConstant(
         return
 
     at = (
-        bindJStr(cur, "kind").orElse("") == "UnaryOperator"
+        bindKind(cur) == "UnaryOperator"
         and bindJStr(cur, "opcode").orElse("") == "*"
     )
 
-    if at block awrap loop:
-        k = bindJStr(cur, "kind").orElse("")
-
-        if k == "ParenExpr" or k == "UnaryOperator":
-            inner = bindJInner(cur)
-
-            if inner.size():
-                cur = inner[0]
-            else:
-                break awrap
-        else:
-            break awrap
+    if at:
+        while bindKind(cur) == "ParenExpr" or bindKind(cur) == "UnaryOperator":
+            cur = bindJInner(cur)[0]
 
     called = cur
     isCall = false
 
-    if bindJStr(cur, "kind").orElse("") == "CallExpr":
+    if bindKind(cur) == "CallExpr":
         ci = bindJInner(cur)
 
         if ci.size() == 1:
@@ -1923,23 +1696,22 @@ fn bindConstant(
                 called = ci0[0]
                 isCall = true
 
-    if bindJStr(called, "kind").orElse("") == "DeclRefExpr":
-        if ref = called["referencedDecl"]:
-            if bindJStr(ref, "kind").orElse("") == "FunctionDecl":
-                rname = bindJStr(ref, "name").orElse("")
+    if bindKind(called) == "DeclRefExpr" if ref = called["referencedDecl"]:
+        if bindKind(ref) == "FunctionDecl":
+            rname = bindJStr(ref, "name").orElse("")
 
-                vkind = block:
-                    if not isCall:
-                        break "is"
+            vkind = block:
+                if not isCall:
+                    break "is"
 
-                    if at:
-                        break "at"
+                if at:
+                    break "at"
 
-                    break "call"
+                break "call"
 
-                h.values[name] = BindValue(vkind, rname)
+            h.values[name] = BindValue(vkind, rname)
 
-                return
+            return
 
     h.absent[name] = "a macro of what is there as it runs"
 
@@ -1979,13 +1751,12 @@ fn bindAsk(h: *mut BindHeaders) throws:
                 .out(name)
                 .out(") };\n")
 
-    types   = HashMap<usize, Str>()
-    values  = HashMap<usize, JsonValue>()
+    asked   = HashMap<usize, BindAsked>()
     numbers = HashMap<Str, BindInt>()
     nodes   = h.bindTree(src, true)
 
     for node in nodes:
-        kind = bindJStr(node, "kind").orElse("")
+        kind = bindKind(node)
 
         if kind == "VarDecl":
             nname = bindJStr(node, "name").orElse("")
@@ -1994,17 +1765,14 @@ fn bindAsk(h: *mut BindHeaders) throws:
                 nname.all().begins("sk_is_".all())
                 and not bindJBool(node, "isInvalid")
             ):
-                if idx = parseU64Base(nname.all().rest(6), 10):
-                    if tyObj = node["type"]:
-                        qtype = bindJStr(tyObj, "desugaredQualType")
-                            .orElse(bindJStr(tyObj, "qualType").orElse(""))
+                if tyObj = node["type"]:
+                    qtype = bindJStr(tyObj, "desugaredQualType")
+                        .orElse(bindJStr(tyObj, "qualType").orElse(""))
 
-                        types[usize(idx)] = qtype
-
-                    inner = bindJInner(node)
-
-                    if inner.size():
-                        values[usize(idx)] = inner[0]
+                    for value in bindJInner(node).part(0, 1):
+                        asked[
+                            usize(bindDigits(nname.all().rest(6)))
+                        ] = BindAsked(qtype, value)
         else if kind == "EnumDecl" for item in bindJInner(node):
             iname = bindJStr(item, "name").orElse("")
 
@@ -2028,8 +1796,7 @@ fn bindAsk(h: *mut BindHeaders) throws:
 
         h.bindConstant(
             wanted[i],
-            types[i],
-            values[i],
+            asked[i],
             numbers[filled("sk_int_%", [idx])],
             numbers[filled("sk_ptr_%", [idx])]
         )
@@ -2094,10 +1861,7 @@ fn bindWriteJStr(o: *mut Fmt, s: Str) throws:
     while i < bytes.size():
         cp, n = bytes.rest(i).decodeUtf8()
 
-        if n == 1 and cp == UTF8_REPLACEMENT:
-            bindWriteCp(o, u32(bytes[i]))
-        else:
-            bindWriteCp(o, cp)
+        bindWriteCp(o, cp)
 
         i += n
 

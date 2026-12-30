@@ -47,20 +47,33 @@ fn fsReadDirRaw(path: Str, out: *mut Vec<Str>) -> i32
 fn osGetEnvRaw(name: Str, out: *mut Str) -> bool
 
 
+// What a call of the host came to. With a monkey it is the monkey that says so
+// (monkey.sk), as it is for the calls of the system (os_wasi.sk).
+@inline
+fn hostFailed(err: i32) -> i32:
+    when sk.monkey if monkey():
+        return c.EIO
+
+    return err
+
+
 fn runProcess(argv: []Str, stdin: []u8) throws -> ProcResult:
     out  = ""
     err  = ""
     code = procRunRaw(argv, stdin, &out, &err)
 
-    if code < 0:
-        throw -code
+    // What a program ends with is no word of whether it ran.
+    e = hostFailed(max(-code, 0))
+
+    if e != 0:
+        throw e
 
     return ProcResult(code, out, err)
 
 
 fn absPath(path: Str) throws -> Str:
     out = ""
-    e   = fsAbsRaw(path, &out)
+    e   = hostFailed(fsAbsRaw(path, &out))
 
     if e != 0:
         throw e
@@ -69,7 +82,7 @@ fn absPath(path: Str) throws -> Str:
 
 
 fn mkdirAll(path: Str) throws:
-    e = fsMkdirAllRaw(path)
+    e = hostFailed(fsMkdirAllRaw(path))
 
     if e != 0:
         throw e
@@ -77,7 +90,7 @@ fn mkdirAll(path: Str) throws:
 
 fn tempDir(prefix: Str) throws -> Str:
     out = ""
-    e   = fsTempDirRaw(prefix, &out)
+    e   = hostFailed(fsTempDirRaw(prefix, &out))
 
     if e != 0:
         throw e
@@ -86,7 +99,7 @@ fn tempDir(prefix: Str) throws -> Str:
 
 
 fn removeAll(path: Str) throws:
-    e = fsRemoveAllRaw(path)
+    e = hostFailed(fsRemoveAllRaw(path))
 
     if e != 0:
         throw e
@@ -94,7 +107,7 @@ fn removeAll(path: Str) throws:
 
 fn readDir(path: Str) throws -> Vec<Str>:
     out = Vec<Str>()
-    e   = fsReadDirRaw(path, &out)
+    e   = hostFailed(fsReadDirRaw(path, &out))
 
     if e != 0:
         throw e

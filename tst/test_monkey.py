@@ -7,9 +7,11 @@ A call that fails is no reason to make what is not right, or to fall: the
 compiler says what failed and ends with 1, or it could do without the call and
 makes the same bytes it makes with no monkey.
 """
+import io
 import os
 import shutil
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -51,9 +53,16 @@ UNFORMATTED = PROGRAM.replace("    total = i32(0)\n", "    total=i32(0)\n")
 PART = """fn twice(x: i32) -> i32 return x + x
 """
 
+# What bind reads: a struct, a function and a macro, in a tar.
+HEADER = b"""struct Pair { int a, b; };
+int sum(struct Pair*);
+#define LIMIT 10
+"""
+
 
 def monkeyed(args, argv, n, cwd):
-    env = dict(os.environ)
+    # What it makes for a while is made in cwd: what a failed call leaves there goes with cwd.
+    env = dict(os.environ, TMPDIR=str(cwd))
 
     if n:
         env["SK_MONKEY"] = str(n)
@@ -112,6 +121,12 @@ def sources(cwd):
     (cwd / "program.sk").write_text(PROGRAM)
     (cwd / "part.sk").write_text(PART)
     (cwd / "written.sk").write_text(UNFORMATTED)
+    (cwd / "sys").mkdir(exist_ok=True)
+
+    with tarfile.open(cwd / "headers.tar", "w", format=tarfile.USTAR_FORMAT) as tar:
+        said = tarfile.TarInfo("include/names.h")
+        said.size = len(HEADER)
+        tar.addfile(said, io.BytesIO(HEADER))
 
 
 def main():
@@ -132,6 +147,12 @@ def main():
         ("check", ["check", args.libsk, "program.sk"], [], (0, 1)),
         ("ar", ["ar", "-o", "parts.a", "part.sk", "program.sk"], ["parts.a"], (0, 1)),
         ("fmt", ["fmt", "written.sk"], ["written.sk"], (0, 1)),
+        (
+            "bind",
+            ["bind", args.clang, "names.json", "sys", "--of", "headers.tar", "names.h"],
+            ["names.json"],
+            (0, 1),
+        ),
         # What it says of how it is called goes where what failed is said.
         ("usage", [], [], (2,)),
     ]
