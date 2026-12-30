@@ -6,7 +6,17 @@ the seed there would be now makes the first of these; and what the Go, the
 Python and the wasm have nothing for is an error, that says where. What the
 errors and the style are to be is test_sk.py's.
 
-    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/run.sk by way of Go> <wasi.json> <mock_c.json> <names.json of tst/sk/c>
+    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <wasi.json> <mock_c.json> <names.json of tst/sk/c> <json_scan.sk> <toml_scan.sk> <libsk.a>
+    test_shiton.py alike <shiton.py> <shiton> <libsk.a>
+    test_shiton.py runs <tst/sk/run.sk by way of Go>
+
+The library of a program here is libsk.a, and not its files: only the archives
+are made of the files, which is what they are about.
+
+The second and the third are parts of it by themselves, which the build has as
+nodes of their own. The wasm of tst/sk/run.sk as the Python makes it is one
+program of Python's for more than a minute, and waits for nothing but the
+Python; the runs wait for a program of Go's that nothing else here does.
 """
 import difflib
 import itertools
@@ -262,15 +272,16 @@ def begin(program, compiled, paths):
 
 
 def written(texts, where):
-    """The files of a program, there: each a text, or a name and a text."""
-    files = [of[0] if isinstance(of, tuple) else "text %d" % i for i, of in enumerate(texts)]
-    texts = [of[1] if isinstance(of, tuple) else of for of in texts]
+    """The files of a program, there: each a text, or a name and a text, or the
+    path of a library, which stays where it is."""
+    files = [str(of) if isinstance(of, Path) else of[0] if isinstance(of, tuple) else "text %d" % i for i, of in enumerate(texts)]
 
     for path in EMBEDDED:
         shutil.copyfile(path, Path(where, path.name))
 
-    for path, text in zip(files, texts):
-        Path(where, path).write_text(text)
+    for path, of in zip(files, texts):
+        if not isinstance(of, Path):
+            Path(where, path).write_text(of[1] if isinstance(of, tuple) else of)
 
     return files
 
@@ -326,23 +337,27 @@ def another(texts, at, of):
     return [*texts[:at], "\n".join(lines), *texts[at + 1:]], "%s: line %d: %s" % (at, i + 1, line)
 
 
-def ours(compiled, parse_scans=()):
-    """The programs there are here, and the file of each that is its own."""
-    core = sorted((ROOT / "lib" / "sk").glob("*.sk"))
-    full_core = [*core, *(Path(p) for p in parse_scans)]
+def ours():
+    """The programs there are here, and the files of each that are its own: the
+    library is the rest of it."""
     tests = ROOT / "tst" / "sk"
 
-    yield "run.sk", ("wasi",), [*full_core, tests / "common.sk", tests / "run.sk", tests / "shapes.sk"], []
-    yield "ragel", ("wasi",), [*full_core, *sorted((ROOT / "bin" / "ragel").glob("*.sk"))], []
-    here = ROOT / "bin" / "shiton"
-    yield "shiton", (*CAN, "wasi"), [*full_core, *sorted(here.glob("*.sk"))], []
+    yield "run.sk", ("wasi",), [tests / "common.sk", tests / "run.sk", tests / "shapes.sk"]
+    yield "ragel", ("wasi",), sorted((ROOT / "bin" / "ragel").glob("*.sk"))
+    yield "shiton", (*CAN, "wasi"), sorted((ROOT / "bin" / "shiton").glob("*.sk"))
 
 
-def programs(compiled, parse_scans=()):
+def our(name, library):
+    """One of them: the library, and the texts of its own files."""
+    ((_, _, paths),) = [of for of in ours() if of[0] == name]
+    return [library, *(path.read_text() for path in paths)]
+
+
+def programs(library):
     of = random.Random(1)
 
-    for name, flags, paths, made in ours(compiled, parse_scans):
-        texts, own = [*(path.read_text() for path in paths), *made], [i for i, path in enumerate(paths) if "lib" not in path.parts]
+    for name, flags, paths in ours():
+        texts, own = [library, *(path.read_text() for path in paths)], range(1, len(paths) + 1)
         yield flags, True, texts, name, True
 
         for _ in range(3):
@@ -350,7 +365,7 @@ def programs(compiled, parse_scans=()):
             yield flags, True, wrong, "%s, %s" % (name, what), False
 
     for wrong, flags, with_wasi, library, common in (
-        (test_sk.WRONG, ("wasi",), True, test_sk.CORE, test_sk.COMMON),
+        (test_sk.WRONG, ("wasi",), True, [library], test_sk.COMMON),
         (test_sk.ALONE, (), False, [], test_sk.MAIN),
     ):
         others = [*library, ("common", common)]
@@ -382,45 +397,54 @@ def of_c():
     return failed
 
 
-def made(program, paths, parse_scans):
+def made(program, paths, library):
     """How what the Go, the Python and the wasm have not is not what they are to
     have not. A f() is called by the main of these, or a wasm is of its own."""
     common = test_sk.COMMON[:test_sk.COMMON.index("@entry")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
-    others = [*test_sk.CORE, *((Path(p).name, Path(p).read_text()) for p in parse_scans), ("common", common)]
+    others = [library, ("common", common)]
     ((wasm_str, _),) = test_sk.styled(
         [program],
         [test_sk.MAIN + "\n@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n"],
     )
-    failed = []
+    cases = [
+        (flags, c_paths, first, output, text, want)
+        for of, flags, c_paths, first, output in (
+            (WRONG_GO, ("wasi",), paths, others, "it.go"),
+            (WRONG_PYTHON, ("wasi",), paths, others, "it.py"),
+            (WRONG_WASM, (), paths[1:], [("common", wasm_str)], "it.wasm"),
+            (WRONG_WASM_IN, ("wasi",), paths, others, "it.wasm"),
+        )
+        for text, want in of.items()
+    ]
 
-    for of, flags, c_paths, first, output in (
-        (WRONG_GO, ("wasi",), paths, others, "it.go"),
-        (WRONG_PYTHON, ("wasi",), paths, others, "it.py"),
-        (WRONG_WASM, (), paths[1:], [("common", wasm_str)], "it.wasm"),
-        (WRONG_WASM_IN, ("wasi",), paths, others, "it.wasm"),
-    ):
-        for text, want in of.items():
-            with tempfile.TemporaryDirectory() as where:
-                files = written([*first, ("text", text + "\n")], where)
-                got = subprocess.run([program, "cc", "--name", "it", *options(flags, c_paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    def wrong(case):
+        flags, c_paths, first, output, text, want = case
 
-                if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
-                    failed.append("---\n%s\n  as %s, want: %s\n  says, with status %d: %s" % (text, output, want, got.returncode, got.stderr))
-                elif not want and output == "it.py":
-                    ran = subprocess.run([sys.executable, "-B", "it.py"], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as where:
+            files = written([*first, ("text", text + "\n")], where)
+            got = subprocess.run([program, "cc", "--name", "it", *options(flags, c_paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
-                    if ran.returncode or ran.stdout or ran.stderr:
-                        failed.append("---\n%s\n  running it.py: status %d: %s%s" % (text, ran.returncode, ran.stdout, ran.stderr))
+            if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
+                return "---\n%s\n  as %s, want: %s\n  says, with status %d: %s" % (text, output, want, got.returncode, got.stderr)
 
-    return failed
+            if not want and output == "it.py":
+                ran = subprocess.run([sys.executable, "-B", "it.py"], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+                if ran.returncode or ran.stdout or ran.stderr:
+                    return "---\n%s\n  running it.py: status %d: %s%s" % (text, ran.returncode, ran.stdout, ran.stderr)
+
+        return ""
+
+    # Each is a program of its own, in a place of its own: they go side by side.
+    with ThreadPoolExecutor(PARTS) as pool:
+        return [said for said in pool.map(wrong, cases) if said]
 
 
-def fewer(compiled, seed, parse_scans):
+def fewer(compiled, seed, library):
     """How the compiler is no program when it is to do less; and how the seed,
     which looks at no style and has no wasm, does not make of it what the compiler
     does."""
-    ((_, _, paths, texts),) = [of for of in ours(compiled, parse_scans) if of[0] == "shiton"]
     failed = []
 
     def run(where, *args):
@@ -428,7 +452,7 @@ def fewer(compiled, seed, parse_scans):
         return got.returncode, got.stdout + got.stderr
 
     with tempfile.TemporaryDirectory() as where:
-        files = written([*(path.read_text() for path in paths), *texts], where)
+        files = written(our("shiton", library), where)
 
         def check(some):
             return some, run(where, compiled, "check", *(arg for flag in some for arg in ("--flag", flag)), *files)
@@ -455,12 +479,10 @@ def fewer(compiled, seed, parse_scans):
     return failed
 
 
-def alike(of_python, compiled, parse_scans):
+def alike(of_python, compiled, library):
     """How the wasm the Python makes of a program is not that the Go does."""
-    ((_, _, files, _),) = [of for of in ours(compiled, parse_scans) if of[0] == "run.sk"]
-
     with tempfile.TemporaryDirectory() as where:
-        files = written([path.read_text() for path in files], where)
+        files = written(our("run.sk", library), where)
 
         def make(output, *program):
             got = subprocess.run([*program, "cc", "--name", "it", "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
@@ -638,7 +660,7 @@ def binds(compiled, of_python):
     return failed
 
 
-def host_ops(compiled, parse_scans):
+def host_ops(compiled, library):
     """Host OS intrinsics (getEnv, exists, readDir, readFile, writeFile,
     tempDir, mkdirAll, fsIsDir, removeAll) match on Go and Python."""
     prog = """@entry
@@ -706,7 +728,7 @@ fn main(args: []Str) -> i32:
 
     return 0
 """
-    lib = [*(str(p) for p in sorted((ROOT / "lib" / "sk").glob("*.sk"))), *parse_scans]
+    lib = [str(library)]
     failed = []
     env = dict(os.environ, SHITON_TEST_ENV="hello", SHITON_TEST_EMPTY="")
     env.pop("SHITON_TEST_ABSENT", None)
@@ -741,26 +763,40 @@ fn main(args: []Str) -> i32:
 
 
 def main():
+    if sys.argv[1:2] == ["alike"] and len(sys.argv) == 5:
+        of_python, compiled, library = map(os.path.abspath, sys.argv[2:])
+        failed = alike(of_python, compiled, Path(library))
+        print("\n".join(failed), end="\n" * bool(failed))
+        print("the wasm of tst/sk/run.sk, the same as Python and as Go: %s" % ("failed" if failed else "OK"))
+        sys.exit(bool(failed))
+
+    if sys.argv[1:2] == ["runs"] and len(sys.argv) == 3:
+        ends = test_sk.here(test_sk.RUNS, os.path.abspath(sys.argv[2]))
+        failed = [said for case, end in zip(test_sk.RUNS.values(), ends) if (said := test_sk.unlike(*case, *end))]
+        print("\n".join(failed), end="\n" * bool(failed))
+        print("%d runs of tst/sk/run.sk by way of Go: %s" % (len(test_sk.RUNS), "%d failed" % len(failed) if failed else "OK"))
+        sys.exit(bool(failed))
+
     if len(sys.argv) != 12:
         raise SystemExit(__doc__)
 
-    of_python, seed, compiled, before, after, run, wasi, mock_c, names_c, json_scan, toml_scan = map(os.path.abspath, sys.argv[1:])
+    of_python, seed, compiled, before, after, wasi, mock_c, names_c, json_scan, toml_scan, library = map(os.path.abspath, sys.argv[1:])
     paths = [wasi, mock_c, names_c]
     parse_scans = (json_scan, toml_scan)
-    all_ = list(programs(compiled, parse_scans))
+    library = Path(library)
+    all_ = list(programs(library))
 
-    # Each part waits for programs of its own, so they go side by side: alike is one program of Python's for more than a minute, and fewer for half of one.
+    # Each part waits for programs of its own, so they go side by side: fewer is one program of Python's for more than half a minute.
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool, ThreadPoolExecutor(PARTS) as side:
         ends = pool.map(differs, all_)
-        parts = [side.submit(*part) for part in ((itself, before, after), (of_c,), (made, compiled, paths, parse_scans), (alike, of_python, compiled, parse_scans), (fewer, compiled, seed, parse_scans), (archives, compiled, of_python, seed, paths, parse_scans), (binds, compiled, of_python), (host_ops, compiled, parse_scans))]
-        ran, styled = side.submit(test_sk.here, test_sk.RUNS, run), side.submit(styles, [sys.executable, "-B", of_python], compiled)
+        parts = [side.submit(*part) for part in ((itself, before, after), (of_c,), (made, compiled, paths, library), (fewer, compiled, seed, library), (archives, compiled, of_python, seed, paths, parse_scans), (binds, compiled, of_python), (host_ops, compiled, library))]
+        styled = side.submit(styles, [sys.executable, "-B", of_python], compiled)
         failed = [said for part in parts for said in part.result()]
-        failed += [said for case, end in zip(test_sk.RUNS.values(), ran.result()) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styled.result()
         failed += [*wrong, *(text for text in ends if text)]
 
     print("\n".join(failed[:400]), end="\n" * bool(failed))
-    print("%d texts, %d programs and %d runs, the same as Python and as Go: %s" % (texts, len(all_), len(test_sk.RUNS), "%d failed" % len(failed) if failed else "OK"))
+    print("%d texts and %d programs, the same as Python and as Go: %s" % (texts, len(all_), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

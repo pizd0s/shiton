@@ -38,11 +38,19 @@ the statements a run comes to (see Coverage).
 
 Shiton compiles itself starting from only Python and Go:
 
-    bin/sk/shiton.py (Python) -> seed/ragel.py   -> seed/{json,toml}_scan.sk
+    bin/sk/shiton.py (Python) -> seed/ragel.go   -> seed/{json,toml}_scan.sk
     bin/sk/shiton.py (Python) -> first/shiton.go -> first/shiton (Go)
-    first/shiton              -> go/shiton.go    -> shiton (Go)
-    shiton -> ragel.py -> {json,toml}_scan.sk (byte-identical fixpoint) -> libsk.a
+    first/shiton              -> libsk.a
+    first/shiton + libsk.a    -> go/shiton.go    -> shiton (Go)
+    shiton + libsk.a -> ragel.py -> {json,toml}_scan.sk (byte-identical fixpoint)
     shiton + libsk.a -> ragel (Go/Wasm), again/shiton.go (byte-identical fixpoint)
+
+The library is put together once, by `shiton ar`, as soon as there is a compiler
+to do it, and everything after is made of `libsk.a` and not of the library's
+files: so are the programs the tests make. A file in the archive was seen to be
+in the style when it was put there, and looking at the library's files once more
+is more than half of what a small program takes to make of them (0.70 s, and
+0.31 s of the archive).
 
 Compiler capabilities are controlled by build flags (`to_go`, `to_python`,
 `to_wasm`, `style`, `bind`):

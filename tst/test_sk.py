@@ -6,7 +6,7 @@ on skrun (wazero + shiton_gc), there again with a collection at each new, and in
 tight memory; and of the tagged unions in tst/sk/shapes.sk; and what
 shiton bind says of a header of C's.
 
-    test_sk.py <skrun> <run.wasm> <shiton> <wasi.json> <mock_c.json> <names.json of tst/sk/c> <json_scan.sk> <toml_scan.sk>
+    test_sk.py <skrun> <run.wasm> <shiton> <wasi.json> <mock_c.json> <names.json of tst/sk/c> <libsk.a>
 """
 import difflib
 import os
@@ -21,9 +21,6 @@ sys.dont_write_bytecode = True
 
 PARTS = min(16, os.cpu_count() or 1)
 ROOT = Path(__file__).resolve().parent.parent
-LIBRARY = ROOT / "lib" / "sk"
-# The library, by the names an error says of its files.
-CORE = [(path.name, path.read_text()) for path in sorted(LIBRARY.glob("*.sk"))]
 
 COMMON = """
 struct Node:
@@ -1743,7 +1740,7 @@ def of_names(paths):
 def rejects(shiton, case):
     """How a program is not what it is to be: one that is right is made wasm
     too, which the compiler looks at before it writes it."""
-    emit, paths, others, scans, text, want, *raised = case
+    emit, paths, library, others, text, want, *raised = case
 
     def run(*args):
         got = subprocess.run(args, cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
@@ -1752,28 +1749,30 @@ def rejects(shiton, case):
     with tempfile.TemporaryDirectory() as where:
         files = program([*others, ("text", text + "\n")], where)
         flags = [arg for flag in raised for arg in ("--flag", flag)]
-        ended, said = run(shiton, "check", *flags, *of_names(paths), *files)
+        ended, said = run(shiton, "check", *flags, *of_names(paths), *library, *files)
         says = "%s\n" % (want if want.startswith("--") else "text:%s" % want) if want else ""
 
         if emit and not (said or ended or want):
             ended, said = run(shiton, "fmt", *files)
-            ended, said = (ended, said) if ended else run(shiton, "cc", "--name", "right", *flags, *of_names(paths), "-o", "it.wasm", *files, *scans)
+            ended, said = (ended, said) if ended else run(shiton, "cc", "--name", "right", *flags, *of_names(paths), "-o", "it.wasm", *library, *files)
 
     return "" if (said, ended) == (says, bool(want)) else "---\n%s\n  want: %s\n  says, with status %d: %s" % (text, want, ended, said[:2000])
 
 
-def rejections(shiton, wasi, mock, odd, scans):
+def rejections(shiton, wasi, mock, odd, libsk):
+    """The library of a program is libsk.a, which was seen to be in the style
+    when it was made: its files are not looked at once more for each program."""
     cases = []
 
-    for of, emit, paths, base_flags, library, common, extra in (
-        (WRONG, True, [wasi, mock, odd], ["wasi"], CORE, COMMON, scans),
-        (ALONE, False, [mock, odd], [], [], MAIN, ()),
+    for of, emit, paths, base_flags, library, common in (
+        (WRONG, True, [wasi, mock, odd], ["wasi"], [libsk], COMMON),
+        (ALONE, False, [mock, odd], [], [], MAIN),
     ):
-        others = [*library, ("common", common)]
-        cases += [(emit, paths, others, extra, text, want, *base_flags) for text, want in of.items()]
+        others = [("common", common)]
+        cases += [(emit, paths, library, others, text, want, *base_flags) for text, want in of.items()]
 
         if of is WRONG:
-            cases += [(emit, paths, others, extra, text, want, *base_flags, *flags.split()) for flags, text, want in FLAGS]
+            cases += [(emit, paths, library, others, text, want, *base_flags, *flags.split()) for flags, text, want in FLAGS]
 
     with ThreadPoolExecutor(PARTS) as pool:
         return [said for said in pool.map(lambda case: rejects(shiton, case), cases) if said]
@@ -1851,7 +1850,7 @@ def runs(skrun, program):
     return ["%s: %s" % (name, said) for (name, case), end in zip(want, ends, strict=True) if (said := unlike(*case, *end))]
 
 
-def ir_checks(shiton, json_scan, toml_scan):
+def ir_checks(shiton, libsk):
     """Optimizer eliminates empty loops (including auto construct loops) while keeping non-empty and infinite ones."""
     src = """
 struct Pt:
@@ -1950,7 +1949,7 @@ fn main(args: []Str) -> i32:
         ir_path = Path(where, "ir_opt.ir")
         src_path.write_text(src.lstrip("\n"))
         got = subprocess.run(
-            [shiton, "cc", "-o", str(ir_path), *(str(p) for p in sorted(LIBRARY.glob("*.sk"))), json_scan, toml_scan, str(src_path)],
+            [shiton, "cc", "-o", str(ir_path), libsk, str(src_path)],
             stdin=subprocess.DEVNULL, capture_output=True, text=True,
         )
         if got.returncode:
@@ -2049,17 +2048,17 @@ def header(got):
 
 
 def main():
-    if len(sys.argv) != 9:
+    if len(sys.argv) != 8:
         raise SystemExit(__doc__)
 
-    skrun, program, shiton, wasi, mock, odd, json_scan, toml_scan = map(os.path.abspath, sys.argv[1:])
+    skrun, program, shiton, wasi, mock, odd, libsk = map(os.path.abspath, sys.argv[1:])
 
     with ThreadPoolExecutor() as pool:
         parts = [
-            pool.submit(rejections, shiton, wasi, mock, odd, (json_scan, toml_scan)),
+            pool.submit(rejections, shiton, wasi, mock, odd, libsk),
             pool.submit(unlike_styles, shiton),
             pool.submit(runs, skrun, program),
-            pool.submit(ir_checks, shiton, json_scan, toml_scan),
+            pool.submit(ir_checks, shiton, libsk),
             pool.submit(header, odd),
         ]
         failed = [said for part in parts for said in part.result()]

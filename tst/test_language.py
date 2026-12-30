@@ -3,7 +3,7 @@
 say to be so is so; what it says not to compile does not, in the words it gives;
 and each function there is called. The page made of it has an end for each tag.
 
-    test_language.py <skrun> <language.wasm> <shiton>
+    test_language.py <skrun> <language.wasm> <shiton> <libsk.a>
 """
 import re
 import subprocess
@@ -33,10 +33,8 @@ class Tags(HTMLParser):
         assert self.open and self.open.pop() == tag, (tag, self.open, self.getpos())
 
 
-def rejected(shiton, codes):
+def rejected(shiton, library, codes):
     """What of the wrong is right, or is wrong for another reason."""
-    library = [str(path) for path in sorted((ROOT / "lib" / "sk").glob("*.sk"))]
-
     with tempfile.TemporaryDirectory() as where:
         right, wrong = Path(where, "right.sk"), Path(where, "wrong.sk")
         right.write_text("\n\n".join(code for word, code in codes if word == ""))
@@ -47,7 +45,7 @@ def rejected(shiton, codes):
 
             wrong.write_text(code)
             got = subprocess.run(
-                [shiton, "check", *library, str(right), str(wrong)],
+                [shiton, "check", library, str(right), str(wrong)],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -67,13 +65,13 @@ def uncalled(code):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 5:
         raise SystemExit(__doc__)
 
-    skrun, program, shiton = sys.argv[1:]
+    skrun, program, shiton, library = sys.argv[1:]
     text = (ROOT / "LANGUAGE.md").read_text()
     codes = [(word, code) for language, word, code in page.codes(text) if language == "sk"]
-    failed = [*rejected(shiton, codes), *uncalled("".join(code for word, code in codes if word not in ("wrong", "library")))]
+    failed = [*rejected(shiton, library, codes), *uncalled("".join(code for word, code in codes if word not in ("wrong", "library")))]
 
     ran = subprocess.run([skrun, program], stdin=subprocess.DEVNULL, capture_output=True)
     if ran.returncode or ran.stdout or ran.stderr:
