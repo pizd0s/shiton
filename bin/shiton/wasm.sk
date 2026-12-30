@@ -5075,19 +5075,9 @@ fn do_(w: *mut Low, s: *DoAssign) throws:
 
 // The place is what it is after the value is there.
 fn do_(w: *mut Low, s: *DoChange) throws:
-    b  = w.value(s.value)
-    t  = s.to.t
-    of = w.lay(t)
-
-    if x = s.to.is.vBits:
-        on  = s.to.of[0]
-        p   = w.where(on)
-        was = w.bitsAt(p, w.bitsOf(on.t, x), t)
-
-        w.setBits(p, on.t, x, w.worked(s.op, was, b, t, s.value))
-
-        return
-
+    b   = w.value(s.value)
+    t   = s.to.t
+    of  = w.lay(t)
     p   = w.place(s.to)
     was = w.load(p, 0, of.of)
 
@@ -5283,7 +5273,7 @@ fn do_(w: *mut Low, s: *DoReturn) throws:
 fn canTail(w: *mut Low, v: *Value) throws -> bool:
     t = w.turn
 
-    if w.now != t.ret.of or t.around != null:
+    if w.now != t.ret.of:
         return false
 
     if x = v.is.vCall:
@@ -5297,19 +5287,16 @@ fn canTail(w: *mut Low, v: *Value) throws -> bool:
 
         return f.shape.gives.all() == w.now.f.shape.gives.all()
 
-    if v.is.vThrough:
-        if v.of[0].t.isFnOfC():
-            return false
+    if v.of[0].t.isFnOfC():
+        return false
 
-        for arg in v.of.all().rest(1) if not w.lay(arg.t).few:
-            return false
+    for arg in v.of.all().rest(1) if not w.lay(arg.t).few:
+        return false
 
-        closes_ = w.p.closes(v.of[0].t)
-        form    = w.formOf(closes_, v.of[0].t.takes(), v.t, false)
+    closes_ = w.p.closes(v.of[0].t)
+    form    = w.formOf(closes_, v.of[0].t.takes(), v.t, false)
 
-        return form.gives.all() == w.now.f.shape.gives.all()
-
-    return false
+    return form.gives.all() == w.now.f.shape.gives.all()
 
 
 fn do_(w: *mut Low, s: *DoTail) throws:
@@ -5334,39 +5321,34 @@ fn do_(w: *mut Low, s: *DoTail) throws:
 
             return
 
-        if v.is.vThrough:
-            first_  = v.of[0]
-            ft      = first_.t
-            closes_ = w.p.closes(ft)
+        first_  = v.of[0]
+        ft      = first_.t
+        closes_ = w.p.closes(ft)
 
-            if closes_:
-                p = w.where(first_)
+        if closes_:
+            p = w.where(first_)
 
-                args.pushBack(w.load(p, 0, IN_U32))
-                args.pushBack(w.load(p, 4, IN_PTR))
-            else:
-                args.pushBack(w.value(first_))
+            args.pushBack(w.load(p, 0, IN_U32))
+            args.pushBack(w.load(p, 4, IN_PTR))
+        else:
+            args.pushBack(w.value(first_))
 
-            if w.isAway(v.t):
-                args.pushBack(w.reach(t.into))
+        if w.isAway(v.t):
+            args.pushBack(w.reach(t.into))
 
-            for of in v.of.all().rest(1):
-                w.give(&args, of)
+        for of in v.of.all().rest(1):
+            w.give(&args, of)
 
-            form = w.formOf(closes_, ft.takes(), v.t, false)
-            n    = w.m.shape(form.takes.all(), form.gives.all())
+        form = w.formOf(closes_, ft.takes(), v.t, false)
+        n    = w.m.shape(form.takes.all(), form.gives.all())
 
-            w.endTo(0)
-            w.now.b.tailsBy(n, args.all())
-            w.lost()
+        w.endTo(0)
+        w.now.b.tailsBy(n, args.all())
+        w.lost()
 
-            return
+        return
 
-    if (
-        w.now == t.ret.of
-        and t.around == null
-        and w.now.ends.size() > t.ret.left
-    ):
+    if w.now == t.ret.of and w.now.ends.size() > t.ret.left:
         // Fallback non-tail call with active defers: evaluate arguments first,
         // run pending defers before the call, then invoke and jump to return.
         to_ = block if w.lay(v.t).size break w.reach(t.into) else break u32(0)
@@ -5407,40 +5389,39 @@ fn do_(w: *mut Low, s: *DoTail) throws:
 
             return
 
-        if v.is.vThrough:
-            first_  = v.of[0]
-            ft      = first_.t
-            closes_ = w.p.closes(ft)
-            args    = Vec<u32>()
+        first_  = v.of[0]
+        ft      = first_.t
+        closes_ = w.p.closes(ft)
+        args    = Vec<u32>()
 
-            if closes_:
-                p = w.where(first_)
+        if closes_:
+            p = w.where(first_)
 
-                args.pushBack(w.load(p, 0, IN_U32))
-                args.pushBack(w.load(p, 4, IN_PTR))
-            else:
-                args.pushBack(w.value(first_))
+            args.pushBack(w.load(p, 0, IN_U32))
+            args.pushBack(w.load(p, 4, IN_PTR))
+        else:
+            args.pushBack(w.value(first_))
 
-            away_ = w.away(&args, v.t, to_)
+        away_ = w.away(&args, v.t, to_)
 
-            for of in v.of.all().rest(1):
-                w.give(&args, of)
+        for of in v.of.all().rest(1):
+            w.give(&args, of)
 
-            form = block if ft.isFnOfC():
-                break w.formOfC(ft.takes(), ft.to(), ft.count != 0, v.at)
-            else:
-                break w.formOf(closes_, ft.takes(), v.t, false)
+        form = block if ft.isFnOfC():
+            break w.formOfC(ft.takes(), ft.to(), ft.count != 0, v.at)
+        else:
+            break w.formOf(closes_, ft.takes(), v.t, false)
 
-            w.endTo(t.ret.left)
+        w.endTo(t.ret.left)
 
-            got = w.through(form, args.all(), v.t, away_)
+        got = w.through(form, args.all(), v.t, away_)
 
-            if w.lay(v.t).one:
-                w.store(to_, 0, w.lay(v.t).of, got)
+        if w.lay(v.t).one:
+            w.store(to_, 0, w.lay(v.t).of, got)
 
-            w.jump(t.ret.to)
+        w.jump(t.ret.to)
 
-            return
+        return
 
     if w.lay(v.t).size:
         w.into(v, w.reach(t.into))

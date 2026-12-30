@@ -1,0 +1,205 @@
+// A tail call that is no jump: something is to be done before it, or what is
+// called is the compiler's own, or what is given is more than a few words. What
+// was put off is done before the call.
+
+
+struct Log:
+    said: Vec<u32>
+
+
+struct Wide:
+    a: u64
+    b: u64
+    m: u64
+    d: u64
+    e: u64
+
+
+fn note(l: *mut Log, n: u32) l.said.pushBack(n)
+fn twice(n: u32) -> u32 return n * 2
+fn total(w: Wide) -> u64 return w.a + w.b + w.m + w.d + w.e
+fn wide(n: u64) -> Wide return Wide(n, n, n, n, n)
+fn nothing(l: *mut Log) l.note(9)
+fn thrice(n: u32) -> u32 return n * 3
+fn wider(n: u64) -> Wide return Wide(n, n, n, n, n + 1)
+fn wideHead(w: Wide) -> u64 return w.a
+fn noteOther(l: *mut Log) l.note(11)
+
+
+fn named(l: *mut Log, n: u32) -> u32:
+    defer l.note(1)
+
+    tail twice(n)
+
+
+@cold
+fn through(l: *mut Log, f: fn(n: u32) -> u32, n: u32) -> u32:
+    defer l.note(2)
+
+    tail f(n)
+
+
+@cold
+fn closing(l: *mut Log, n: u32) -> u32:
+    more = n + 1
+    f    = fn(x: u32) -> u32 return x + more
+
+    defer l.note(3)
+
+    tail f(n)
+
+
+fn own(l: *mut Log, a: u32, b: u32) -> u32:
+    defer l.note(4)
+
+    tail wrapAdd(a, b)
+
+
+fn ownNow(a: u32, b: u32) -> u32 tail wrapSub(a, b)
+
+
+fn whole(l: *mut Log, n: u64) -> Wide:
+    defer l.note(5)
+
+    tail wide(n)
+
+
+@cold
+fn wholeBy(l: *mut Log, f: fn(n: u64) -> Wide, n: u64) -> Wide:
+    defer l.note(6)
+
+    tail f(n)
+
+
+fn ofWide(w: Wide) -> u64 tail total(w)
+
+
+@cold
+fn ofWideBy(f: fn(w: Wide) -> u64, w: Wide) -> u64 tail f(w)
+
+
+@cold
+fn nothingAfter(l: *mut Log):
+    defer l.note(7)
+
+    tail nothing(l)
+
+
+@cold
+fn nothingBy(l: *mut Log, f: fn(l: *mut Log)):
+    defer l.note(8)
+
+    tail f(l)
+
+
+fn inFor(l: *mut Log, n: u32) -> u32:
+    for i in range(n) if i == 2:
+        tail twice(i)
+
+    l.note(10)
+
+    return 0
+
+
+@cold
+fn wideBy(l: *mut Log, f: fn(w: Wide) -> u64, w: Wide) -> u64:
+    defer l.note(12)
+
+    tail f(w)
+
+
+@cold
+fn wideClosing(l: *mut Log, w: Wide) -> u64:
+    more = w.a
+    f    = fn(x: Wide) -> u64 return x.b + more
+
+    defer l.note(13)
+
+    tail f(w)
+
+
+fn noteWide(l: *mut Log, w: Wide) l.note(u32(w.a))
+fn noteLast(l: *mut Log, w: Wide) l.note(u32(w.e))
+
+
+@cold
+fn wideNothing(l: *mut Log, w: Wide):
+    defer l.note(14)
+
+    tail noteWide(l, w)
+
+
+@cold
+fn wideNothingBy(l: *mut Log, f: fn(l: *mut Log, w: Wide), w: Wide):
+    defer l.note(15)
+
+    tail f(l, w)
+
+
+fn swapped(a: *mut u32, b: *mut u32) tail swap(a, b)
+
+
+fn upTo(n: u32) -> u32:
+    for i in range(n):
+        yield i
+
+
+fn inYield(n: u32) -> u32:
+    for i in upTo(n) if i == 3:
+        tail twice(i)
+
+    return 0
+
+
+@entry
+fn main(args: []Str) -> i32:
+    l    = &Log()
+    n    = u32(args.size()) + 4
+    one  = args.size() < 5
+    by   = block if one break twice else break thrice
+    make = block if one break wide else break wider
+    adds = block if one break total else break wideHead
+    does = block if one break nothing else break noteOther
+    says = block if one break noteWide else break noteLast
+
+    if l.named(n) != 10 or l.through(by, n) != 10 or l.closing(n) != 11:
+        return 1
+
+    if l.own(n, 2) != 7 or ownNow(n, 2) != 3:
+        return 2
+
+    if l.whole(3).total() != 15 or l.wholeBy(make, 2).total() != 10:
+        return 3
+
+    if ofWide(wide(4)) != 20 or ofWideBy(adds, wide(5)) != 25:
+        return 4
+
+    l.nothingAfter()
+    l.nothingBy(does)
+
+    if l.inFor(n) != 4 or l.inFor(1) != 0:
+        return 5
+
+    if l.wideBy(adds, wide(6)) != 30 or l.wideClosing(wide(7)) != 14:
+        return 6
+
+    l.wideNothing(wide(16))
+    l.wideNothingBy(says, wide(17))
+
+    a = u32(1)
+    b = u32(2)
+
+    swapped(&a, &b)
+
+    if a != 2 or b != 1 or inYield(n) != 6 or inYield(2) != 0:
+        return 7
+
+    want = [u32(1), 2, 3, 4, 5, 6, 7, 9, 8, 9, 10, 12, 13, 14, 16, 15, 17]
+
+    if l.said.size() != want.size():
+        return 8
+
+    for i in range(want.size()) if l.said[i] != want[i]:
+        return 9
+
+    return 0
