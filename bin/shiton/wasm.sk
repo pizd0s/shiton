@@ -646,6 +646,9 @@ fn past(f: *mut Func, p: u32, count: u32) -> u32:
     if not count and v.kind == PTR:
         return p
 
+    if v.op == OP_CONST:
+        return f.const_(PTR, u64(wrapAdd(u32(v.n), count)))
+
     return f.pure(OP_AT, PTR, [p], u64(count))
 
 
@@ -6557,6 +6560,13 @@ struct Old:
     now:  u32
 
 
+// What a param of a block is on a way that is gone past it: a value of the new
+// function.
+struct Told:
+    param: u32
+    value: u32
+
+
 struct Maker:
     m:    *mut Module
     old:  *mut Old
@@ -6602,6 +6612,13 @@ struct Maker:
     // Of a block, the last search that came to it, and how many there were.
     seen:   Vec<u32>
     search: u32
+    // Whether some ways go past what they went to, and whether they may, once
+    // that is asked for. Of a value, the last block that something is of it in.
+    // And what is told of the params of the blocks that a way is gone past.
+    isPassed: bool
+    whole:    ?bool
+    last:     Vec<u32>
+    told:     Vec<Told>
 
 
 fn anew(of: *Func) -> *mut Func:
@@ -7780,6 +7797,13 @@ fn isLess(k: *Maker, a: u32, b: u32) -> bool:
     if k.isFact(OP_LT, a, b):
         return true
 
+    // One less than what is not 0.
+    ax = k.f.vals[a]
+
+    if ax.op == OP_ADD and ax.args[0] == b and k.isFact(OP_NE, b, 0):
+        if k.f.isConst(ax.args[1], bitsOf(u32(ax.kind))):
+            return true
+
     bx = k.f.vals[b]
 
     if bx.op == OP_SELECT:
@@ -7857,13 +7881,15 @@ fn comes(k: *mut Maker, i: u32) -> bool:
     k.b = k.blockOf(i)
 
     // What is over a loop is as it was, while not all of its ways are known.
-    if not k.cut or isAgain:
+    // But where some ways go past others, it is what is over all those before
+    // it.
+    if not k.cut or isAgain and not k.isPassed:
         return true
 
-    over = (*from)[0]
+    over = i
 
-    for j in from:
-        over = k.g.meet(over, j)
+    for j in from if j < i:
+        over = block if over == i break j else break k.g.meet(over, j)
 
     while not k.isOver[over] block _ over = k.g.over[over]
 
@@ -8046,7 +8072,7 @@ fn jumps(k: *mut Maker, e: *Edge) throws -> ?u32:
 
         return j
 
-    if k.isBefore(j):
+    if k.isBefore(j) and k.passes(e) == e:
         // This is over it, though others were that went there once.
         k.g.over[j]    = k.at
         k.isOver[k.at] = true
@@ -8350,7 +8376,20 @@ fn costOf(k: *mut Maker, v: u32, deep: u32) -> u32:
 
 
 fn goes(k: *mut Maker, to_: *Edge, when_: u32) throws:
-    e   = k.farther(to_)
+    next = k.farther(to_)
+    e    = k.passes(next)
+
+    if e == next:
+        k.told.cut(0)
+    else:
+        k.isPassed  = true
+        k.more     += 1
+
+    if k.isEnd(e):
+        k.cuts(k.at, k.g.at(to_.to))
+
+        return
+
     i   = k.g.at(e.to)
     out = edge(k.blockOf(i), [])
 
@@ -8359,12 +8398,262 @@ fn goes(k: *mut Maker, to_: *Edge, when_: u32) throws:
         k.g.from[i].pushBack(k.at)
 
     for n in range(e.gives.size()) if k.isGiven(e.to.params[n]):
-        out.gives.pushBack(k.value(k.old, e.gives[n]))
+        out.gives.pushBack(k.brings(e.gives[n], DEEP))
 
     for r in k.given[i]:
         out.gives.pushBack(k.held(r, k.at))
 
     k.comesTo(i, out, when_)
+
+
+// ---- ways past what is known ------------------------------------------------
+
+
+// Where two ways meet, what is asked next is often what one of them has said:
+// how many there are in a vector is 0 by the way where it has no memory yet,
+// and then it is asked whether there are any. That way goes on to where the
+// answer leads, or ends the program when that is what is there, and the block
+// is only the other's: all that was so on it is so there, and nobody asks again
+// whether the vector has memory.
+
+
+const DEEP = 4 // a value is made for a way of so many others, one of another
+
+
+// What a block does first, or 0.
+fn firstOf(k: *Maker, b: *Basic) -> u32:
+    for v in b.does if k.live[v] or DOES[k.old.f.vals[v].op].how != READS:
+        return v
+
+    return 0
+
+
+// Whether each loop is come to by one block only, that is over all of it.
+fn isWhole(k: *mut Maker) -> bool:
+    if known_ = k.whole:
+        return known_
+
+    is_ = true
+
+    for i in range(k.g.order.size()) for j in k.g.from[i] if j >= i:
+        is_ = is_ and k.g.isOver(i, j)
+
+    k.whole = is_
+
+    return is_
+
+
+// Finds the last block that something is of each value in.
+fn lasts(k: *mut Maker):
+    f = k.old.f
+
+    k.last.resize(f.vals.size())
+
+    for i in range(k.g.order.size()):
+        b = k.g.order[i]
+
+        for v in b.does if k.live[v] for a in f.argsOf(v):
+            k.last[k.sameAs(a)] = i
+
+        if b.end == BRANCHES:
+            k.last[k.sameAs(b.test)] = i
+
+        for v in b.gives:
+            k.last[k.sameAs(v)] = i
+
+        for e in b.to for n in range(e.gives.size()):
+            if k.isGiven(e.to.params[n]):
+                k.last[k.sameAs(e.gives[n])] = i
+
+    // A value of no block is where what is made of it is. It is after all that
+    // it is made of.
+    for n in range(1, f.vals.size()):
+        v = f.vals.size() - n
+
+        if k.last[v] and f.vals[v].place == NOWHERE for a in f.argsOf(v):
+            its = k.last.at(k.sameAs(a))
+
+            *its = max(*its, k.last[v])
+
+
+// What a value is on a way, by what is told of the blocks it is gone past: or
+// 0, when it is made of too much.
+fn brings(k: *mut Maker, v: u32, deep: u32) throws -> u32:
+    a = k.sameAs(v)
+
+    for x in k.told if x.param == a:
+        return x.value
+
+    x = k.old.f.vals[a]
+
+    if (
+        k.old.map[a]
+        or x.place != NOWHERE
+        or not x.count
+        or x.op == OP_MORE
+        or not k.told.size()
+    ):
+        return k.value(k.old, a)
+
+    if not deep or x.count > FEW:
+        return 0
+
+    args = [FEW]u32()
+
+    for i in range(u32(x.count)):
+        args[i] = k.brings(x.args[i], deep - 1)
+
+        if not args[i]:
+            return 0
+
+    of = args.all().part(0, u32(x.count))
+
+    return k.f.less(u32(x.op), u32(x.kind), of, x.n)
+
+
+// Tells what the params of a block are on a way to it, if that can be made.
+fn tells(k: *mut Maker, e: *Edge) throws -> bool:
+    for n in range(e.gives.size()) if k.isGiven(e.to.params[n]):
+        v = k.brings(e.gives[n], DEEP)
+
+        if not v:
+            return false
+
+        k.told.pushBack(Told(e.to.params[n], v))
+
+    return true
+
+
+// Where a way goes on to, past blocks that do nothing but ask what is known on
+// it: the last way of those, or the same.
+fn passes(k: *mut Maker, e: *Edge) throws -> *Edge:
+    at   = e
+    far  = e
+    most = u32(0) // the last block of what is gone past, and of its loops
+
+    k.told.cut(0)
+
+    for _ in irange(8):
+        b = at.to
+        i = k.g.at(b)
+
+        if (
+            i <= k.at
+            or b.end != JUMPS and b.end != BRANCHES
+            or k.firstOf(b)
+            or k.given[i].size()
+            or not k.tells(at)
+        ):
+            return far
+
+        most = max(most, i)
+
+        for j in k.g.from[i]:
+            most = max(most, j)
+
+        if b.end == JUMPS:
+            at = b.to[0]
+        else:
+            test = k.brings(b.test, DEEP)
+
+            if not test:
+                return far
+
+            is_ = k.tells(test) else:
+                return far
+
+            at = b.to[either(is_, 0, 1)]
+
+            if not k.mayPass(at, most):
+                return far
+
+            far = at
+
+    return far
+
+
+// Whether a way may be to where one goes, past the blocks that were told of,
+// the last of which, or of their loops, is known. Nothing there or after it is
+// to be of their params: all that is before it is come to by them alone.
+fn mayPass(k: *mut Maker, e: *Edge, most: u32) throws -> bool:
+    i = k.g.at(e.to)
+
+    if i <= most or not k.isWhole():
+        return false
+
+    // To no loop: what is read before it is to be on the way to it.
+    for j in k.g.from[i] if j >= i:
+        return false
+
+    if not k.last.size():
+        k.lasts()
+
+    for x in k.told if k.last[x.param] >= i:
+        return false
+
+    for n in range(e.gives.size()) if k.isGiven(e.to.params[n]):
+        if not k.brings(e.gives[n], DEEP):
+            return false
+
+    return true
+
+
+// Whether the program ends where a way goes, by what the way gives: what the
+// block does first is to check that something is less than 0, or to take
+// something from 0. It ends before the block then, which is not gone to.
+fn isEnd(k: *mut Maker, e: *Edge) throws -> bool:
+    x     = k.old.f.vals[k.firstOf(e.to)]
+    op    = u32(x.op)
+    of    = u32(x.of)
+    count = k.told.size()
+
+    if k.g.at(e.to) <= k.at or op != OP_BOUND and op != OP_LESS:
+        return false
+
+    a = u32(0)
+    b = u32(0)
+
+    if k.tells(e):
+        a = k.brings(x.args[0], DEEP)
+        b = k.brings(x.args[1], DEEP)
+
+    k.told.cut(count)
+
+    if op == OP_BOUND:
+        if not a or not k.f.isConst(b, 0):
+            return false
+    else if isSignedIn(of) or not k.f.isConst(a, 0):
+        return false
+    else if not k.f.constOf(b).orElse(0):
+        return false
+
+    by = k.b
+
+    if by.end != JUMPS:
+        k.b      = k.f.newBlock()
+        k.b.cold = true
+
+        by.to.pushBack(edge(k.b, []))
+
+    k.site = k.sited(k.old, x.site)
+
+    if op == OP_BOUND:
+        why = k.m.helps[HELP_OUTSIDE]
+        _   = k.puts(OP_CALL, 0, NOTHING, [a, b], u64(why), x.line)
+
+        k.m.funcs[why].calls += 1
+    else:
+        _ = k.puts(op, of, u32(x.kind), [a, b], x.n, x.line)
+
+    k.site   = 0
+    k.b.end  = STOPS
+    k.b      = by
+    k.more  += 1
+
+    return true
+
+
+// ---- what each does ---------------------------------------------------------
 
 
 // The new value of an old one.
@@ -8623,7 +8912,7 @@ fn few(
 fn passed(f: *Func, p: u32, n: u64) -> (u32, u64):
     x = f.vals[p]
 
-    if x.op == OP_AT:
+    if x.op == OP_AT and n + x.n < 0x1000_0000:
         return (x.args[0], n + x.n)
 
     return (p, n)
@@ -8734,9 +9023,12 @@ fn learnt(k: *mut Maker, op: u32, of: u32, args: []u32, v: u32):
     else if isSignedIn(of):
         return
     else if op == OP_LESS:
+        n = k.f.constOf(b).orElse(0)
+
         k.notes(OP_LE, b, a)
-        k.notes(OP_LE, v, a)
-        k.lowers(v, k.top(a))
+        k.notes(either(n != 0, OP_LT, OP_LE), v, a)
+        k.lowers(v, k.top(a) - min(n, k.top(a)))
+        k.lowers(b, k.top(a))
     else if op == OP_SUM:
         k.notes(OP_LE, a, v)
         k.notes(OP_LE, b, v)
