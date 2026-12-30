@@ -98,14 +98,13 @@ struct Which:
     index: u32
 
 
-// What there is of a type. It has a number when the compiler knows it. A place
-// is where a value is: root is the local it is in, if it is in one.
+// What there is of a type. A place is where a value is: root is the local it is
+// in, if it is in one.
 struct Value:
     is:      Kind
     t:       *Type
     at:      *Token
     of:      Vec<*mut Value>
-    known:   ?Num
     place:   bool
     changes: bool
     escapes: bool
@@ -127,11 +126,12 @@ fn with(v: *mut Value, part: *mut Value) -> *mut Value:
 
 
 fn constant(n: Num, t: *Type, at: *Token) -> *mut Value:
-    v = asValue(kConst(), t, at)
+    return asValue(kConst(n), t, at)
 
-    v.known = n
 
-    return v
+// The number a value is, when the compiler knows it: it is that number then,
+// and nothing else.
+fn known(v: *Value) -> ?Num return v.is.vConst
 
 
 fn copied(v: *Value) -> *mut Value:
@@ -139,7 +139,6 @@ fn copied(v: *Value) -> *mut Value:
         is      = v.is
         t       = v.t
         at      = v.at
-        known   = v.known
         place   = v.place
         changes = v.changes
         escapes = v.escapes
@@ -1242,7 +1241,7 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
             got = p.nobody().value(&value)
 
             after = block:
-                if n = got.known if got.t.isNumeric():
+                if n = got.known() if got.t.isNumeric():
                     break n
 
                 throw value.at.error(
@@ -1645,7 +1644,7 @@ fn typeOf(
     of    = p.typeOf(&s.of, letters, auto)
     count = p.nobody().value(&s.count)
 
-    if n = count.known if count.t.isNumeric():
+    if n = count.known() if count.t.isNumeric():
         if not n.below and n.size and n.size < 0x8000_0000:
             return array(of, wrap<u32>(n.size))
 
@@ -2452,7 +2451,7 @@ fn isConstant(v: *Value) -> bool:
     is_ = &v.is
 
     if (
-        v.known != null
+        v.known() != null
         or is_.vUnit != null
         or is_.vNull != null
         or is_.vText != null

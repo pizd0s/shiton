@@ -23,7 +23,7 @@ fn isQuiet(v: *Value) -> bool:
         or is_.vBlock
         or is_.vLater
     ):
-        return v.known != null
+        return v.known() != null
 
     for x in v.of if not x.isQuiet():
         return false
@@ -42,7 +42,7 @@ fn isFixed(v: *Value) -> bool:
         return true
 
     return (
-        v.known != null
+        v.known() != null
         or is_.vUnit != null
         or is_.vNull != null
         or is_.vText != null

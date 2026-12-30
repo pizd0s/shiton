@@ -2094,7 +2094,7 @@ fn binPrec(op: Str) -> u32:
 
 
 fn precOf(y: *Py, v: *Value) -> u32:
-    if v.known != null:
+    if v.known() != null:
         return 100
 
     is_ = &v.is
@@ -2232,17 +2232,7 @@ fn paren(y: *Py, s: Str, v: *Value, need: u32) -> Str:
 // ---- values -----------------------------------------------------------------
 
 
-fn py(y: *mut Py, v: *mut Value) throws -> Str:
-    n = v.known else:
-        return y.written(&v.is, v)
-
-    if v.t.kind == IS_BOOL:
-        if n.isZero():
-            return "False"
-
-        return "True"
-
-    return said(n)
+fn py(y: *mut Py, v: *mut Value) throws -> Str return y.written(&v.is, v)
 
 
 fn pySub(y: *mut Py, v: *mut Value, need: u32) throws -> Str:
@@ -2424,8 +2414,14 @@ fn kept(y: *mut Py, what: Str, name: Str) -> Str:
     return name_
 
 
-fn onConst(_: *mut Py, _: *mut Value) throws -> Str:
-    fatal("shiton: a number nobody knows, in Python")
+fn onConst(_: *mut Py, n: Num, v: *mut Value) throws -> Str:
+    if v.t.kind == IS_BOOL:
+        if n.isZero():
+            return "False"
+
+        return "True"
+
+    return said(n)
 
 
 fn onUnit(_: *mut Py, _: *mut Value) throws -> Str return "()"
@@ -2874,13 +2870,13 @@ struct EqPair:
 
 
 fn sameIdleExpr(a: *Value, b: *Value) -> bool:
-    if ka = a.known:
-        kb = b.known else:
+    if ka = a.known():
+        kb = b.known() else:
             return false
 
         return ka.same(kb)
 
-    if b.known != null:
+    if b.known() != null:
         return false
 
     ia = &a.is
@@ -2943,7 +2939,7 @@ fn sameIdleExpr(a: *Value, b: *Value) -> bool:
 
 
 fn isIdleEqLhs(v: *Value) -> bool:
-    if v.known != null:
+    if v.known() != null:
         return false
 
     is_ = &v.is
@@ -2962,14 +2958,17 @@ fn isIdleEqLhs(v: *Value) -> bool:
     if is_.vIndex != null:
         return (
             isIdleEqLhs(v.of[0])
-            and (v.of[1].known != null or isIdleEqLhs(v.of[1]))
+            and (v.of[1].known() != null or isIdleEqLhs(v.of[1]))
         )
 
     if is_.vDeref != null:
         if v.of[0].isVecAt():
             return (
                 isIdleEqLhs(v.of[0].of[0])
-                and (v.of[0].of[1].known != null or isIdleEqLhs(v.of[0].of[1]))
+                and (
+                    v.of[0].of[1].known() != null
+                    or isIdleEqLhs(v.of[0].of[1])
+                )
             )
 
         return isIdleEqLhs(v.of[0])
@@ -2984,7 +2983,7 @@ fn isIdleEqLhs(v: *Value) -> bool:
 
 
 fn isIdleEqRhs(v: *Value) -> bool:
-    if v.known != null or v.is.vText != null or v.is.vEmbed != null:
+    if v.known() != null or v.is.vText != null or v.is.vEmbed != null:
         return true
 
     return isIdleEqLhs(v)
@@ -3243,7 +3242,7 @@ fn onCompare(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
     b = v.of[1]
 
     if call = a.is.vCall if call.fn_.foreign and call.fn_.intrinsic == INT_CMP:
-        if n = b.known if n.isZero():
+        if n = b.known() if n.isZero():
             two = y.several(a.of.all(), true)
 
             return filled(
@@ -4516,7 +4515,7 @@ fn boolReturnAct(act: *Act) -> ?bool:
     if v.t.kind != IS_BOOL:
         return null
 
-    n = v.known else:
+    n = v.known() else:
         return null
 
     return not n.isZero()
@@ -5110,7 +5109,7 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
                 if n = y.remUses[lv.id] if n > 0:
                     y.remUses[lv.id] = n - 1
             else if (
-                v.known == null
+                v.known() == null
                 and is_.vGlobal == null
                 and is_.vUnit == null
                 and is_.vNull == null
@@ -5469,7 +5468,7 @@ fn lenOf(v: *Value) -> ?*mut Value:
 
 
 fn isZeroConst(v: *Value) -> bool:
-    if n = v.known:
+    if n = v.known():
         return n.isZero()
 
     return false

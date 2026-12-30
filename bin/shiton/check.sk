@@ -635,7 +635,7 @@ fn fitted(
         if not widen or not s.widens(t):
             return null
 
-        if n = v.known:
+        if n = v.known():
             return constant(n, t, v.at)
 
         return asValue(kWiden(), t, v.at).with(v)
@@ -826,12 +826,10 @@ fn truth(v: *mut Value) throws -> *mut Value:
         return v
 
     if v.t.isNumeric() or v.t.kind == IS_MAYBE:
-        made = asValue(kTruth(), boolean(), v.at).with(v)
+        if n = v.known():
+            return constant(num(not n.isZero()), boolean(), v.at)
 
-        if n = v.known:
-            made.known = num(not n.isZero())
-
-        return made
+        return asValue(kTruth(), boolean(), v.at).with(v)
 
     throw v.at.error(
         "a condition is a bool, a number or what may be none, not %",
@@ -846,7 +844,7 @@ fn truth(v: *mut Value) throws -> *mut Value:
 fn numbers(v: *Value) throws -> *mut Vec_:
     all = &Vec_()
 
-    if n = v.known:
+    if n = v.known():
         all.of.pushBack(n)
 
         return all
@@ -910,7 +908,7 @@ fn suits(v: *Value, t: *Type) throws -> bool:
     for n in all.of if not t.holds(n):
         return false
 
-    if v.is.vBinary if not v.known:
+    if v.is.vBinary if not v.known():
         return v.of[0].suits(t) and v.of[1].suits(t)
 
     return true
@@ -919,7 +917,7 @@ fn suits(v: *Value, t: *Type) throws -> bool:
 // A number of no type as one of a type it suits: a block's are so where its
 // breaks give them.
 fn numbered(v: *mut Value, t: *Type) -> *mut Value:
-    if n = v.known:
+    if n = v.known():
         return constant(n, t, v.at)
 
     made = v.copied()
@@ -993,14 +991,13 @@ fn valued(
     if k.p.isOpaque(t) or t.kind == IS_NEVER:
         throw at.error("nobody says how large a % is", said(t))
 
-    made = asValue(kSize(t), int(U32), at)
-
     if t == nothing() or t.kind == IS_NULL:
-        made.known = num(0)
-    else if t.kind == IS_INT:
-        made.known = num(t.count / 8)
+        return constant(num(0), int(U32), at)
 
-    return made
+    if t.kind == IS_INT:
+        return constant(num(t.count / 8), int(U32), at)
+
+    return asValue(kSize(t), int(U32), at)
 
 
 fn valued(
@@ -1028,7 +1025,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         if g = x.global_:
             t = k.p.knownGlobal(g)
 
-            if value = g.value if g.fixed if n = value.known:
+            if value = g.value if g.fixed if n = value.known():
                 return constant(n, t, at)
 
             v = asValue(kGlobal(g), t, at)
@@ -1052,7 +1049,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
     if g = k.p.globals[name]:
         t = k.p.knownGlobal(g)
 
-        if value = g.value if g.fixed if n = value.known:
+        if value = g.value if g.fixed if n = value.known():
             return constant(n, t, at)
 
         v = asValue(kGlobal(g), t, at)
@@ -1831,7 +1828,7 @@ fn indexed(
     if t.kind == IS_ARRAY:
         i = k.given(index, int(U32), indexAt)
 
-        if n = i.known if n.size >= t.count:
+        if n = i.known() if n.size >= t.count:
             throw indexAt.error("% of %", [said(n), said(num(t.count))])
 
         made = asValue(kIndex(), t.to(), at).with(v).with(i)
@@ -1962,13 +1959,12 @@ fn valued(
         return k.value(&e.of).some().address(at)
 
     if e.op == "not":
-        v    = k.value(&e.of).truth()
-        made = asValue(kNot(), boolean(), at).with(v)
+        v = k.value(&e.of).truth()
 
-        if n = v.known:
-            made.known = num(n.isZero())
+        if n = v.known():
+            return constant(num(n.isZero()), boolean(), at)
 
-        return made
+        return asValue(kNot(), boolean(), at).with(v)
 
     v = k.settled(k.value(&e.of).numeric(at))
 
@@ -1976,14 +1972,14 @@ fn valued(
         if not v.isNumber() and not v.t.isSigned():
             throw at.error("a % has no sign", said(v.t))
 
-        if n = v.known:
+        if n = v.known():
             return at.worked(v.t, n.minus())
 
         zero = constant(num(0), v.t, at)
 
         return asValue(kBinary("-"), v.t, at).with(zero).with(v)
 
-    if n = v.known:
+    if n = v.known():
         // -1 - n is what has all its bits the other way.
         all = signed(true, 1).plus(n.minus()).orElse(num(0))
 
@@ -2007,7 +2003,7 @@ fn numeric(v: *mut Value, at: *Token) throws -> *mut Value:
 // A number of no type the compiler does not know is an i32 when it is not given
 // to what says one.
 fn settled(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    if v.isNumber() and not v.known:
+    if v.isNumber() and not v.known():
         return k.concrete(v)
 
     return v
@@ -2085,7 +2081,7 @@ fn valued(
         a = k.value(&e.left).truth()
         b = k.value(&e.right).truth()
 
-        if x = a.known if y = b.known:
+        if x = a.known() if y = b.known():
             right = block if op == "and":
                 break not x.isZero() and not y.isZero()
             else:
@@ -2103,7 +2099,7 @@ fn valued(
 
     if a.t == boolean() and b.t == boolean():
         if op == "&" or op == "|" or op == "^":
-            if x = a.known if y = b.known:
+            if x = a.known() if y = b.known():
                 return constant(folded(op, x, y, at, null), boolean(), at)
 
             return asValue(kBinary(op), boolean(), at).with(a).with(b)
@@ -2113,11 +2109,11 @@ fn valued(
 
     two = k.peers(a, b, at)
 
-    if x = two.a.known if y = two.b.known:
+    if x = two.a.known() if y = two.b.known():
         return at.worked(two.a.t, folded(op, x, y, at, two.a.t.typeKnown()))
 
     if op == "/" or op == "%":
-        if y = two.b.known if y.isZero():
+        if y = two.b.known() if y.isZero():
             throw at.error("a division by 0")
 
         two = k.peers(k.settled(two.a), k.settled(two.b), at)
@@ -2132,13 +2128,13 @@ fn shift(
     b: *mut Value,
     at: *Token
 ) throws -> *mut Value:
-    if x = a.known if y = b.known:
+    if x = a.known() if y = b.known():
         return at.worked(a.t, folded(op, x, y, at, a.t.typeKnown()))
 
     if a.isNumber():
         throw a.at.error("which type is shifted? Say it, u32(...)")
 
-    if y = b.known if y.below or y.size >= a.t.count:
+    if y = b.known() if y.below or y.size >= a.t.count:
         throw at.error("a shift by % of a %", [said(y), said(a.t)])
 
     return asValue(kBinary(op), a.t, at).with(a).with(k.concrete(b))
@@ -2171,12 +2167,10 @@ fn comparison(
         if op == "==":
             return res
 
-        made = asValue(kNot(), boolean(), at).with(res)
+        if n = res.known():
+            return constant(num(n.isZero()), boolean(), at)
 
-        if n = res.known:
-            made.known = num(n.isZero())
-
-        return made
+        return asValue(kNot(), boolean(), at).with(res)
 
     res = k.chosen("compare", at, [a, b], null, [])
 
@@ -2194,7 +2188,7 @@ fn comparison(
             [op, said(res.t)]
         )
 
-    if x = res.known:
+    if x = res.known():
         return constant(num(isRight(op, x, num(0))), boolean(), at)
 
     return asValue(kCompare(op), boolean(), at)

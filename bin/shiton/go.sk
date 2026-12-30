@@ -485,25 +485,13 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
 
 
 fn go(g: *mut Go, v: *mut Value) throws -> Str:
-    n = v.known else:
-        of = g.written(&v.is, v)
+    of = g.written(&v.is, v)
 
-        // A function is of its place's type, which may be a ?fn().
-        if v.isMade() if v.t.kind == IS_MAYBE:
-            return filled("some__[%](%)", [g.goType(v.t.to()), of])
+    // A function is of its place's type, which may be a ?fn().
+    if v.isMade() if v.t.kind == IS_MAYBE:
+        return filled("some__[%](%)", [g.goType(v.t.to()), of])
 
-        return of
-
-    if v.t.kind == IS_BOOL:
-        if n.isZero():
-            return "false"
-
-        return "true"
-
-    if v.t.kind != IS_INT:
-        fatal("shiton: a number of no type, in Go")
-
-    return filled("%(%)", [g.goType(v.t), said(n)])
+    return of
 
 
 fn isMade(v: *Value) -> bool:
@@ -548,8 +536,15 @@ fn behind(g: *mut Go, v: *mut Value) throws -> Str:
     return filled("(*%)", [g.go(v)])
 
 
-fn onConst(_: *mut Go, _: *mut Value) throws -> Str:
-    fatal("shiton: a number nobody knows, in Go")
+// A number the compiler knows: of a type by now, a bool or an int.
+fn onConst(g: *mut Go, n: Num, v: *mut Value) throws -> Str:
+    if v.t.kind == IS_BOOL:
+        if n.isZero():
+            return "false"
+
+        return "true"
+
+    return filled("%(%)", [g.goType(v.t), said(n)])
 
 
 fn onNull(g: *mut Go, v: *mut Value) throws -> Str:
@@ -769,7 +764,7 @@ fn onCompare(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
     b = v.of[1]
 
     if call = a.is.vCall if call.fn_.foreign and call.fn_.intrinsic == INT_CMP:
-        if n = b.known if n.isZero():
+        if n = b.known() if n.isZero():
             two = g.several(a.of.all())
 
             return filled("(% % %)", [two.of[0], x, two.of[1]])
@@ -815,7 +810,7 @@ fn worked(
         )
 
     if op == "<<" or op == ">>":
-        if n = by.known:
+        if n = by.known():
             return filled("(% % %)", [a, op, said(n)])
 
         width_ = said(num(t.count))
@@ -904,7 +899,7 @@ fn onIndex(g: *mut Go, v: *mut Value) throws -> Str:
 
     g.lines.append(index.lines.all())
 
-    if n = at.known:
+    if n = at.known():
         return filled("%[%]", [base_, said(n)])
 
     count = said(num(of.t.count))

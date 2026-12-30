@@ -262,7 +262,7 @@ fn partAt(k: *mut Checker, t: *Type, index: *Expr, at: *Token) throws -> u32:
     if t.kind != IS_ARRAY:
         throw at.error("a % has no index", said(t))
 
-    if n = i.known if n.size < t.count:
+    if n = i.known() if n.size < t.count:
         return wrap<u32>(n.size)
 
     throw at.error(
@@ -974,7 +974,7 @@ fn chosenFrom(
         return k.inlineIntCall(f, one_, at)
 
     if f.intrinsic == INT_EQ:
-        if x = one_.values[0].known if y = one_.values[1].known:
+        if x = one_.values[0].known() if y = one_.values[1].known():
             return constant(num(x == y), boolean(), at)
 
         if f.params[0].kind == IS_NUMBER:
@@ -987,7 +987,7 @@ fn chosenFrom(
             )
 
     if f.intrinsic == INT_CMP:
-        if x = one_.values[0].known if y = one_.values[1].known:
+        if x = one_.values[0].known() if y = one_.values[1].known():
             res = block if x.isLess(y):
                 break signed(true, 1)
             else if y.isLess(x):
@@ -1026,7 +1026,7 @@ fn chosenFrom(
         or f.intrinsic == INT_MATH_WRAP_SUB
         or f.intrinsic == INT_MATH_WRAP_MUL
     ):
-        if x = one_.values[0].known if y = one_.values[1].known:
+        if x = one_.values[0].known() if y = one_.values[1].known():
             op = block if f.intrinsic == INT_MATH_WRAP_ADD:
                 break "+"
             else if f.intrinsic == INT_MATH_WRAP_SUB:
@@ -1309,7 +1309,7 @@ fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
             if tok.text == nm.name:
                 counts[i] += 1
 
-                if args[i].known == null:
+                if args[i].known() == null:
                     if i32(i) < last:
                         return FOUND
 
@@ -1320,8 +1320,9 @@ fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
     if bad:
         return false
 
-    for i in range(f.params.size()) if args[i].known == null if counts[i] != 1:
-        return false
+    for i in range(f.params.size()) if args[i].known() == null:
+        if counts[i] != 1:
+            return false
 
     return true
 
@@ -1466,7 +1467,7 @@ fn inlineIntCall(
 
     for i in range(f.params.size()):
         if f.params[i].kind == IS_NUMBER:
-            if one_.values[i].known == null:
+            if one_.values[i].known() == null:
                 throw one_.values[i].at.error(
                     "Int parameter needs a compile-time constant"
                 )
@@ -1480,7 +1481,7 @@ fn inlineIntCall(
 
                 sub.scopes[0].of.pushBack(v_)
         else if (
-            one_.values[i].known != null
+            one_.values[i].known() != null
             and (
                 f.names[i] == null
                 or not paramIsMutated(body, f.names[i].orElse(at).text)
@@ -1871,7 +1872,7 @@ fn wrapOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
     v = k.settled(k.value(&e.args.of[0]).numeric(at))
 
-    if n = v.known:
+    if n = v.known():
         return constant(t.wrapped(n), t, at)
 
     return asValue(kWrap(), t, at).with(v)
@@ -1979,7 +1980,7 @@ fn casting(
         return v.truth()
 
     if v.t == boolean():
-        if n = v.known:
+        if n = v.known():
             return constant(n, t, at)
 
         return asValue(kWrap(), t, at).with(v)
@@ -1989,7 +1990,7 @@ fn casting(
     if v.isNumber():
         return k.given(v, t, at)
 
-    if n = v.known:
+    if n = v.known():
         return at.worked(t, n)
 
     if v.t.widens(t):

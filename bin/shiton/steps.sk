@@ -288,7 +288,7 @@ fn knows(k: *mut Checker, e: *Expr, who: Str) throws -> bool:
 
     v = k.value(e).truth()
 
-    n = v.known else:
+    n = v.known() else:
         throw e.at.error(
             [
                 "% asks what the compiler knows: a flag, sk.wasm, a const, ",
@@ -1636,7 +1636,7 @@ fn rootOf(e: *Expr) -> ?Str:
 
 
 fn hoistVal(k: *mut Checker, v: *mut Value, ahead: *mut Vec<Act>) -> *mut Value:
-    if v.t.kind >= IS_NUMBER or v.known != null or v.is.vLocal != null:
+    if v.t.kind >= IS_NUMBER or v.known() != null or v.is.vLocal != null:
         return v
 
     k.count += 1
@@ -1736,7 +1736,7 @@ fn compound(
                 else:
                     break k.given(rhsRaw, got.t, rhsRaw.at)
 
-                if n = rhs.known:
+                if n = rhs.known():
                     wrong_ = block if shifts:
                         break n.below or n.size >= got.t.count
                     else:
@@ -1831,7 +1831,7 @@ fn change(
 
     v = block if shifts break k.concrete(v) else break k.given(v, t, v.at)
 
-    if n = v.known:
+    if n = v.known():
         wrong_ = block if shifts:
             break n.below or n.size >= t.count
         else:

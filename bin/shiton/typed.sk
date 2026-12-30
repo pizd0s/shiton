@@ -31,7 +31,7 @@ struct VGot:
 
 // What a value is; what it is of are the parts of the Value.
 union Kind:
-    vConst:    Unit
+    vConst:    Num
     vUnit:     Unit
     vNull:     Unit
     vText:     Str
@@ -85,9 +85,9 @@ union Kind:
     vGot:          *mut VGot
 
 
-fn kConst() -> Kind:
+fn kConst(n: Num) -> Kind:
     return Kind:
-        vConst = Unit()
+        vConst = n
 
 
 fn kUnit() -> Kind:
@@ -343,8 +343,8 @@ fn kGot() -> Kind:
 
 fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     match x:
-        vConst:
-            return o.onConst(v)
+        n = vConst:
+            return o.onConst(n, v)
 
         vUnit:
             return o.onUnit(v)
@@ -496,8 +496,8 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
 
 fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
     match x:
-        vConst:
-            return o.onConst(v, to)
+        n = vConst:
+            return o.onConst(n, v, to)
 
         vUnit:
             return o.onUnit(v, to)

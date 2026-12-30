@@ -3228,7 +3228,7 @@ fn item(w: *mut Low, v: *mut Value) throws -> u32:
     size = w.lay(v.t).size
 
     if of.t.kind == IS_ARRAY:
-        if n = v.of[1].known:
+        if n = v.of[1].known():
             return w.past(p, wrap<u32>(n.size) * size)
 
         i = w.index(v.of[1])
@@ -3341,7 +3341,7 @@ fn worked(
     width_ = u64(max(t.count, 8))
     its    = w.lay(by.t).kind()
 
-    if not by.known:
+    if not by.known():
         wide  = w.now.f.const_(its, width_)
         right = w.pure(OP_LT, W32, [b, wide])
 
@@ -3381,9 +3381,7 @@ fn onFlip(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.narrowed(w.pure(OP_XOR, kind, [a, ones_]), v.t)
 
 
-fn onConst(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
-    n = v.known else fatal("shiton: a number nobody knows, in the wasm")
-
+fn onConst(w: *mut Low, n: Num, v: *mut Value, _: u32) throws -> u32:
     return w.const_(v.t, n)
 
 
@@ -3852,7 +3850,7 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
     is_ = &v.is
     of  = w.lay(v.t)
 
-    if n = v.known:
+    if n = v.known():
         d.put(at, of.size, n.bitsOf())
     else if x = is_.vText:
         if x.all().size():

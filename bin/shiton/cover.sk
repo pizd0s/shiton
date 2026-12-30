@@ -206,7 +206,7 @@ fn hitOf(s: *DoAssign) -> ?u32:
     if g.intrinsic != INT_HOOK_COVER_HITS:
         return null
 
-    n = s.to.of[1].known else:
+    n = s.to.of[1].known() else:
         return null
 
     return u32(n.size)
