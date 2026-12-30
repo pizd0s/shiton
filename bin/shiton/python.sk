@@ -459,26 +459,26 @@ fn isNullSameCall(v: *Value) -> ?usize:
     return idx
 
 
-// Checks if step[i], step[i + 1] is the throws-else pair from steps.sk:
+// The throws-else pair from steps.sk:
 //   DoLocal(asked, vCaught(call))
 //   DoOtherwise(value(asked), body, then, cold=true)
-fn isThrowsPair(all: []Act, i: usize) -> bool:
+struct ThrowsPair:
+    asked: *mut Var
+    call:  *mut Value
+    other: *mut DoOtherwise
+
+
+// step[i], step[i + 1] as that pair, when they are one: what is caught is
+// always asked by the step after it.
+fn throwsPair(all: []Act, i: usize) -> ?ThrowsPair:
     if i + 1 >= all.size():
-        return false
+        return null
 
-    loc = all[i].is.doLocal else:
-        return false
+    if loc = all[i].is.doLocal if v = loc.value if v.is.vCaught:
+        if other = all[i + 1].is.doOtherwise:
+            return ThrowsPair(loc.named, v.of[0], other)
 
-    v = loc.value else:
-        return false
-
-    if not v.is.vCaught:
-        return false
-
-    other = all[i + 1].is.doOtherwise else:
-        return false
-
-    return other.cold
+    return null
 
 
 // Checks if body[0] of a throws-else is `e = error(asked)`.
@@ -852,7 +852,7 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
     else if x = is_.vBlock:
         y.reachSteps(x.body.all())
     else if x = is_.vLater:
-        y.reachVal(x)
+        y.reachVal(x.call)
 
     for a in v.of:
         y.reachVal(a)
@@ -869,16 +869,12 @@ fn reachSteps(y: *mut Py, all: []Act) throws:
     i = usize(0)
 
     while i < all.size():
-        if all.isThrowsPair(i):
-            loc = all[i].is.doLocal else fatal("shiton: throws pair")
+        if pair = all.throwsPair(i):
+            other = pair.other
 
-            v = loc.value else fatal("shiton: throws pair")
+            y.reachVal(pair.call)
 
-            other = all[i + 1].is.doOtherwise else fatal("shiton: throws pair")
-
-            y.reachVal(v.of[0])
-
-            if ev = other.body.all().errorBind(loc.named):
+            if ev = other.body.all().errorBind(pair.asked):
                 y.reachType(ev.t)
                 y.reachSteps(other.body.all().rest(1))
             else:
@@ -1278,7 +1274,7 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Buffer) -> bool:
     else if x = is_.vBlock:
         if not y.callsKey(x.body.all(), o):
             return false
-    else if x = is_.vLater if not y.valCallsKey(x, o):
+    else if x = is_.vLater if not y.valCallsKey(x.call, o):
         return false
 
     for a in v.of if not y.valCallsKey(a, o):
@@ -1775,7 +1771,7 @@ fn hasSteps(v: *Value) -> bool:
         return true
 
     if x = is_.vLater:
-        return x.hasSteps()
+        return x.call.hasSteps()
 
     for x in v.of if x.hasSteps():
         return true
@@ -1938,7 +1934,7 @@ fn box(y: *mut Py, v: *mut Value):
         y.box(x.body.all())
 
     if x = is_.vLater:
-        y.box(x)
+        y.box(x.call)
 
 
 fn box(y: *mut Py, v: ?*mut Value):
@@ -2235,7 +2231,7 @@ fn countUsesIn(v: *Value, id: u32) -> u32:
         return countUsesInSteps(x.body.all(), id)
 
     if x = is_.vLater:
-        return countUsesIn(x, id)
+        return countUsesIn(x.call, id)
 
     total = u32(0)
 
@@ -2443,6 +2439,12 @@ fn onFunction(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
 
     pf = y.byInst[x.id] else fatal("shiton: unreached function in Python")
 
+    return pf.said()
+
+
+// What a function is called where it is not called of a thing: by its class
+// too, when it is of one.
+fn said(pf: *PyFn) -> Str:
     if cls = pf.owner:
         return filled("%.%", [cls.name, pf.name])
 
@@ -3331,8 +3333,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []Str) throws -> Str:
     return filled(form, [first, parts.all().listed()])
 
 
-fn onGot(_: *mut Py, x: *VGot, _: *mut Value) throws -> Str:
-    return x.text else fatal("shiton: what an else is of, and nothing is there")
+fn onGot(_: *mut Py, x: *VGot, _: *mut Value) throws -> Str return x.text
 
 
 fn onBlock(y: *mut Py, x: *mut VBlock, v: *mut Value) throws -> Str:
@@ -3475,9 +3476,7 @@ fn callFn(
 fn callCtor(y: *mut Py, of: *mut Instance, args: []Str) throws -> Str:
     pf = y.byInst[of.id] else fatal("shiton: unreached ctor in Python")
 
-    cls = pf.owner else fatal("shiton: ctor with no class")
-
-    return filled("%.%(%)", [cls.name, pf.name, args.listed()])
+    return filled("%(%)", [pf.said(), args.listed()])
 
 
 // Emit idiomatic Python for target extern fn calls.
@@ -4190,18 +4189,13 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
     return y.made(vars.all(), x.body.all(), false, x)
 
 
-fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> Str:
-    of = x.is.vCall else fatal("shiton: a call for later of nothing")
+fn onLater(y: *mut Py, x: *mut VLater, _: *mut Value) throws -> Str:
+    of = x.of
 
     pf = y.byInst[of.id] else fatal("shiton: unreached later in Python")
 
-    args = y.several(x.of.all())
-
-    fnExpr = block if cls = pf.owner:
-        break filled("%.%", [cls.name, pf.name])
-    else:
-        break pf.name
-
+    args   = y.several(x.call.of.all())
+    fnExpr = pf.said()
     hasVal = false
 
     for pt in of.params if y.needsCopy(pt):
@@ -4538,8 +4532,8 @@ fn steps(y: *mut Py, all: []Act) throws:
 
         y.at = all[i].at
 
-        if all.isThrowsPair(i):
-            y.throwsElse(&all[i], &all[i + 1])
+        if pair = all.throwsPair(i):
+            y.throwsElse(&pair)
 
             i += 2
         else:
@@ -4642,18 +4636,10 @@ fn deferred(y: *mut Py, d: *DoDefer, rest: []Act) throws:
 
 
 // Emit `try: ... except Err: ...` for a throws-else pair.
-fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
-    loc = locAct.is.doLocal else fatal("shiton: throwsElse")
-
-    v = loc.value else fatal("shiton: throwsElse")
-
-    call = v.of[0]
-
-    other = otherAct.is.doOtherwise else fatal("shiton: throwsElse")
-
-    told = other.got.is.vGot else fatal("shiton: throwsElse")
-
-    errVar = other.body.all().errorBind(loc.named)
+fn throwsElse(y: *mut Py, pair: *ThrowsPair) throws:
+    call   = pair.call
+    other  = pair.other
+    errVar = other.body.all().errorBind(pair.asked)
 
     // Simple case 1: `x = f() else:` (local binding of VGot, not boxed).
     directLocal = ?*mut Var()
@@ -4694,8 +4680,8 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
     else:
         gn = y.named("got")
 
-        gotName   = gn
-        told.text = gn
+        gotName         = gn
+        other.told.text = gn
 
         rhs = y.given(call)
 
@@ -4954,8 +4940,8 @@ fn emitPlainSteps(y: *mut Py, all: []Act, label: *Label) throws:
     while i < n:
         y.at = all[i].at
 
-        if all.isThrowsPair(i):
-            y.throwsElse(&all[i], &all[i + 1])
+        if pair = all.throwsPair(i):
+            y.throwsElse(&pair)
 
             i += 2
         else:
@@ -5070,7 +5056,7 @@ fn leaves(w: *mut Leaves, v: *Value) -> bool:
         return bad
 
     if x = is_.vLater:
-        return w.leaves(x)
+        return w.leaves(x.call)
 
     for a in v.of if w.leaves(a):
         return true
@@ -5619,7 +5605,7 @@ fn doEach(y: *mut Py, s: *DoEach) throws:
     // Call generator functions and foreign iterables directly without Iter_.
     of = block:
         if lat = s.of.is.vLater:
-            break y.py(lat)
+            break y.py(lat.call)
 
         if x = s.of.is.vCall if x.fn_.foreign:
             all = y.several(s.of.of.all())
@@ -6200,8 +6186,6 @@ fn foldDeadElse(lines: *mut Vec<Str>):
 fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
     t = s.value.t
 
-    told = s.got.is.vGot else fatal("shiton: an else of nothing")
-
     // Idiomatic walrus form: `if not (x := expr):` or `if (x := expr) is None:`
     if not y.isDouble(t) and not s.value.hasSteps() if then = s.then:
         if dl = then.is.doLocal if dv = dl.value if dv.is.vGot != null:
@@ -6221,7 +6205,7 @@ fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
 
     got = y.kept(y.given(s.value), "got")
 
-    told.text = y.whatIs(t, got)
+    s.told.text = y.whatIs(t, got)
 
     y.say("if % is None:", got)
     y.under(s.body.all(), [])

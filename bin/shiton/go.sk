@@ -1038,8 +1038,7 @@ fn onNew(g: *mut Go, x: *VNew, v: *mut Value) throws -> Str:
     return filled("(&%)", [g.whole(t, &x.which, v)])
 
 
-fn onGot(_: *mut Go, x: *VGot, _: *mut Value) throws -> Str:
-    return x.text else fatal("shiton: what an else is of, and nothing is there")
+fn onGot(_: *mut Go, x: *VGot, _: *mut Value) throws -> Str return x.text
 
 
 fn onBlock(g: *mut Go, x: *mut VBlock, v: *mut Value) throws -> Str:
@@ -1471,8 +1470,8 @@ fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> Str:
 
 // The call of a function that yields, for later: what it is given is worked out
 // now.
-fn onLater(g: *mut Go, x: *mut Value, _: *mut Value) throws -> Str:
-    return g.go(x)
+fn onLater(g: *mut Go, x: *mut VLater, _: *mut Value) throws -> Str:
+    return g.go(x.call)
 
 
 // ---- functions --------------------------------------------------------------
@@ -2179,9 +2178,7 @@ fn does(g: *mut Go, s: *DoOtherwise) throws:
     t   = s.value.t
     got = g.kept(g.go(s.value))
 
-    told = s.got.is.vGot else fatal("shiton: an else of nothing")
-
-    told.text = block if t.isNil() break got else break filled("%.v", [got])
+    s.told.text = block if t.isNil() break got else break filled("%.v", [got])
 
     g.say(block if t.isNil() break "if % == nil {" else break "if !%.ok {", got)
     g.under(s.body.all())

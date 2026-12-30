@@ -418,11 +418,11 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
     if pendingOf(v) != null if not mayPend or v.isYielding():
         k.resolved(v)
 
-    if v.isYielding():
+    if of = v.callOf() if of.fn_.yields:
         if by == BY_FOR:
             return v
 
-        return later(v)
+        return later(v, of)
 
     if of = v.callOf() if of.fn_.autoThrows and of.state != INST_DONE:
         k.p.pendingThrows.pushBack(
@@ -459,8 +459,8 @@ fn isYielding(v: *Value) -> bool:
 
 // The call of a function that yields as a value: what a for may go through, or
 // who is given it.
-fn later(v: *mut Value) -> *mut Value:
-    return asValue(kLater(v), iterOf(v.t, v.throws_), v.at)
+fn later(v: *mut Value, of: *mut Instance) -> *mut Value:
+    return asValue(kLater(v, of), iterOf(v.t, v.throws_), v.at)
 
 
 // An error of a call passed on, by a function that throws.

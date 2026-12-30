@@ -24,9 +24,18 @@ struct VNew:
     which: Vec<Which>
 
 
+// The call of a function that yields, kept as a value: the call, and the
+// function it is of.
+struct VLater:
+    call: *mut Value
+    of:   *mut Instance
+
+
+// What an else is of, when it is there. What makes a program says here what
+// this is in that: the Go and the Python its words, the wasm its value.
 struct VGot:
-    id:   u32
-    text: ?Str
+    text: Str
+    home: u32
 
 
 // What a value is; what it is of are the parts of the Value.
@@ -46,7 +55,7 @@ union Kind:
     vMade:     VMade
     vUntyped:  *Lambda
     vLambda:   *mut Frame
-    vLater:    *mut Value
+    vLater:    *mut VLater
     // What a call that throws comes to: its error goes on, or this is an Error
     // of it, for who asks that. errors.sk leaves neither.
     vRaise:        Unit
@@ -160,9 +169,9 @@ fn kLambda(of: *mut Frame) -> Kind:
         vLambda = of
 
 
-fn kLater(of: *mut Value) -> Kind:
+fn kLater(call: *mut Value, of: *mut Instance) -> Kind:
     return Kind:
-        vLater = of
+        vLater = &VLater(call, of)
 
 
 fn kRaise() -> Kind:
@@ -330,15 +339,12 @@ fn kBlock(of: *mut VBlock) -> Kind:
         vBlock = of
 
 
-var NEXT_GOT_ID = u32()
-
-
-fn kGot() -> Kind:
-    NEXT_GOT_ID += 1
-
+fn kGot(of: *mut VGot) -> Kind:
     return Kind:
-        vGot = &VGot:
-            id = NEXT_GOT_ID
+        vGot = of
+
+
+fn kGot() -> Kind return kGot(&VGot())
 
 
 fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
@@ -743,6 +749,7 @@ struct DoOtherwise:
     body:  Vec<Act>
     then:  ?Act
     got:   *mut Value
+    told:  *mut VGot // what got is, for who says what it is in a program
     cold:  bool
 
 

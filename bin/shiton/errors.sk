@@ -322,12 +322,14 @@ fn raised(
 
     s.put(DoLocal(of_, tried))
 
-    got   = asValue(kGot(), says_, s.at)
+    told  = &VGot()
+    got   = asValue(kGot(told), says_, s.at)
     asked = e.asks(of_, s.at)
 
     to_ = &DoOtherwise:
         value = call(asked.value, of_.there(s.at))
         got   = got
+        told  = told
         cold  = true
 
     s.put(to_)
@@ -406,9 +408,9 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
         return e.caught(v)
 
     if x = is_.vLater:
-        e.parts(x)
+        e.parts(x.call)
 
-        x.throws_ = false
+        x.call.throws_ = false
 
         return v
 
@@ -495,11 +497,13 @@ fn step_(e: *mut Errors, s: *mut DoEach, at: *Token, to_: *mut Vec<Act>) throws:
 
     if x = err:
         asked = e.asks(x, at)
-        got   = asValue(kGot(), nothing(), at)
+        told  = &VGot()
+        got   = asValue(kGot(told), nothing(), at)
 
         other = &DoOtherwise:
             value = call(asked.value, x.there(at))
             got   = got
+            told  = told
             cold  = true
 
         why = call(asked.error, x.there(at))

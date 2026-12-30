@@ -746,10 +746,9 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         return lam.addrNode
 
-    if call = is_.vLater:
-        calleeInst = call.is.vCall else fatal("shiton: escape later of no call")
-
-        callee   = e.fnOf(calleeInst)
+    if kept = is_.vLater:
+        call     = kept.call
+        callee   = e.fnOf(kept.of)
         argNodes = Vec<u32>()
 
         for arg in call.of:

@@ -2108,7 +2108,6 @@ struct Low:
     named:       HashMap<Str, u32>
     spots:       HashMap<u32, *mut Spot>
     lefts:       HashMap<u32, *mut Left_>
-    gots:        HashMap<u32, u32>
     todo:        Vec<Task_>
     // Those whose steps are being put where a for is.
     within: Vec<*mut Instance>
@@ -4894,11 +4893,9 @@ fn giving(
 
 // The call of a function that yields, for later: what it is given is worked out
 // now.
-fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
-    call = x
-
-    of = call.is.vCall else fatal("shiton: a call for later of nothing")
-
+fn onLater(w: *mut Low, x: *mut VLater, v: *mut Value, to_: u32) throws -> u32:
+    call = x.call
+    of   = x.of
     held = Vec<*mut Spot>()
 
     for arg in call.of:
@@ -5409,12 +5406,10 @@ fn do_(_: *mut Low, _: *DoThrow) throws fatal("shiton: a throw, in the wasm")
 
 // What is done when there is none, and then what is with what there is.
 fn do_(w: *mut Low, s: *DoOtherwise) throws:
-    v  = s.value
-    t  = v.t
-    of = w.lay(t)
-
-    told = s.got.is.vGot else fatal("shiton: an else of nothing")
-
+    v    = s.value
+    t    = v.t
+    of   = w.lay(t)
+    told = s.told
     held = w.hold(v)
 
     is_ = block if of.one:
@@ -5432,26 +5427,25 @@ fn do_(w: *mut Low, s: *DoOtherwise) throws:
     w.jump(out)
     w.go(on)
 
+    // What is there is said for what is done with it: and again as it was,
+    // when this is in what is done with it, by a for it goes through.
     if then = s.then:
-        wasHome = w.gots[told.id]
+        was = told.home
 
-        w.gots[told.id] = w.inside(held, t)
+        told.home = w.inside(held, t)
 
         w.do_(&then)
 
-        if prev = wasHome:
-            w.gots[told.id] = prev
-        else:
-            _ = w.gots.remove(told.id)
+        told.home = was
     else:
-        w.gots[told.id] = w.inside(held, t)
+        told.home = w.inside(held, t)
 
     w.jump(out)
     w.go(out)
 
 
 fn onGot(w: *mut Low, got: *VGot, v: *mut Value, to_: u32) throws -> u32:
-    p = w.gots[got.id] else fatal("shiton: what an else is of, and none")
+    p = got.home
 
     if w.lay(v.t).one:
         return p

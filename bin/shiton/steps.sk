@@ -1932,10 +1932,12 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
     asked   = block if may break v.some() else break k.aside(v, &ahead)
     test    = block if may break asked else break k.valueOf(asked, e.at)
     t       = block if throws_ break v.t else break test.t.there()
+    told    = &VGot()
 
     made = &DoOtherwise:
         value = test
-        got   = asValue(kGot(), t, v.at)
+        got   = asValue(kGot(told), t, v.at)
+        told  = told
         cold  = throws_
 
     // What leaves with it names nothing the else would see, and says before the
