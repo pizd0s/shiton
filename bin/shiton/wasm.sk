@@ -1004,10 +1004,34 @@ struct Placed:
     // and its place before the first of them there.
     low:   Vec<u32>
     first: Vec<u32>
+    // Whether several blocks may each make one of their own of it; and who asks
+    // for those that may be so: the last of them, and 1, and all of them.
+    isSpread: bool
+    last:     Vec<u32>
+    asks:     Vec<Asking>
+    loops_:   Vec<u32> // of a block, how many loops it is in
+
+
+// Who asks for a value: another value, or a block, by what it goes by, by what
+// it gives or by what one of its ways gives.
+enum:
+    BY_VALUE
+    BY_TEST
+    BY_GIVING
+    BY_WAY
+
+
+struct Asking:
+    at:   u32 // in which block, by the order
+    spot: u32 // after so many things it does
+    by:   u8
+    i:    u16 // which of what that is given
+    who:  u32 // the value, or which way
+    last: u32 // the one before it of the same value, and 1
 
 
 fn placed(g: *mut Graph) throws -> *mut Placed:
-    p = sunk(g)
+    p = sunk(g, true)
 
     for i in range(g.order.size()):
         p.line(i)
@@ -1017,11 +1041,12 @@ fn placed(g: *mut Graph) throws -> *mut Placed:
 
 // Only where each value of no block is made (free): the order of what a block
 // does, with these between, is for who writes it.
-fn sunk(g: *mut Graph) throws -> *mut Placed:
+fn sunk(g: *mut Graph, isSpread: bool) throws -> *mut Placed:
     f = g.f
 
     p = &Placed:
-        g = g
+        g        = g
+        isSpread = isSpread
 
     p.home.resize(f.vals.size())
     p.spot.resize(f.vals.size())
@@ -1097,65 +1122,115 @@ fn loopsOf(g: *Graph) -> Vec<u32>:
 // Puts what is of no block as late as it may be, but in no more loops than it
 // has to be in.
 fn sinks(p: *mut Placed):
-    g      = p.g
-    f      = g.f
-    loops_ = g.loopsOf()
+    g = p.g
+    f = g.f
+
+    p.loops_ = g.loopsOf()
 
     p.low.resize(f.vals.size())
     p.first.resize(f.vals.size())
 
+    if p.isSpread:
+        p.last.resize(f.vals.size())
+
     for i in range(g.order.size()):
         b = g.order[i]
 
-        for j in range(b.does.size()) for v in f.argsOf(b.does[j]):
-            p.sinks(v, i, j)
+        for j in range(b.does.size()):
+            p.sinksOf(b.does[j], i, j)
 
         end = b.does.size()
 
         if b.end == BRANCHES:
-            p.sinks(b.test, i, end)
+            p.sinks(b.test, Asking(i, end, BY_TEST, 0, 0, 0))
 
-        for v in b.gives:
-            p.sinks(v, i, end)
+        for j in range(b.gives.size()):
+            p.sinks(b.gives[j], Asking(i, end, BY_GIVING, u16(j), 0, 0))
 
-        for e in b.to for v in e.gives:
-            p.sinks(v, i, end)
+        for n in range(b.to.size()) for j in range(b.to[n].gives.size()):
+            p.sinks(b.to[n].gives[j], Asking(i, end, BY_WAY, u16(j), u32(n), 0))
 
         p.free[i].clear()
 
+    // Those that there are several of now: the first of them and the next after
+    // the last, of each value of these.
+    several = HashMap<u32, (u32, u32)>()
+
     for n in range(p.all.size()):
-        v    = p.all[p.all.size() - 1 - n]
-        at   = p.low[v] - 1
-        top  = p.home[v] - 1
-        spot = p.first[v]
-        i    = at
+        v        = p.all[p.all.size() - 1 - n]
+        top      = p.home[v] - 1
+        from     = f.vals.size()
+        at, spot = p.lifted(p.low[v] - 1, p.first[v], top)
 
-        while i != top:
-            i = g.over[i]
+        if p.isSpread and p.last[v] and p.spreads(v, at, top):
+            several[v] = (from, f.vals.size())
+        else:
+            // What a call gives is there right after it.
+            if f.vals[v].op != OP_MORE:
+                p.home[v] = at + 1
+                p.spot[v] = spot
 
-            if (
-                loops_[i] < loops_[at]
-                and (not g.order[at].cold or g.order[i].cold)
-            ):
-                at   = i
-                spot = g.order[i].does.size()
+            p.sinksOf(v, p.home[v] - 1, p.spot[v])
 
-        // What a call gives is there right after it.
-        if f.vals[v].op != OP_MORE:
-            p.home[v] = at + 1
-            p.spot[v] = spot
+    if several.size():
+        all = Vec<u32>()
 
-        for a in f.argsOf(v):
-            p.sinks(a, p.home[v] - 1, p.spot[v])
+        for v in p.all:
+            from, end = several[v].orElse((v, v + 1))
+
+            for one in range(from, end):
+                all.pushBack(one)
+
+        p.all = all
 
     for v in p.all:
         p.free[p.home[v] - 1].pushBack(v)
 
 
-// Notes that a value is asked for in a block, after so many things it does.
-fn sinks(p: *mut Placed, v: u32, at: u32, spot: u32):
-    if p.g.f.vals[v].place != NOWHERE:
+// The one in fewest loops of the blocks from one up to another, the lowest of
+// these; and the place there. What is seldom done does nothing for the rest.
+fn lifted(p: *Placed, low: u32, first_: u32, top: u32) -> (u32, u32):
+    g    = p.g
+    at   = low
+    spot = first_
+    i    = at
+
+    while i != top:
+        i = g.over[i]
+
+        if (
+            p.loops_[i] < p.loops_[at]
+            and (not g.order[at].cold or g.order[i].cold)
+        ):
+            at   = i
+            spot = g.order[i].does.size()
+
+    return (at, spot)
+
+
+// Notes all that one value asks for, that is made there.
+fn sinksOf(p: *mut Placed, v: u32, at: u32, spot: u32):
+    args = p.g.f.argsOf(v)
+
+    for i in range(args.size()):
+        p.sinks(args[i], Asking(at, spot, BY_VALUE, u16(i), v, 0))
+
+
+// Notes that a value is asked for.
+fn sinks(p: *mut Placed, v: u32, x: Asking):
+    y = p.g.f.vals[v]
+
+    if y.place != NOWHERE:
         return
+
+    at   = x.at
+    spot = x.spot
+
+    if p.isSpread and isEasy(u32(y.op)):
+        p.asks.pushBack(x)
+
+        p.asks[p.asks.size() - 1].last = p.last[v]
+        p.last[v]                      = p.asks.size()
 
     if not p.low[v]:
         p.low[v]   = at + 1
@@ -1189,6 +1264,102 @@ fn asked(p: *mut Placed, all: []u32, at: u32) throws:
 
         if not p.g.isOver(p.home[v] - 1, at):
             throw p.wrongOf(v, "is not made on every way to where it is used")
+
+
+// What of no block is made in the lowest that is over all who ask for it, and
+// so on ways too where nobody asks. When that block does not ask itself, and
+// those that do are few and in no more loops, each of them makes one of its
+// own. They may be many where only what is seldom done asks for it.
+
+
+const SPREADS    = 4    // so many blocks make one of their own
+const SPREAD_ALL = 2000 // and so many more there may be in a function
+
+
+// What it takes little to make once more.
+fn isEasy(op: u32) -> bool:
+    return op >= OP_AT and op != OP_MORE and DOES[op].how == PURE
+
+
+// Whether a value is made several times now, each in a block that asks for it.
+fn spreads(p: *mut Placed, v: u32, at: u32, top: u32) -> bool:
+    f      = p.g.f
+    seldom = not p.g.order[at].cold
+    blocks = Vec<u32>()
+    i      = p.last[v]
+
+    while i step i = p.asks[i - 1].last:
+        one = p.asks[i - 1].at
+
+        if one == at or p.loops_[one] > p.loops_[at]:
+            return false
+
+        seldom = seldom and p.g.order[one].cold
+
+        if not blocks.all().has(one):
+            blocks.pushBack(one)
+
+    if blocks.size() < 2 or blocks.size() > SPREADS and not seldom:
+        return false
+
+    if f.vals.size() + blocks.size() > p.low.size() + SPREAD_ALL:
+        return false
+
+    for one in blocks:
+        new_   = f.again(v)
+        first_ = NOWHERE
+
+        i = p.last[v]
+
+        while i step i = p.asks[i - 1].last if p.asks[i - 1].at == one:
+            first_ = min(first_, p.asks[i - 1].spot)
+
+            p.gives(p.asks[i - 1], new_)
+
+        in_, spot = p.lifted(one, first_, top)
+
+        p.home.pushBack(in_ + 1)
+        p.spot.pushBack(spot)
+        p.sinksOf(new_, in_, spot)
+
+    return true
+
+
+// One more value that is as another.
+fn again(f: *mut Func, v: u32) -> u32:
+    x = f.vals[v]
+
+    if x.count > FEW:
+        from = x.args[0]
+
+        x.args[0] = f.more.size()
+
+        for i in range(u32(x.count)):
+            f.more.pushBack(f.more[from + i])
+
+    f.vals.pushBack(x)
+
+    return f.vals.size() - 1
+
+
+// Gives who asked another value.
+fn gives(p: *mut Placed, x: Asking, v: u32):
+    f = p.g.f
+    b = p.g.order[x.at]
+
+    if x.by == BY_TEST:
+        b.test = v
+    else if x.by == BY_GIVING:
+        b.gives[u32(x.i)] = v
+    else if x.by == BY_WAY:
+        b.to[x.who].gives[u32(x.i)] = v
+    else:
+        y = f.vals.at(x.who)
+
+        if y.count > FEW:
+            f.more[y.args[0] + u32(x.i)] = v
+        else:
+            y.args[u32(x.i)] = v
 
 
 // A place for a value of no block: the lowest of those of its args. These are
@@ -9654,6 +9825,12 @@ const TINY   = 3   // so much of a function is no more than a call of it
 const LITTLE = 24  // so much of a function is put wherever it is called
 const MUCH   = 400 // and so much where it is called only once
 
+// So much of a function is put in no matter how many call it; when there is
+// more of it than that, only when no more than so many do. Else what is a
+// little each time is a lot of the program.
+const LEAST = 12
+const FEWER = 16
+
 // values a function may have, for more to be put in it
 const MOST_OF_ALL = 6000
 const MOST_LITTLE = 24000
@@ -9696,7 +9873,10 @@ fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
     for a in args if k.f.vals[a].op == OP_CODE:
         most_ = 5 * LITTLE
 
-    return its.cost <= most_ and frame <= 128
+    if its.cost > most_ or frame > 128:
+        return false
+
+    return its.cost <= LEAST or its.calls <= FEWER
 
 
 // A function that is put into another: its blocks, and of each the new one, how
@@ -10470,251 +10650,6 @@ fn saved(m: *mut Module, all: bool) throws:
         // it gets before: another would find next to nothing.
         if k.saves():
             _ = m.maker(m.funcs[i]).remade()
-
-        sinkPure(m.funcs[i])
-
-
-struct UseSite:
-    blk:   u32
-    kind:  u8  // 0=val arg, 1=b.test, 2=b.gives, 3=e.gives
-    owner: u32 // val id (kind 0) or block rpo idx (kind 1,2,3)
-    edgeI: u32 // edge idx for kind 3
-    argI:  u32 // arg/gives idx
-
-
-fn isCheapSinkable(op: u32) -> bool:
-    return (
-        op != OP_PARAM
-        and op != OP_MORE
-        and op != OP_CONST
-        and op != OP_DATA
-        and op != OP_CODE
-        and op != OP_SLOT
-        and op != OP_DIV
-        and op != OP_REM
-        and op != OP_DIVS
-        and op != OP_REMS
-        and DOES[op].how == PURE
-    )
-
-
-fn clonePureVal(f: *mut Func, v: u32) -> u32:
-    x    = f.vals[v]
-    args = Vec<u32>()
-
-    for a in f.argsOf(v):
-        args.pushBack(a)
-
-    nv = f.vals.size()
-    y  = f.vals.added()
-
-    y.op    = x.op
-    y.of    = x.of
-    y.kind  = x.kind
-    y.count = u8(args.size())
-    y.place = NOWHERE
-    y.n     = x.n
-    y.line  = x.line
-    y.site  = x.site
-
-    if args.size() > FEW:
-        y.args[0] = f.more.size()
-
-        f.more.append(args.all())
-    else for i in range(args.size()):
-        y.args[i] = args[i]
-
-    return nv
-
-
-fn setArgAt(f: *mut Func, owner: u32, argI: u32, nv: u32):
-    x = f.vals.at(owner)
-
-    if x.count > FEW:
-        f.more[x.args[0] + argI] = nv
-    else:
-        x.args[argI] = nv
-
-
-// Click-style post-placement sinking: undo cross-branch / cold-to-hot hoisting
-// of cheap pure values caused by global value numbering (`f.less`), while
-// preserving LICM (never sinking into a strictly deeper loop).
-fn sinkPure(f: *mut Func) throws:
-    g = graphOf(f)
-
-    if g.order.size() < 3:
-        return
-
-    p = sunk(g)
-
-    if p.all.size() < 2:
-        return
-
-    loops_ = g.loopsOf()
-    nvals  = f.vals.size()
-    slotOf = Vec<u32>()
-    uses   = Vec<Vec<UseSite>>()
-
-    slotOf.resize(nvals)
-
-    for v in p.all:
-        x = f.vals[v]
-
-        if x.place == NOWHERE and isCheapSinkable(u32(x.op)):
-            _ = uses.added()
-
-            slotOf[v] = uses.size()
-
-    if uses.size() == 0:
-        return
-
-    for v in p.all:
-        ub   = p.home[v] - 1
-        args = f.argsOf(v)
-
-        for ai in range(args.size()):
-            s = slotOf[args[ai]]
-
-            if s != 0:
-                uses[s - 1].pushBack(UseSite(ub, 0, v, 0, u32(ai)))
-
-    for bi in range(g.order.size()):
-        b = g.order[bi]
-
-        for v in b.does:
-            args = f.argsOf(v)
-
-            for ai in range(args.size()):
-                s = slotOf[args[ai]]
-
-                if s != 0:
-                    uses[s - 1].pushBack(UseSite(bi, 0, v, 0, u32(ai)))
-
-        if b.end == BRANCHES:
-            s = slotOf[b.test]
-
-            if s != 0:
-                uses[s - 1].pushBack(UseSite(bi, 1, bi, 0, 0))
-
-        for gi in range(b.gives.size()):
-            s = slotOf[b.gives[gi]]
-
-            if s != 0:
-                uses[s - 1].pushBack(UseSite(bi, 2, bi, 0, u32(gi)))
-
-        for ei in range(b.to.size()):
-            e = &b.to[ei]
-
-            for gi in range(e.gives.size()):
-                s = slotOf[e.gives[gi]]
-
-                if s != 0:
-                    uses[s - 1].pushBack(UseSite(bi, 3, bi, u32(ei), u32(gi)))
-
-    clones = u32(0)
-
-    for idx in range(p.all.size()) block nextV:
-        if clones >= 2000:
-            break nextV
-
-        v = p.all[p.all.size() - 1 - idx]
-        s = slotOf[v]
-
-        if s == 0:
-            break nextV
-
-        uList = &uses[s - 1]
-
-        if uList.size() < 2:
-            break nextV
-
-        home   = p.home[v] - 1
-        hLoop  = loops_[home]
-        hCold  = g.order[home].cold
-        blks   = Vec<u32>()
-        anyIn  = false
-        allCld = true
-        deeper = false
-
-        for u in *uList:
-            ub = u.blk
-
-            if ub == home:
-                anyIn = true
-
-            if not g.order[ub].cold:
-                allCld = false
-
-            if loops_[ub] > hLoop:
-                deeper = true
-
-            seen = false
-
-            for existing in blks if existing == ub:
-                seen = true
-
-            if not seen:
-                blks.pushBack(ub)
-
-        if anyIn or deeper or blks.size() < 2:
-            break nextV
-
-        coldHoist = not hCold and allCld
-
-        if not coldHoist and blks.size() > 4:
-            break nextV
-
-        // Clone `v` into each distinct use block `ub`, rewriting all uses in
-        // `ub` and recording the clone's operand uses in `ub` so reverse order
-        // sinks its pure operands into `ub` too.
-        for ub in blks:
-            nv = f.clonePureVal(v)
-
-            clones += 1
-
-            for u in *uList if u.blk == ub:
-                if u.kind == 0:
-                    f.setArgAt(u.owner, u.argI, nv)
-                else if u.kind == 1:
-                    g.order[u.owner].test = nv
-                else if u.kind == 2:
-                    g.order[u.owner].gives[u.argI] = nv
-                else:
-                    g.order[u.owner].to[u.edgeI].gives[u.argI] = nv
-
-            args = f.argsOf(nv)
-
-            for ai in range(args.size()):
-                a = args[ai]
-
-                if a < slotOf.size():
-                    sa = slotOf[a]
-
-                    if sa != 0:
-                        uses[sa - 1].pushBack(UseSite(ub, 0, nv, 0, u32(ai)))
-
-        // Remove original `v`'s stale uses of its operands so operands no
-        // longer appear used in `home`.
-        origArgs = f.argsOf(v)
-
-        for ai in range(origArgs.size()):
-            a = origArgs[ai]
-
-            if a < slotOf.size():
-                sa = slotOf[a]
-
-                if sa != 0:
-                    al = &uses[sa - 1]
-                    w  = usize(0)
-
-                    for ri in range(al.size()):
-                        us = (*al)[ri]
-
-                        if not (us.kind == 0 and us.owner == v):
-                            (*al)[w]  = us
-                            w        += 1
-
-                    al.resize(w)
 
 
 // Whether a function is one to look at: all that were made better are when
@@ -12189,7 +12124,7 @@ fn costOf(m: *Module, f: *Func, g: *mut Graph) throws -> u32:
     if all > most_:
         return all
 
-    p = sunk(g)
+    p = sunk(g, false)
 
     for i in range(g.order.size()) if not isSeldom(g.order[i]):
         for v in p.free[i]:
