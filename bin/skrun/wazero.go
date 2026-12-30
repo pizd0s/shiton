@@ -31,6 +31,10 @@ func (w wazeroGuest) Memory() []byte {
 	return b
 }
 
+func (w wazeroGuest) Marks() []byte {
+	return w.Memory()[:keptMarks]
+}
+
 func (w wazeroGuest) Grow(pages uint32) bool {
 	_, ok := w.mod.Memory().Grow(pages)
 	return ok

@@ -30,3 +30,20 @@ It was taken as it is at the kernel's commit
   `dev/aot.py` makes objects so, as `skrun` does all of that
   (`bin/skrun/native_linux_amd64.go`); the kernel's vm does not. With no such
   option the object is as it was, byte for byte.
+- With `--guarded`, the code of a module that takes something of `shiton_gc`
+  is flat as well: an address of its memory is the machine's own. A load or a
+  store needs no register for where the memory begins, and its address may be
+  a sum that the instruction adds up itself, as numbers of 32 bits: of two
+  values, one of them 2, 4 or 8 times, and of numbers. The first 64 KB of such
+  a memory are the collector's marks and nothing else (data there is refused),
+  and Linux gives these addresses to nobody. Code that is known to go to a
+  mark, by a number or by the ranges of values, goes to it by `R15` as before:
+  the marks are after the instance. Whatever else goes to the first 64 KB ends
+  the program, where its module would read or write a mark: by null, or to copy
+  or fill there. So does what goes before the first byte. No read is put before
+  a loop then (`versionMemoryLoops`): it may be at null, where the loop would
+  not come to it. Whoever runs such an object is to have its memory at address
+  0, and so to be elsewhere itself (`skrun` is linked past the first 8 GB,
+  `build.py`), with the marks after the instance and as much closed after them
+  as after the memory. The note has the flag 1024 then. Of the compiler
+  compiling itself this takes 2% to 3% of the cycles off.

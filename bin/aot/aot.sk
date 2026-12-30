@@ -720,6 +720,10 @@ struct Module:
     // Whether who runs it keeps closed all that an address reaches past the
     // memory's end, so that nothing is checked.
     guarded: bool
+    // Whether an address is the machine's own as well: the memory is where its
+    // addresses say. All but the first 64 KB of it: the machine has nothing
+    // there, and these are where the instance ends (isLow).
+    flat: bool
     // Global index of __stack_pointer when stack-first, or -1.
     stackPointer: i32
     // When tags are present, whether each function cannot raise an exception.
@@ -898,6 +902,15 @@ fn keptRegs(m: *Module) -> u32:
         return KEPT_REGS
 
     return KEPT_REGS | MORE_REGS
+
+
+// Whether the first 64 KB of the memory are the marks of a collector that is
+// the host's, and nothing else is there.
+fn isMarked(m: *Module) -> bool:
+    for x in m.imports if m.text(x.module) == "shiton_gc":
+        return true
+
+    return false
 
 
 fn takes(m: *Module, form: u32) -> []u8:
@@ -2057,6 +2070,9 @@ fn dataSection(m: *mut Module, s: *mut Source, bytes: fn(piece: []u8)):
         if d.size and m.tail_ and u64(d.offset) < SLACK:
             fail("unsupported: data or the stack in the first KiB of memory")
 
+        if d.size and m.flat and d.offset < LOW:
+            fail("unsupported: data where the collector has its marks", i)
+
         if d.size:
             lastEnd = end
 
@@ -2239,6 +2255,13 @@ struct Mem:
     scale: u8
     disp:  i32
 
+
+// In a scale: the registers are of 32 bits, and so is the sum.
+const SHORT = u8(128)
+
+// The index of what has none, where it is to be said: an instruction with no
+// register at all is of a place in the text.
+const NO_INDEX = RSP
 
 fn at(base: u32, disp: i32) -> Mem return Mem(u8(base), NO_REG, 1, disp)
 
@@ -2478,11 +2501,13 @@ fn indirect(a: *mut Asm, reg: u32, m: Mem, more: u32):
         break u32(0x80)
 
     if index != NO_REG or base & 7 == 4:
-        scale = block if m.scale == 8:
+        times = m.scale & ~SHORT
+
+        scale = block if times == 8:
             break u32(0xc0)
-        else if m.scale == 4:
+        else if times == 4:
             break u32(0x80)
-        else if m.scale == 2:
+        else if times == 2:
             break u32(0x40)
         else:
             break u32(0)
@@ -2516,6 +2541,8 @@ fn rr(a: *mut Asm, size: u32, op: u32, reg: u32, rm: u32):
 
 
 fn rm(a: *mut Asm, size: u32, op: u32, reg: u32, m: Mem, more: u32):
+    a.short(m)
+
     if size == 2:
         a.b(0x66)
 
@@ -2529,6 +2556,13 @@ fn rm(a: *mut Asm, size: u32, op: u32, reg: u32, m: Mem, more: u32):
 
     a.op(op)
     a.indirect(reg, m, more)
+
+
+// The prefix of an address that is of 32 bits.
+@inline
+fn short(a: *mut Asm, m: Mem):
+    if m.scale & SHORT != 0:
+        a.b(0x67)
 
 
 // The bytes that name an instruction: one, or two or three with 0x0f first.
@@ -2872,6 +2906,7 @@ fn vexRm(
     m: Mem,
     more: u32
 ):
+    a.short(m)
     a.vex(reg, u32(m.index), u32(m.base), map, wide, second, prefix)
     a.b(op)
     a.indirect(reg, m, more)
@@ -4013,6 +4048,10 @@ const SIGNED = 16
 
 // Set on OP_LOAD/OP_STORE when loop versioning proved the access in bounds.
 const MEM_PROVEN = u8(32)
+
+// And in a module that is flat, when the access is in the first 64 KB.
+const MEM_LOW = u8(64)
+const LOW     = u32(65536)
 
 // The most args that are in a value itself.
 const FEW = 3
@@ -10601,7 +10640,29 @@ fn tryCheckSumBase(
     return (true, true)
 
 
+// Whether an access is in the first 64 KB of the memory, whatever its address.
+fn isLow(c_: *mut Checks, v: u32) -> bool:
+    x    = c_.f.vals[v]
+    n    = wrap<i64>(x.n)
+    most = i64(LOW) - i64(x.of & 15)
+
+    if not x.args[0]:
+        return n <= most
+
+    lo, hi = rangeOf(c_.f, c_.o, c_.vr, x.args[0], 0)
+
+    return lo + n >= 0 and hi + n <= most
+
+
+// Settles where an access goes and that it is checked there.
 fn bound(c_: *mut Checks, b: u32, v: u32, useFlow: bool):
+    c_.checks(b, v, useFlow)
+
+    if c_.m.flat and c_.isLow(v):
+        c_.f.vals[v].of |= MEM_LOW
+
+
+fn checks(c_: *mut Checks, b: u32, v: u32, useFlow: bool):
     f  = c_.f
     m  = c_.m
     xp = f.vals.at(v)
@@ -11238,12 +11299,121 @@ fn solid(k: *Code, v: u32) -> u32:
 
 
 // What says where a load or a store is: a register, or nothing when its place
-// is a number.
+// is a number; or two registers, of a sum.
 fn address(k: *mut Code, v: u32, how: u32):
-    at = k.f.vals[v].args[0]
+    s = k.sumOf(v, true)
 
-    if at:
-        k.wants(at, how)
+    if s.base:
+        k.wants(s.base, how)
+
+    if s.index:
+        k.wants(s.index, how)
+
+
+// An address as the machine puts it together while it reads or writes there:
+// base + index * times + more. The base and the index are values, and 0 where
+// there is none.
+struct Sum:
+    base:  u32
+    index: u32
+    times: u32
+    more:  u32
+
+
+// The address of a load or a store with what is worked out for nothing else
+// taken into it, in a module that is flat. All of it is of 32 bits then, as in
+// the module, but for the number in the load or the store itself: with that an
+// address may go past 4 GB, which ends the program. Here it comes round to less
+// than this number, to the first 64 KB, and that ends the program as well.
+fn sumOf(k: *mut Code, v: u32, picks: bool) -> Sum:
+    f  = k.f
+    x  = f.vals[v]
+    at = x.args[0]
+    n  = wrap<i64>(x.n)
+    s  = Sum(at, 0, 1, wrap<u32>(n))
+
+    if (
+        not k.m.flat
+        or x.of & MEM_LOW != 0
+        or f.kindOf(at) != I32
+        or n < -i64(SLACK)
+        or n >= i64(LOW)
+    ):
+        return s
+
+    s.base = k.bare(&s, at, picks)
+
+    if k.isPart(s.base, OP_ADD, picks):
+        two = f.vals[s.base].args
+
+        s.base  = k.bare(&s, two[0], picks)
+        s.index = k.bare(&s, two[1], picks)
+
+        if k.isTimes(s.base, picks):
+            swap(&s.base, &s.index)
+    else if s.base != at and k.isTimes(s.base, picks):
+        s.index = s.base
+        s.base  = 0
+
+    if s.index and k.isTimes(s.index, picks):
+        two = f.vals[s.index].args
+
+        s.times = u32(1) << u32(f.vals[two[1]].n)
+        s.index = k.bare(&s, two[0], picks)
+
+    return s
+
+
+// Whether a value is worked out as a part of an address: it is of that op and
+// is there for this step alone. The steps are made with that, and are written
+// by what was picked then.
+fn isPart(k: *mut Code, v: u32, op: u32, picks: bool) -> bool:
+    x = k.f.vals.at(v)
+
+    if x.op != op or x.kind != I32:
+        return false
+
+    if picks and k.mine(v):
+        k.picked[v] = INSIDE
+
+    return k.picked[v] == INSIDE
+
+
+// The same of what is 2, 4 or 8 times a value.
+fn isTimes(k: *mut Code, v: u32, picks: bool) -> bool:
+    f = k.f
+    x = f.vals.at(v)
+
+    if x.op != OP_SHL or f.vals[x.args[0]].op == OP_CONST:
+        return false
+
+    by = f.vals.at(x.args[1])
+
+    return (
+        by.op == OP_CONST
+        and by.n >= 1
+        and by.n <= 3
+        and k.isPart(v, OP_SHL, picks)
+    )
+
+
+// A value with no number added to it: the sum has that.
+fn bare(k: *mut Code, s: *mut Sum, v: u32, picks: bool) -> u32:
+    f = k.f
+    x = v
+
+    while f.vals[x].op == OP_ADD:
+        two  = f.vals[x].args
+        side = u32(f.vals[two[1]].op == OP_CONST)
+        n    = f.vals.at(two[side])
+
+        if n.op != OP_CONST or not k.isPart(x, OP_ADD, picks):
+            return x
+
+        s.more = wrapAdd(s.more, wrapMul(wrap<u32>(n.n), s.times))
+        x      = two[1 - side]
+
+    return x
 
 
 // Whether a constant is one an instruction has a place for.
@@ -16796,6 +16966,7 @@ fn wideStoreAt(s: *Places, at: u32) -> (bool, u32, u32, u64):
     if (
         st.op != OP_STORE
         or (st.of & 15) != 8
+        or (st.of & MEM_LOW) != 0
         or k.picked[st.args[1]] == INSIDE
         or k.picked[st.args[1]] == RMW_FLAGS
         or f.vals[st.args[1]].op == OP_CONST
@@ -16837,6 +17008,7 @@ fn wideLoadAt(s: *Places, at: u32) -> (bool, u32, u32, u64):
         ld.op != OP_LOAD
         or ld.kind != I64
         or (ld.of & 15) != 8
+        or (ld.of & MEM_LOW) != 0
         or k.picked[ld.args[0]] == INSIDE
         or f.vals[ld.args[0]].op == OP_CONST
         or ld.n > u64(0x7fff_fff7)
@@ -19931,10 +20103,34 @@ fn where(e: *mut Maker, v: u32) -> Mem:
     if x.op == OP_GLOBAL_GET or x.op == OP_GLOBAL_SET:
         return e.instance(e.m.globalAt(u32(x.n)))
 
-    if not x.args[0]:
-        return at(BASE, i32(wrap<i64>(x.n)))
+    n = i32(wrap<i64>(x.n))
 
-    return at(BASE, e.next(), 1, i32(wrap<i64>(x.n)))
+    if not e.m.flat or x.of & MEM_LOW != 0:
+        if not x.args[0]:
+            return at(BASE, n)
+
+        return at(BASE, e.next(), 1, n)
+
+    if not x.args[0]:
+        return Mem(NO_REG, NO_INDEX, 1, n)
+
+    s = e.k.sumOf(v, false)
+
+    if s.base == x.args[0]:
+        return at(e.next(), n)
+
+    base  = block if s.base break e.next() else break u32(NO_REG)
+    index = block if s.index break e.next() else break u32(NO_INDEX)
+
+    return Mem(u8(base), u8(index), u8(s.times) | SHORT, wrap<i32>(s.more))
+
+
+// The same of what is where a register says.
+fn there(e: *mut Maker, reg: u32) -> Mem:
+    if e.m.flat:
+        return at(reg, 0)
+
+    return at(BASE, reg, 1, 0)
 
 
 // The memory a number is read from, when an instruction has no place for it.
@@ -22530,7 +22726,7 @@ fn strPair(e: *mut Maker, v: u32):
         a.callLater(e.m.funcs.size() + BY_STRCSPN)
         a.pop(RCX)
         a.alu(ADD, 4, RAX, RCX)
-        a.load(1, 4, false, RCX, at(BASE, RAX, 1, 0))
+        a.load(1, 4, false, RCX, e.there(RAX))
         a.alu(XOR, 4, RDX, RDX)
         a.test(4, RCX, RCX)
         a.cmov(CC_E, 4, RAX, RDX)
@@ -22630,7 +22826,7 @@ fn strPut(e: *mut Maker, v: u32):
 
     a.callLater(e.m.funcs.size() + BY_COPY)
     a.pop(RDI)
-    a.storeImm(1, at(BASE, RDI, 1, 0), 0)
+    a.storeImm(1, e.there(RDI), 0)
 
 
 // Checks that range [a, a + n) lies within memory and (if ASAN) is accessible.
@@ -35024,11 +35220,16 @@ fn versionMemoryLoops(
                                         and sc.vmlGuards.size() == 1
                                     )
 
+                                    // A read put before the loop may be one
+                                    // that the loop does not come to, by null:
+                                    // it ends the program that is flat.
+                                    mayRead = allWritesKnown and not m.flat
+
                                     if (
                                         (nProven >= 2 or copyCand)
                                         and hasMoving
                                         and totalGuards <= 24
-                                        and (not hasHoistLoad or allWritesKnown)
+                                        and (not hasHoistLoad or mayRead)
                                     ):
                                         if not escDone:
                                             escDone = true
@@ -39196,7 +39397,7 @@ fn tryNarrowShift(f: *mut Func, b: u32, v: u32):
     f.vals[v].count   = 1
     f.vals[v].args[0] = lv.args[0]
     f.vals[v].n       = wrap<u64>(newOff)
-    f.vals[v].of      = u8(narrow) | (lv.of & MEM_PROVEN)
+    f.vals[v].of      = u8(narrow) | (lv.of & (MEM_PROVEN | MEM_LOW))
 
 
 fn isSingleUnsignedLoad(ln: *LoadNarrower, arg: u32) -> bool:
@@ -39265,7 +39466,9 @@ fn rewriteMaskedPhi(ln: *mut LoadNarrower, a: u32, mask: u32, mw: u8):
                     f.argsOf(a)[slot] = nc
                 else if ln.isSingleUnsignedLoad(arg):
                     if (f.vals[arg].of & 15) > mw:
-                        f.vals[arg].of = mw | (f.vals[arg].of & MEM_PROVEN)
+                        f.vals[arg].of = (
+                            mw | (f.vals[arg].of & (MEM_PROVEN | MEM_LOW))
+                        )
                 else:
                     mc = f.put(pb, OP_CONST, I32, [], u64(mask))
                     ma = f.put(pb, OP_AND, I32, [arg, mc], 0)
@@ -39309,7 +39512,7 @@ fn tryNarrowMask(ln: *mut LoadNarrower, v: u32):
 
     if ln.isSingleUnsignedLoad(a):
         if (f.vals[a].of & 15) > mw:
-            f.vals[a].of = mw | (f.vals[a].of & MEM_PROVEN)
+            f.vals[a].of = mw | (f.vals[a].of & (MEM_PROVEN | MEM_LOW))
 
         ln.recordRepl(v, a)
     else if (
@@ -39538,6 +39741,7 @@ const FLAG_ASAN         = u8(8)
 const FLAG_SHRINKS      = u8(16)
 const FLAG_LIBC         = u8(32)
 const FLAG_GUARDED      = u8(64)
+const FLAG_FLAT         = u8(128)
 
 
 // Which pass or mode this invocation runs.
@@ -39734,12 +39938,14 @@ fn applyOptions(m: *mut Module, o: Options):
         m.profile = o.profile and o.ranges
         m.asan    = o.asan
         m.guarded = o.guarded
+        m.flat    = o.guarded and m.isMarked()
     else:
         m.tail_   = false
         m.ranges  = false
         m.profile = false
         m.asan    = false
         m.guarded = false
+        m.flat    = false
 
 
 fn flagsOf(m: *Module) -> u8:
@@ -39766,6 +39972,9 @@ fn flagsOf(m: *Module) -> u8:
     if m.guarded:
         f |= FLAG_GUARDED
 
+    if m.flat:
+        f |= FLAG_FLAT
+
     return f
 
 
@@ -39777,6 +39986,7 @@ fn setFlags(m: *mut Module, f: u8):
     m.shrinks = f & FLAG_SHRINKS != 0
     m.libc    = f & FLAG_LIBC != 0
     m.guarded = f & FLAG_GUARDED != 0
+    m.flat    = f & FLAG_FLAT != 0
 
 
 fn validateModule(m: *Module):
@@ -42244,6 +42454,9 @@ fn checkDataSeg(ds: *mut DataScanner, i: u32, offset: u32, segLen: u32):
 
     if m.tail_ and u64(offset) < SLACK:
         fail("unsupported: data or the stack in the first KiB of memory")
+
+    if m.flat and segLen and offset < LOW:
+        fail("unsupported: data where the collector has its marks", i)
 
     if segLen and u64(offset) < ds.lastEnd:
         fail(
@@ -44914,7 +45127,8 @@ const TRAMP_SPECS = [
 
 // Emits a trampoline (lib/str guest-address converter or BY_THROW unwind).
 // Returns the byte offset inside a.code of the unwind RIP-rel32 (or NOWHERE).
-fn emitTrampoline(a: *mut Asm, kind: u32, startAt: u32) -> u32:
+// Of a module that is flat the addresses are as they are to be.
+fn emitTrampoline(a: *mut Asm, kind: u32, startAt: u32, flat: bool) -> u32:
     a.reset(0)
 
     if kind == BY_THROW:
@@ -44937,8 +45151,10 @@ fn emitTrampoline(a: *mut Asm, kind: u32, startAt: u32) -> u32:
         return patchAt
 
     if kind == BY_COPY_FORWARD:
-        a.alu(ADD, 8, RDI, BASE)
-        a.alu(ADD, 8, RSI, BASE)
+        if not flat:
+            a.alu(ADD, 8, RDI, BASE)
+            a.alu(ADD, 8, RSI, BASE)
+
         a.lea(8, RAX, at(RSI, 1))
         a.alu(CMP, 8, RDI, RAX)
 
@@ -44960,7 +45176,7 @@ fn emitTrampoline(a: *mut Asm, kind: u32, startAt: u32) -> u32:
     if spec.pointer:
         a.aluImm(SUB, 8, RSP, 8)
 
-    for k in irange(4) if spec.guests >> k & 1:
+    for k in irange(4) if spec.guests >> k & 1 and not flat:
         a.alu(ADD, 8, u32(TAKES_IN[k]), BASE)
 
     if not spec.pointer:
@@ -44974,7 +45190,9 @@ fn emitTrampoline(a: *mut Asm, kind: u32, startAt: u32) -> u32:
 
     none = a.jumpIf(CC_E)
 
-    a.alu(SUB, 8, RAX, BASE)
+    if not flat:
+        a.alu(SUB, 8, RAX, BASE)
+
     a.movImm(4, RDX, 1, false)
     a.lands(none, a.pos())
     a.aluImm(ADD, 8, RSP, 8)
@@ -45196,6 +45414,9 @@ fn encodeMeta(
 
     if m.guarded:
         flags |= 512
+
+    if m.flat:
+        flags |= 1024
 
     b.leb(flags)
 
@@ -45634,7 +45855,7 @@ fn layoutCode(p3: *mut Pass3):
 
     for kind in p3.usedTramps if kind < BY_COUNT:
         step p3.cursor += a.code.size():
-            patchOff = a.emitTrampoline(kind, p3.cursor)
+            patchOff = a.emitTrampoline(kind, p3.cursor, m.flat)
 
             if patchOff != NOWHERE:
                 p3.throwUnwindPatch = p3.tramps.code.size() + patchOff

@@ -60,10 +60,12 @@ type KeptStack struct {
 }
 
 // Guest is the program a collector serves, as its engine has it: all of its
-// memory, which only grows and may be elsewhere after it did, and where its
-// heap may begin.
+// memory, which only grows and may be elsewhere after it did; the first 64 KB
+// of it, the marks, which need not be with the rest; and where its heap may
+// begin.
 type Guest interface {
 	Memory() []byte
+	Marks() []byte
 	Grow(pages uint32) bool
 	HeapBase() (uint32, bool)
 }
@@ -786,7 +788,7 @@ func (g *GC) collectYoung(top uint32) {
 		}
 	}
 	marks := min((uint64(len(mem))+1<<keptPage-1)>>keptPage, keptMarks)
-	clear(mem[:marks])
+	clear(g.guest.Marks()[:marks])
 	if len(g.spare) > 2*keptYoungMost {
 		g.spare = nil
 	}
@@ -866,7 +868,7 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 		put32(mem, g.tagsState+4, tagCap)
 	}
 
-	clear(mem[:keptMarks])
+	clear(g.guest.Marks())
 	g.starts, g.young, g.whole = m.starts, m.next, false
 	// The next whole collection is when there is keptGrowth times more than
 	// lives now: each copies all that lives, so the fewer the better, and what
@@ -1028,7 +1030,7 @@ func (m *collection) roots() {
 		if m.least == m.g.low {
 			m.scanDynamic(&m.own, 0, keptMarks, m.g.low-keptMarks, m.oldTags, 0)
 		} else {
-			marks := m.own[:keptMarks]
+			marks := m.g.guest.Marks()
 			end := (uint64(m.g.low) + 1<<keptPage - 1) >> keptPage
 			for page := uint64(keptMarks) >> keptPage; page < end; {
 				if page&7 == 0 && page+8 <= end && binary.LittleEndian.Uint64(marks[page%keptMarks:]) == 0 {
@@ -1106,7 +1108,7 @@ func (m *collection) scanDynamic(in *[]byte, baseAddr, at, size uint32, tags []b
 }
 
 func (m *collection) noted() {
-	marks := m.own[:keptMarks]
+	marks := m.g.guest.Marks()
 	end := (uint64(m.least) + 1<<keptPage - 1) >> keptPage
 	for page := uint64(m.g.low) >> keptPage; page < end; {
 		if page&7 == 0 && page+8 <= end && binary.LittleEndian.Uint64(marks[page%keptMarks:]) == 0 {

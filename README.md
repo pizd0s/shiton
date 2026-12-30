@@ -138,7 +138,7 @@ To refresh the bootstrap seed after language or compiler changes:
     ./build shiton        # bootstrap compiler
     ./build libsk         # build unified libsk.a (stdlib + JSON/TOML parsers)
     ./build ragel         # build Ragel-to-Shiton compiler
-    ./build skrun         # build WASI+GC runner (wazero and native objects)
+    ./build skrun         # build WASI+GC runner (wazero and native objects), linked past the first 8 GB
     ./build aot           # build the kernel's aot.sk (bin/aot)
     ./build shiton_aot    # the compiler as a Wasm module, compiled to x86-64
     ./build language      # render LANGUAGE.md to HTML

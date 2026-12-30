@@ -89,11 +89,22 @@ func nanotime() int64 {
 
 // So many bytes of the program's memory, or none when they are not all in it.
 func (n *Native) bytes(at, size uint32) []byte {
-	if uint64(at)+uint64(size) > n.size {
+	end := uint64(at) + uint64(size)
+
+	if end > n.size {
 		return nil
 	}
 
-	return n.reserved[at : uint64(at)+uint64(size)]
+	// None at null are all of them, and that is no nil.
+	if size == 0 {
+		return []byte{}
+	}
+
+	if n.obj.flat && at < keptMarks {
+		return nil
+	}
+
+	return n.reserved[at:end]
 }
 
 func (n *Native) put32(at, v uint32) bool {

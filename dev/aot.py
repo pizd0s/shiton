@@ -4,8 +4,10 @@
     aot.py <aot> <module.wasm> <object> [--checked | an option of aot...]
 
 The object is for skrun alone (aot --guarded): its code does not look whether
-an address is in the memory, as skrun keeps closed all that is past its end.
-With --checked it does, as the kernel's vm has it, which skrun runs too.
+an address is in the memory, as skrun keeps closed all that is past its end;
+and the code of a module with the collector of shiton_gc has the memory at its
+own addresses, where skrun has it (bin/aot/README.md). With --checked it does
+look, as the kernel's vm has it, which skrun runs too.
 
 aot is the compiler of pizd0s/kernel (bin/aot/aot.sk), built here as a
 program of this machine. It makes an object in three runs, a pass each, and

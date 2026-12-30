@@ -1,7 +1,9 @@
 import ast
 import build
 import os
+import platform
 import shutil
+import sys
 from pathlib import Path
 
 
@@ -207,6 +209,10 @@ skrun_modules = command(
     color="blue",
 )
 
+# The first 8 GB of addresses are of the program that it runs, so skrun itself
+# is linked past them (bin/skrun/native_linux_amd64.go).
+SKRUN_LINKED = ["--ldflags", "-T 0x100000001000"] if (sys.platform, platform.machine()) == ("linux", "x86_64") else []
+
 skrun = command(
     name="skrun",
     inputs=[
@@ -215,7 +221,7 @@ skrun = command(
     ],
     outputs=["$(B)/bin/skrun/skrun"],
     deps=[skrun_modules],
-    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/skrun", "$(B)/bin/skrun/skrun", "--modules", skrun_modules.outputs[0]],
+    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/skrun", "$(B)/bin/skrun/skrun", "--modules", skrun_modules.outputs[0], *SKRUN_LINKED],
     descr="GO",
     color="light-blue",
 )

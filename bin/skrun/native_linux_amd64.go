@@ -29,6 +29,16 @@ import (
 // all that an address and what is added to it reach, and closed past its end:
 // the processor does not let the code go there, and tells Linux, which tells
 // this loader (guard).
+//
+// And when it is flat, as the code of every program of Shiton is, an address of
+// its memory is the machine's: the memory begins at address 0 of this process,
+// so nothing of this program may be in the first 8 GB, and it is linked past
+// them (build.py). What is at the first 64 KB Linux gives to nobody
+// (vm.mmap_min_addr). There are the collector's marks and no more, and the
+// code that goes to them knows that it does, so they are elsewhere, right
+// after the instance, with as much closed after them as after the memory.
+// Whatever else goes to the first 64 KB ends the program: by null, or to copy
+// or fill there.
 
 const (
 	gInstance = 472 // where in Go's g the code keeps its instance
@@ -45,6 +55,8 @@ const (
 	// What an access is within: an address of 32 bits, what is added to it, of
 	// as many, and its own bytes.
 	reach = 8<<30 + objectPage
+
+	mapNoReplace = 0x100000 // MAP_FIXED_NOREPLACE: at the address, or not at all
 )
 
 // The block R14 is at while the code runs. The code reads the first words and
@@ -75,6 +87,7 @@ func faultedAt() uintptr
 func finishedAt() uintptr
 func movesAt() uintptr
 func fillsAt() uintptr
+func filledAt() uintptr
 
 const done = ^uint64(0)
 
@@ -99,12 +112,16 @@ const (
 )
 
 // What faulted (native_linux_amd64.s) knows of the program that runs: where
-// its code is and what it may reach, and where it is to go on when it went out
-// of its memory, which is a thunk of the loader. What is not of that is for
-// the function that was told before: Go's.
+// its code is, and where the loader's own code is that copies and fills for
+// it (moves, fills); what these may reach, of the memory and of what is after
+// the marks when they are elsewhere; and where the program is to go on when it
+// went out of its memory, which is a thunk of the loader. What is not of that
+// is for the function that was told before: Go's.
 type guards struct {
 	text, textSize uintptr
+	host, hostSize uintptr
 	memory, reach  uintptr
+	marks, past    uintptr
 	thunk          uintptr
 	other          uintptr
 }
@@ -149,6 +166,7 @@ type Native struct {
 	block    []byte  // the instance: its header, the globals and the table
 	distance int     // from the block to the memory
 	reserved []byte  // the memory, all that it may come to be
+	low      []byte  // the same as it is after the block: of one that is flat, 64 KB
 	size     uint64  // and how much of it there is
 	opened   uintptr // and how much of it may be touched
 	c        *control
@@ -230,7 +248,21 @@ func runNative(file []byte, args []string, gc *GC, asked nativeOptions) (status 
 	n.instantiate()
 
 	if obj.guarded {
-		guards{text: n.text, textSize: uintptr(obj.text), memory: at(n.reserved), reach: reach, thunk: n.outside}.begin()
+		g := guards{text: n.text, textSize: uintptr(obj.text), memory: at(n.reserved), reach: reach, thunk: n.outside}
+
+		if obj.flat {
+			// What is added to an address may be less than nothing, by as much
+			// as the code takes the memory to go on before its beginning.
+			g.memory, g.reach = g.memory-slack, g.reach+slack
+			g.marks, g.past = at(n.low), reach
+
+			// moves and fills are one after another, as they are written.
+			if from, end := movesAt(), filledAt(); from < fillsAt() && fillsAt() < end && end-from < objectPage {
+				g.host, g.hostSize = from, end-from
+			}
+		}
+
+		g.begin()
 	}
 
 	if asked.perf {
@@ -429,6 +461,28 @@ func (n *Native) host(sym string) func(a *[9]uint64) {
 	return nil
 }
 
+// The memory of an object that is flat, by its addresses: a slice from address
+// 0, of which the first 64 KB are not to be touched.
+func flat() []byte {
+	const fixed = syscall.MAP_PRIVATE | syscall.MAP_ANON | syscall.MAP_NORESERVE | mapNoReplace
+
+	to, _, errno := syscall.Syscall6(syscall.SYS_MMAP, keptMarks, reach-keptMarks, syscall.PROT_NONE, fixed, ^uintptr(0), 0)
+
+	// A Linux before 4.17 takes the address for a wish.
+	if errno == 0 && to != keptMarks {
+		errno = syscall.EEXIST
+	}
+
+	if errno != 0 {
+		wrong("no memory for the program at its own addresses, the first 8 GB: %v (go build -ldflags '-T 0x100000001000' has skrun itself elsewhere; dev/aot.py --checked makes an object that asks for none)", errno)
+	}
+
+	return *(*[]byte)(unsafe.Pointer(&struct {
+		at        uintptr
+		size, cap int
+	}{0, reach, reach}))
+}
+
 // The instance, a block below the memory and the memory after it: all the
 // addresses it may ever have, of which those it has are open. The memory begins
 // where a page of 2 MB does.
@@ -441,25 +495,36 @@ func (n *Native) instantiate() {
 
 	n.distance = pages(int(obj.instance) + 8)
 
-	room := int(obj.most)<<16 + objectPage
+	if obj.flat {
+		whole := mmap(n.distance+reach, syscall.PROT_NONE)
 
-	if obj.guarded {
-		room = reach
+		n.block, n.low = whole[:n.distance], whole[n.distance:]
+		n.reserved, n.opened = flat(), keptMarks
+
+		hugely(n.reserved[keptMarks:])
+		protect(whole[:n.distance+keptMarks], syscall.PROT_READ|syscall.PROT_WRITE)
+	} else {
+		room := int(obj.most)<<16 + objectPage
+
+		if obj.guarded {
+			room = reach
+		}
+
+		whole := mmap(n.distance+hugePage+room, syscall.PROT_NONE)
+		from := n.distance + int(-(at(whole)+uintptr(n.distance))&(hugePage-1))
+
+		n.block, n.reserved = whole[from-n.distance:from], whole[from:from+room]
+		n.low = n.reserved
+
+		hugely(n.reserved)
+		protect(n.block, syscall.PROT_READ|syscall.PROT_WRITE)
 	}
-
-	whole := mmap(n.distance+hugePage+room, syscall.PROT_NONE)
-	from := n.distance + int(-(at(whole)+uintptr(n.distance))&(hugePage-1))
-
-	n.block, n.reserved = whole[from-n.distance:from], whole[from:from+room]
-
-	hugely(n.reserved)
-	protect(n.block, syscall.PROT_READ|syscall.PROT_WRITE)
 
 	put := func(to uint32, v uint64) {
 		binary.LittleEndian.PutUint64(n.block[to:], v)
 	}
 
-	put(atMemory, uint64(at(n.reserved)))
+	put(atMemory, uint64(at(n.low)))
 	put(uint32(n.distance)-8, uint64(at(n.block)))
 
 	for _, g := range obj.globals {
@@ -491,19 +556,27 @@ func (n *Native) instantiate() {
 
 	n.c.lo, n.c.hi = at(n.stack), at(n.stack)+stackSize
 	n.c.limit = n.c.lo + objectPage + stackSpare
-	n.c.memory = at(n.reserved)
+	n.c.memory = at(n.low)
 
 	if !n.Grow(uint32(obj.least)) {
 		wrong("no memory for the program")
 	}
 
 	for _, s := range obj.data {
+		if obj.flat && s.at < keptMarks {
+			wrong("malformed object: it has data where the collector has its marks")
+		}
+
 		copy(n.reserved[s.at:], s.bytes)
 	}
 }
 
 func (n *Native) Memory() []byte {
 	return n.reserved[:n.size]
+}
+
+func (n *Native) Marks() []byte {
+	return n.low[:keptMarks]
 }
 
 // More of the memory. That of a guarded object is open to its end and no more.

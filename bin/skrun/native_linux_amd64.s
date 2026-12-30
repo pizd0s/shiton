@@ -95,21 +95,44 @@ TEXT ·finished(SB), NOSPLIT|NOFRAME, $0-0
 // at SI what is known of it, the address after 16 bytes, and at DX what the
 // registers were (ucontext_t), which they are again when this returns. The
 // code of an object that went out of its memory goes on as if it had called,
-// where it was, the thunk for that. Any other is for the function that was
-// here before, with all as it came.
+// where it was, the thunk for that. So it does when that was in moves or in
+// fills, which it calls and which leave the stack as it was: it is as if it
+// had called the thunk and not them. Any other is for the function that was
+// here before, with all as it came: one that is not of memory that is not
+// there or not to be touched (SEGV_MAPERR, SEGV_ACCERR), or is elsewhere.
 TEXT ·faulted(SB), NOSPLIT|NOFRAME, $0-0
+	MOVL	8(SI), AX
+	DECL	AX
+	CMPL	AX, $1
+	JHI	other
 	MOVQ	168(DX), AX
-	MOVQ	AX, CX
-	SUBQ	·guard+guards_text(SB), CX
-	CMPQ	CX, ·guard+guards_textSize(SB)
-	JCC	other
-	MOVQ	16(SI), CX
-	SUBQ	·guard+guards_memory(SB), CX
-	CMPQ	CX, ·guard+guards_reach(SB)
-	JCC	other
 	MOVQ	160(DX), CX
+	MOVQ	AX, R8
+	SUBQ	·guard+guards_text(SB), R8
+	CMPQ	R8, ·guard+guards_textSize(SB)
+	JCS	code
+	MOVQ	AX, R8
+	SUBQ	·guard+guards_host(SB), R8
+	CMPQ	R8, ·guard+guards_hostSize(SB)
+	JCC	other
+	MOVQ	(CX), AX
+	JMP	where
+
+code:
 	SUBQ	$8, CX
 	INCQ	AX
+
+where:
+	MOVQ	16(SI), R8
+	MOVQ	R8, R9
+	SUBQ	·guard+guards_memory(SB), R8
+	CMPQ	R8, ·guard+guards_reach(SB)
+	JCS	out
+	SUBQ	·guard+guards_marks(SB), R9
+	CMPQ	R9, ·guard+guards_past(SB)
+	JCC	other
+
+out:
 	MOVQ	AX, (CX)
 	MOVQ	CX, 160(DX)
 	MOVQ	·guard+guards_thunk(SB), AX
@@ -276,6 +299,10 @@ long:
 	REP; STOSB
 	RET
 
+// Where the code of moves and of fills ends.
+TEXT ·filled(SB), NOSPLIT|NOFRAME, $0-0
+	RET
+
 // Where these are, for the GOT and the thunks: the address of a function
 // that is declared in Go is of its wrapper, which is of Go's convention.
 
@@ -294,6 +321,12 @@ TEXT ·faultedAt(SB), NOSPLIT, $0-8
 // func finishedAt() uintptr
 TEXT ·finishedAt(SB), NOSPLIT, $0-8
 	LEAQ	·finished(SB), AX
+	MOVQ	AX, ret+0(FP)
+	RET
+
+// func filledAt() uintptr
+TEXT ·filledAt(SB), NOSPLIT, $0-8
+	LEAQ	·filled(SB), AX
 	MOVQ	AX, ret+0(FP)
 	RET
 
