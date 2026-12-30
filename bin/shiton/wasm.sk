@@ -12334,12 +12334,16 @@ struct Saver:
     slots: Vec<u32>
     after: HashMap<u32, *mut Pointers> // what is needed after each such call
     // whether anything here may come to a collection
-    has:      bool
-    framed:   bool // whether it has a frame from its start to its end
-    alone:    bool // whether it calls nobody, and nobody is told of its frame
-    size:     u32
-    points:   *mut Points // those of the slots
-    tagSlots: Vec<Leaf>   // (at, size) of slots that hold a tagged union
+    has:    bool
+    framed: bool // whether it has a frame from its start to its end
+    alone:  bool // whether it calls nobody, and nobody is told of its frame
+    size:   u32
+    points: *mut Points // those of the slots
+    // What the last call that may come to a collection needed, and its map.
+    lastOf:   Vec<u32>
+    lastMap:  u32
+    hasLast:  bool
+    tagSlots: Vec<Leaf> // (at, size) of slots that hold a tagged union
     // What each is as a value now: 0 is the frame.
     // It is so of those that are noted since the last time all was forgotten.
     now:      Vec<Now_>
@@ -13832,8 +13836,6 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
 
         return
 
-    points = &Points()
-
     if k.framed:
         // Where each of them is, in order.
         of = Vec<u32>()
@@ -13846,12 +13848,28 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
             if k.late[p]:
                 k.writes(k.its(), k.at[p], k.inFrame(p), k.value(p))
 
-        for i in range(of.size()) if of[i]:
-            points.of.pushBack(Leaf(i * 4, of[i]))
+        // One call after another mostly needs the same: the map of the last
+        // one is then the map of this one.
+        known = k.hasLast and of.size() == k.lastOf.size()
 
-        points.of.append(k.points.of.all())
-        points.tags.append(k.points.tags.all())
-        k.writes(k.its(), 0, IN_PTR, k.map(k.size, points))
+        if known for i in range(of.size()) if of[i] != k.lastOf[i]:
+            known = false
+
+        if not known:
+            points = &Points()
+
+            for i in range(of.size()) if of[i]:
+                points.of.pushBack(Leaf(i * 4, of[i]))
+
+            points.of.append(k.points.of.all())
+            points.tags.append(k.points.tags.all())
+
+            k.lastMap = k.map(k.size, points)
+            k.hasLast = true
+
+            swap(&k.lastOf, &of)
+
+        k.writes(k.its(), 0, IN_PTR, k.lastMap)
         k.b.does.pushBack(v)
         k.forgets()
         k.isAt(k.reads(k.heap(), k.m.heapStack, IN_PTR))
@@ -13867,6 +13885,8 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
         k.f.vals.at(v).place = k.b.id
 
         return
+
+    points = &Points()
 
     for i in range(all.of.size()):
         points.of.pushBack(Leaf(FRAME_FROM + i * 4, k.inFrame(all.of[i])))
