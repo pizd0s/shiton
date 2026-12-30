@@ -1470,11 +1470,26 @@ fn finishIndexCall(
 
 
 // Assigns to a place, or desugars x[k] = v via indexAt / indexPut.
+// What a place is given: what is said of it there, or a value there is already.
+union Given:
+    said: *Expr
+    got:  *mut Value
+
+
+fn asGiven(of: *Expr) -> Given:
+    return Given:
+        said = of
+
+
+fn asGiven(of: *mut Value) -> Given:
+    return Given:
+        got = of
+
+
 fn assign(
     k: *mut Checker,
     to_: *Expr,
-    rhs: ?*Expr,
-    given_: ?*mut Value,
+    given_: Given,
     at: *Token
 ) throws -> Done:
     if idx = to_.unwrapped().is.index:
@@ -1503,12 +1518,12 @@ fn assign(
 
                 placeExpr = gotAt.behind(to_.at)
 
-                val = block if g = given_:
-                    break g
-                else if e = rhs:
-                    break k.value(e, placeExpr.t).some()
-                else:
-                    fatal("shiton: an assign of nothing")
+                val = block match given_:
+                    g = got:
+                        break g
+
+                    e = said:
+                        break k.value(e, placeExpr.t).some()
 
                 putFit = k.indexFits("indexPut", [v, i, val])
 
@@ -1529,18 +1544,24 @@ fn assign(
                     )
 
                 place = k.checkPlace(placeExpr, name, x, was, to_.at)
-                valAt = block if e = rhs break e.at else break at
+
+                valAt = block match given_:
+                    got:
+                        break at
+
+                    e = said:
+                        break e.at
 
                 return done(
                     asAct(DoAssign(place, k.given(val, place.t, valAt)), at)
                 )
 
-            val = block if g = given_:
-                break g
-            else if e = rhs:
-                break k.value(e).some()
-            else:
-                fatal("shiton: an assign of nothing")
+            val = block match given_:
+                g = got:
+                    break g
+
+                e = said:
+                    break k.value(e).some()
 
             putFit = k.indexFits("indexPut", [v, i, val])
 
@@ -1576,23 +1597,23 @@ fn assign(
             to_.at
         )
 
-        val = block if g = given_:
-            break k.given(g, place.t, at)
-        else if e = rhs:
-            break k.given(k.value(e, place.t), place.t, e.at)
-        else:
-            fatal("shiton: an assign of nothing")
+        val = block match given_:
+            g = got:
+                break k.given(g, place.t, at)
+
+            e = said:
+                break k.given(k.value(e, place.t), place.t, e.at)
 
         return done(asAct(DoAssign(place, val), at))
 
     place = k.target(to_)
 
-    val = block if g = given_:
-        break k.given(g, place.t, at)
-    else if e = rhs:
-        break k.given(k.value(e, place.t), place.t, e.at)
-    else:
-        fatal("shiton: an assign of nothing")
+    val = block match given_:
+        g = got:
+            break k.given(g, place.t, at)
+
+        e = said:
+            break k.given(k.value(e, place.t), place.t, e.at)
 
     return done(asAct(DoAssign(place, val), at))
 
@@ -1656,17 +1677,16 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
             return done(k.new_(s.to.at, v.t, v))
 
     if s.op == "=":
-        return k.assign(&s.to, e, null, at)
+        return k.assign(&s.to, asGiven(e), at)
 
-    return k.compound(&s.to, s.op, e, null, at)
+    return k.compound(&s.to, s.op, asGiven(e), at)
 
 
 fn compound(
     k: *mut Checker,
     to_: *Expr,
     opText: Str,
-    rhsExpr: ?*Expr,
-    given_: ?*mut Value,
+    given_: Given,
     at: *Token
 ) throws -> Done:
     if idx = to_.unwrapped().is.index:
@@ -1704,12 +1724,12 @@ fn compound(
                 if not shifts:
                     want = got.t
 
-                rhsRaw = block if g = given_:
-                    break g.numeric(at)
-                else if re = rhsExpr:
-                    break k.value(re, want).numeric(at)
-                else:
-                    fatal("shiton: a compound assign of nothing")
+                rhsRaw = block match given_:
+                    g = got:
+                        break g.numeric(at)
+
+                    re = said:
+                        break k.value(re, want).numeric(at)
 
                 rhs = block if shifts:
                     break k.concrete(rhsRaw)
@@ -1765,12 +1785,12 @@ fn compound(
         if opText != "<<=" and opText != ">>=":
             want = place.t
 
-        rhsVal = block if g = given_:
-            break g
-        else if re = rhsExpr:
-            break k.value(re, want)
-        else:
-            fatal("shiton: a compound assign of nothing")
+        rhsVal = block match given_:
+            g = got:
+                break g
+
+            re = said:
+                break k.value(re, want)
 
         return done(k.change(place, opText, rhsVal, at))
 
@@ -1781,12 +1801,12 @@ fn compound(
     if opText != "<<=" and opText != ">>=":
         want = t
 
-    rhsVal = block if g = given_:
-        break g
-    else if re = rhsExpr:
-        break k.value(re, want)
-    else:
-        fatal("shiton: a compound assign of nothing")
+    rhsVal = block match given_:
+        g = got:
+            break g
+
+        re = said:
+            break k.value(re, want)
 
     return done(k.change(place, opText, rhsVal, at))
 
@@ -2065,7 +2085,7 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
 
     if x = of.is.assign_:
         if x.op != "=":
-            made.then = k.compound(&x.to, x.op, null, got, of.at).act
+            made.then = k.compound(&x.to, x.op, asGiven(got), of.at).act
 
             return
 
@@ -2074,7 +2094,7 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
 
             return
 
-        made.then = k.assign(&x.to, null, got, at).act
+        made.then = k.assign(&x.to, asGiven(got), at).act
 
 
 // What a statement gives a value to, as an error says it.

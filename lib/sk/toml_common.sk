@@ -155,27 +155,27 @@ fn tomlBuildTbl(t: *mut TomlBuildTable) -> TomlBuild:
 
 
 fn freezeToml(b: TomlBuild) -> TomlValue:
-    if s = b.scalar:
-        return s
+    match b:
+        s = scalar:
+            return s
 
-    if a = b.arr:
-        out = Vec<TomlValue>()
+        a = arr:
+            out = Vec<TomlValue>()
 
-        for x in a.items:
-            out.pushBack(freezeToml(x))
+            for x in a.items:
+                out.pushBack(freezeToml(x))
 
-        return TomlValue:
-            items = out
+            return TomlValue:
+                items = out
 
-    t = b.tbl else fatal("parse: empty TOML builder node")
+        t = tbl:
+            out = Map<Str, TomlValue>()
 
-    out = Map<Str, TomlValue>()
+            for k, v in t.fields:
+                out[k] = freezeToml(v)
 
-    for k, v in t.fields:
-        out[k] = freezeToml(v)
-
-    return TomlValue:
-        table = out
+            return TomlValue:
+                table = out
 
 
 union TomlFrameTarget:
@@ -352,15 +352,14 @@ fn place(s: *mut TomlDomSink, node: TomlBuild) -> bool:
 
     top = &s.stack[s.stack.size() - 1]
 
-    if a = top.target.arr:
-        a.items.pushBack(node)
+    match top.target:
+        a = arr:
+            a.items.pushBack(node)
 
-        return true
+            return true
 
-    t = top.target.tbl else:
-        return false
-
-    return s.attach(t, top.path.all(), node)
+        t = tbl:
+            return s.attach(t, top.path.all(), node)
 
 
 fn onScalar(s: *mut TomlDomSink, kind: u8, text: []u8) -> bool:

@@ -342,311 +342,309 @@ fn kGot() -> Kind:
 
 
 fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
-    if x.vConst:
-        return o.onConst(v)
+    match x:
+        vConst:
+            return o.onConst(v)
 
-    if x.vUnit:
-        return o.onUnit(v)
+        vUnit:
+            return o.onUnit(v)
 
-    if x.vNull:
-        return o.onNull(v)
+        vNull:
+            return o.onNull(v)
 
-    if y = x.vText:
-        return o.onText(y, v)
+        y = vText:
+            return o.onText(y, v)
 
-    if y = x.vEmbed:
-        return o.onEmbed(y, v)
+        y = vEmbed:
+            return o.onEmbed(y, v)
 
-    if y = x.vFunction:
-        return o.onFunction(y, v)
+        y = vFunction:
+            return o.onFunction(y, v)
 
-    if y = x.vOfC:
-        return o.onOfC(&y, v)
+        y = vOfC:
+            return o.onOfC(&y, v)
 
-    if y = x.vPlaceOfC:
-        return o.onPlaceOfC(&y, v)
+        y = vPlaceOfC:
+            return o.onPlaceOfC(&y, v)
 
-    if y = x.vSize:
-        return o.onSize(y, v)
+        y = vSize:
+            return o.onSize(y, v)
 
-    if y = x.vLocal:
-        return o.onLocal(y, v)
+        y = vLocal:
+            return o.onLocal(y, v)
 
-    if y = x.vGlobal:
-        return o.onGlobal(y, v)
+        y = vGlobal:
+            return o.onGlobal(y, v)
 
-    if y = x.vNamed:
-        return o.onNamed(y, v)
+        y = vNamed:
+            return o.onNamed(y, v)
 
-    if y = x.vMade:
-        return o.onMade(&y, v)
+        y = vMade:
+            return o.onMade(&y, v)
 
-    if y = x.vUntyped:
-        return o.onUntyped(y, v)
+        y = vUntyped:
+            return o.onUntyped(y, v)
 
-    if y = x.vLambda:
-        return o.onLambda(y, v)
+        y = vLambda:
+            return o.onLambda(y, v)
 
-    if y = x.vLater:
-        return o.onLater(y, v)
+        y = vLater:
+            return o.onLater(y, v)
 
-    if x.vRaise:
-        return o.onRaise(v)
+        vRaise:
+            return o.onRaise(v)
 
-    if x.vCaught:
-        return o.onCaught(v)
+        vCaught:
+            return o.onCaught(v)
 
-    if x.vAs:
-        return o.onAs(v)
+        vAs:
+            return o.onAs(v)
 
-    if x.vWiden:
-        return o.onWiden(v)
+        vWiden:
+            return o.onWiden(v)
 
-    if x.vWrap:
-        return o.onWrap(v)
+        vWrap:
+            return o.onWrap(v)
 
-    if x.vTo:
-        return o.onTo(v)
+        vTo:
+            return o.onTo(v)
 
-    if x.vCast:
-        return o.onCast(v)
+        vCast:
+            return o.onCast(v)
 
-    if x.vTruth:
-        return o.onTruth(v)
+        vTruth:
+            return o.onTruth(v)
 
-    if x.vNot:
-        return o.onNot(v)
+        vNot:
+            return o.onNot(v)
 
-    if y = x.vLogic:
-        return o.onLogic(y, v)
+        y = vLogic:
+            return o.onLogic(y, v)
 
-    if y = x.vCompare:
-        return o.onCompare(y, v)
+        y = vCompare:
+            return o.onCompare(y, v)
 
-    if y = x.vBinary:
-        return o.onBinary(y, v)
+        y = vBinary:
+            return o.onBinary(y, v)
 
-    if x.vFlip:
-        return o.onFlip(v)
+        vFlip:
+            return o.onFlip(v)
 
-    if y = x.vField:
-        return o.onField(y, v)
+        y = vField:
+            return o.onField(y, v)
 
-    if y = x.vVariant:
-        return o.onVariant(y, v)
+        y = vVariant:
+            return o.onVariant(y, v)
 
-    if y = x.vBits:
-        return o.onBits(y, v)
+        y = vBits:
+            return o.onBits(y, v)
 
-    if x.vIndex:
-        return o.onIndex(v)
+        vIndex:
+            return o.onIndex(v)
 
-    if x.vDeref:
-        return o.onDeref(v)
+        vDeref:
+            return o.onDeref(v)
 
-    if x.vAddress:
-        return o.onAddress(v)
+        vAddress:
+            return o.onAddress(v)
 
-    if x.vItems:
-        return o.onItems(v)
+        vItems:
+            return o.onItems(v)
 
-    if x.vSlice:
-        return o.onSlice(v)
+        vSlice:
+            return o.onSlice(v)
 
-    if x.vListed:
-        return o.onListed(v)
+        vListed:
+            return o.onListed(v)
 
-    if x.vList:
-        return o.onList(v)
+        vList:
+            return o.onList(v)
 
-    if x.vTuple:
-        return o.onTuple(v)
+        vTuple:
+            return o.onTuple(v)
 
-    if y = x.vWhole:
-        return o.onWhole(y, v)
+        y = vWhole:
+            return o.onWhole(y, v)
 
-    if y = x.vNew:
-        return o.onNew(y, v)
+        y = vNew:
+            return o.onNew(y, v)
 
-    if x.vMake:
-        return o.onMake(v)
+        vMake:
+            return o.onMake(v)
 
-    if y = x.vConstruct:
-        return o.onConstruct(y, v)
+        y = vConstruct:
+            return o.onConstruct(y, v)
 
-    if y = x.vNewConstruct:
-        return o.onNewConstruct(y, v)
+        y = vNewConstruct:
+            return o.onNewConstruct(y, v)
 
-    if y = x.vCall:
-        return o.onCall(y, v)
+        y = vCall:
+            return o.onCall(y, v)
 
-    if y = x.vCallOfC:
-        return o.onCallOfC(&y, v)
+        y = vCallOfC:
+            return o.onCallOfC(&y, v)
 
-    if y = x.vThrough:
-        return o.onThrough(y, v)
+        y = vThrough:
+            return o.onThrough(y, v)
 
-    if y = x.vBlock:
-        return o.onBlock(y, v)
+        y = vBlock:
+            return o.onBlock(y, v)
 
-    if y = x.vGot:
-        return o.onGot(y, v)
-
-    fatal("sk: a Kind of none")
+        y = vGot:
+            return o.onGot(y, v)
 
 
 fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
-    if x.vConst:
-        return o.onConst(v, to)
+    match x:
+        vConst:
+            return o.onConst(v, to)
 
-    if x.vUnit:
-        return o.onUnit(v, to)
+        vUnit:
+            return o.onUnit(v, to)
 
-    if x.vNull:
-        return o.onNull(v, to)
+        vNull:
+            return o.onNull(v, to)
 
-    if y = x.vText:
-        return o.onText(y, v, to)
+        y = vText:
+            return o.onText(y, v, to)
 
-    if y = x.vEmbed:
-        return o.onEmbed(y, v, to)
+        y = vEmbed:
+            return o.onEmbed(y, v, to)
 
-    if y = x.vFunction:
-        return o.onFunction(y, v, to)
+        y = vFunction:
+            return o.onFunction(y, v, to)
 
-    if y = x.vOfC:
-        return o.onOfC(&y, v, to)
+        y = vOfC:
+            return o.onOfC(&y, v, to)
 
-    if y = x.vPlaceOfC:
-        return o.onPlaceOfC(&y, v, to)
+        y = vPlaceOfC:
+            return o.onPlaceOfC(&y, v, to)
 
-    if y = x.vSize:
-        return o.onSize(y, v, to)
+        y = vSize:
+            return o.onSize(y, v, to)
 
-    if y = x.vLocal:
-        return o.onLocal(y, v, to)
+        y = vLocal:
+            return o.onLocal(y, v, to)
 
-    if y = x.vGlobal:
-        return o.onGlobal(y, v, to)
+        y = vGlobal:
+            return o.onGlobal(y, v, to)
 
-    if y = x.vNamed:
-        return o.onNamed(y, v, to)
+        y = vNamed:
+            return o.onNamed(y, v, to)
 
-    if y = x.vMade:
-        return o.onMade(&y, v, to)
+        y = vMade:
+            return o.onMade(&y, v, to)
 
-    if y = x.vUntyped:
-        return o.onUntyped(y, v, to)
+        y = vUntyped:
+            return o.onUntyped(y, v, to)
 
-    if y = x.vLambda:
-        return o.onLambda(y, v, to)
+        y = vLambda:
+            return o.onLambda(y, v, to)
 
-    if y = x.vLater:
-        return o.onLater(y, v, to)
+        y = vLater:
+            return o.onLater(y, v, to)
 
-    if x.vRaise:
-        return o.onRaise(v, to)
+        vRaise:
+            return o.onRaise(v, to)
 
-    if x.vCaught:
-        return o.onCaught(v, to)
+        vCaught:
+            return o.onCaught(v, to)
 
-    if x.vAs:
-        return o.onAs(v, to)
+        vAs:
+            return o.onAs(v, to)
 
-    if x.vWiden:
-        return o.onWiden(v, to)
+        vWiden:
+            return o.onWiden(v, to)
 
-    if x.vWrap:
-        return o.onWrap(v, to)
+        vWrap:
+            return o.onWrap(v, to)
 
-    if x.vTo:
-        return o.onTo(v, to)
+        vTo:
+            return o.onTo(v, to)
 
-    if x.vCast:
-        return o.onCast(v, to)
+        vCast:
+            return o.onCast(v, to)
 
-    if x.vTruth:
-        return o.onTruth(v, to)
+        vTruth:
+            return o.onTruth(v, to)
 
-    if x.vNot:
-        return o.onNot(v, to)
+        vNot:
+            return o.onNot(v, to)
 
-    if y = x.vLogic:
-        return o.onLogic(y, v, to)
+        y = vLogic:
+            return o.onLogic(y, v, to)
 
-    if y = x.vCompare:
-        return o.onCompare(y, v, to)
+        y = vCompare:
+            return o.onCompare(y, v, to)
 
-    if y = x.vBinary:
-        return o.onBinary(y, v, to)
+        y = vBinary:
+            return o.onBinary(y, v, to)
 
-    if x.vFlip:
-        return o.onFlip(v, to)
+        vFlip:
+            return o.onFlip(v, to)
 
-    if y = x.vField:
-        return o.onField(y, v, to)
+        y = vField:
+            return o.onField(y, v, to)
 
-    if y = x.vVariant:
-        return o.onVariant(y, v, to)
+        y = vVariant:
+            return o.onVariant(y, v, to)
 
-    if y = x.vBits:
-        return o.onBits(y, v, to)
+        y = vBits:
+            return o.onBits(y, v, to)
 
-    if x.vIndex:
-        return o.onIndex(v, to)
+        vIndex:
+            return o.onIndex(v, to)
 
-    if x.vDeref:
-        return o.onDeref(v, to)
+        vDeref:
+            return o.onDeref(v, to)
 
-    if x.vAddress:
-        return o.onAddress(v, to)
+        vAddress:
+            return o.onAddress(v, to)
 
-    if x.vItems:
-        return o.onItems(v, to)
+        vItems:
+            return o.onItems(v, to)
 
-    if x.vSlice:
-        return o.onSlice(v, to)
+        vSlice:
+            return o.onSlice(v, to)
 
-    if x.vListed:
-        return o.onListed(v, to)
+        vListed:
+            return o.onListed(v, to)
 
-    if x.vList:
-        return o.onList(v, to)
+        vList:
+            return o.onList(v, to)
 
-    if x.vTuple:
-        return o.onTuple(v, to)
+        vTuple:
+            return o.onTuple(v, to)
 
-    if y = x.vWhole:
-        return o.onWhole(y, v, to)
+        y = vWhole:
+            return o.onWhole(y, v, to)
 
-    if y = x.vNew:
-        return o.onNew(y, v, to)
+        y = vNew:
+            return o.onNew(y, v, to)
 
-    if x.vMake:
-        return o.onMake(v, to)
+        vMake:
+            return o.onMake(v, to)
 
-    if y = x.vConstruct:
-        return o.onConstruct(y, v, to)
+        y = vConstruct:
+            return o.onConstruct(y, v, to)
 
-    if y = x.vNewConstruct:
-        return o.onNewConstruct(y, v, to)
+        y = vNewConstruct:
+            return o.onNewConstruct(y, v, to)
 
-    if y = x.vCall:
-        return o.onCall(y, v, to)
+        y = vCall:
+            return o.onCall(y, v, to)
 
-    if y = x.vCallOfC:
-        return o.onCallOfC(&y, v, to)
+        y = vCallOfC:
+            return o.onCallOfC(&y, v, to)
 
-    if y = x.vThrough:
-        return o.onThrough(y, v, to)
+        y = vThrough:
+            return o.onThrough(y, v, to)
 
-    if y = x.vBlock:
-        return o.onBlock(y, v, to)
+        y = vBlock:
+            return o.onBlock(y, v, to)
 
-    if y = x.vGot:
-        return o.onGot(y, v, to)
-
-    fatal("sk: a Kind of none")
+        y = vGot:
+            return o.onGot(y, v, to)
 
 
 // ---- statements -------------------------------------------------------------
@@ -870,159 +868,219 @@ fn asAct(of: *mut DoOtherwise, at: *Token) -> Act:
 
 
 fn does(o: *mut O, s: *Act) throws:
-    if x = s.is.doIf:
-        o.does(x)
-    else if x = s.is.doEach:
-        o.does(x)
-    else if x = s.is.doLoop:
-        o.does(x)
-    else if x = s.is.doStep:
-        o.does(x)
-    else if x = s.is.doBlock:
-        o.does(x)
-    else if x = s.is.doDefer:
-        o.does(x)
-    else if x = s.is.doBreak:
-        o.does(x)
-    else if x = s.is.doYield:
-        o.does(x)
-    else if x = s.is.doReturn:
-        o.does(x)
-    else if x = s.is.doTail:
-        o.does(&x)
-    else if x = s.is.doThrow:
-        o.does(&x)
-    else if x = s.is.doLocal:
-        o.does(&x)
-    else if x = s.is.doNames:
-        o.does(x)
-    else if x = s.is.doAssign:
-        o.does(&x)
-    else if x = s.is.doChange:
-        o.does(&x)
-    else if x = s.is.doSay:
-        o.does(&x)
-    else if x = s.is.doOtherwise:
-        o.does(x)
-    else:
-        fatal("sk: an Act of none")
+    match s.is:
+        x = doIf:
+            o.does(x)
+
+        x = doEach:
+            o.does(x)
+
+        x = doLoop:
+            o.does(x)
+
+        x = doStep:
+            o.does(x)
+
+        x = doBlock:
+            o.does(x)
+
+        x = doDefer:
+            o.does(x)
+
+        x = doBreak:
+            o.does(x)
+
+        x = doYield:
+            o.does(x)
+
+        x = doReturn:
+            o.does(x)
+
+        x = doTail:
+            o.does(&x)
+
+        x = doThrow:
+            o.does(&x)
+
+        x = doLocal:
+            o.does(&x)
+
+        x = doNames:
+            o.does(x)
+
+        x = doAssign:
+            o.does(&x)
+
+        x = doChange:
+            o.does(&x)
+
+        x = doSay:
+            o.does(&x)
+
+        x = doOtherwise:
+            o.does(x)
 
 
 fn do_(o: *mut O, s: *Act) throws:
-    if x = s.is.doIf:
-        o.do_(x)
-    else if x = s.is.doEach:
-        o.do_(x)
-    else if x = s.is.doLoop:
-        o.do_(x)
-    else if x = s.is.doStep:
-        o.do_(x)
-    else if x = s.is.doBlock:
-        o.do_(x)
-    else if x = s.is.doDefer:
-        o.do_(x)
-    else if x = s.is.doBreak:
-        o.do_(x)
-    else if x = s.is.doYield:
-        o.do_(x)
-    else if x = s.is.doReturn:
-        o.do_(x)
-    else if x = s.is.doTail:
-        o.do_(&x)
-    else if x = s.is.doThrow:
-        o.do_(&x)
-    else if x = s.is.doLocal:
-        o.do_(&x)
-    else if x = s.is.doNames:
-        o.do_(x)
-    else if x = s.is.doAssign:
-        o.do_(&x)
-    else if x = s.is.doChange:
-        o.do_(&x)
-    else if x = s.is.doSay:
-        o.do_(&x)
-    else if x = s.is.doOtherwise:
-        o.do_(x)
-    else:
-        fatal("sk: an Act of none")
+    match s.is:
+        x = doIf:
+            o.do_(x)
+
+        x = doEach:
+            o.do_(x)
+
+        x = doLoop:
+            o.do_(x)
+
+        x = doStep:
+            o.do_(x)
+
+        x = doBlock:
+            o.do_(x)
+
+        x = doDefer:
+            o.do_(x)
+
+        x = doBreak:
+            o.do_(x)
+
+        x = doYield:
+            o.do_(x)
+
+        x = doReturn:
+            o.do_(x)
+
+        x = doTail:
+            o.do_(&x)
+
+        x = doThrow:
+            o.do_(&x)
+
+        x = doLocal:
+            o.do_(&x)
+
+        x = doNames:
+            o.do_(x)
+
+        x = doAssign:
+            o.do_(&x)
+
+        x = doChange:
+            o.do_(&x)
+
+        x = doSay:
+            o.do_(&x)
+
+        x = doOtherwise:
+            o.do_(x)
 
 
 fn box(o: *mut O, s: *Act):
-    if x = s.is.doIf:
-        o.box(x)
-    else if x = s.is.doEach:
-        o.box(x)
-    else if x = s.is.doLoop:
-        o.box(x)
-    else if x = s.is.doStep:
-        o.box(x)
-    else if x = s.is.doBlock:
-        o.box(x)
-    else if x = s.is.doDefer:
-        o.box(x)
-    else if x = s.is.doBreak:
-        o.box(x)
-    else if x = s.is.doYield:
-        o.box(x)
-    else if x = s.is.doReturn:
-        o.box(x)
-    else if x = s.is.doTail:
-        o.box(&x)
-    else if x = s.is.doThrow:
-        o.box(&x)
-    else if x = s.is.doLocal:
-        o.box(&x)
-    else if x = s.is.doNames:
-        o.box(x)
-    else if x = s.is.doAssign:
-        o.box(&x)
-    else if x = s.is.doChange:
-        o.box(&x)
-    else if x = s.is.doSay:
-        o.box(&x)
-    else if x = s.is.doOtherwise:
-        o.box(x)
-    else:
-        fatal("sk: an Act of none")
+    match s.is:
+        x = doIf:
+            o.box(x)
+
+        x = doEach:
+            o.box(x)
+
+        x = doLoop:
+            o.box(x)
+
+        x = doStep:
+            o.box(x)
+
+        x = doBlock:
+            o.box(x)
+
+        x = doDefer:
+            o.box(x)
+
+        x = doBreak:
+            o.box(x)
+
+        x = doYield:
+            o.box(x)
+
+        x = doReturn:
+            o.box(x)
+
+        x = doTail:
+            o.box(&x)
+
+        x = doThrow:
+            o.box(&x)
+
+        x = doLocal:
+            o.box(&x)
+
+        x = doNames:
+            o.box(x)
+
+        x = doAssign:
+            o.box(&x)
+
+        x = doChange:
+            o.box(&x)
+
+        x = doSay:
+            o.box(&x)
+
+        x = doOtherwise:
+            o.box(x)
 
 
 fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
-    if x = s.is.doIf:
-        e.step_(x, at, to_)
-    else if x = s.is.doEach:
-        e.step_(x, at, to_)
-    else if x = s.is.doLoop:
-        e.step_(x, at, to_)
-    else if x = s.is.doStep:
-        e.step_(x, at, to_)
-    else if x = s.is.doBlock:
-        e.step_(x, at, to_)
-    else if x = s.is.doDefer:
-        e.step_(x, at, to_)
-    else if x = s.is.doBreak:
-        e.step_(x, at, to_)
-    else if x = s.is.doYield:
-        e.step_(x, at, to_)
-    else if x = s.is.doReturn:
-        e.step_(x, at, to_)
-    else if x = s.is.doTail:
-        e.step_(&x, at, to_)
-    else if x = s.is.doThrow:
-        e.step_(&x, at, to_)
-    else if x = s.is.doLocal:
-        e.step_(&x, at, to_)
-    else if x = s.is.doNames:
-        e.step_(x, at, to_)
-    else if x = s.is.doAssign:
-        e.step_(&x, at, to_)
-    else if x = s.is.doChange:
-        e.step_(&x, at, to_)
-    else if x = s.is.doSay:
-        e.step_(&x, at, to_)
-    else if x = s.is.doOtherwise:
-        e.step_(x, at, to_)
-    else:
-        fatal("sk: an Act of none")
+    match s.is:
+        x = doIf:
+            e.step_(x, at, to_)
+
+        x = doEach:
+            e.step_(x, at, to_)
+
+        x = doLoop:
+            e.step_(x, at, to_)
+
+        x = doStep:
+            e.step_(x, at, to_)
+
+        x = doBlock:
+            e.step_(x, at, to_)
+
+        x = doDefer:
+            e.step_(x, at, to_)
+
+        x = doBreak:
+            e.step_(x, at, to_)
+
+        x = doYield:
+            e.step_(x, at, to_)
+
+        x = doReturn:
+            e.step_(x, at, to_)
+
+        x = doTail:
+            e.step_(&x, at, to_)
+
+        x = doThrow:
+            e.step_(&x, at, to_)
+
+        x = doLocal:
+            e.step_(&x, at, to_)
+
+        x = doNames:
+            e.step_(x, at, to_)
+
+        x = doAssign:
+            e.step_(&x, at, to_)
+
+        x = doChange:
+            e.step_(&x, at, to_)
+
+        x = doSay:
+            e.step_(&x, at, to_)
+
+        x = doOtherwise:
+            e.step_(x, at, to_)
 
 
 fn hasTailVal(v: *Value) -> bool:

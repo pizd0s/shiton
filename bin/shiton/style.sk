@@ -325,7 +325,7 @@ fn express(o: *mut Pieces, e: *Gather):
 
         for i in range(e.heads.size()):
             o.space()
-            o.header(&e.heads[i])
+            o.simple(&e.heads[i])
 
 
 struct ChainStep:
@@ -638,40 +638,6 @@ fn wholeHeader(o: *mut Pieces, e: *Expr):
         o.givingHead(&g)
     else:
         o.express(e)
-
-
-// What a block's header says, up to its colon.
-fn header(o: *mut Pieces, s: *Step):
-    if if_ = s.is.if_:
-        o.add(if_.word)
-        o.add(" ")
-
-        if name = if_.name:
-            o.add(name.text)
-            o.add(" = ")
-
-        o.wholeHeader(&if_.test)
-    else if for_ = s.is.for_:
-        o.add("for ")
-        o.names(&for_.names)
-        o.add(" in ")
-        o.wholeHeader(&for_.of)
-    else if block_ = s.is.block_:
-        o.block_(block_.name)
-    else if s.is.defer_ != null:
-        o.add("defer")
-    else if s.is.unsafe_ != null:
-        o.add("unsafe")
-    else if stepping = s.is.stepping:
-        for i in range(stepping.steps.size()):
-            o.add(block if i == 0 break "step " else break ", ")
-            o.stepped(&stepping.steps[i])
-    else if loop_ = s.is.loop_:
-        if test = loop_.test:
-            o.add("while ")
-            o.wholeHeader(&test)
-        else:
-            o.add("loop")
 
 
 fn stepped(o: *mut Pieces, s: *Step):
@@ -1052,15 +1018,66 @@ fn simple(o: *mut Pieces, s: *Assign):
 
 
 fn simple(_: *mut Pieces, _: *Say) return
-fn simple(_: *mut Pieces, _: *If) return
-fn simple(_: *mut Pieces, _: *For) return
-fn simple(_: *mut Pieces, _: *Loop) return
-fn simple(_: *mut Pieces, _: *Stepping) return
-fn simple(_: *mut Pieces, _: *Block) return
-fn simple(_: *mut Pieces, _: *Deferred) return
-fn simple(_: *mut Pieces, _: *Unsafe) return
-fn simple(_: *mut Pieces, _: *Otherwise) return
-fn simple(_: *mut Pieces, _: *Match) return
+
+
+// And what a header says, up to its colon.
+fn simple(o: *mut Pieces, s: *If):
+    o.add(s.word)
+    o.add(" ")
+
+    if name = s.name:
+        o.add(name.text)
+        o.add(" = ")
+
+    o.wholeHeader(&s.test)
+
+
+fn simple(o: *mut Pieces, s: *For):
+    o.add("for ")
+    o.names(&s.names)
+    o.add(" in ")
+    o.wholeHeader(&s.of)
+
+
+fn simple(o: *mut Pieces, s: *Loop):
+    if test = s.test:
+        o.add("while ")
+        o.wholeHeader(&test)
+    else:
+        o.add("loop")
+
+
+fn simple(o: *mut Pieces, s: *Stepping):
+    for i in range(s.steps.size()):
+        o.add(block if i == 0 break "step " else break ", ")
+        o.stepped(&s.steps[i])
+
+
+fn simple(o: *mut Pieces, s: *Block) o.block_(s.name)
+fn simple(o: *mut Pieces, _: *Deferred) o.add("defer")
+fn simple(o: *mut Pieces, _: *Unsafe) o.add("unsafe")
+
+
+fn simple(o: *mut Pieces, s: *Match):
+    o.add("match ")
+    o.wholeHeader(&s.of)
+
+
+// What has an else, and the else, with the name of what it is given.
+fn simple(o: *mut Pieces, s: *Otherwise):
+    o.simple(&s.of)
+
+    if value = valueOf(&s.of):
+        if s.of.is.say_ != null:
+            o.express(&value)
+        else:
+            o.whole(&value)
+
+    o.add(" else")
+
+    if error = s.error:
+        o.add(" ")
+        o.add(error.text)
 
 
 // The block a header is of.
@@ -1101,17 +1118,14 @@ fn isOpen(s: *Step) -> bool:
 fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
     o = Pieces()
 
-    if m = s.is.match_:
-        o.add("match ")
-        o.wholeHeader(&m.of)
+    o.simple(s)
 
+    if m = s.is.match_:
         all.link(&o).arms = m
 
         return
 
     if body = bodyOf(s):
-        o.header(s)
-
         open = ?Step()
 
         if isOpen(s):
@@ -1143,20 +1157,6 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             o_.add("else")
             all.goes(null, &o_, otherwise, 0, false, null, true, true, false)
     else if other = s.is.otherwise_:
-        o.simple(&other.of)
-
-        if value = valueOf(&other.of):
-            if other.of.is.say_ != null:
-                o.express(&value)
-            else:
-                o.whole(&value)
-
-        o.add(" else")
-
-        if error = other.error:
-            o.add(" ")
-            o.add(error.text)
-
         from = all.size()
 
         all.goes(
@@ -1173,24 +1173,21 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
 
         if error = other.error:
             all[from].names.pushBack(error.text)
+    else if value = valueOf(s):
+        from = all.size()
+
+        all.links(y, &value, inside)
+
+        // What is said alone keeps the brackets it has.
+        if s.is.say_ != null and not all[from].isUnder():
+            all[from].text.clear()
+            all[from].text.express(&value)
+
+        all.begin(from, &o)
+
+        all[from].leaves = leaves(s, false)
     else:
-        o.simple(s)
-
-        if value = valueOf(s):
-            from = all.size()
-
-            all.links(y, &value, inside)
-
-            // What is said alone keeps the brackets it has.
-            if s.is.say_ != null and not all[from].isUnder():
-                all[from].text.clear()
-                all[from].text.express(&value)
-
-            all.begin(from, &o)
-
-            all[from].leaves = leaves(s, false)
-        else:
-            all.link(&o).leaves = leaves(s, false)
+        all.link(&o).leaves = leaves(s, false)
 
 
 // And a value.

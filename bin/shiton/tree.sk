@@ -95,22 +95,27 @@ fn asShape(of: *Named, at: *Token) -> Shape:
 
 
 fn shape(o: *mut O, t: *Shape):
-    if x = t.is.maybeOf:
-        o.shape(x)
-    else if x = t.is.pointerTo:
-        o.shape(x)
-    else if x = t.is.sliceOf:
-        o.shape(x)
-    else if x = t.is.arrayOf:
-        o.shape(x)
-    else if x = t.is.tupleOf:
-        o.shape(x)
-    else if x = t.is.fnOf:
-        o.shape(&x)
-    else if x = t.is.named:
-        o.shape(x)
-    else:
-        fatal("sk: a Shape of none")
+    match t.is:
+        x = maybeOf:
+            o.shape(x)
+
+        x = pointerTo:
+            o.shape(x)
+
+        x = sliceOf:
+            o.shape(x)
+
+        x = arrayOf:
+            o.shape(x)
+
+        x = tupleOf:
+            o.shape(x)
+
+        x = fnOf:
+            o.shape(&x)
+
+        x = named:
+            o.shape(x)
 
 
 fn typeOf(
@@ -120,28 +125,27 @@ fn typeOf(
     letters: *Letters,
     auto: ?*mut Vec<Str>
 ) throws -> *Type:
-    if x = s.is.maybeOf:
-        return p.typeOf(x, at, letters, auto)
+    match s.is:
+        x = maybeOf:
+            return p.typeOf(x, at, letters, auto)
 
-    if x = s.is.pointerTo:
-        return p.typeOf(x, at, letters, auto)
+        x = pointerTo:
+            return p.typeOf(x, at, letters, auto)
 
-    if x = s.is.sliceOf:
-        return p.typeOf(x, at, letters, auto)
+        x = sliceOf:
+            return p.typeOf(x, at, letters, auto)
 
-    if x = s.is.arrayOf:
-        return p.typeOf(x, at, letters, auto)
+        x = arrayOf:
+            return p.typeOf(x, at, letters, auto)
 
-    if x = s.is.tupleOf:
-        return p.typeOf(x, at, letters, auto)
+        x = tupleOf:
+            return p.typeOf(x, at, letters, auto)
 
-    if x = s.is.fnOf:
-        return p.typeOf(&x, at, letters, auto)
+        x = fnOf:
+            return p.typeOf(&x, at, letters, auto)
 
-    if x = s.is.named:
-        return p.typeOf(x, at, letters, auto)
-
-    fatal("sk: a Shape of none")
+        x = named:
+            return p.typeOf(x, at, letters, auto)
 
 
 // ---- expressions ------------------------------------------------------------
@@ -348,92 +352,105 @@ fn asExpr(of: *Make, at: *Token) -> Expr:
 
 
 fn express(o: *mut O, e: *Expr):
-    if x = e.is.binary:
-        o.express(x)
-    else if x = e.is.unary:
-        o.express(x)
-    else if x = e.is.within:
-        o.express(x)
-    else if x = e.is.several:
-        o.express(x)
-    else if x = e.is.listed:
-        o.express(x)
-    else if x = e.is.gather:
-        o.express(x)
-    else if x = e.is.field:
-        o.express(x)
-    else if x = e.is.index:
-        o.express(x)
-    else if x = e.is.call:
-        o.express(x)
-    else if x = e.is.lambda:
-        o.express(x)
-    else if x = e.is.sizeOf:
-        o.express(&x)
-    else if x = e.is.whole:
-        o.express(&x)
-    else if x = e.is.name:
-        o.express(&x)
-    else if x = e.is.literal:
-        o.express(&x)
-    else if x = e.is.giving:
-        o.express(&x)
-    else if x = e.is.make:
-        o.express(x)
-    else:
-        fatal("sk: an Expr of none")
+    match e.is:
+        x = binary:
+            o.express(x)
+
+        x = unary:
+            o.express(x)
+
+        x = within:
+            o.express(x)
+
+        x = several:
+            o.express(x)
+
+        x = listed:
+            o.express(x)
+
+        x = gather:
+            o.express(x)
+
+        x = field:
+            o.express(x)
+
+        x = index:
+            o.express(x)
+
+        x = call:
+            o.express(x)
+
+        x = lambda:
+            o.express(x)
+
+        x = sizeOf:
+            o.express(&x)
+
+        x = whole:
+            o.express(&x)
+
+        x = name:
+            o.express(&x)
+
+        x = literal:
+            o.express(&x)
+
+        x = giving:
+            o.express(&x)
+
+        x = make:
+            o.express(x)
 
 
 fn inner(e: *Expr, look: Look) -> bool:
-    if x = e.is.binary:
-        return x.inner(look)
+    match e.is:
+        x = binary:
+            return x.inner(look)
 
-    if x = e.is.unary:
-        return x.inner(look)
+        x = unary:
+            return x.inner(look)
 
-    if x = e.is.within:
-        return x.inner(look)
+        x = within:
+            return x.inner(look)
 
-    if x = e.is.several:
-        return x.inner(look)
+        x = several:
+            return x.inner(look)
 
-    if x = e.is.listed:
-        return x.inner(look)
+        x = listed:
+            return x.inner(look)
 
-    if x = e.is.gather:
-        return x.inner(look)
+        x = gather:
+            return x.inner(look)
 
-    if x = e.is.field:
-        return x.inner(look)
+        x = field:
+            return x.inner(look)
 
-    if x = e.is.index:
-        return x.inner(look)
+        x = index:
+            return x.inner(look)
 
-    if x = e.is.call:
-        return x.inner(look)
+        x = call:
+            return x.inner(look)
 
-    if x = e.is.lambda:
-        return x.inner(look)
+        x = lambda:
+            return x.inner(look)
 
-    if x = e.is.sizeOf:
-        return x.inner(look)
+        x = sizeOf:
+            return x.inner(look)
 
-    if x = e.is.whole:
-        return x.inner(look)
+        x = whole:
+            return x.inner(look)
 
-    if x = e.is.name:
-        return x.inner(look)
+        x = name:
+            return x.inner(look)
 
-    if x = e.is.literal:
-        return x.inner(look)
+        x = literal:
+            return x.inner(look)
 
-    if x = e.is.giving:
-        return x.inner(look)
+        x = giving:
+            return x.inner(look)
 
-    if x = e.is.make:
-        return x.inner(look)
-
-    fatal("sk: an Expr of none")
+        x = make:
+            return x.inner(look)
 
 
 fn valued(
@@ -442,55 +459,54 @@ fn valued(
     at: *Token,
     want: ?*Type
 ) throws -> *mut Value:
-    if x = e.is.binary:
-        return k.valued(x, at, want)
+    match e.is:
+        x = binary:
+            return k.valued(x, at, want)
 
-    if x = e.is.unary:
-        return k.valued(x, at, want)
+        x = unary:
+            return k.valued(x, at, want)
 
-    if x = e.is.within:
-        return k.valued(x, at, want)
+        x = within:
+            return k.valued(x, at, want)
 
-    if x = e.is.several:
-        return k.valued(x, at, want)
+        x = several:
+            return k.valued(x, at, want)
 
-    if x = e.is.listed:
-        return k.valued(x, at, want)
+        x = listed:
+            return k.valued(x, at, want)
 
-    if x = e.is.gather:
-        return k.valued(x, at, want)
+        x = gather:
+            return k.valued(x, at, want)
 
-    if x = e.is.field:
-        return k.valued(x, at, want)
+        x = field:
+            return k.valued(x, at, want)
 
-    if x = e.is.index:
-        return k.valued(x, at, want)
+        x = index:
+            return k.valued(x, at, want)
 
-    if x = e.is.call:
-        return k.valued(x, at, want)
+        x = call:
+            return k.valued(x, at, want)
 
-    if x = e.is.lambda:
-        return k.valued(x, at, want)
+        x = lambda:
+            return k.valued(x, at, want)
 
-    if x = e.is.sizeOf:
-        return k.valued(&x, at, want)
+        x = sizeOf:
+            return k.valued(&x, at, want)
 
-    if x = e.is.whole:
-        return k.valued(&x, at, want)
+        x = whole:
+            return k.valued(&x, at, want)
 
-    if x = e.is.name:
-        return k.valued(&x, at, want)
+        x = name:
+            return k.valued(&x, at, want)
 
-    if x = e.is.literal:
-        return k.valued(&x, at, want)
+        x = literal:
+            return k.valued(&x, at, want)
 
-    if x = e.is.giving:
-        return k.valued(&x, at, want)
+        x = giving:
+            return k.valued(&x, at, want)
 
-    if x = e.is.make:
-        return k.valued(x, at, want)
-
-    fatal("sk: an Expr of none")
+        x = make:
+            return k.valued(x, at, want)
 
 
 // ---- statements -------------------------------------------------------------
@@ -733,160 +749,174 @@ fn asStep(of: *Match, at: *Token, first: *Token) -> Step:
 
 
 fn simple(o: *mut O, s: *Step):
-    if x = s.is.if_:
-        o.simple(x)
-    else if x = s.is.for_:
-        o.simple(x)
-    else if x = s.is.loop_:
-        o.simple(x)
-    else if x = s.is.stepping:
-        o.simple(x)
-    else if x = s.is.block_:
-        o.simple(&x)
-    else if x = s.is.defer_:
-        o.simple(&x)
-    else if x = s.is.unsafe_:
-        o.simple(&x)
-    else if x = s.is.break_:
-        o.simple(&x)
-    else if x = s.is.yield_:
-        o.simple(&x)
-    else if x = s.is.return_:
-        o.simple(&x)
-    else if x = s.is.tail_:
-        o.simple(&x)
-    else if x = s.is.throw_:
-        o.simple(&x)
-    else if x = s.is.const_:
-        o.simple(x)
-    else if x = s.is.names_:
-        o.simple(x)
-    else if x = s.is.assign_:
-        o.simple(x)
-    else if x = s.is.say_:
-        o.simple(&x)
-    else if x = s.is.otherwise_:
-        o.simple(x)
-    else if x = s.is.match_:
-        o.simple(x)
-    else:
-        fatal("sk: a Step of none")
+    match s.is:
+        x = if_:
+            o.simple(x)
+
+        x = for_:
+            o.simple(x)
+
+        x = loop_:
+            o.simple(x)
+
+        x = stepping:
+            o.simple(x)
+
+        x = block_:
+            o.simple(&x)
+
+        x = defer_:
+            o.simple(&x)
+
+        x = unsafe_:
+            o.simple(&x)
+
+        x = break_:
+            o.simple(&x)
+
+        x = yield_:
+            o.simple(&x)
+
+        x = return_:
+            o.simple(&x)
+
+        x = tail_:
+            o.simple(&x)
+
+        x = throw_:
+            o.simple(&x)
+
+        x = const_:
+            o.simple(x)
+
+        x = names_:
+            o.simple(x)
+
+        x = assign_:
+            o.simple(x)
+
+        x = say_:
+            o.simple(&x)
+
+        x = otherwise_:
+            o.simple(x)
+
+        x = match_:
+            o.simple(x)
 
 
 fn inner(s: *Step, look: Look) -> bool:
-    if x = s.is.if_:
-        return x.inner(look)
+    match s.is:
+        x = if_:
+            return x.inner(look)
 
-    if x = s.is.for_:
-        return x.inner(look)
+        x = for_:
+            return x.inner(look)
 
-    if x = s.is.loop_:
-        return x.inner(look)
+        x = loop_:
+            return x.inner(look)
 
-    if x = s.is.stepping:
-        return x.inner(look)
+        x = stepping:
+            return x.inner(look)
 
-    if x = s.is.block_:
-        return x.inner(look)
+        x = block_:
+            return x.inner(look)
 
-    if x = s.is.defer_:
-        return x.inner(look)
+        x = defer_:
+            return x.inner(look)
 
-    if x = s.is.unsafe_:
-        return x.inner(look)
+        x = unsafe_:
+            return x.inner(look)
 
-    if x = s.is.break_:
-        return x.inner(look)
+        x = break_:
+            return x.inner(look)
 
-    if x = s.is.yield_:
-        return x.inner(look)
+        x = yield_:
+            return x.inner(look)
 
-    if x = s.is.return_:
-        return x.inner(look)
+        x = return_:
+            return x.inner(look)
 
-    if x = s.is.tail_:
-        return x.inner(look)
+        x = tail_:
+            return x.inner(look)
 
-    if x = s.is.throw_:
-        return x.inner(look)
+        x = throw_:
+            return x.inner(look)
 
-    if x = s.is.const_:
-        return x.inner(look)
+        x = const_:
+            return x.inner(look)
 
-    if x = s.is.names_:
-        return x.inner(look)
+        x = names_:
+            return x.inner(look)
 
-    if x = s.is.assign_:
-        return x.inner(look)
+        x = assign_:
+            return x.inner(look)
 
-    if x = s.is.say_:
-        return x.inner(look)
+        x = say_:
+            return x.inner(look)
 
-    if x = s.is.otherwise_:
-        return x.inner(look)
+        x = otherwise_:
+            return x.inner(look)
 
-    if x = s.is.match_:
-        return x.inner(look)
-
-    fatal("sk: a Step of none")
+        x = match_:
+            return x.inner(look)
 
 
 fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
-    if x = s.is.if_:
-        return k.step_(x, at)
+    match s.is:
+        x = if_:
+            return k.step_(x, at)
 
-    if x = s.is.for_:
-        return k.step_(x, at)
+        x = for_:
+            return k.step_(x, at)
 
-    if x = s.is.loop_:
-        return k.step_(x, at)
+        x = loop_:
+            return k.step_(x, at)
 
-    if x = s.is.stepping:
-        return k.step_(x, at)
+        x = stepping:
+            return k.step_(x, at)
 
-    if x = s.is.block_:
-        return k.step_(&x, at)
+        x = block_:
+            return k.step_(&x, at)
 
-    if x = s.is.defer_:
-        return k.step_(&x, at)
+        x = defer_:
+            return k.step_(&x, at)
 
-    if x = s.is.unsafe_:
-        return k.step_(&x, at)
+        x = unsafe_:
+            return k.step_(&x, at)
 
-    if x = s.is.break_:
-        return k.step_(&x, at)
+        x = break_:
+            return k.step_(&x, at)
 
-    if x = s.is.yield_:
-        return k.step_(&x, at)
+        x = yield_:
+            return k.step_(&x, at)
 
-    if x = s.is.return_:
-        return k.step_(&x, at)
+        x = return_:
+            return k.step_(&x, at)
 
-    if x = s.is.tail_:
-        return k.step_(&x, at)
+        x = tail_:
+            return k.step_(&x, at)
 
-    if x = s.is.throw_:
-        return k.step_(&x, at)
+        x = throw_:
+            return k.step_(&x, at)
 
-    if x = s.is.const_:
-        return k.step_(x, at)
+        x = const_:
+            return k.step_(x, at)
 
-    if x = s.is.names_:
-        return k.step_(x, at)
+        x = names_:
+            return k.step_(x, at)
 
-    if x = s.is.assign_:
-        return k.step_(x, at)
+        x = assign_:
+            return k.step_(x, at)
 
-    if x = s.is.say_:
-        return k.step_(&x, at)
+        x = say_:
+            return k.step_(&x, at)
 
-    if x = s.is.otherwise_:
-        return k.step_(x, at)
+        x = otherwise_:
+            return k.step_(x, at)
 
-    if x = s.is.match_:
-        return k.step_(x, at)
-
-    fatal("sk: a Step of none")
+        x = match_:
+            return k.step_(x, at)
 
 
 // ---- items ------------------------------------------------------------------
