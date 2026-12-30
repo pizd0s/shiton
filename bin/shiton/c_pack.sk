@@ -1,0 +1,1280 @@
+// sk:build bind
+
+
+// Fast single-pass Clang AST + layout packer and compact binary AST (.c.bast)
+// codec. Runs clang once (combining -ast-dump=json and
+// -fdump-record-layouts-complete), parses JSON into a flat pointer-free arena,
+// matches record layouts, transitively prunes unreachable header declarations,
+// and emits a compact string-interned binary AST for fast loading in `shiton
+// cc`.
+
+
+const BAST_MAGIC = "BAST\x01"
+
+
+enum:
+    PN_NULL
+    PN_FALSE
+    PN_TRUE
+    PN_STR
+    PN_NUM
+    PN_ARR
+    PN_OBJ
+
+
+struct PNode:
+    kind: u8
+    val:  u32
+    len:  u32
+
+
+struct PLayout:
+    recId: Str
+    place: Str
+    size:  u64
+    align: u64
+    bits:  Vec<u64>
+
+
+struct PParser:
+    src:      []u8
+    pos:      usize
+    nodes:    Vec<PNode>
+    items:    Vec<u32>
+    objKeys:  Vec<u32>
+    objVals:  Vec<u32>
+    tmpKeys:  Vec<u32>
+    tmpVals:  Vec<u32>
+    tmpItems: Vec<u32>
+    strs:     Vec<Str>
+    strMap:   HashMap<Str, u32>
+    scratch:  Buffer
+
+
+fn pIntern(p: *mut PParser, raw: []u8) -> u32:
+    s = Str(raw)
+
+    if idx = p.strMap[s]:
+        return idx
+
+    idx = u32(p.strs.size())
+
+    p.strs.pushBack(s)
+
+    p.strMap[s] = idx
+
+    return idx
+
+
+fn pSkipWs(p: *mut PParser):
+    n = p.src.size()
+
+    while p.pos < n:
+        ch = p.src[p.pos]
+
+        if ch == ' ' or ch == '\n' or ch == '\r' or ch == '\t':
+            p.pos += 1
+        else:
+            return
+
+
+fn pHexVal(ch: u8) -> u32:
+    if ch >= '0' and ch <= '9':
+        return u32(ch - '0')
+
+    if ch >= 'a' and ch <= 'f':
+        return u32(ch - 'a' + 10)
+
+    if ch >= 'A' and ch <= 'F':
+        return u32(ch - 'A' + 10)
+
+    return 0
+
+
+fn pPushUtf8(buf: *mut Buffer, cp: u32):
+    if cp < 0x80:
+        buf.pushBack(u8(cp))
+    else if cp < 0x800:
+        buf.pushBack(u8(0xc0 | (cp >> 6)))
+        buf.pushBack(u8(0x80 | (cp & 0x3f)))
+    else if cp < 0x10000:
+        buf.pushBack(u8(0xe0 | (cp >> 12)))
+        buf.pushBack(u8(0x80 | ((cp >> 6) & 0x3f)))
+        buf.pushBack(u8(0x80 | (cp & 0x3f)))
+    else:
+        buf.pushBack(u8(0xf0 | (cp >> 18)))
+        buf.pushBack(u8(0x80 | ((cp >> 12) & 0x3f)))
+        buf.pushBack(u8(0x80 | ((cp >> 6) & 0x3f)))
+        buf.pushBack(u8(0x80 | (cp & 0x3f)))
+
+
+fn pReadStringBytes(p: *mut PParser) throws -> []u8:
+    if p.pos >= p.src.size() or p.src[p.pos] != '"':
+        throw placeOf("c-pack", 0).error("JSON: expected string")
+
+    p.pos += 1
+
+    start = p.pos
+    n     = p.src.size()
+
+    while p.pos < n:
+        b = p.src[p.pos]
+
+        if b == '"':
+            res = p.src.part(start, p.pos - start)
+
+            p.pos += 1
+
+            return res
+
+        if b == '\\':
+            p.scratch.cut(0)
+            p.scratch.append(p.src.part(start, p.pos - start))
+
+            while p.pos < n:
+                ch = p.src[p.pos]
+
+                if ch == '"':
+                    p.pos += 1
+
+                    return p.scratch.all()
+
+                if ch == '\\' and p.pos + 1 < n:
+                    p.pos += 1
+
+                    esc = p.src[p.pos]
+
+                    p.pos += 1
+
+                    if esc == '"' or esc == '\\' or esc == '/':
+                        p.scratch.pushBack(esc)
+                    else if esc == 'n':
+                        p.scratch.pushBack('\n')
+                    else if esc == 'r':
+                        p.scratch.pushBack('\r')
+                    else if esc == 't':
+                        p.scratch.pushBack('\t')
+                    else if esc == 'b':
+                        p.scratch.pushBack(8)
+                    else if esc == 'f':
+                        p.scratch.pushBack(12)
+                    else if esc == 'u' and p.pos + 4 <= n:
+                        cp = (
+                            (pHexVal(p.src[p.pos]) << 12)
+                            | (pHexVal(p.src[p.pos + 1]) << 8)
+                            | (pHexVal(p.src[p.pos + 2]) << 4)
+                            | pHexVal(p.src[p.pos + 3])
+                        )
+
+                        p.pos += 4
+
+                        if (
+                            cp >= 0xd800
+                            and cp <= 0xdbff
+                            and p.pos + 6 <= n
+                            and p.src[p.pos] == '\\'
+                            and p.src[p.pos + 1] == 'u'
+                        ):
+                            lo = (
+                                (pHexVal(p.src[p.pos + 2]) << 12)
+                                | (pHexVal(p.src[p.pos + 3]) << 8)
+                                | (pHexVal(p.src[p.pos + 4]) << 4)
+                                | pHexVal(p.src[p.pos + 5])
+                            )
+
+                            p.pos += 6
+                            cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00)
+
+                        pPushUtf8(&p.scratch, cp)
+                    else:
+                        p.scratch.pushBack(esc)
+                else:
+                    p.scratch.pushBack(ch)
+
+                    p.pos += 1
+
+            throw placeOf("c-pack", 0).error("JSON: unterminated string")
+
+        p.pos += 1
+
+    throw placeOf("c-pack", 0).error("JSON: unterminated string")
+
+
+fn pSkipString(p: *mut PParser) throws:
+    if p.pos >= p.src.size() or p.src[p.pos] != '"':
+        throw placeOf("c-pack", 0).error("JSON: expected string")
+
+    p.pos += 1
+
+    n = p.src.size()
+
+    while p.pos < n:
+        ch = p.src[p.pos]
+
+        if ch == '"':
+            p.pos += 1
+
+            return
+
+        if ch == '\\':
+            p.pos += 2
+        else:
+            p.pos += 1
+
+    throw placeOf("c-pack", 0).error("JSON: unterminated string")
+
+
+fn pSkipValue(p: *mut PParser) throws:
+    p.pSkipWs()
+
+    if p.pos >= p.src.size():
+        throw placeOf("c-pack", 0).error("JSON: unexpected EOF")
+
+    ch0 = p.src[p.pos]
+
+    if ch0 == '"':
+        p.pSkipString()
+
+        return
+
+    if ch0 == '{':
+        p.pos += 1
+
+        p.pSkipWs()
+
+        if p.pos < p.src.size() and p.src[p.pos] == '}':
+            p.pos += 1
+
+            return
+
+        loop:
+            p.pSkipWs()
+            p.pSkipString()
+            p.pSkipWs()
+
+            if p.pos < p.src.size() and p.src[p.pos] == ':':
+                p.pos += 1
+
+            p.pSkipValue()
+            p.pSkipWs()
+
+            if p.pos >= p.src.size():
+                throw placeOf("c-pack", 0).error("JSON: unterminated object")
+
+            if p.src[p.pos] == ',':
+                p.pos += 1
+            else if p.src[p.pos] == '}':
+                p.pos += 1
+
+                return
+            else:
+                throw placeOf("c-pack", 0).error("JSON: bad object")
+
+    if ch0 == '[':
+        p.pos += 1
+
+        p.pSkipWs()
+
+        if p.pos < p.src.size() and p.src[p.pos] == ']':
+            p.pos += 1
+
+            return
+
+        loop:
+            p.pSkipValue()
+            p.pSkipWs()
+
+            if p.pos >= p.src.size():
+                throw placeOf("c-pack", 0).error("JSON: unterminated array")
+
+            if p.src[p.pos] == ',':
+                p.pos += 1
+            else if p.src[p.pos] == ']':
+                p.pos += 1
+
+                return
+            else:
+                throw placeOf("c-pack", 0).error("JSON: bad array")
+
+    n = p.src.size()
+
+    while p.pos < n:
+        ch = p.src[p.pos]
+
+        if (
+            ch == ','
+            or ch == '}'
+            or ch == ']'
+            or ch == ' '
+            or ch == '\n'
+            or ch == '\r'
+            or ch == '\t'
+        ):
+            return
+
+        p.pos += 1
+
+
+fn pParseValue(p: *mut PParser) throws -> u32:
+    p.pSkipWs()
+
+    if p.pos >= p.src.size():
+        throw placeOf("c-pack", 0).error("JSON: unexpected EOF")
+
+    ch0 = p.src[p.pos]
+
+    if ch0 == '"':
+        s   = p.pReadStringBytes()
+        idx = p.pIntern(s)
+        nid = u32(p.nodes.size())
+
+        p.nodes.pushBack(PNode(u8(PN_STR), idx, 0))
+
+        return nid
+
+    if ch0 == '{':
+        p.pos += 1
+
+        p.pSkipWs()
+
+        kBase = p.tmpKeys.size()
+
+        if p.pos < p.src.size() and p.src[p.pos] == '}':
+            p.pos += 1
+        else block objDone loop:
+            p.pSkipWs()
+
+            keyBytes = p.pReadStringBytes()
+            skip     = cAstShouldSkipKey(keyBytes)
+
+            p.pSkipWs()
+
+            if p.pos >= p.src.size() or p.src[p.pos] != ':':
+                throw placeOf("c-pack", 0).error("JSON: expected ':'")
+
+            p.pos += 1
+
+            if skip:
+                p.pSkipValue()
+            else:
+                kIdx = p.pIntern(keyBytes)
+                vNid = p.pParseValue()
+
+                p.tmpKeys.pushBack(kIdx)
+                p.tmpVals.pushBack(vNid)
+
+            p.pSkipWs()
+
+            if p.pos >= p.src.size():
+                throw placeOf("c-pack", 0).error("JSON: unterminated object")
+
+            if p.src[p.pos] == ',':
+                p.pos += 1
+            else if p.src[p.pos] == '}':
+                p.pos += 1
+
+                break objDone
+            else:
+                throw placeOf("c-pack", 0).error("JSON: expected ',' or '}'")
+
+        cnt   = p.tmpKeys.size() - kBase
+        start = u32(p.objKeys.size())
+
+        for i in range(cnt):
+            p.objKeys.pushBack(p.tmpKeys[kBase + i])
+            p.objVals.pushBack(p.tmpVals[kBase + i])
+
+        p.tmpKeys.cut(kBase)
+        p.tmpVals.cut(kBase)
+
+        nid = u32(p.nodes.size())
+
+        p.nodes.pushBack(PNode(u8(PN_OBJ), start, u32(cnt)))
+
+        return nid
+
+    if ch0 == '[':
+        p.pos += 1
+
+        p.pSkipWs()
+
+        eBase = p.tmpItems.size()
+
+        if p.pos < p.src.size() and p.src[p.pos] == ']':
+            p.pos += 1
+        else block arrDone loop:
+            p.tmpItems.pushBack(p.pParseValue())
+            p.pSkipWs()
+
+            if p.pos >= p.src.size():
+                throw placeOf("c-pack", 0).error("JSON: unterminated array")
+
+            if p.src[p.pos] == ',':
+                p.pos += 1
+            else if p.src[p.pos] == ']':
+                p.pos += 1
+
+                break arrDone
+            else:
+                throw placeOf("c-pack", 0).error("JSON: expected ',' or ']'")
+
+        cnt   = p.tmpItems.size() - eBase
+        start = u32(p.items.size())
+
+        for i in range(cnt):
+            p.items.pushBack(p.tmpItems[eBase + i])
+
+        p.tmpItems.cut(eBase)
+
+        nid = u32(p.nodes.size())
+
+        p.nodes.pushBack(PNode(u8(PN_ARR), start, u32(cnt)))
+
+        return nid
+
+    if ch0 == 't' and p.pos + 4 <= p.src.size():
+        p.pos += 4
+
+        nid = u32(p.nodes.size())
+
+        p.nodes.pushBack(PNode(u8(PN_TRUE), 0, 0))
+
+        return nid
+
+    if ch0 == 'f' and p.pos + 5 <= p.src.size():
+        p.pos += 5
+
+        nid = u32(p.nodes.size())
+
+        p.nodes.pushBack(PNode(u8(PN_FALSE), 0, 0))
+
+        return nid
+
+    if ch0 == 'n' and p.pos + 4 <= p.src.size():
+        p.pos += 4
+
+        nid = u32(p.nodes.size())
+
+        p.nodes.pushBack(PNode(u8(PN_NULL), 0, 0))
+
+        return nid
+
+    start = p.pos
+    n     = p.src.size()
+
+    block numDone while p.pos < n:
+        ch = p.src[p.pos]
+
+        if (
+            ch == ','
+            or ch == '}'
+            or ch == ']'
+            or ch == ' '
+            or ch == '\n'
+            or ch == '\r'
+            or ch == '\t'
+        ):
+            break numDone
+
+        p.pos += 1
+
+    idx = p.pIntern(p.src.part(start, p.pos - start))
+    nid = u32(p.nodes.size())
+
+    p.nodes.pushBack(PNode(u8(PN_NUM), idx, 0))
+
+    return nid
+
+
+// ---- Flat PNode query helpers -----------------------------------------------
+
+
+fn pObjGet(p: *PParser, nid: u32, key: Str) -> ?u32:
+    nd = p.nodes[nid]
+
+    if nd.kind != u8(PN_OBJ):
+        return null
+
+    for i in range(usize(nd.len)):
+        if p.strs[p.objKeys[usize(nd.val) + i]] == key:
+            return p.objVals[usize(nd.val) + i]
+
+    return null
+
+
+fn pObjStr(p: *PParser, nid: u32, key: Str) -> ?Str:
+    if vn = p.pObjGet(nid, key):
+        v = p.nodes[vn]
+
+        if v.kind == u8(PN_STR):
+            return p.strs[v.val]
+
+    return null
+
+
+fn pObjBool(p: *PParser, nid: u32, key: Str) -> bool:
+    if vn = p.pObjGet(nid, key):
+        return p.nodes[vn].kind == u8(PN_TRUE)
+
+    return false
+
+
+fn pCompleteRecords(p: *PParser, nid: u32, out: *mut Vec<u32>):
+    if inn = p.pObjGet(nid, "inner"):
+        arr = p.nodes[inn]
+
+        if arr.kind == u8(PN_ARR) for i in range(usize(arr.len)):
+            p.pCompleteRecords(p.items[usize(arr.val) + i], out)
+
+    if (
+        p.pObjStr(nid, "kind").orElse("") == "RecordDecl"
+        and p.pObjBool(nid, "completeDefinition")
+    ):
+        out.pushBack(nid)
+
+
+fn pHasChildKind(p: *PParser, nid: u32, want: Str) -> bool:
+    if inn = p.pObjGet(nid, "inner"):
+        arr = p.nodes[inn]
+
+        if arr.kind == u8(PN_ARR) for i in range(usize(arr.len)):
+            ch = p.items[usize(arr.val) + i]
+
+            if p.pObjStr(ch, "kind").orElse("") == want:
+                return true
+
+    return false
+
+
+fn pHasVarInit(p: *PParser, nid: u32) -> bool:
+    if inn = p.pObjGet(nid, "inner"):
+        arr = p.nodes[inn]
+
+        if arr.kind == u8(PN_ARR) for i in range(usize(arr.len)):
+            ch = p.items[usize(arr.val) + i]
+            k  = p.pObjStr(ch, "kind").orElse("")
+
+            if k.size() and not k.all().ends("Attr".all()):
+                return true
+
+    return false
+
+
+fn pCollectWords(text: []u8, out: *mut Vec<Str>):
+    n = text.size()
+    i = usize(0)
+
+    while i < n:
+        ch0 = text[i]
+
+        if (
+            (ch0 >= 'a' and ch0 <= 'z')
+            or (ch0 >= 'A' and ch0 <= 'Z')
+            or ch0 == '_'
+        ):
+            j = i + 1
+
+            block wordDone while j < n:
+                ch = text[j]
+
+                if (
+                    (ch >= 'a' and ch <= 'z')
+                    or (ch >= 'A' and ch <= 'Z')
+                    or (ch >= '0' and ch <= '9')
+                    or ch == '_'
+                ):
+                    j += 1
+                else:
+                    break wordDone
+
+            out.pushBack(Str(text.part(i, j - i)))
+
+            i = j
+        else:
+            i += 1
+
+
+fn pCollectRefs(
+    p: *PParser,
+    nid: u32,
+    refIds: *mut Vec<Str>,
+    refNames: *mut Vec<Str>,
+    typeWords: *mut Vec<Str>
+):
+    nd = p.nodes[nid]
+
+    if nd.kind == u8(PN_ARR):
+        for i in range(usize(nd.len)):
+            p.pCollectRefs(
+                p.items[usize(nd.val) + i],
+                refIds,
+                refNames,
+                typeWords
+            )
+
+        return
+
+    if nd.kind != u8(PN_OBJ):
+        return
+
+    for i in range(usize(nd.len)):
+        k  = p.strs[p.objKeys[usize(nd.val) + i]]
+        v  = p.objVals[usize(nd.val) + i]
+        vn = p.nodes[v]
+
+        if k == "referencedMemberDecl" or k == "previousDecl":
+            if vn.kind == u8(PN_STR):
+                refIds.pushBack(p.strs[vn.val])
+        else if k == "referencedDecl" or k == "ownedTagDecl" or k == "decl":
+            if rid = p.pObjStr(v, "id"):
+                refIds.pushBack(rid)
+
+            if rnm = p.pObjStr(v, "name"):
+                refNames.pushBack(rnm)
+
+            p.pCollectRefs(v, refIds, refNames, typeWords)
+        else if k == "qualType" or k == "desugaredQualType":
+            if vn.kind == u8(PN_STR):
+                pCollectWords(p.strs[vn.val].all(), typeWords)
+        else if vn.kind == u8(PN_ARR) or vn.kind == u8(PN_OBJ):
+            p.pCollectRefs(v, refIds, refNames, typeWords)
+
+
+fn pPushIdx(m: *mut HashMap<Str, Vec<u32>>, key: Str, idx: u32):
+    if not key.size():
+        return
+
+    if existing = (*m)[key]:
+        existing.pushBack(idx)
+
+        (*m)[key] = existing
+    else:
+        v = Vec<u32>()
+
+        v.pushBack(idx)
+
+        (*m)[key] = v
+
+
+fn pAddAll(
+    m: *HashMap<Str, Vec<u32>>,
+    key: Str,
+    kept: *mut Vec<bool>,
+    work: *mut Vec<u32>
+):
+    if list = (*m)[key] for idx in list if not (*kept)[idx]:
+        (*kept)[idx] = true
+
+        work.pushBack(idx)
+
+
+fn pIndexRecordTree(
+    p: *PParser,
+    nid: u32,
+    topIdx: u32,
+    byId: *mut HashMap<Str, Vec<u32>>,
+    byName: *mut HashMap<Str, Vec<u32>>
+):
+    if rInn = p.pObjGet(nid, "inner"):
+        rArr = p.nodes[rInn]
+
+        if rArr.kind == u8(PN_ARR) for j in range(usize(rArr.len)):
+            ch = p.items[usize(rArr.val) + j]
+
+            if cid = p.pObjStr(ch, "id"):
+                pPushIdx(byId, cid, topIdx)
+
+            if p.pObjStr(ch, "kind").orElse("") == "RecordDecl":
+                if cnm = p.pObjStr(ch, "name") if cnm.size():
+                    pPushIdx(byName, cnm, topIdx)
+
+                pIndexRecordTree(p, ch, topIdx, byId, byName)
+
+
+fn pPruneTopDecls(p: *PParser, rootId: u32) -> Vec<u32>:
+    inn = p.pObjGet(rootId, "inner") else:
+        return Vec<u32>()
+
+    arr = p.nodes[inn]
+
+    if arr.kind != u8(PN_ARR):
+        return Vec<u32>()
+
+    n                = usize(arr.len)
+    byId             = HashMap<Str, Vec<u32>>()
+    byName           = HashMap<Str, Vec<u32>>()
+    fnByNm           = HashMap<Str, Vec<u32>>()
+    varByNm          = HashMap<Str, Vec<u32>>()
+    staticFns        = HashSet<Str>()
+    hasNonInlineDecl = HashSet<Str>()
+    kept             = Vec<bool>()
+
+    kept.resize(n)
+
+    work = Vec<u32>()
+
+    for i in range(n):
+        d   = p.items[usize(arr.val) + i]
+        k   = p.pObjStr(d, "kind").orElse("")
+        did = p.pObjStr(d, "id").orElse("")
+        nm  = p.pObjStr(d, "name").orElse("")
+
+        pPushIdx(&byId, did, u32(i))
+
+        if k == "FunctionDecl":
+            pPushIdx(&fnByNm, nm, u32(i))
+
+            sc       = p.pObjStr(d, "storageClass").orElse("")
+            isStatic = sc == "static" or staticFns.has(nm)
+            isInline = p.pObjBool(d, "inline")
+
+            if isStatic and nm.size():
+                staticFns.add(nm)
+
+            if not isStatic and (not isInline or sc == "extern") and nm.size():
+                hasNonInlineDecl.add(nm)
+
+            localOnly = (
+                isStatic
+                or (
+                    isInline
+                    and sc != "extern"
+                    and not hasNonInlineDecl.has(nm)
+                )
+            )
+
+            hasBody = p.pHasChildKind(d, "CompoundStmt")
+            used    = p.pHasChildKind(d, "UsedAttr")
+
+            if hasBody and (not localOnly or used):
+                kept[i] = true
+
+                work.pushBack(u32(i))
+        else if k == "VarDecl":
+            pPushIdx(&varByNm, nm, u32(i))
+
+            sc       = p.pObjStr(d, "storageClass").orElse("")
+            isExtern = sc == "extern"
+
+            if (
+                not isExtern
+                or p.pHasVarInit(d)
+                or p.pHasChildKind(d, "UsedAttr")
+            ):
+                kept[i] = true
+
+                work.pushBack(u32(i))
+        else if k == "RecordDecl":
+            if nm.size():
+                pPushIdx(&byName, nm, u32(i))
+            else:
+                // Always keep anonymous records (few and tiny).
+                kept[i] = true
+
+                work.pushBack(u32(i))
+
+            pIndexRecordTree(p, d, u32(i), &byId, &byName)
+        else if k == "TypedefDecl":
+            pPushIdx(&byName, nm, u32(i))
+        else if k == "EnumDecl":
+            if nm.size():
+                pPushIdx(&byName, nm, u32(i))
+
+            if eInn = p.pObjGet(d, "inner"):
+                eArr = p.nodes[eInn]
+
+                if eArr.kind == u8(PN_ARR) for j in range(usize(eArr.len)):
+                    ch = p.items[usize(eArr.val) + j]
+
+                    if cid = p.pObjStr(ch, "id"):
+                        pPushIdx(&byId, cid, u32(i))
+
+                    if cnm = p.pObjStr(ch, "name"):
+                        pPushIdx(&byName, cnm, u32(i))
+
+    wi = usize(0)
+
+    while wi < work.size() step wi += 1:
+        idx = work[wi]
+        d   = p.items[usize(arr.val) + usize(idx)]
+        k   = p.pObjStr(d, "kind").orElse("")
+
+        // For any kept FunctionDecl / VarDecl, keep all redeclarations of the
+        // same name so C99 static/inline/tentative linkage matches identically.
+        if nm = p.pObjStr(d, "name") if nm.size():
+            if k == "FunctionDecl":
+                pAddAll(&fnByNm, nm, &kept, &work)
+            else if k == "VarDecl":
+                pAddAll(&varByNm, nm, &kept, &work)
+
+        refIds    = Vec<Str>()
+        refNames  = Vec<Str>()
+        typeWords = Vec<Str>()
+
+        p.pCollectRefs(d, &refIds, &refNames, &typeWords)
+
+        for rid in refIds:
+            pAddAll(&byId, rid, &kept, &work)
+
+        for rnm in refNames:
+            pAddAll(&fnByNm, rnm, &kept, &work)
+            pAddAll(&varByNm, rnm, &kept, &work)
+            pAddAll(&byName, rnm, &kept, &work)
+
+        for w in typeWords:
+            pAddAll(&byName, w, &kept, &work)
+
+    out = Vec<u32>()
+
+    for i in range(n) if kept[i]:
+        out.pushBack(p.items[usize(arr.val) + i])
+
+    return out
+
+
+// ---- Compact Binary AST (.c.bast) writer ------------------------------------
+
+
+struct BastWriter:
+    p:        *PParser
+    out:      Buffer
+    strIdx:   Vec<u32> // old strIdx -> new strIdx + 1 (0 = unused)
+    usedStrs: Vec<Str>
+    keepIds:  HashSet<Str>
+
+
+fn bwVarint(buf: *mut Buffer, v0: u64):
+    v = v0
+
+    while v >= 0x80:
+        buf.pushBack(u8((v & 0x7f) | 0x80))
+
+        v = v >> 7
+
+    buf.pushBack(u8(v))
+
+
+fn bwStr(w: *mut BastWriter, oldIdx: u32) -> u32:
+    mapped = w.strIdx[oldIdx]
+
+    if mapped != 0:
+        return mapped - 1
+
+    n = u32(w.usedStrs.size())
+
+    w.usedStrs.pushBack(w.p.strs[oldIdx])
+
+    w.strIdx[oldIdx] = n + 1
+
+    return n
+
+
+fn bwRawStr(w: *mut BastWriter, s: Str) -> u32:
+    if old = w.p.strMap[s]:
+        return w.bwStr(old)
+
+    n = u32(w.usedStrs.size())
+
+    w.usedStrs.pushBack(s)
+
+    return n
+
+
+fn bwNeedsId(p: *PParser, nid: u32) -> bool:
+    if k = p.pObjStr(nid, "kind"):
+        ks = k.all()
+
+        if ks.ends("Decl".all()):
+            return true
+
+        return (
+            k == "CaseStmt"
+            or k == "DefaultStmt"
+            or k == "LabelStmt"
+            or k == "GotoStmt"
+        )
+
+    // Objects without "kind" (referencedDecl, decl, ownedTagDecl, field) need
+    // id.
+    return true
+
+
+fn bwEmitNode(w: *mut BastWriter, nid: u32):
+    p  = w.p
+    nd = p.nodes[nid]
+
+    if nd.kind == u8(PN_NULL):
+        w.out.pushBack(u8(PN_NULL))
+
+        return
+
+    if nd.kind == u8(PN_FALSE):
+        w.out.pushBack(u8(PN_FALSE))
+
+        return
+
+    if nd.kind == u8(PN_TRUE):
+        w.out.pushBack(u8(PN_TRUE))
+
+        return
+
+    if nd.kind == u8(PN_STR):
+        w.out.pushBack(u8(PN_STR))
+        bwVarint(&w.out, u64(w.bwStr(nd.val)))
+
+        return
+
+    if nd.kind == u8(PN_NUM):
+        w.out.pushBack(u8(PN_NUM))
+        bwVarint(&w.out, u64(w.bwStr(nd.val)))
+
+        return
+
+    if nd.kind == u8(PN_ARR):
+        w.out.pushBack(u8(PN_ARR))
+        bwVarint(&w.out, u64(nd.len))
+
+        for i in range(usize(nd.len)):
+            w.bwEmitNode(p.items[usize(nd.val) + i])
+
+        return
+
+    // Object: strip unnecessary "id" on expr/stmt nodes and empty "loc": {}
+    keepId = bwNeedsId(p, nid)
+    nOut   = u32(0)
+
+    for i in range(usize(nd.len)):
+        k = p.strs[p.objKeys[usize(nd.val) + i]]
+        v = p.objVals[usize(nd.val) + i]
+
+        if not keepId and k == "id":
+            _ = 0
+        else if (
+            k == "loc" and p.nodes[v].kind == u8(PN_OBJ) and p.nodes[v].len == 0
+        ):
+            _ = 0
+        else:
+            nOut += 1
+
+    w.out.pushBack(u8(PN_OBJ))
+    bwVarint(&w.out, u64(nOut))
+
+    for i in range(usize(nd.len)):
+        kIdx = p.objKeys[usize(nd.val) + i]
+        k    = p.strs[kIdx]
+        v    = p.objVals[usize(nd.val) + i]
+
+        if not keepId and k == "id":
+            _ = 0
+        else if (
+            k == "loc" and p.nodes[v].kind == u8(PN_OBJ) and p.nodes[v].len == 0
+        ):
+            _ = 0
+        else:
+            if k == "id" and p.nodes[v].kind == u8(PN_STR):
+                w.keepIds.add(p.strs[p.nodes[v].val])
+
+            bwVarint(&w.out, u64(w.bwStr(kIdx)))
+            w.bwEmitNode(v)
+
+
+fn cPackFile(clangPath: Str, outPath: Str, srcPath: Str, cflags: []Str) throws:
+    raw = cRunClang(
+        clangPath,
+        cflags,
+        [
+            "-fsyntax-only",
+            "-Xclang",
+            "-ast-dump=json",
+            "-Xclang",
+            "-fdump-record-layouts-complete",
+            "-Xclang",
+            "-fdump-record-layouts-simple"
+        ],
+        srcPath
+    )
+
+    bytes = raw.all()
+
+    // Combined clang stdout prints record layouts first, then the JSON root
+    // object starting with "\n{" (or "{" at byte 0 if no records).
+    jsonAt = usize(0)
+
+    if bytes.size() and bytes[0] != '{' block findJson:
+        for i in range(bytes.size() - 1):
+            if bytes[i] == '\n' and bytes[i + 1] == '{':
+                jsonAt = i + 1
+
+                break findJson
+
+    layoutText = Str(bytes.part(0, jsonAt))
+    jsonBytes  = bytes.rest(jsonAt)
+
+    p = &PParser:
+        src = jsonBytes
+
+    rootId = p.pParseValue()
+
+    // Match Clang's exact record layouts BEFORE pruning so record order matches
+    // 1-to-1 with clang's complete RecordDecl dump.
+    matched = Vec<PLayout>()
+
+    if layoutText.size():
+        saidL   = bindParseLayouts(layoutText)
+        records = Vec<u32>()
+
+        if inn = p.pObjGet(rootId, "inner"):
+            arr = p.nodes[inn]
+
+            if arr.kind == u8(PN_ARR) for i in range(usize(arr.len)):
+                p.pCompleteRecords(p.items[usize(arr.val) + i], &records)
+
+        if saidL.size() == records.size():
+            ok = true
+
+            for i in range(records.size()):
+                if rname = p.pObjStr(records[i], "name") if rname.size():
+                    if rname.all() != bindLastWord(saidL[i].name.all()):
+                        ok = false
+
+            if ok for i in range(records.size()):
+                rid   = p.pObjStr(records[i], "id").orElse("")
+                lay   = saidL[i]
+                place = ""
+
+                if hit = bindFindNameless(lay.name.all(), 0):
+                    place = hit.place
+
+                matched.pushBack(
+                    PLayout(rid, place, lay.size, lay.align, lay.bits)
+                )
+
+    kept = pPruneTopDecls(p, rootId)
+
+    w = &BastWriter:
+        p = p
+
+    w.strIdx.resize(p.strs.size())
+
+    // Reserve string 0 = "" so 0 can represent absent optional strings in
+    // layouts.
+    _ = w.usedStrs.added()
+
+    // Emit synthetic root object
+    // {"kind":"TranslationUnitDecl","inner":[...kept]}
+    w.out.pushBack(u8(PN_OBJ))
+    bwVarint(&w.out, 2)
+    bwVarint(&w.out, u64(w.bwRawStr("kind")))
+    w.out.pushBack(u8(PN_STR))
+    bwVarint(&w.out, u64(w.bwRawStr("TranslationUnitDecl")))
+    bwVarint(&w.out, u64(w.bwRawStr("inner")))
+    w.out.pushBack(u8(PN_ARR))
+    bwVarint(&w.out, u64(kept.size()))
+
+    for d in kept:
+        w.bwEmitNode(d)
+
+    // Filter layouts to only kept record ids.
+    layBuf   = Buffer()
+    keptLays = Vec<usize>()
+
+    for i in range(matched.size()) if w.keepIds.has(matched[i].recId):
+        keptLays.pushBack(i)
+
+    bwVarint(&layBuf, u64(keptLays.size()))
+
+    for idx in keptLays:
+        ml = &matched[idx]
+
+        bwVarint(&layBuf, u64(w.bwRawStr(ml.recId)))
+
+        if ml.place.size():
+            bwVarint(&layBuf, u64(w.bwRawStr(ml.place)))
+        else:
+            bwVarint(&layBuf, 0)
+
+        bwVarint(&layBuf, ml.size)
+        bwVarint(&layBuf, ml.align)
+        bwVarint(&layBuf, u64(ml.bits.size()))
+
+        for b in ml.bits:
+            bwVarint(&layBuf, b)
+
+    // Assemble final file: MAGIC | string table | layout section | AST payload.
+    final_ = Buffer()
+
+    final_.append(BAST_MAGIC)
+    bwVarint(&final_, u64(w.usedStrs.size()))
+
+    for s in w.usedStrs:
+        bwVarint(&final_, u64(s.all().size()))
+        final_.append(s)
+
+    final_.append(layBuf.all())
+    final_.append(w.out.all())
+
+    writeFile(outPath, final_.all()) else e:
+        throw placeOf(outPath, 0)
+            .error("can not write %: %", [outPath, e.what()])
+
+
+fn runCPack(args: []Str) throws:
+    // Usage: shiton c-pack <clang> <out.c.bast> <src.c> [-- <cflags...>]
+    if args.size() < 3:
+        throw placeOf("shiton c-pack", 0).error(
+            "usage: shiton c-pack <clang> <out.c.bast> <src.c> [-- <cflags...>]"
+        )
+
+    clangPath = args[0]
+    outPath   = args[1]
+    srcPath   = args[2]
+    cflags    = Vec<Str>()
+    i         = usize(3)
+
+    if i < args.size() and args[i] == "--":
+        i += 1
+
+    while i < args.size() step i += 1:
+        cflags.pushBack(args[i])
+
+    cPackFile(clangPath, outPath, srcPath, cflags.all())
+
+
+// ---- Compact Binary AST (.c.bast) reader ------------------------------------
+
+
+struct BastReader:
+    src:  []u8
+    pos:  usize
+    strs: Vec<Str>
+
+
+fn brVarint(r: *mut BastReader) throws -> u64:
+    res   = u64(0)
+    shift = u32(0)
+    n     = r.src.size()
+
+    while r.pos < n:
+        b = u64(r.src[r.pos])
+
+        r.pos += 1
+        res    = res | ((b & 0x7f) << shift)
+
+        if (b & 0x80) == 0:
+            return res
+
+        shift += 7
+
+    throw placeOf("bast", 0).error("truncated varint")
+
+
+fn brNode(r: *mut BastReader) throws -> JsonValue:
+    if r.pos >= r.src.size():
+        throw placeOf("bast", 0).error("truncated node")
+
+    tag = r.src[r.pos]
+
+    r.pos += 1
+
+    if tag == u8(PN_NULL):
+        return jsonNull()
+
+    if tag == u8(PN_FALSE):
+        return jsonBool(false)
+
+    if tag == u8(PN_TRUE):
+        return jsonBool(true)
+
+    if tag == u8(PN_STR):
+        return jsonString(r.strs[usize(r.brVarint())])
+
+    if tag == u8(PN_NUM):
+        return jsonNumber(r.strs[usize(r.brVarint())])
+
+    if tag == u8(PN_ARR):
+        cnt = usize(r.brVarint())
+        arr = &Vec<JsonValue>()
+
+        arr.reserve(cnt)
+
+        for _ in range(cnt):
+            arr.pushBack(r.brNode())
+
+        return jsonArray(arr)
+
+    if tag == u8(PN_OBJ):
+        cnt = usize(r.brVarint())
+        obj = Map<Str, JsonValue>()
+
+        obj.reserve(cnt)
+
+        for _ in range(cnt):
+            k = r.strs[usize(r.brVarint())]
+            v = r.brNode()
+
+            obj[k] = v
+
+        return jsonObject(obj)
+
+    throw placeOf("bast", 0).error("unknown BAST tag")
+
+
+fn cLoadBastUnit(idx: usize, path: Str) throws -> *mut CUnit:
+    buf = readFile(path) else e:
+        throw placeOf(path, 0).error("can not read %: %", [path, e.what()])
+
+    bytes = buf.all()
+
+    if bytes.size() < 5 or not bytes.begins(BAST_MAGIC.all()):
+        throw placeOf(path, 0).error("invalid .c.bast magic")
+
+    r = &BastReader:
+        src = bytes
+        pos = 5
+
+    nStrs = usize(r.brVarint())
+
+    r.strs.reserve(nStrs)
+
+    for _ in range(nStrs):
+        slen = usize(r.brVarint())
+
+        if r.pos + slen > bytes.size():
+            throw placeOf(path, 0).error("truncated string table")
+
+        r.strs.pushBack(Str(bytes.part(r.pos, slen)))
+
+        r.pos += slen
+
+    tu = &CUnit:
+        idx  = idx
+        path = path
+
+    nLays = usize(r.brVarint())
+
+    for _ in range(nLays):
+        recId = r.strs[usize(r.brVarint())]
+        plIdx = usize(r.brVarint())
+        sz    = r.brVarint()
+        al    = r.brVarint()
+        nBits = usize(r.brVarint())
+        bits  = Vec<u64>()
+
+        bits.reserve(nBits)
+
+        for _ in range(nBits):
+            bits.pushBack(r.brVarint())
+
+        tu.layouts[recId] = BindLayout(sz, al, bits)
+
+        if plIdx != 0:
+            tu.places[recId] = r.strs[plIdx]
+
+    tu.root = r.brNode()
+
+    for item in bindJInner(tu.root):
+        cCollectDeclsInTree(tu, item)
+
+    tu.typeCache = &HashMap<Str, *CType>()
+
+    return tu

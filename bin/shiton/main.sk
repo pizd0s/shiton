@@ -290,7 +290,11 @@ fn program(args: []Str, emit: bool) throws:
                     saidOf(path, e)
 
                     throw e
-        else if path.all().ends(".c".all()) or path.all().ends(".c.json".all()):
+        else if (
+            path.all().ends(".c".all())
+            or path.all().ends(".c.json".all())
+            or path.all().ends(".c.bast".all())
+        ):
             cFiles.pushBack(path)
         else:
             o.parsed(path) else e:
@@ -382,6 +386,14 @@ fn main(args: []Str) -> i32:
 
         if cmd == "bind" and args.size() > 2 when sk.bind:
             runBind(args.rest(2)) else e:
+                said("", e.what())
+
+                return 1
+
+            return 0
+
+        if cmd == "c-pack" and args.size() > 4 when sk.bind:
+            runCPack(args.rest(2)) else e:
                 said("", e.what())
 
                 return 1

@@ -57,16 +57,19 @@ struct CField:
 
 
 struct CRecord:
-    id:         Str
-    key:        Str
-    isUnion:    bool
-    complete:   bool
-    size:       u32
-    align:      u32
-    hasPtr:     bool
-    hasPtrDone: bool
-    hasPtrBusy: bool
-    fields:     Vec<CField>
+    id:             Str
+    key:            Str
+    isUnion:        bool
+    complete:       bool
+    size:           u32
+    align:          u32
+    hasPtr:         bool
+    hasPtrDone:     bool
+    hasPtrBusy:     bool
+    pureScalar:     bool
+    pureScalarDone: bool
+    pureScalarBusy: bool
+    fields:         Vec<CField>
 
 
 struct CParamDecl:
@@ -102,6 +105,7 @@ struct CFunc:
     ty:           *CType
     isStatic:     bool
     isInline:     bool
+    isCold:       bool
     isVariadic:   bool
     hasBody:      bool
     hasSret:      bool
@@ -160,6 +164,7 @@ struct CUnit:
     nameless:         HashMap<Str, Str>
     enums:            HashMap<Str, Str>
     records:          HashMap<Str, *mut CRecord>
+    recordList:       Vec<*mut CRecord>
     recordsById:      HashMap<Str, *mut CRecord>
     fieldsById:       HashMap<Str, CField>
     enumConsts:       HashMap<Str, i64>
@@ -171,6 +176,7 @@ struct CUnit:
     defGlobals:       Vec<*mut CGlobal>
     staticLocals:     Vec<*mut CGlobal>
     hasNonInlineDecl: HashSet<Str>
+    typeCache:        ?*mut HashMap<Str, *CType>
     anonSeq:          u32
     lastLine:         u32
 
@@ -178,6 +184,12 @@ struct CUnit:
 struct CStrEntry:
     name: Str
     data: Str
+
+
+struct CTaggedStore:
+    call:      *mut Call
+    recKey:    Str
+    noTagName: Str
 
 
 struct CLinker:
@@ -207,6 +219,11 @@ struct CLinker:
     icallSeq:         u32
     hasCMain:         ?*mut CFunc
     skHasEntry:       bool
+    punnedRecs:       Set<Str>
+    castFromVoid:     Set<Str>
+    voidToPtrPtr:     bool
+    recContains:      Map<Str, *mut Vec<Str>>
+    taggedStores:     Vec<CTaggedStore>
 
 
 // ---- basic CType constructors & queries -------------------------------------
@@ -544,6 +561,56 @@ fn cTypeHasPtr(tu: *mut CUnit, t: *CType) -> bool:
         r.hasPtrBusy = false
 
         return found
+
+    return false
+
+
+// True iff `t` contains only scalar values (no pointers, no unions, no
+// incomplete records, and no char/u8 byte-bag arrays that may be type-punned).
+fn cTypeIsPureScalar(tu: *mut CUnit, t: *CType) -> bool:
+    if (
+        t.kind == CK_BOOL
+        or t.kind == CK_I8
+        or t.kind == CK_U8
+        or t.kind == CK_I16
+        or t.kind == CK_U16
+        or t.kind == CK_I32
+        or t.kind == CK_U32
+        or t.kind == CK_I64
+        or t.kind == CK_U64
+        or t.kind == CK_FNPTR
+    ):
+        return true
+
+    if t.kind == CK_ARRAY:
+        if el = t.elem:
+            if el.kind == CK_I8 or el.kind == CK_U8:
+                return false
+
+            return cTypeIsPureScalar(tu, el)
+
+        return false
+
+    if t.kind == CK_RECORD if r = tu.records[t.recKey]:
+        if r.pureScalarDone:
+            return r.pureScalar
+
+        if r.pureScalarBusy or r.isUnion or not r.complete:
+            return false
+
+        r.pureScalarBusy = true
+
+        ok = true
+
+        for i in range(r.fields.size()):
+            if not cTypeIsPureScalar(tu, r.fields[i].ty):
+                ok = false
+
+        r.pureScalar     = ok
+        r.pureScalarDone = true
+        r.pureScalarBusy = false
+
+        return ok
 
     return false
 
@@ -1103,6 +1170,30 @@ fn cTypeFromBind(tu: *CUnit, bt: BindType) -> *CType:
 
 fn cStripQualNoise(text: Str) -> Str:
     s   = text.all()
+    has = false
+
+    block scan for k in range(s.size()):
+        ch = s[k]
+
+        if ch == '_' or ch == 't':
+            r = s.rest(k)
+
+            if (
+                r.begins("__attribute__".all())
+                or r.begins("_Atomic(".all())
+                or r.begins("_Atomic ".all())
+                or r.begins("typeof".all())
+                or r.begins("__typeof".all())
+                or r.begins("__restrict".all())
+                or r.begins("__unaligned".all())
+            ):
+                has = true
+
+                break scan
+
+    if not has:
+        return text
+
     out = Buffer()
     i   = usize(0)
 
@@ -1229,6 +1320,9 @@ fn cParseType(tu: *CUnit, tyObj: JsonValue) throws -> *CType:
     text = bindJStr(tyObj, "desugaredQualType")
         .orElse(bindJStr(tyObj, "qualType").orElse("int"))
 
+    if cache = tu.typeCache if hit = (*cache)[text]:
+        return hit
+
     qt = cParseBindType(tu, text) else:
         // Fallback to raw qualType if desugared had an exotic token
         raw = bindJStr(tyObj, "qualType").orElse("int")
@@ -1238,7 +1332,12 @@ fn cParseType(tu: *CUnit, tyObj: JsonValue) throws -> *CType:
 
         return cTypeFromBind(tu, qt2.ty)
 
-    return cTypeFromBind(tu, qt.ty)
+    res = cTypeFromBind(tu, qt.ty)
+
+    if cache = tu.typeCache:
+        (*cache)[text] = res
+
+    return res
 
 
 fn cNodeType(tu: *CUnit, node: JsonValue) throws -> *CType:
@@ -1383,6 +1482,7 @@ fn cRegisterRecord(tu: *mut CUnit, node: JsonValue) throws:
 
     rec.complete = true
 
+    tu.recordList.pushBack(rec)
     rec.fields.clear()
 
     // Register nested RecordDecls first so field types resolve cleanly.
@@ -1493,7 +1593,7 @@ fn cCollectDeclsInTree(tu: *mut CUnit, node: JsonValue) throws:
 struct CAstJsonSink:
     root:      ?JsonValue
     isObj:     Vec<bool>
-    arrs:      Vec<Vec<JsonValue>>
+    arrs:      Vec<*mut Vec<JsonValue>>
     objs:      Vec<Map<Str, JsonValue>>
     keys:      Vec<Str>
     skipNext:  bool
@@ -1614,8 +1714,7 @@ fn onArrayBegin(s: *mut CAstJsonSink) -> bool:
         return true
 
     s.isObj.pushBack(false)
-
-    _ = s.arrs.added()
+    s.arrs.pushBack(&Vec<JsonValue>())
 
     return true
 
@@ -1684,6 +1783,9 @@ fn cLoadUnit(
     cflags: []Str,
     path: Str
 ) throws -> *mut CUnit:
+    if path.all().ends(".c.bast".all()):
+        return cLoadBastUnit(idx, path)
+
     jsonText   = ""
     layoutText = ""
 
@@ -1701,18 +1803,13 @@ fn cLoadUnit(
 
             layoutText = Str(layBuf.all())
     else:
-        jsonText = cRunClang(
-            clangPath,
-            cflags,
-            ["-fsyntax-only", "-Xclang", "-ast-dump=json"],
-            path
-        )
-
-        layoutText = cRunClang(
+        raw = cRunClang(
             clangPath,
             cflags,
             [
                 "-fsyntax-only",
+                "-Xclang",
+                "-ast-dump=json",
                 "-Xclang",
                 "-fdump-record-layouts-complete",
                 "-Xclang",
@@ -1720,6 +1817,19 @@ fn cLoadUnit(
             ],
             path
         )
+
+        bytes  = raw.all()
+        jsonAt = usize(0)
+
+        if bytes.size() and bytes[0] != '{' block findJson:
+            for i in range(bytes.size() - 1):
+                if bytes[i] == '\n' and bytes[i + 1] == '{':
+                    jsonAt = i + 1
+
+                    break findJson
+
+        layoutText = Str(bytes.part(0, jsonAt))
+        jsonText   = Str(bytes.rest(jsonAt))
 
     doc = cParseAstJson(jsonText.all()) else e:
         throw placeOf(path, 1).error("clang AST is not valid JSON: %", e.what())
@@ -1758,6 +1868,8 @@ fn cLoadUnit(
     // (including local structs/enums inside function bodies).
     for item in bindJInner(doc):
         cCollectDeclsInTree(tu, item)
+
+    tu.typeCache = &HashMap<Str, *CType>()
 
     return tu
 
@@ -1841,6 +1953,22 @@ fn cSectionAttr(node: JsonValue) -> ?Str:
 fn cHasUsedAttr(node: JsonValue) -> bool:
     for ch in bindJInner(node) if bindJStr(ch, "kind").orElse("") == "UsedAttr":
         return true
+
+    return false
+
+
+fn cHasColdAttr(node: JsonValue) -> bool:
+    for ch in bindJInner(node):
+        k = bindJStr(ch, "kind").orElse("")
+
+        if k == "ColdAttr" or k == "NoReturnAttr":
+            return true
+
+    if tyObj = node["type"]:
+        qt = bindJStr(tyObj, "qualType").orElse("")
+
+        if qt.all().contains("noreturn".all()):
+            return true
 
     return false
 
@@ -2031,6 +2159,7 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
             at         = cNodeAt(tu, node)
             params     = cExtractParams(tu, node)
             used       = cHasUsedAttr(node)
+            cold       = cHasColdAttr(node)
 
             if not isStatic and tu.staticFns.has(cname):
                 isStatic = true
@@ -2064,11 +2193,13 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
 
             if fn_ = existing:
                 tu.fnById[did] = fn_
+                fn_.isCold     = fn_.isCold or cold
 
                 if body != null and not fn_.hasBody:
                     fn_.tuIdx      = tu.idx
                     fn_.declId     = did
                     fn_.ty         = fty
+                    fn_.isCold     = fn_.isCold or cold
                     fn_.isVariadic = isVariadic
                     fn_.hasBody    = true
                     fn_.hasSret    = hasSret
@@ -2095,6 +2226,7 @@ fn cRegisterTopDecls(lnk: *mut CLinker, tu: *mut CUnit) throws:
                     ty         = fty
                     isStatic   = localOnly
                     isInline   = isInline
+                    isCold     = cold
                     isVariadic = isVariadic
                     hasBody    = body != null
                     hasSret    = hasSret

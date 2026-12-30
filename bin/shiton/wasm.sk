@@ -95,6 +95,7 @@ enum:
     OP_SHL
     OP_SHR
     OP_SAR
+    OP_ROTL
     OP_EQ
     OP_NE
     OP_LT
@@ -170,6 +171,7 @@ const DOES = [
     Does("shl", "xx", "x", PURE),
     Does("shr", "xx", "x", PURE),
     Does("sar", "xx", "x", PURE),
+    Does("rotl", "xx", "x", PURE),
     Does("eq", "aa", "w", PURE),
     Does("ne", "aa", "w", PURE),
     Does("lt", "xx", "w", PURE),
@@ -409,6 +411,11 @@ struct Module:
     marked:    u32
     collects:  Vec<bool>
     reached:   Vec<bool>
+    // Interprocedural ModRef / GlobalsAA summaries.
+    dataNoEscape: Vec<bool>
+    readonly:     Vec<bool>
+    modAllData:   Vec<bool>
+    modData:      Vec<Vec<u32>>
     // whether a function of C's may give a pointer into what it does not keep
     inward: bool
 
@@ -1126,7 +1133,10 @@ fn sinks(p: *mut Placed):
         while i != top:
             i = g.over[i]
 
-            if loops_[i] < loops_[at]:
+            if (
+                loops_[i] < loops_[at]
+                and (not g.order[at].cold or g.order[i].cold)
+            ):
                 at   = i
                 spot = g.order[i].does.size()
 
@@ -3290,15 +3300,16 @@ fn starts(w: *mut Low, of: *mut Instance) throws:
 
     w.now = made(out, null)
 
-    if init = w.p.initFn:
-        w.op(OP_CALL, 0, NOTHING, [], u64(w.function(init).id))
-
     startFn = w.ofHook(INT_HOOK_RT_STARTED, "rt.started").id
     items_  = w.op(OP_CALL, 0, PTR, [], u64(startFn))
     count   = w.now.f.pure(OP_MORE, W32, [items_], 1)
-    id      = u64(w.function(of).id)
-    got     = w.op(OP_CALL, 0, W32, [items_, count], id)
-    endFn   = w.ofHook(INT_HOOK_RT_ENDED, "rt.ended").id
+
+    if init = w.p.initFn:
+        w.op(OP_CALL, 0, NOTHING, [], u64(w.function(init).id))
+
+    id    = u64(w.function(of).id)
+    got   = w.op(OP_CALL, 0, W32, [items_, count], id)
+    endFn = w.ofHook(INT_HOOK_RT_ENDED, "rt.ended").id
 
     w.op(OP_CALL, 0, NOTHING, [got], u64(endFn))
     w.now.b.returns([])
@@ -6137,11 +6148,13 @@ fn most(f: *Func, v: u32, deep: u32) -> u64:
     else if op == OP_SELECT:
         return max(f.most(x.args[1], deep - 1), f.most(x.args[2], deep - 1))
     else if op == OP_SHL:
-        if n = f.constOf(x.args[1]) if n < bitsMask(kind):
+        shTop = f.most(x.args[1], deep - 1)
+
+        if shTop < bitsMask(kind):
             top = f.most(x.args[0], deep - 1)
 
-            if top <= all >> n:
-                return top << n
+            if top <= all >> shTop:
+                return top << shTop
     else if op == OP_ADD or op == OP_OR or op == OP_XOR:
         p = f.most(x.args[0], deep - 1)
         q = f.most(x.args[1], deep - 1)
@@ -6218,6 +6231,13 @@ fn workedOut(op: u32, kind: u32, a: u64, b: u64) -> u64:
         break wrapMul(a, u64(1) << by)
     else if op == OP_SHR:
         break a >> by
+    else if op == OP_ROTL:
+        w = bitsMask(kind) + 1
+
+        if by == 0:
+            break a
+        else:
+            break wrapMul(a, u64(1) << by) | ((a & bitsOf(kind)) >> (w - by))
     else:
         break wrap<u64>(signedOf(kind, a) >> by)
 
@@ -6405,6 +6425,51 @@ fn lessOfTwo(f: *mut Func, op: u32, kind: u32, a: u32, b: u32) -> u32:
             if op == OP_AND or op == OP_OR:
                 return a
 
+        if (op == OP_OR or op == OP_XOR) and (kind == W32 or kind == W64):
+            y  = f.vals[b]
+            w  = bitsMask(kind) + 1
+            sl = u32(0)
+            sr = u32(0)
+
+            if x.op == OP_SHL and y.op == OP_SHR:
+                sl = a
+                sr = b
+            else if x.op == OP_SHR and y.op == OP_SHL:
+                sl = b
+                sr = a
+
+            if sl != 0:
+                lv = f.vals[sl]
+                rv = f.vals[sr]
+
+                if lv.args[0] == rv.args[0]:
+                    if kl = f.constOf(lv.args[1]):
+                        if kr = f.constOf(rv.args[1]):
+                            ml = kl & bitsMask(kind)
+                            mr = kr & bitsMask(kind)
+
+                            if ml != 0 and ml + mr == w:
+                                return f.less(
+                                    OP_ROTL,
+                                    kind,
+                                    [lv.args[0], f.const_(kind, ml)],
+                                    0
+                                )
+                    else if op == OP_OR:
+                        ra = f.vals[rv.args[1]]
+
+                        if (
+                            ra.op == OP_SUB
+                            and f.isConst(ra.args[0], w)
+                            and ra.args[1] == lv.args[1]
+                        ):
+                            return f.less(
+                                OP_ROTL,
+                                kind,
+                                [lv.args[0], lv.args[1]],
+                                0
+                            )
+
         return f.pure(op, kind, [a, b], 0)
 
     if m = f.constOf(a):
@@ -6432,6 +6497,11 @@ fn lessOfTwo(f: *mut Func, op: u32, kind: u32, a: u32, b: u32) -> u32:
             both = f.const_(kind, workedOut(op, kind, m, n))
 
             return f.less(op, kind, [x.args[0], both], 0)
+
+        if op == OP_ROTL:
+            both = f.const_(kind, (m + n) & bitsMask(kind))
+
+            return f.less(OP_ROTL, kind, [x.args[0], both], 0)
 
     if op == OP_SUB:
         by = f.const_(kind, wrapSub(u64(0), n) & bitsOf(kind))
@@ -6576,6 +6646,20 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
 
                     if is_ or op == OP_NE:
                         return f.lessOfAsked(op, qx.args[0], qx.args[1])
+
+        // eq/ne(select(c, k1, k2), 0) where k1, k2 are constants.
+        if (is_ or op == OP_NE) and x.op == OP_SELECT:
+            if k1 = f.constOf(x.args[1]) if k2 = f.constOf(x.args[2]):
+                if k1 != 0 and k2 == 0:
+                    return f.less(op, W32, [x.args[0], f.const_(W32, 0)], 0)
+
+                if k1 == 0 and k2 != 0:
+                    return f.less(
+                        either(is_, OP_NE, OP_EQ),
+                        W32,
+                        [x.args[0], f.const_(W32, 0)],
+                        0
+                    )
 
         // It is not so that it is so.
         if is_ and x.op >= OP_EQ and x.op <= OP_LES:
@@ -7029,7 +7113,13 @@ fn asks(k: *mut Maker, v: u32):
 
             if i == 0 and (x.op == OP_LOAD or x.op == OP_STORE):
                 k.piece(its, wrapAdd(at, u32(x.n)), u32(x.of))
-            else if i == 0 and x.op == OP_FILL and f.isConst(args[1], 0):
+            else if (
+                i == 0
+                and (
+                    (x.op == OP_FILL and f.isConst(args[1], 0))
+                    or x.op == OP_COPY
+                )
+            ):
                 size = f.constOf(args[2]) else:
                     k.bad[its] = true
 
@@ -7135,10 +7225,11 @@ fn places(k: *mut Maker):
                 last[r - 1] = i + 1
 
                 puts_[r - 1].pushBack(i)
-        else if x.op == OP_FILL for r in k.zeroed(v) if last[r] != i + 1:
-            last[r] = i + 1
+        else if x.op == OP_FILL or x.op == OP_COPY for r in k.zeroed(v):
+            if last[r] != i + 1:
+                last[r] = i + 1
 
-            puts_[r].pushBack(i)
+                puts_[r].pushBack(i)
 
     edges_ = g.edges()
 
@@ -7431,6 +7522,18 @@ fn isMet(k: *Maker, its_: *Cell, w: Where_, size: u32) -> bool:
         if k.f.vals[a.base].op == OP_DATA and k.f.vals[w.base].op == OP_DATA:
             return false
 
+    if a.base != 0 and a.base != NOWHERE and k.f.vals[a.base].op == OP_DATA:
+        d = u32(k.f.vals[a.base].n)
+
+        if d < k.m.dataNoEscape.size() and k.m.dataNoEscape[d]:
+            if (
+                w.base == 0
+                or w.base == NOWHERE
+                or k.f.vals[w.base].op != OP_DATA
+                or u32(k.f.vals[w.base].n) != d
+            ):
+                return false
+
     return not k.isFixed(a.base)
 
 
@@ -7461,22 +7564,52 @@ fn forgets(k: *mut Maker, all: *mut Vec<Cell>, v: u32):
 
         k.forgets(all, k.whereOf(args[0], 0), u32(size))
     else if op == OP_CALL or op == OP_THROUGH:
+        if op == OP_CALL:
+            cid = u32(x.n)
+
+            if cid < k.m.readonly.size() and k.m.readonly[cid]:
+                return
+
         n = u32(0)
 
         for i in range(all.size()):
             its_ = (*all)[i]
 
-            if k.stays(&its_, args):
+            if k.stays(&its_, &x, args):
                 (*all)[n]  = its_
                 n         += 1
 
         all.resize(n)
 
 
+fn funcModifiesData(m: *Module, fid: u32, d: u32) -> bool:
+    if fid >= m.modAllData.size() or m.modAllData[fid]:
+        return true
+
+    for x in m.modData[fid] if x == d:
+        return true
+
+    return false
+
+
 // Whether a cell is as it was after a call.
-fn stays(k: *mut Maker, its_: *Cell, args: []u32) -> bool:
+fn stays(k: *mut Maker, its_: *Cell, callX: *Val, args: []u32) -> bool:
     if not k.isOwn(its_.where.slot):
-        return k.isFixed(its_.where.base)
+        if k.isFixed(its_.where.base):
+            return true
+
+        if (
+            callX.op == OP_CALL
+            and its_.where.base != 0
+            and its_.where.base != NOWHERE
+            and k.f.vals[its_.where.base].op == OP_DATA
+        ):
+            d = u32(k.f.vals[its_.where.base].n)
+
+            if d < k.m.dataNoEscape.size() and k.m.dataNoEscape[d]:
+                return not k.m.funcModifiesData(u32(callX.n), d)
+
+        return false
 
     for a in args if k.whereOf(a, 0).slot == its_.where.slot:
         return false
@@ -8882,6 +9015,29 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
 
             return
 
+    if op == OP_COPY and own:
+        slot, at = k.slotAt(x.args[0])
+
+        if slot and not k.bad[slot - 1]:
+            src = k.value(o, x.args[1])
+
+            for r in k.zeroed(v):
+                reg    = k.regs[r]
+                p, off = k.f.passed(src, u64(reg.at - at))
+
+                k.now[k.at][r] = k.puts(
+                    OP_LOAD,
+                    reg.of,
+                    STORED[reg.of].kind,
+                    [p],
+                    off,
+                    x.line
+                )
+
+            k.more += 1
+
+            return
+
     if op == OP_LOAD:
         k.reads(o, v)
 
@@ -8971,6 +9127,72 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
         o.map[v] = k.puts(op, of, kind, args, at, x.line)
 
         return
+
+    if op == OP_COPY and of == 0 if sz = k.f.constOf(args[2]):
+        if sz == 0:
+            k.more += 1
+
+            return
+
+        isSlot = false
+
+        if own:
+            s, _ = k.slotAt(x.args[0])
+
+            isSlot = s != 0
+
+        if not isSlot and (sz == 1 or sz == 2 or sz == 4 or sz == 8):
+            st = block if sz == 1:
+                break u32(IN_U8)
+            else if sz == 2:
+                break IN_U16
+            else if sz == 4:
+                break IN_U32
+            else:
+                break IN_U64
+
+            sp, so = k.f.passed(args[1], 0)
+            dp, do = k.f.passed(args[0], 0)
+            val    = k.puts(OP_LOAD, st, STORED[st].kind, [sp], so, x.line)
+            _      = k.puts(OP_STORE, st, NOTHING, [dp, val], do, x.line)
+
+            if own:
+                k.knows(k.whereOf(x.args[0], 0), u32(sz), st, val)
+
+            k.more += 1
+
+            return
+
+    if op == OP_FILL and k.f.isConst(args[1], 0) if sz = k.f.constOf(args[2]):
+        if sz == 0:
+            k.more += 1
+
+            return
+
+        isSlot = false
+
+        if own:
+            s, _ = k.slotAt(x.args[0])
+
+            isSlot = s != 0
+
+        if not isSlot and (sz == 1 or sz == 2 or sz == 4 or sz == 8):
+            st = block if sz == 1:
+                break u32(IN_U8)
+            else if sz == 2:
+                break IN_U16
+            else if sz == 4:
+                break IN_U32
+            else:
+                break IN_U64
+
+            dp, do = k.f.passed(args[0], 0)
+            zv     = k.f.const_(STORED[st].kind, 0)
+            _      = k.puts(OP_STORE, st, NOTHING, [dp, zv], do, x.line)
+
+            k.more += 1
+
+            return
 
     o.map[v] = k.puts(op, of, kind, args, x.n, x.line)
 
@@ -9429,7 +9651,7 @@ fn fitting(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
 
 
 const TINY   = 3   // so much of a function is no more than a call of it
-const LITTLE = 12  // so much of a function is put wherever it is called
+const LITTLE = 24  // so much of a function is put wherever it is called
 const MUCH   = 400 // and so much where it is called only once
 
 // values a function may have, for more to be put in it
@@ -9469,12 +9691,12 @@ fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
         return its.cost <= MUCH
 
     // One that is given what to call is less when that is known.
-    most_ = u32(LITTLE)
+    most_ = u32(either(its.slots.size() == 0, LITTLE + 4, LITTLE))
 
     for a in args if k.f.vals[a].op == OP_CODE:
         most_ = 5 * LITTLE
 
-    return its.cost <= most_ and frame <= 256
+    return its.cost <= most_ and frame <= 128
 
 
 // A function that is put into another: its blocks, and of each the new one, how
@@ -9773,9 +9995,210 @@ fn better(m: *mut Module) throws:
 
     // The rest is in no program: nothing is done with it.
     m.reaches()
+    m.computeGlobalsAA()
 
     for i in range(m.funcs.size()) if m.isMissed(i):
         m.better(i)
+
+
+// GlobalsAA: identify non-escaping OP_DATA globals whose address is never
+// captured, stored, converted to an integer, or passed to an unknown function.
+fn computeGlobalsAA(m: *mut Module):
+    nd = m.data.size()
+    nf = m.funcs.size()
+
+    m.dataNoEscape.resize(nd)
+    m.readonly.resize(nf)
+    m.modAllData.resize(nf)
+
+    for _ in range(nf):
+        _ = m.modData.added()
+
+    for i in range(nf):
+        m.modAllData[i] = true
+
+    for d in range(nd):
+        m.dataNoEscape[d] = not m.data[d].foreign and m.data[d].changes
+
+    for d in m.data for lk in d.links if not lk.code:
+        m.dataNoEscape[lk.of] = false
+
+    for f in m.funcs if f.known and m.reached[f.id]:
+        nvals = f.vals.size()
+        dOf   = Vec<u32>() // data id + 1 if value is OP_DATA or OP_AT of one
+
+        dOf.resize(nvals)
+
+        for v in range(1, nvals):
+            x = f.vals[v]
+
+            if x.op == OP_DATA:
+                dOf[v] = u32(x.n) + 1
+            else if x.op == OP_AT and dOf[x.args[0]] != 0:
+                dOf[v] = dOf[x.args[0]]
+
+        // Check every use of every OP_DATA-derived value.
+        for v in range(1, nvals):
+            x    = f.vals[v]
+            op   = u32(x.op)
+            args = f.argsOf(v)
+
+            for ai in range(args.size()):
+                dv = dOf[args[ai]]
+
+                if dv != 0:
+                    d  = dv - 1
+                    ok = false
+
+                    if op == OP_AT and ai == 0:
+                        ok = true
+                    else if (
+                        (op == OP_LOAD or op == OP_STORE or op == OP_FILL)
+                        and ai == 0
+                    ):
+                        ok = true
+                    else if op == OP_COPY and ai < 2:
+                        ok = true
+                    else if op == OP_CALL:
+                        to_ = m.funcs[u32(x.n)]
+
+                        if (
+                            not to_.known
+                            and (
+                                to_.keeps.size() != 0
+                                or to_.name == "gc_tags"
+                                or to_.name == "__kernel_gc_tags"
+                                or to_.importName == "gc_tags"
+                                or to_.importName == "__kernel_gc_tags"
+                            )
+                        ):
+                            ok = true
+
+                    if not ok:
+                        m.dataNoEscape[d] = false
+
+        for b in f.blocks:
+            if b.end == BRANCHES and dOf[b.test] != 0:
+                m.dataNoEscape[dOf[b.test] - 1] = false
+
+            for v in b.gives if dOf[v] != 0:
+                m.dataNoEscape[dOf[v] - 1] = false
+
+            for e in b.to for v in e.gives if dOf[v] != 0:
+                m.dataNoEscape[dOf[v] - 1] = false
+
+
+fn recordModRef(m: *mut Module, f: *Func, g: *Graph):
+    fid    = f.id
+    isRead = true
+    modAll = false
+    mods   = Vec<u32>()
+    nvals  = f.vals.size()
+    dOf    = Vec<u32>()
+
+    dOf.resize(nvals)
+
+    for v in range(1, nvals):
+        x = f.vals[v]
+
+        if x.op == OP_DATA:
+            dOf[v] = u32(x.n) + 1
+        else if x.op == OP_AT and dOf[x.args[0]] != 0:
+            dOf[v] = dOf[x.args[0]]
+
+    for b in g.order:
+        for v in b.does:
+            x    = f.vals[v]
+            op   = u32(x.op)
+            args = f.argsOf(v)
+
+            if op == OP_STORE or op == OP_FILL or op == OP_COPY:
+                isRead = false
+
+                if dOf[args[0]] != 0:
+                    d = dOf[args[0]] - 1
+
+                    if d < m.dataNoEscape.size() and m.dataNoEscape[d]:
+                        has = false
+
+                        for u in mods if u == d:
+                            has = true
+
+                        if not has:
+                            mods.pushBack(d)
+            else if op == OP_THROUGH:
+                isRead = false
+                modAll = true
+            else if op == OP_CALL:
+                cid = u32(x.n)
+                to_ = m.funcs[cid]
+
+                if not to_.known:
+                    isRead = false
+
+                    if to_.keeps.size() != 0:
+                        for a in args if dOf[a] != 0:
+                            d = dOf[a] - 1
+
+                            if d < m.dataNoEscape.size() and m.dataNoEscape[d]:
+                                has = false
+
+                                for u in mods if u == d:
+                                    has = true
+
+                                if not has:
+                                    mods.pushBack(d)
+                    else:
+                        modAll = true
+                else if to_.state == 2:
+                    if not m.readonly[cid]:
+                        isRead = false
+
+                    if m.modAllData[cid]:
+                        modAll = true
+                    else for d in m.modData[cid]:
+                        has = false
+
+                        for u in mods if u == d:
+                            has = true
+
+                        if not has:
+                            mods.pushBack(d)
+                else:
+                    isRead = false
+                    modAll = true
+
+        if b.end == TAILS_BY:
+            isRead = false
+            modAll = true
+        else if b.end == TAILS:
+            cid = b.test
+            to_ = m.funcs[cid]
+
+            if not to_.known or to_.state != 2:
+                isRead = false
+                modAll = true
+            else:
+                if not m.readonly[cid]:
+                    isRead = false
+
+                if m.modAllData[cid]:
+                    modAll = true
+                else for d in m.modData[cid]:
+                    has = false
+
+                    for u in mods if u == d:
+                        has = true
+
+                    if not has:
+                        mods.pushBack(d)
+
+    if mods.size() > 16:
+        modAll = true
+
+    m.readonly[fid]   = isRead
+    m.modAllData[fid] = modAll
+    m.modData[fid]    = mods
 
 
 // Whether a program comes to a function that is not made better yet.
@@ -9876,6 +10299,7 @@ fn better(m: *mut Module, id: u32) throws:
 
     m.keeping(f, g)
     markCold(m, f, g)
+    m.recordModRef(f, g)
 
     f.cost  = costOf(m, f, g)
     f.state = 2
@@ -10047,6 +10471,251 @@ fn saved(m: *mut Module, all: bool) throws:
         if k.saves():
             _ = m.maker(m.funcs[i]).remade()
 
+        sinkPure(m.funcs[i])
+
+
+struct UseSite:
+    blk:   u32
+    kind:  u8  // 0=val arg, 1=b.test, 2=b.gives, 3=e.gives
+    owner: u32 // val id (kind 0) or block rpo idx (kind 1,2,3)
+    edgeI: u32 // edge idx for kind 3
+    argI:  u32 // arg/gives idx
+
+
+fn isCheapSinkable(op: u32) -> bool:
+    return (
+        op != OP_PARAM
+        and op != OP_MORE
+        and op != OP_CONST
+        and op != OP_DATA
+        and op != OP_CODE
+        and op != OP_SLOT
+        and op != OP_DIV
+        and op != OP_REM
+        and op != OP_DIVS
+        and op != OP_REMS
+        and DOES[op].how == PURE
+    )
+
+
+fn clonePureVal(f: *mut Func, v: u32) -> u32:
+    x    = f.vals[v]
+    args = Vec<u32>()
+
+    for a in f.argsOf(v):
+        args.pushBack(a)
+
+    nv = f.vals.size()
+    y  = f.vals.added()
+
+    y.op    = x.op
+    y.of    = x.of
+    y.kind  = x.kind
+    y.count = u8(args.size())
+    y.place = NOWHERE
+    y.n     = x.n
+    y.line  = x.line
+    y.site  = x.site
+
+    if args.size() > FEW:
+        y.args[0] = f.more.size()
+
+        f.more.append(args.all())
+    else for i in range(args.size()):
+        y.args[i] = args[i]
+
+    return nv
+
+
+fn setArgAt(f: *mut Func, owner: u32, argI: u32, nv: u32):
+    x = f.vals.at(owner)
+
+    if x.count > FEW:
+        f.more[x.args[0] + argI] = nv
+    else:
+        x.args[argI] = nv
+
+
+// Click-style post-placement sinking: undo cross-branch / cold-to-hot hoisting
+// of cheap pure values caused by global value numbering (`f.less`), while
+// preserving LICM (never sinking into a strictly deeper loop).
+fn sinkPure(f: *mut Func) throws:
+    g = graphOf(f)
+
+    if g.order.size() < 3:
+        return
+
+    p = sunk(g)
+
+    if p.all.size() < 2:
+        return
+
+    loops_ = g.loopsOf()
+    nvals  = f.vals.size()
+    slotOf = Vec<u32>()
+    uses   = Vec<Vec<UseSite>>()
+
+    slotOf.resize(nvals)
+
+    for v in p.all:
+        x = f.vals[v]
+
+        if x.place == NOWHERE and isCheapSinkable(u32(x.op)):
+            _ = uses.added()
+
+            slotOf[v] = uses.size()
+
+    if uses.size() == 0:
+        return
+
+    for v in p.all:
+        ub   = p.home[v] - 1
+        args = f.argsOf(v)
+
+        for ai in range(args.size()):
+            s = slotOf[args[ai]]
+
+            if s != 0:
+                uses[s - 1].pushBack(UseSite(ub, 0, v, 0, u32(ai)))
+
+    for bi in range(g.order.size()):
+        b = g.order[bi]
+
+        for v in b.does:
+            args = f.argsOf(v)
+
+            for ai in range(args.size()):
+                s = slotOf[args[ai]]
+
+                if s != 0:
+                    uses[s - 1].pushBack(UseSite(bi, 0, v, 0, u32(ai)))
+
+        if b.end == BRANCHES:
+            s = slotOf[b.test]
+
+            if s != 0:
+                uses[s - 1].pushBack(UseSite(bi, 1, bi, 0, 0))
+
+        for gi in range(b.gives.size()):
+            s = slotOf[b.gives[gi]]
+
+            if s != 0:
+                uses[s - 1].pushBack(UseSite(bi, 2, bi, 0, u32(gi)))
+
+        for ei in range(b.to.size()):
+            e = &b.to[ei]
+
+            for gi in range(e.gives.size()):
+                s = slotOf[e.gives[gi]]
+
+                if s != 0:
+                    uses[s - 1].pushBack(UseSite(bi, 3, bi, u32(ei), u32(gi)))
+
+    clones = u32(0)
+
+    for idx in range(p.all.size()) block nextV:
+        if clones >= 2000:
+            break nextV
+
+        v = p.all[p.all.size() - 1 - idx]
+        s = slotOf[v]
+
+        if s == 0:
+            break nextV
+
+        uList = &uses[s - 1]
+
+        if uList.size() < 2:
+            break nextV
+
+        home   = p.home[v] - 1
+        hLoop  = loops_[home]
+        hCold  = g.order[home].cold
+        blks   = Vec<u32>()
+        anyIn  = false
+        allCld = true
+        deeper = false
+
+        for u in *uList:
+            ub = u.blk
+
+            if ub == home:
+                anyIn = true
+
+            if not g.order[ub].cold:
+                allCld = false
+
+            if loops_[ub] > hLoop:
+                deeper = true
+
+            seen = false
+
+            for existing in blks if existing == ub:
+                seen = true
+
+            if not seen:
+                blks.pushBack(ub)
+
+        if anyIn or deeper or blks.size() < 2:
+            break nextV
+
+        coldHoist = not hCold and allCld
+
+        if not coldHoist and blks.size() > 4:
+            break nextV
+
+        // Clone `v` into each distinct use block `ub`, rewriting all uses in
+        // `ub` and recording the clone's operand uses in `ub` so reverse order
+        // sinks its pure operands into `ub` too.
+        for ub in blks:
+            nv = f.clonePureVal(v)
+
+            clones += 1
+
+            for u in *uList if u.blk == ub:
+                if u.kind == 0:
+                    f.setArgAt(u.owner, u.argI, nv)
+                else if u.kind == 1:
+                    g.order[u.owner].test = nv
+                else if u.kind == 2:
+                    g.order[u.owner].gives[u.argI] = nv
+                else:
+                    g.order[u.owner].to[u.edgeI].gives[u.argI] = nv
+
+            args = f.argsOf(nv)
+
+            for ai in range(args.size()):
+                a = args[ai]
+
+                if a < slotOf.size():
+                    sa = slotOf[a]
+
+                    if sa != 0:
+                        uses[sa - 1].pushBack(UseSite(ub, 0, nv, 0, u32(ai)))
+
+        // Remove original `v`'s stale uses of its operands so operands no
+        // longer appear used in `home`.
+        origArgs = f.argsOf(v)
+
+        for ai in range(origArgs.size()):
+            a = origArgs[ai]
+
+            if a < slotOf.size():
+                sa = slotOf[a]
+
+                if sa != 0:
+                    al = &uses[sa - 1]
+                    w  = usize(0)
+
+                    for ri in range(al.size()):
+                        us = (*al)[ri]
+
+                        if not (us.kind == 0 and us.owner == v):
+                            (*al)[w]  = us
+                            w        += 1
+
+                    al.resize(w)
+
 
 // Whether a function is one to look at: all that were made better are when
 // they are to be said, and else those of the program.
@@ -10200,6 +10869,244 @@ fn finds(k: *mut Saver):
 
     for i in range(count):
         k.crosses(k.g.order[i], &ends[i])
+
+    k.colorKeepSlots(&ends)
+
+
+// Interference-graph coloring of GC-frame pointer spill slots so
+// non-overlapping saved pointers share the same 4-byte frame offset.
+fn colorKeepSlots(k: *mut Saver, ends: *Vec<Vec<u32>>):
+    f     = k.f
+    nvals = f.vals.size()
+    ptrs  = Vec<u32>()
+    idOf  = Vec<u32>()
+
+    idOf.resize(nvals)
+
+    for v in range(1, k.at.size()) if k.at[v]:
+        ptrs.pushBack(v)
+
+        idOf[v] = ptrs.size()
+
+    n = ptrs.size()
+
+    if n < 2 or n > 256:
+        return
+
+    adj = Vec<u64>()
+
+    adj.resize(n * 4)
+
+    nlMask = [4]u64()
+
+    for idx in range(n) if not k.late[ptrs[idx]]:
+        nlMask[idx >> 6] |= u64(1) << u64(idx & 63)
+
+    moreOf = HashMap<u32, *mut Pointers>()
+
+    for idx in range(n):
+        p = ptrs[idx]
+
+        if f.vals[p].op == OP_MORE:
+            callV = f.vals[p].args[0]
+            ml    = moreOf[callV].orElse(&Pointers())
+
+            ml.of.pushBack(p)
+
+            moreOf[callV] = ml
+
+    count = k.g.order.size()
+
+    for bi in range(count):
+        b    = k.g.order[bi]
+        live = [4]u64()
+
+        for p in (*ends)[bi]:
+            id = idOf[p]
+
+            if id != 0:
+                u = id - 1
+
+                live[u >> 6] |= u64(1) << u64(u & 63)
+
+        if b.end == BRANCHES for p in k.pointersOf(b.test).of:
+            id = idOf[p]
+
+            if id != 0:
+                u = id - 1
+
+                live[u >> 6] |= u64(1) << u64(u & 63)
+
+        for v in b.gives for p in k.pointersOf(v).of:
+            id = idOf[p]
+
+            if id != 0:
+                u = id - 1
+
+                live[u >> 6] |= u64(1) << u64(u & 63)
+
+        for e in b.to for v in e.gives for p in k.pointersOf(v).of:
+            id = idOf[p]
+
+            if id != 0:
+                u = id - 1
+
+                live[u >> 6] |= u64(1) << u64(u & 63)
+
+        for ii in range(b.does.size()):
+            v = b.does[b.does.size() - 1 - ii]
+
+            if ml = moreOf[v]:
+                defM = [4]u64()
+
+                for mp in ml.of:
+                    mi = idOf[mp] - 1
+
+                    if not k.late[mp]:
+                        defM[mi >> 6] |= u64(1) << u64(mi & 63)
+
+                    live[mi >> 6] &= ~(u64(1) << u64(mi & 63))
+
+                for mp in ml.of if not k.late[mp]:
+                    mi   = idOf[mp] - 1
+                    base = mi * 4
+
+                    for w in irange(4):
+                        m = (live[w] & nlMask[w]) | defM[w]
+
+                        adj[base + w] |= m
+
+                        while m != 0:
+                            bit = u32(0)
+                            tmp = m
+
+                            while (tmp & 1) == 0:
+                                tmp >>= 1
+                                bit  += 1
+
+                            other = w * 64 + bit
+
+                            adj[other * 4 + (mi >> 6)] |= u64(1) << u64(mi & 63)
+                            m                          &= m - 1
+
+            idV = idOf[v]
+
+            if idV != 0:
+                vi = idV - 1
+
+                live[vi >> 6] &= ~(u64(1) << u64(vi & 63))
+
+                if not k.late[v]:
+                    base = vi * 4
+
+                    for w in irange(4):
+                        m = live[w] & nlMask[w]
+
+                        adj[base + w] |= m
+
+                        while m != 0:
+                            bit = u32(0)
+                            tmp = m
+
+                            while (tmp & 1) == 0:
+                                tmp >>= 1
+                                bit  += 1
+
+                            other = w * 64 + bit
+
+                            adj[other * 4 + (vi >> 6)] |= u64(1) << u64(vi & 63)
+                            m                          &= m - 1
+
+            if all = k.after[v] if all.of.size() > 1:
+                sp = [4]u64()
+
+                for p in all.of:
+                    pi = idOf[p] - 1
+
+                    sp[pi >> 6] |= u64(1) << u64(pi & 63)
+
+                for p in all.of:
+                    base = (idOf[p] - 1) * 4
+
+                    for w in irange(4):
+                        adj[base + w] |= sp[w]
+
+            for a in f.argsOf(v) for p in k.pointersOf(a).of:
+                id = idOf[p]
+
+                if id != 0:
+                    u = id - 1
+
+                    live[u >> 6] |= u64(1) << u64(u & 63)
+
+        // Block entry: all live non-late pointers + non-late block params
+        // pairwise interfere (also covers k.deferred writes at wrapAt).
+        entryNL = [4]u64()
+
+        for w in irange(4):
+            entryNL[w] = live[w] & nlMask[w]
+
+        for p in b.params:
+            id = idOf[p]
+
+            if id != 0 and not k.late[p]:
+                u = id - 1
+
+                entryNL[u >> 6] |= u64(1) << u64(u & 63)
+
+        for w in irange(4):
+            m = entryNL[w]
+
+            while m != 0:
+                bit = u32(0)
+                tmp = m
+
+                while (tmp & 1) == 0:
+                    tmp >>= 1
+                    bit  += 1
+
+                u    = w * 64 + bit
+                base = u * 4
+
+                for ww in irange(4):
+                    adj[base + ww] |= entryNL[ww]
+
+                m &= m - 1
+
+    // Greedy first-fit coloring.
+    colMasks = Vec<u64>()
+    numCols  = u32(0)
+
+    for u in range(n):
+        base = u * 4
+
+        adj[base + (u >> 6)] &= ~(u64(1) << u64(u & 63))
+
+        picked = numCols
+
+        block findCol for col in range(numCols):
+            cb = col * 4
+
+            if (
+                (colMasks[cb] & adj[base]) == 0
+                and (colMasks[cb + 1] & adj[base + 1]) == 0
+                and (colMasks[cb + 2] & adj[base + 2]) == 0
+                and (colMasks[cb + 3] & adj[base + 3]) == 0
+            ):
+                picked = col
+
+                break findCol
+
+        if picked == numCols:
+            numCols += 1
+
+            for _ in irange(4):
+                colMasks.pushBack(0)
+
+        colMasks[picked * 4 + (u >> 6)] |= u64(1) << u64(u & 63)
+        k.at[ptrs[u]]                    = FRAME_FROM + picked * 4
+
+    k.size = FRAME_FROM + numCols * 4
 
 
 fn homeOf(k: *Saver, p: u32) -> u32:
@@ -10795,11 +11702,15 @@ fn blockNeedsGcFrame(k: *mut Saver, b: *Basic) -> bool:
     hasSlots = f.slots.size() != 0
 
     for v in b.does:
-        if k.after[v] != null or k.m.isCollecting(f.vals.at(v)):
+        if all = k.after[v] if all.of.size() != 0:
             return true
 
-        if hasSlots for a in f.argsOf(v) if k.usesFrameSlot(a):
-            return true
+        if hasSlots:
+            if k.m.isCollecting(f.vals.at(v)):
+                return true
+
+            for a in f.argsOf(v) if k.usesFrameSlot(a):
+                return true
 
     if hasSlots:
         if b.end == BRANCHES and k.usesFrameSlot(b.test):
@@ -11008,6 +11919,12 @@ fn rewrites(k: *mut Saver):
 // A call that may come to a collection, with what is needed after it in a
 // frame.
 fn around(k: *mut Saver, v: u32, all: *Pointers):
+    if k.framed and not k.inFramed:
+        k.b.does.pushBack(v)
+        k.now.clear()
+
+        return
+
     points = &Points()
 
     if k.framed:
@@ -11429,6 +12346,7 @@ const CODES = [
     Coded(OP_SHL, 0x74, 0x86, 0, 0),
     Coded(OP_SHR, 0x76, 0x88, 0, 0),
     Coded(OP_SAR, 0x75, 0x87, 0, 0),
+    Coded(OP_ROTL, 0x77, 0x89, 0, 0),
     Coded(OP_EQ, 0x46, 0x51, 0x47, 0x52),
     Coded(OP_NE, 0x47, 0x52, 0x46, 0x51),
     Coded(OP_LT, 0x49, 0x54, 0x4f, 0x5a),

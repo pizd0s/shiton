@@ -39,6 +39,11 @@ fn cTagClearSlow(p: *mut u8, mask: u8) *p = *p & (0xff ^ mask)
 
 
 @unsafe
+@cold
+fn cTagClearU16Slow(p: *mut u16, mask: u16) *p = *p & (0xffff ^ mask)
+
+
+@unsafe
 @inline
 fn cTagClear(addr: usize):
     p = cast<*mut u8>(wrapAdd(C_TAGS.base, addr >> 5))
@@ -53,25 +58,62 @@ fn cTagClear(addr: usize):
 
 @unsafe
 @inline
-fn cTagClear2Aligned(addr: usize):
-    p = cast<*mut u8>(wrapAdd(C_TAGS.base, addr >> 5))
-    b = *p
+fn cTagClearU16(addr: usize):
+    p = cast<*mut u16>(wrapAdd(C_TAGS.base, addr >> 5))
+    v = *p
 
-    if b != 0:
-        mask = wrap<u8>(u32(3) << ((addr >> 2) & 7))
+    if v != 0:
+        baseM = block if (addr & 3) == 3 break u32(3) else break u32(1)
+        mask  = wrap<u16>(baseM << ((addr >> 2) & 7))
 
-        if (b & mask) != 0:
-            cTagClearSlow(p, mask)
+        if (v & mask) != 0:
+            cTagClearU16Slow(p, mask)
 
 
 @unsafe
 @inline
-fn cTagClear2(addr: usize):
-    if (addr & 7) == 0:
-        cTagClear2Aligned(addr)
-    else:
-        cTagClear(addr)
-        cTagClear(wrapAdd(addr, 4))
+fn cTagClearU32(addr: usize):
+    p = cast<*mut u16>(wrapAdd(C_TAGS.base, addr >> 5))
+    v = *p
+
+    if v != 0:
+        baseM = block if (addr & 3) == 0 break u32(1) else break u32(3)
+        mask  = wrap<u16>(baseM << ((addr >> 2) & 7))
+
+        if (v & mask) != 0:
+            cTagClearU16Slow(p, mask)
+
+
+@unsafe
+@inline
+fn cTagClearU64(addr: usize):
+    p = cast<*mut u16>(wrapAdd(C_TAGS.base, addr >> 5))
+    v = *p
+
+    if v != 0:
+        baseM = block if (addr & 3) == 0 break u32(3) else break u32(7)
+        mask  = wrap<u16>(baseM << ((addr >> 2) & 7))
+
+        if (v & mask) != 0:
+            cTagClearU16Slow(p, mask)
+
+
+@unsafe
+@inline
+fn cTagClear2Aligned(addr: usize):
+    p = cast<*mut u16>(wrapAdd(C_TAGS.base, addr >> 5))
+    v = *p
+
+    if v != 0:
+        mask = wrap<u16>(u32(3) << ((addr >> 2) & 7))
+
+        if (v & mask) != 0:
+            cTagClearU16Slow(p, mask)
+
+
+@unsafe
+@inline
+fn cTagClear2(addr: usize) cTagClearU64(addr)
 
 
 @unsafe
@@ -197,12 +239,7 @@ fn cTagRangeAny(base: usize, addr: usize, n: usize) -> bool:
 
 
 @unsafe
-fn cTagClearRange(addr: usize, n: usize):
-    if not n:
-        return
-
-    base = C_TAGS.base
-
+fn cTagClearRangeBig(base: usize, addr: usize, n: usize):
     if not cTagRangeAny(base, addr, n):
         return
 
@@ -211,6 +248,94 @@ fn cTagClearRange(addr: usize, n: usize):
 
 @unsafe
 @cold
+fn cTagClearRangeSmallSlow(p: *mut u64, v: u64, addr: usize, n: usize):
+    firstBit = u64((addr >> 2) & 7)
+    endAddr  = wrapSub(wrapAdd(addr, n), 1)
+    nWords   = u64(wrapAdd(wrapSub(endAddr >> 2, addr >> 2), 1))
+    mask     = wrapSub(u64(1) << (nWords & 63), 1) << firstBit
+
+    if (v & mask) != 0:
+        *p = v & ~mask
+
+
+@unsafe
+@cold
+fn cCopySmallSlow(
+    base: usize,
+    da: usize,
+    sa: usize,
+    sv: u64,
+    dv: u64,
+    n: usize
+):
+    if da == sa:
+        return
+
+    if (da & 3) == 0 and (sa & 3) == 0 and (n & 3) == 0:
+        nWords = u64(n >> 2)
+
+        if nWords > 0 and nWords <= 56:
+            sBit     = u64((sa >> 2) & 7)
+            dBit     = u64((da >> 2) & 7)
+            wordMask = wrapSub(u64(1) << nWords, 1)
+            srcBits  = (sv >> sBit) & wordMask
+            clearM   = wordMask << dBit
+            nv       = (dv & ~clearM) | (srcBits << dBit)
+
+            if nv != dv:
+                *cast<*mut u64>(wrapAdd(base, da >> 5)) = nv
+
+            if srcBits != 0:
+                p0 = (da >> 12) & 0xffff
+                p1 = (wrapSub(wrapAdd(da, n), 1) >> 12) & 0xffff
+
+                *cast<*mut u8>(p0) = 1
+
+                if p1 != p0:
+                    *cast<*mut u8>(p1) = 1
+
+            return
+
+    sWords = u64(wrapAdd(wrapSub(wrapSub(wrapAdd(sa, n), 1) >> 2, sa >> 2), 1))
+    dWords = u64(wrapAdd(wrapSub(wrapSub(wrapAdd(da, n), 1) >> 2, da >> 2), 1))
+    sMask  = wrapSub(u64(1) << (sWords & 63), 1) << u64((sa >> 2) & 7)
+    dMask  = wrapSub(u64(1) << (dWords & 63), 1) << u64((da >> 2) & 7)
+
+    if ((sv & sMask) | (dv & dMask)) != 0:
+        cTagCopyRangeSlow(base, da, sa, n)
+
+
+@unsafe
+@inline
+fn cNoOpRange(_: ?*mut u8, _: usize) return
+
+
+@unsafe
+@inline
+fn cTagClearRangePtr(p: ?*mut u8, n: usize) cTagClearRange(cast<usize>(p), n)
+
+
+@unsafe
+@inline
+fn cTagClearRange(addr: usize, n: usize):
+    if not n:
+        return
+
+    base = C_TAGS.base
+
+    if n <= 220:
+        p = cast<*mut u64>(wrapAdd(base, addr >> 5))
+        v = *p
+
+        if v != 0:
+            cTagClearRangeSmallSlow(p, v, addr, n)
+
+        return
+
+    cTagClearRangeBig(base, addr, n)
+
+
+@unsafe
 fn cTagCopyRangeSlow(base: usize, dst: usize, src: usize, n: usize):
     if dst == src:
         return
@@ -351,6 +476,29 @@ fn cTagCopyRangeSlow(base: usize, dst: usize, src: usize, n: usize):
                 else if (*dp & mask) != 0:
                     *dp = *dp & (0xff ^ mask)
 
+        block fast1k while wrapSub(words, off) >= 1024:
+            sa    = wrapAdd(src, off)
+            da    = wrapAdd(dst, off)
+            sByte = wrapAdd(base, sa >> 5)
+            dByte = wrapAdd(base, da >> 5)
+
+            any = (
+                *cast<*u64>(sByte)
+                | *cast<*u64>(wrapAdd(sByte, 8))
+                | *cast<*u64>(wrapAdd(sByte, 16))
+                | *cast<*u64>(wrapAdd(sByte, 24))
+                | *cast<*u64>(dByte)
+                | *cast<*u64>(wrapAdd(dByte, 8))
+                | *cast<*u64>(wrapAdd(dByte, 16))
+                | *cast<*u64>(wrapAdd(dByte, 24))
+                | u64(*cast<*u8>(wrapAdd(dByte, 32)))
+            )
+
+            if any == 0:
+                off = wrapAdd(off, 1024)
+            else:
+                break fast1k
+
         while wrapSub(words, off) >= 256:
             sa    = wrapAdd(src, off)
             da    = wrapAdd(dst, off)
@@ -358,9 +506,8 @@ fn cTagCopyRangeSlow(base: usize, dst: usize, src: usize, n: usize):
             dByte = wrapAdd(base, da >> 5)
 
             if (
-                sv == 0
-                and *cast<*u64>(dByte) == 0
-                and *cast<*u8>(wrapAdd(dByte, 8)) == 0
+                (sv | *cast<*u64>(dByte) | u64(*cast<*u8>(wrapAdd(dByte, 8))))
+                == 0
             ):
                 off = wrapAdd(off, 256)
             else:
@@ -434,32 +581,41 @@ fn cTagCopyRange(dst: usize, src: usize, n: usize):
 
     base = C_TAGS.base
     sb0  = src >> 5
-    sb1  = wrapSub(wrapAdd(src, n), 1) >> 5
     db0  = dst >> 5
-    db1  = wrapSub(wrapAdd(dst, n), 1) >> 5
-    sLen = wrapAdd(wrapSub(sb1, sb0), 1)
-    dLen = wrapAdd(wrapSub(db1, db0), 1)
 
-    if sLen == 1 and dLen == 1:
-        if (
-            (*cast<*u8>(wrapAdd(base, sb0)) | *cast<*u8>(wrapAdd(base, db0)))
-            == 0
-        ):
+    if n <= 220:
+        sv = *cast<*u64>(wrapAdd(base, sb0))
+        dv = *cast<*u64>(wrapAdd(base, db0))
+
+        if (sv | dv) == 0:
             return
-    else if sLen <= 8 and dLen <= 8:
-        if (
-            (*cast<*u64>(wrapAdd(base, sb0)) | *cast<*u64>(wrapAdd(base, db0)))
-            == 0
-        ):
-            return
-    else:
-        // Optimistic fused 32-byte scan over both src and dst tag bytes.
-        // |sLen - dLen| <= 1 and both >= 8 here, so checking common in 32/8 B
-        // chunks plus one final overlapping u64 at (sb1 - 7) and (db1 - 7)
-        // covers every byte in [sb0..sb1] and [db0..db1] with zero byte tail.
-        common = block if sLen < dLen break sLen else break dLen
-        sPtr   = wrapAdd(base, sb0)
-        dPtr   = wrapAdd(base, db0)
+
+        cCopySmallSlow(base, dst, src, sv, dv, n)
+
+        return
+
+    sLast = wrapSub(wrapAdd(src, n), 1)
+    dLast = wrapSub(wrapAdd(dst, n), 1)
+    sb1   = sLast >> 5
+    db1   = dLast >> 5
+    sM0   = wrap<u8>(u32(0xff) << ((src >> 2) & 7))
+    sM1   = wrap<u8>(wrapSub(u32(2) << ((sLast >> 2) & 7), 1))
+    dM0   = wrap<u8>(u32(0xff) << ((dst >> 2) & 7))
+    dM1   = wrap<u8>(wrapSub(u32(2) << ((dLast >> 2) & 7), 1))
+
+    anyB = (
+        (*cast<*u8>(wrapAdd(base, sb0)) & sM0)
+        | (*cast<*u8>(wrapAdd(base, sb1)) & sM1)
+        | (*cast<*u8>(wrapAdd(base, db0)) & dM0)
+        | (*cast<*u8>(wrapAdd(base, db1)) & dM1)
+    )
+
+    if anyB == 0:
+        sInt   = wrapSub(wrapSub(sb1, sb0), 1)
+        dInt   = wrapSub(wrapSub(db1, db0), 1)
+        common = block if sInt < dInt break sInt else break dInt
+        sPtr   = wrapAdd(base, wrapAdd(sb0, 1))
+        dPtr   = wrapAdd(base, wrapAdd(db0, 1))
         i      = usize(0)
         any    = u64(0)
 
@@ -482,13 +638,20 @@ fn cTagCopyRange(dst: usize, src: usize, n: usize):
             i   = wrapAdd(i, 8)
 
         if any == 0:
-            if (
-                (
-                    *cast<*u64>(wrapAdd(base, wrapSub(sb1, 7)))
-                    | *cast<*u64>(wrapAdd(base, wrapSub(db1, 7)))
+            if sInt >= 8 and dInt >= 8:
+                any = (
+                    *cast<*u64>(wrapAdd(sPtr, wrapSub(sInt, 8)))
+                    | *cast<*u64>(wrapAdd(dPtr, wrapSub(dInt, 8)))
                 )
-                == 0
-            ):
+            else:
+                any = u64(
+                    *cast<*u32>(sPtr)
+                    | *cast<*u32>(wrapAdd(sPtr, wrapSub(sInt, 4)))
+                    | *cast<*u32>(dPtr)
+                    | *cast<*u32>(wrapAdd(dPtr, wrapSub(dInt, 4)))
+                )
+
+            if any == 0:
                 return
 
     if not cTagRangeAny(base, src, n):
@@ -591,10 +754,7 @@ fn cStoreI16(p: ?*mut u8, v: i16):
 
     *cast<*mut i16>(a) = v
 
-    cTagClear(a & 0xffff_fffc)
-
-    if (a & 3) == 3:
-        cTagClear(wrapAdd(a, 1))
+    cTagClearU16(a)
 
 
 @unsafe
@@ -604,10 +764,7 @@ fn cStoreU16(p: ?*mut u8, v: u16):
 
     *cast<*mut u16>(a) = v
 
-    cTagClear(a & 0xffff_fffc)
-
-    if (a & 3) == 3:
-        cTagClear(wrapAdd(a, 1))
+    cTagClearU16(a)
 
 
 @unsafe
@@ -637,10 +794,7 @@ fn cStoreI32(p: ?*mut u8, v: i32):
 
     *cast<*mut i32>(a) = v
 
-    cTagClear(a)
-
-    if (a & 3) != 0:
-        cTagClear(wrapAdd(a, 3))
+    cTagClearU32(a)
 
 
 @unsafe
@@ -650,10 +804,7 @@ fn cStoreU32(p: ?*mut u8, v: u32):
 
     *cast<*mut u32>(a) = v
 
-    cTagClear(a)
-
-    if (a & 3) != 0:
-        cTagClear(wrapAdd(a, 3))
+    cTagClearU32(a)
 
 
 @unsafe
@@ -683,10 +834,7 @@ fn cStoreI64(p: ?*mut u8, v: i64):
 
     *cast<*mut i64>(a) = v
 
-    cTagClear2(a)
-
-    if (a & 3) != 0:
-        cTagClear(wrapAdd(a, 7))
+    cTagClearU64(a)
 
 
 @unsafe
@@ -696,10 +844,7 @@ fn cStoreU64(p: ?*mut u8, v: u64):
 
     *cast<*mut u64>(a) = v
 
-    cTagClear2(a)
-
-    if (a & 3) != 0:
-        cTagClear(wrapAdd(a, 7))
+    cTagClearU64(a)
 
 
 @unsafe
@@ -777,6 +922,16 @@ fn cStorePtr(p: ?*mut u8, v: ?*mut u8):
 
     if v != null:
         cTagSet(a)
+
+
+@unsafe
+@inline
+fn cStorePtrNonNull(p: ?*mut u8, v: ?*mut u8):
+    a = cast<usize>(p)
+
+    *cast<*mut usize>(a) = cast<usize>(v)
+
+    cTagSet(a)
 
 
 // ---- pointer arithmetic -----------------------------------------------------
@@ -864,6 +1019,109 @@ fn cCalloc(count: usize, size: usize) -> ?*mut u8:
 
 @unsafe
 fn cFree(_: ?*mut u8) return
+
+
+@unsafe
+@inline
+fn cCopyNoTag(dst: ?*mut u8, src: ?*mut u8, n: usize):
+    if n:
+        rawCopyBytes(
+            cast<*mut u8>(cast<usize>(dst)),
+            cast<*u8>(cast<usize>(src)),
+            n
+        )
+
+
+@unsafe
+@inline
+fn cCopySmall(dst: ?*mut u8, src: ?*mut u8, n: usize):
+    if n:
+        da = cast<usize>(dst)
+        sa = cast<usize>(src)
+
+        rawCopyBytes(cast<*mut u8>(da), cast<*u8>(sa), n)
+
+        base = C_TAGS.base
+        sv   = *cast<*u64>(wrapAdd(base, sa >> 5))
+        dv   = *cast<*u64>(wrapAdd(base, da >> 5))
+
+        if (sv | dv) != 0:
+            cCopySmallSlow(base, da, sa, sv, dv, n)
+
+
+@unsafe
+@inline
+fn cCopyClearDst(dst: ?*mut u8, src: ?*mut u8, n: usize):
+    if n:
+        da = cast<usize>(dst)
+        sa = cast<usize>(src)
+
+        rawCopyBytes(cast<*mut u8>(da), cast<*u8>(sa), n)
+
+        base = C_TAGS.base
+        p    = cast<*mut u64>(wrapAdd(base, da >> 5))
+        dv   = *p
+
+        if dv != 0:
+            cTagClearRangeSmallSlow(p, dv, da, n)
+
+
+@unsafe
+@inline
+fn cMemCopyClearDst(dst: ?*mut u8, src: ?*mut u8, n: usize) -> ?*mut u8:
+    if n if d = dst if s = src:
+        cCopyClearDst(d, s, n)
+
+    return dst
+
+
+@unsafe
+@inline
+fn cMemCopyNoTag(dst: ?*mut u8, src: ?*mut u8, n: usize) -> ?*mut u8:
+    if n if d = dst if s = src:
+        rawCopyBytes(d, s, n)
+
+    return dst
+
+
+@unsafe
+@inline
+fn cMemCopySmall(dst: ?*mut u8, src: ?*mut u8, n: usize) -> ?*mut u8:
+    if n if d = dst if s = src:
+        cCopySmall(d, s, n)
+
+    return dst
+
+
+@unsafe
+@inline
+fn cZeroNoTag(dst: ?*mut u8, val: i32, n: usize) -> ?*mut u8:
+    if n if d = dst:
+        rawFill(d, val & 0xff, n)
+
+    return dst
+
+
+@unsafe
+@inline
+fn cMemSetSmall(dst: ?*mut u8, val: i32, n: usize) -> ?*mut u8:
+    if n if d = dst:
+        rawFill(d, val & 0xff, n)
+
+        addr = cast<usize>(d)
+        base = C_TAGS.base
+        p    = cast<*mut u64>(wrapAdd(base, addr >> 5))
+        v    = *p
+
+        if v != 0:
+            endAddr = wrapSub(wrapAdd(addr, n), 1)
+            nWords  = u64(wrapAdd(wrapSub(endAddr >> 2, addr >> 2), 1))
+            mask = wrapSub(u64(1) << (nWords & 63), 1) << u64((addr >> 2) & 7)
+
+            if (v & mask) != 0:
+                *p = v & ~mask
+
+    return dst
 
 
 @unsafe

@@ -1066,7 +1066,7 @@ fn bindOwning(node: JsonValue) -> ?Str:
 
 fn bindPlaces(node: JsonValue, file: *mut Str):
     if arr = node.items:
-        for item in arr:
+        for item in *arr:
             bindPlaces(item, file)
     else if obj = node.obj:
         if obj["offset"] != null if f = obj["file"] if s = f.str:

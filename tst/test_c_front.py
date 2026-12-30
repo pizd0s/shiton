@@ -77,6 +77,67 @@ struct __attribute__((__packed__)) PackedHdr {
     unsigned long long c;
 };
 
+/* Unpacked struct punned via a local void* variable (tests cNoteVoidVarCast) */
+struct UnpackedPun {
+    u32 a;
+    u32 b;
+    u32 c;
+    u32 d;
+};
+
+/* File-scope compound literals (pointer-containing and pure-scalar) */
+struct PtrLitPair {
+    int *p;
+    int tag;
+};
+struct ScalarLitPair {
+    u32 x;
+    u32 y;
+};
+static struct PtrLitPair *g_file_ptr_lit = &(struct PtrLitPair){ &fam_v1, 77 };
+static struct ScalarLitPair *g_file_sc_lit = &(struct ScalarLitPair){ 123u, 456u };
+
+/* Struct with embedded union: safe scalar field next to pointer-bearing arm */
+struct MixedUnionObj {
+    int *head;
+    union {
+        struct {
+            int *uptr;
+            u32 safe_word;
+            u32 safe_word2;
+        } arm_a;
+        struct {
+            u32 pun_word0;
+            u32 safe_alias1;
+        } arm_b;
+        u8 raw[16];
+    } body;
+};
+
+/* Struct with embedded pointer + offsetof-sized bcopy/memmove */
+struct ExtCopyBox {
+    u32 size;
+    u32 flags;
+    int *buf;
+    int *tail;
+};
+
+static int touch_stack_ptrs(int *a, int *b) {
+    int *arr[4] = { a, b, a, b };
+    sk_force_gc(0);
+    return *arr[0] + *arr[1] + *arr[2] + *arr[3];
+}
+
+static int reuse_stack_scalars(int seed) {
+    u32 vals[4];
+    vals[0] = (u32)seed + 1u;
+    vals[1] = (u32)seed + 2u;
+    vals[2] = (u32)seed + 3u;
+    vals[3] = (u32)seed + 4u;
+    sk_force_gc(1);
+    return (int)(vals[0] + vals[1] + vals[2] + vals[3]);
+}
+
 /* Variadic sum accepting GC heap pointers across forced GC */
 static int sum_variadic_ptrs(int count, ...) {
     __builtin_va_list ap, cp;
@@ -417,6 +478,63 @@ int c_run_all_tests(void) {
     if (ph->tag != 0x5a || ph->a != 0xdeadbeefu || ph->b != 0xcafeu ||
         ph->c != 0x0102030405060708ULL) return 89;
 
+    /* 16. Unpacked void* multi-cast punning + straight-line cTagClear coalescing */
+    void *raw2 = malloc(32);
+    void **as_ptrs2 = (void **)raw2;
+    as_ptrs2[0] = (void *)vp1;
+    as_ptrs2[1] = (void *)vp2;
+    as_ptrs2[2] = (void *)vp1;
+    as_ptrs2[3] = (void *)vp2;
+    struct UnpackedPun *up = (struct UnpackedPun *)raw2;
+    up->a = 0x11223344u;
+    up->b = 0x55667788u;
+    up->c = 0x99aabbccu;
+    up->d = 0xddeeff00u;
+    sk_force_gc(1);
+    if (up->a != 0x11223344u || up->b != 0x55667788u ||
+        up->c != 0x99aabbccu || up->d != 0xddeeff00u) return 90;
+
+    /* 17. File-scope CompoundLiteralExpr survival across init & full GC */
+    sk_force_gc(1);
+    if (!g_file_ptr_lit || *g_file_ptr_lit->p != 11 || g_file_ptr_lit->tag != 77) return 91;
+    if (!g_file_sc_lit || g_file_sc_lit->x != 123u || g_file_sc_lit->y != 456u) return 92;
+
+    /* 18. Per-word union pointer overlap + offsetof/sizeof memmove + stack tag reuse */
+    struct MixedUnionObj *mu = (struct MixedUnionObj *)calloc(1, sizeof(*mu));
+    mu->head = vp1;
+    mu->body.arm_a.uptr = vp2;
+    mu->body.arm_a.safe_word = 0x12345678u;
+    mu->body.arm_a.safe_word2 = 0x87654321u;
+    sk_force_gc(1);
+    if (*mu->head != 13 || *mu->body.arm_a.uptr != 29 ||
+        mu->body.arm_a.safe_word != 0x12345678u ||
+        mu->body.arm_a.safe_word2 != 0x87654321u) return 93;
+    /* Overwrite union word 0 (overlapping arm_a.uptr!) with a scalar */
+    mu->body.arm_b.pun_word0 = 0xdeadc0deu;
+    mu->body.arm_b.safe_alias1 = 0x0badf00du;
+    sk_force_gc(1);
+    if (*mu->head != 13 || mu->body.arm_b.pun_word0 != 0xdeadc0deu ||
+        mu->body.arm_b.safe_alias1 != 0x0badf00du) return 94;
+
+    /* Small constant memmove via sizeof / offsetof carrying live GC pointers */
+    struct ExtCopyBox *eb1 = (struct ExtCopyBox *)calloc(1, sizeof(*eb1));
+    struct ExtCopyBox *eb2 = (struct ExtCopyBox *)calloc(1, sizeof(*eb2));
+    eb1->size = 4096u;
+    eb1->flags = 7u;
+    eb1->buf = vp1;
+    eb1->tail = vp2;
+    memmove(eb2, eb1, (size_t)&((struct ExtCopyBox *)0)->tail);
+    eb1->buf = (int *)0;
+    sk_force_gc(1);
+    if (eb2->size != 4096u || eb2->flags != 7u || !eb2->buf || *eb2->buf != 13 || eb2->tail != (int *)0) return 95;
+    memset(eb2, 0, sizeof(*eb2));
+    sk_force_gc(1);
+    if (eb2->size != 0u || eb2->buf != (int *)0) return 96;
+
+    /* Stack slot reuse: pointer frame followed by scalar frame + full GC */
+    if (touch_stack_ptrs(vp1, vp2) != 84) return 97;
+    if (reuse_stack_scalars(100) != 410) return 98;
+
     free(arr);
     return 0;
 }
@@ -517,6 +635,20 @@ def main():
         run([args.skrun, mix_wasm], "mix skrun normal")
         run([args.skrun, "-chaos", mix_wasm], "mix skrun chaos")
         run([args.skrun, "-chaos", "-chaos-inplace", mix_wasm], "mix skrun chaos-inplace")
+
+        # c-pack -> .c.bast round-trip must produce identical wasm & pass chaos GC
+        a_bast = os.path.join(tmp, "a.c.bast")
+        b_bast = os.path.join(tmp, "b.c.bast")
+        mix_bast_wasm = os.path.join(tmp, "mix_bast.wasm")
+        run([args.shiton, "c-pack", args.clang, a_bast, a_c, "--", "--target=wasm32-unknown-unknown", "-Xclang", "-mlong-double-64"], "c-pack a.c")
+        run([args.shiton, "c-pack", args.clang, b_bast, b_c, "--", "--target=wasm32-unknown-unknown", "-Xclang", "-mlong-double-64"], "c-pack b.c")
+        run(
+            [args.shiton, "cc", "-o", mix_bast_wasm, args.libsk, h_sk, a_bast, b_bast],
+            "compile multi-TU .c.bast+Shiton",
+        )
+        run([args.skrun, mix_bast_wasm], "mix_bast skrun normal")
+        run([args.skrun, "-chaos", mix_bast_wasm], "mix_bast skrun chaos")
+        run([args.skrun, "-chaos", "-chaos-inplace", mix_bast_wasm], "mix_bast skrun chaos-inplace")
 
         # Standalone C main(argc, argv) with synthesized @entry
         s_c = os.path.join(tmp, "standalone.c")
