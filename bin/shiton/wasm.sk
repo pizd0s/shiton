@@ -2552,6 +2552,10 @@ struct Low:
     kept:   ?*Type // a pointer to any of what new makes
     now:    *mut Made
     turn:   *mut Turn
+    // Where the values of a function are while there come more of them: the
+    // room of one is the next one's.
+    vals:  Vec<Val>
+    mores: Vec<u32>
 
 
 // ---- what is put in the function that is made now ---------------------------
@@ -3308,6 +3312,25 @@ fn body(w: *mut Low, of: *Task_) throws:
     w.over(w.turn)
 
 
+// The same, and the function has just so much room as it is.
+fn fills(w: *mut Low, of: *Task_) throws:
+    f = of.f
+
+    w.vals.resize(0)
+    w.mores.resize(0)
+    w.vals.append(f.vals.all())
+    w.mores.append(f.more.all())
+    swap(&w.vals, &f.vals)
+    swap(&w.mores, &f.more)
+    w.body(of)
+    swap(&w.vals, &f.vals)
+    swap(&w.mores, &f.more)
+    f.vals.clear()
+    f.more.clear()
+    f.vals.append(w.vals.all())
+    f.more.append(w.mores.all())
+
+
 // ---- the program ------------------------------------------------------------
 
 
@@ -3353,7 +3376,7 @@ fn lowered(p: *mut Program, name: Str, lines: bool) throws -> *mut Module:
     while i < w.todo.size() step i += 1:
         of = w.todo[i]
 
-        w.body(&of)
+        w.fills(&of)
 
     w.rooted()
 
@@ -10837,18 +10860,21 @@ fn colorKeepSlots(k: *mut Saver, ends: *Vec<Vec<u32>>):
     for idx in range(n) if not k.late[ptrs[idx]]:
         nlMask[idx >> 6] |= u64(1) << u64(idx & 63)
 
-    moreOf = HashMap<u32, *mut Pointers>()
+    // Of a call, the last of what more it gives, and of each the one before it.
+    lastOf = Vec<u32>()
+    before = Vec<u32>()
+
+    lastOf.resize(nvals)
+    before.resize(n)
 
     for idx in range(n):
         p = ptrs[idx]
 
         if f.vals[p].op == OP_MORE:
             callV = f.vals[p].args[0]
-            ml    = moreOf[callV].orElse(&Pointers())
 
-            ml.of.pushBack(p)
-
-            moreOf[callV] = ml
+            before[idx]   = lastOf[callV]
+            lastOf[callV] = p
 
     count = k.g.order.size()
 
@@ -10891,18 +10917,22 @@ fn colorKeepSlots(k: *mut Saver, ends: *Vec<Vec<u32>>):
         for ii in range(b.does.size()):
             v = b.does[b.does.size() - 1 - ii]
 
-            if ml = moreOf[v]:
+            if lastOf[v]:
                 defM = [4]u64()
+                mp   = lastOf[v]
 
-                for mp in ml.of:
+                while mp:
                     mi = idOf[mp] - 1
 
                     if not k.late[mp]:
                         defM[mi >> 6] |= u64(1) << u64(mi & 63)
 
                     live[mi >> 6] &= ~(u64(1) << u64(mi & 63))
+                    mp             = before[mi]
 
-                for mp in ml.of if not k.late[mp]:
+                mp = lastOf[v]
+
+                while mp step mp = before[idOf[mp] - 1] if not k.late[mp]:
                     mi   = idOf[mp] - 1
                     base = mi * 4
 

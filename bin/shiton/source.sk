@@ -517,8 +517,15 @@ fn lexer(path: Str, depth: usize) -> *mut Lexer:
     return l
 
 
+// So many letters of a program there are for each of its tokens, or more.
+const LETTERS = 4
+
+
 fn lex(path: Str, of: []u8) throws -> *mut Lexer:
     l = lexer(path, 0)
+
+    // Room for all of them at once: seldom are there more.
+    l.tokens.reserve(of.size() / LETTERS + 16)
 
     for line in of.split('\n'):
         l.line += 1
