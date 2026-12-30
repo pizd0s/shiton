@@ -62,7 +62,7 @@ int sum(struct Pair*);
 
 def monkeyed(args, argv, n, cwd):
     # What it makes for a while is made in cwd: what a failed call leaves there goes with cwd.
-    env = dict(os.environ, TMPDIR=str(cwd))
+    env = dict(os.environ, TMPDIR=str(cwd), SHITON_CLANG=args.clang)
 
     if n:
         env["SK_MONKEY"] = str(n)
@@ -156,6 +156,14 @@ def main():
         # What it says of how it is called goes where what failed is said.
         ("usage", [], [], (2,)),
     ]
+
+    # Through LLVM, where there is a wasm-ld to link with (build.py makes nothing that way where there is none).
+    beside = Path(args.clang).parent / "wasm-ld"
+
+    if shutil.which("wasm-ld") or beside.is_file():
+        cases.append(
+            ("cc llvm", ["cc", "--llvm", "-o", "linked.wasm", args.libsk, "program.sk"], ["linked.wasm"], (0, 1)),
+        )
 
     for name, argv, made, ends in cases:
         try:

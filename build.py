@@ -828,12 +828,13 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
             "$(S)/tst/sk/c/mock_c.json",
         ],
         outputs=[stamp],
-        deps=[shiton_cover, shiton_cover_monkey, shiton_python, libsk, skrun, ragel, ragel_wasm],
+        deps=[shiton_cover, shiton_cover_monkey, shiton_cover_bare, shiton_python, libsk, skrun, ragel, ragel_wasm],
         cmd=[
             [
                 *ASIDE, "python3", test_path,
                 "--shiton", shiton_cover.outputs[0],
                 "--shiton-monkey", shiton_cover_monkey.outputs[0],
+                "--shiton-bare", shiton_cover_bare.outputs[0],
                 "--shiton-py", shiton_python.outputs[0],
                 "--libsk", libsk.outputs[0],
                 "--skrun", skrun.outputs[0],

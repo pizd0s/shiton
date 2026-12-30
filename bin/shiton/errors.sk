@@ -21,7 +21,6 @@ struct Errors:
     p:           *mut Program
     asked:       HashMap<*Type, *Asks>
     within:      Vec<*mut Thrower>
-    made:        HashMap<u32, bool>
     globalsDone: HashMap<Str, bool>
     count:       u32
 
@@ -97,13 +96,10 @@ fn unthrown(p: *mut Program) throws:
 // ---- functions --------------------------------------------------------------
 
 
+// Each is come to once: one of a program is one of all of them, where none is
+// of C, and one that has no name is the value it is said as.
 fn function(e: *mut Errors, x: *mut Instance) throws:
     f = x.fn_
-
-    if f.foreign or e.made.has(x.id):
-        return
-
-    e.made[x.id] = true
 
     w = &Thrower:
         says  = x.result
@@ -451,16 +447,14 @@ fn steps(e: *mut Errors, all: *mut Vec<Act>) throws:
         e.step_(&was[i], was[i].at, all)
 
 
-// One step, where there is to be one.
+// What is done with what a call gave is one step, and is one after this: only
+// a for is more, and that is none of them.
 fn alone(e: *mut Errors, s: *mut Act) throws -> Act:
     all = Vec<Act>()
 
     e.step_(s, s.at, &all)
 
-    if all.size() == 1:
-        return all[0]
-
-    return asAct(&DoBlock("_", null, all), s.at)
+    return all[0]
 
 
 fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:

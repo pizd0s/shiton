@@ -59,20 +59,15 @@ fn same(a: Form, b: Form) -> bool:
     s = a.of
     t = b.of
 
-    if (
-        s.kind != t.kind
-        or s.changes != t.changes
-        or s.throws_ != t.throws_
-        or s.count != t.count
-        or s.of.size() != t.of.size()
-        or s.name != t.name
-    ):
-        return false
-
-    for i in range(s.of.size()) if s.of[i] != t.of[i]:
-        return false
-
-    return true
+    return (
+        s.kind == t.kind
+        and s.changes == t.changes
+        and s.throws_ == t.throws_
+        and s.count == t.count
+        and s.of.size() == t.of.size()
+        and s.name == t.name
+        and all(s.of[i] == t.of[i] for i in range(s.of.size()))
+    )
 
 
 var FORMED = Map<Form, *Type>()

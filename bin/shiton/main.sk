@@ -275,10 +275,8 @@ fn program(args: []Str, emit: bool) throws:
         path = args[i]
 
         if isArchivePath(path):
-            if not seenAr.has(path):
+            if not seenAr.has(path) if ar = o.archives[path]:
                 seenAr.add(path)
-
-                ar = o.archives[path] else fatal("shiton: missing archive")
 
                 o.parsedArchive(ar) else e:
                     saidOf(path, e)

@@ -1,0 +1,75 @@
+// sk:flags coverage
+
+
+// What is counted of a function that is put where it is called, one of a
+// number the compiler knows. Its statements are come to where the call is: in
+// a function they say so before the statement that calls, and in the value of
+// a global it is the compiler that came to them.
+
+
+var TOTAL = u32(0)
+var TABLE = [4]u32()
+
+// One statement that gives nothing stays the statement it is.
+fn add(n: Int) TOTAL += n
+fn put(n: Int) TABLE[1] = n
+
+// A value alone.
+fn twice(n: Int) -> u32 return n + n
+
+// A value alone that is of two, the second only when the first asks.
+fn inside(n: Int) -> bool return n > 2 and n < 9
+
+
+fn picked(n: Int) -> u32:
+    if n > 2:
+        return 10
+
+    return 20
+
+
+fn more(n: Int, by: u32) -> u32:
+    a = by + n
+
+    if a > 5:
+        a -= 5
+
+    return a
+
+
+const TWICE = twice(3)
+
+var PICKED = picked(3)
+var OTHER  = picked(1)
+var INSIDE = inside(5)
+
+
+// A program may write where the statements say they are come to, as the
+// library does: what it writes is no statement that says so.
+fn kept(i: u32):
+    when sk.coverage:
+        COVER_HITS[i] = COVER_HITS[i]
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    add(3)
+    add(4)
+    put(5)
+    kept(n)
+
+    if TOTAL != 7 or TABLE[1] != 5 or TWICE != 6:
+        return 1
+
+    if PICKED != 10 or OTHER != 20 or picked(7) + picked(0) != 30:
+        return 2
+
+    if twice(4) != 8 or more(2, n) != 3 or more(6, n) != 2:
+        return 3
+
+    if not INSIDE or inside(1) or not inside(8):
+        return 4
+
+    return 0

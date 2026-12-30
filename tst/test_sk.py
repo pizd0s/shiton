@@ -70,6 +70,47 @@ WRONG = {
     "fn f(a: u32) -> bool:\n    return a > u8(300)": "2:16: 300 is no u8",
     "fn f(a: u32) -> bool:\n    return a < 2 < 3": "2:18: a comparison of a comparison: say which with and",
     "const MODE = 0777": "1:14: a number of base 8 is written in hex: 0x1ff",
+    "const MODE = 089": "1:14: a number begins with no 0",
+    "const MOST = 0xffff_ffff_ffff_ffff + 1": "1:36: a number too large for the compiler",
+    "const MOST = 0xffff_ffff_ffff_ffff * 2": "1:36: a number too large for the compiler",
+    "const MOST = 99999999999999999999999": "1:14: a number too large for the compiler",
+    "const HALF = i32(-8 >> 1)\nconst MORE = 8 >> 1\nconst HEX = 0XAB + 0B101 + 0xAb": None,
+    "const LESS = -3 < -2\nconst MORE = -2 < -3": None,
+    "const TEXT = \"\\xZZ\"": "1:14: \\x takes two digits of hex",
+    "const TEXT = \"\\q\"": "1:14: no escape \\q",
+    # What is said above a thing is of that kind of thing.
+    "@error(code)\nstruct Coded:\n    n: u32": "1:8: @error takes a string",
+    "@zero\nfn f() return": "2:1: @zero is of a struct",
+    "@nozero\nfn f() return": "2:1: @nozero is of a struct",
+    "@error(\"e\")\nfn f() return": "2:1: @error is of a struct, union or type",
+    "@cold\nstruct Cold:\n    n: u32": "2:1: @cold is of a function",
+    "@unsafe\nstruct Cold:\n    n: u32": "2:1: @unsafe is of a function",
+    "@cold\nunion Cold:\n    n: u32": "2:1: @cold is of a function",
+    "@unsafe\nunion Cold:\n    n: u32": "2:1: @unsafe is of a function",
+    "@inline\ninterface Cold:\n    fn m(i: *Cold)": "2:1: @inline is of a function",
+    "@unsafe\ninterface Cold:\n    fn m(i: *Cold)": "2:1: @unsafe is of a function",
+    "@zero\ninterface Cold:\n    fn m(i: *Cold)": "2:1: @zero is of a struct",
+    "@intrinsic(\"x\")\ninterface Cold:\n    fn m(i: *Cold)": "2:1: @intrinsic is not of an interface",
+    "@error(\"e\")\ninterface Cold:\n    fn m(i: *Cold)": "2:1: @error is of a struct, union or type",
+    "@zero\nenum:\n    COLD": "2:1: @zero is of a struct",
+    "@cold\nenum:\n    COLD": "2:1: @cold is of a function",
+    "@unsafe\nenum:\n    COLD": "2:1: @unsafe is of a function",
+    "@error(\"e\")\nenum:\n    COLD": "2:1: @error is of a struct, union or type",
+    "@error(\"e\")\nconst COLD = 1": "2:1: @error is of a struct, union or type",
+    "union Bare": "1:1: a union needs variants",
+    "@opaque\nstruct Bare": "2:1: @opaque is of a struct that is written here",
+    "@zero\nstruct Bare": "2:1: @zero is of an @intrinsic struct without fields",
+    # Where a block is, and what a line ends with.
+    "fn f():\nfn g() return": "2:1: a block is needed here, deeper than what it is of",
+    "fn f(v: *Vec<u32>) -> u32:\n    return sum(v.map(fn(x) return x 1))": "2:37: what a function in brackets does ends here, not with '1'",
+    "fn f() -> u32:\n    const MOST: u32 = 1\n\n    return MOST": "2:15: a const has no : T: say const x = T(...)",
+    "fn f(n: *Node) -> u64:\n    made = Node: number = 1\n\n    return made.number + n.number": "2:18: a block begins on the next line",
+    "fn f(n: *Node) -> u64 return n.1": "1:32: a name is needed here, not '1'",
+    # A line that begins with '.' goes on from the one before it, and not from an empty one or from nothing.
+    "fn f(v: *Vec<u32>) -> usize:\n    x = v\n\n        .size()\n\n    return x": "4:1: a name is needed here, not a deeper line",
+    "fn f(v: *Vec<u32>) -> usize:\n    if v.size():\n            .size()\n\n    return 1": "3:13: a name is needed here, not '.'",
+    # A function of none is said as that.
+    "fn took(a: u32) -> u32 return a\nfn took(a: bool) -> u32 return u32(a)\n\nfn f(n: u32) -> u32:\n    return took(fn(x) return x + n)": "5:12: none of these takes (a function)\n    took(a: u32) -> u32\n    took(a: bool) -> u32",
     # Names.
     "fn f():\n    cuont = 1": "2:5: cuont is never read",
     "fn f(n: *mut Node):\n    v = &Node()\n    v.number = 1": None,
@@ -950,6 +991,8 @@ WRONG.update({
     "interface Named:\n    fn m(_: *Named, a: u32, a: u32, _: u32) -> u32\n\nstruct Impl:\n    n: u32\n\nfn m(s: *Impl, a: u32, b: u32, d: u32) -> u32 return s.n + a + b + d\n\nfn f() -> u32:\n    s = Impl(1)\n    d = Named(&s)\n    return d.m(1, 2, 3)": None,
     # An interface of all the letters there are for what is put behind one.
     "interface Wide<%s>:\n    fn m(w: *Wide<%s>) -> u32\n\nfn f() -> u32:\n    return true" % (WIDE, WIDE): "5:12: this is a bool, and a u32 is needed",
+    # And a union of them all, for who visits it.
+    "union Wide<%s>:\n    a: u32\n    b: Str\n\nfn f() -> u32:\n    return true" % WIDE: "6:12: this is a bool, and a u32 is needed",
 })
 
 # A match has an arm for each of what a union has, and for each one; what it is
@@ -994,8 +1037,27 @@ WRONG.update({
     "fn f(e: *Err) -> u32:\n    match e:\n        errno:\n            return 1": "3:9: an Err has no errno",
 })
 
+# What a call is given under it, each on a line of its own: one that begins with what it is of.
+UNDER = """struct Held:
+    a: u32
+
+
+fn most(a: u32, b: u32, d: u32, e: usize) -> u32 return a + b + d + u32(e)
+
+
+fn f(v: *Vec<u32>, s: *Held) -> u32:
+    x = most:
+        s.a + 1
+        s.a
+        v[0]
+        v.size()
+
+    return x
+"""
+
 # What a file has, and what the style makes of it.
 STYLE = [
+    (UNDER, UNDER),
     ("""struct T:
     a: u32 // one
     bb: Buffer
@@ -1697,6 +1759,42 @@ fn safe(a: u32, b: u32) -> u32:
     return div(a, b) else e:
         return u32(e)
 """: None,
+    # A library of its own that says how a call went wrong, and not how one went right.
+    """
+type Errno = i32
+
+@intrinsic("error")
+struct MyErr<T>:
+    ok:   bool
+    code: Errno
+    val:  T
+
+@intrinsic("error.why")
+fn makeWhy<T>(why: Errno) -> MyErr<T>:
+    zero = T()
+    return MyErr(false, why, zero)
+
+fn value(e: *MyErr<T>) -> ?T:
+    if e.ok:
+        return e.val
+    return null
+
+fn error(e: *MyErr<T>) -> Errno return e.code
+
+@intrinsic("eq")
+fn same(a: u32, b: u32) -> bool
+
+fn same(a: u32, b: Int) -> bool return same(a, u32(b))
+
+fn div(a: u32, b: u32) throws -> u32:
+    if b == 0:
+        throw 22
+    return a / b
+
+fn safe(a: u32, b: u32) -> u32:
+    return div(a, b) else e:
+        return u32(e)
+""": "30:5: the library has no @intrinsic(\"error.ok\")",
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn run(args: []Str) return 0": None,
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badArgs() -> i32 return 0": "7:4: @entry is fn(args: []Str) -> i32",
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\n@entry\nfn badRet(args: []Str) -> u32 return 0": "7:4: @entry is fn(args: []Str) -> i32",

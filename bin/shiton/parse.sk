@@ -206,12 +206,6 @@ fn said(t: *Token) -> Str:
     if t.kind == INDENT:
         return "a deeper line"
 
-    if t.kind == DEDENT:
-        return "the end of a block"
-
-    if t.kind == END:
-        return "the end"
-
     return quoted(t.text.all())
 
 
@@ -423,9 +417,10 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
 
         p.i += block if shifts break 2 else break 1
 
-        word = block if shifts break ">>" else break op.text
+        word  = block if shifts break ">>" else break op.text
+        right = p.expression(binds + 1, gives)
 
-        left = asExpr(&Binary(word, left, p.expression(binds + 1, gives)), op)
+        left = asExpr(&Binary(word, binds, left, right), op)
 
         if binds == COMPARES and p.now().binds == COMPARES:
             throw p.now()
@@ -482,12 +477,11 @@ fn primary(p: *mut Parser) throws -> Expr:
         of = ?Shape()
 
         right = p.tried fn():
-            of = p.shape()
+            sh = p.shape()
 
-            if sh = of:
-                return sh.is.tupleOf != null and p.sees("(")
+            of = sh
 
-            return false
+            return sh.is.tupleOf != null and p.sees("(")
 
         if shape = of if right:
             return asExpr(&Make(shape, p.args()), at)

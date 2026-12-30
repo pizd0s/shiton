@@ -282,7 +282,7 @@ fn signed(o: *mut Pieces, h: *Head):
 // An expression, whose own gaps are what is around it to end a line at.
 fn express(o: *mut Pieces, e: *Binary):
     alike = block if left = e.left.is.binary:
-        break bindsOf(left.op) == bindsOf(e.op)
+        break left.binds == e.binds
     else:
         break false
 

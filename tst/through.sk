@@ -1,0 +1,53 @@
+// A place that a call says, or a cast: it is worked out once, whether what is
+// there is given anew or changed by what it was.
+
+
+struct Pair:
+    a: u32
+    b: u32
+
+
+var CALLS = u32(0)
+var PAIRS = [4]Pair()
+
+
+fn slot(n: u32) -> usize:
+    CALLS += 1
+
+    return usize(n % 4)
+
+
+fn where_(p: *mut Pair, n: u32) -> *mut Pair:
+    CALLS += n
+
+    return p
+
+
+fn part(p: *mut Pair) -> *mut u32:
+    CALLS += 1
+
+    return &p.b
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    p = Pair(1, 2)
+
+    where_(&p, n).a   = n + 5
+    where_(&p, n).a  += 2
+    *part(&p)         = n + 8
+    *part(&p)        += 1
+    PAIRS[slot(n)].a  = n
+    PAIRS[slot(n)].b += n + 1
+    PAIRS[slot(n)]    = Pair(n + 2, PAIRS[1].b)
+
+    unsafe cast<*mut Pair>(&p).a += n - 1
+
+    if p.a != 8 or p.b != 10 or PAIRS[1].a != 3 or PAIRS[1].b != 2:
+        return 1
+
+    if CALLS != 7:
+        return 2
+
+    return 0

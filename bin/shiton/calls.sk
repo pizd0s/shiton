@@ -1558,7 +1558,7 @@ fn inlineIntCall(
 
     acts = kept
 
-    k.coversCalled(&acts, label)
+    k.coversCalled(&acts)
 
     if acts.size() == 1 if br = acts[0].is.doBreak if br.label == label:
         if v = br.value:

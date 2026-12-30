@@ -153,6 +153,7 @@ fn typeOf(
 
 struct Binary:
     op:    Str
+    binds: u32 // how it binds, as source.sk knows
     left:  Expr
     right: Expr
 

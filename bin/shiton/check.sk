@@ -2093,7 +2093,7 @@ fn valued(
     a = k.value(&e.left).some()
     b = k.value(&e.right).some()
 
-    if bindsOf(op) == COMPARES:
+    if e.binds == COMPARES:
         return k.comparison(op, a, b, at)
 
     if a.t == boolean() and b.t == boolean():

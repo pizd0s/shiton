@@ -384,9 +384,13 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
 
     of     = e.json()
     fields = of.must("fields").mustArr()
+    rooms  = Vec<Room>()
 
-    for field in fields if n.room(field.mustArr()[1]) == null:
-        return made
+    for field in fields:
+        room = n.room(field.mustArr()[1]) else:
+            return made
+
+        rooms.pushBack(room)
 
     size     = of.must("size").count()
     end      = u32(0)
@@ -394,12 +398,9 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
     bitStart = Vec<u32>()
     bitEnd   = Vec<u32>()
 
-    for field in fields:
-        fa = field.mustArr()
-
-        room = n.room(fa[1]) else:
-            return made
-
+    for i in range(fields.size()):
+        fa    = fields[i].mustArr()
+        room  = rooms[i]
         fname = fa[0].mustStr()
 
         made.fields.pushBack(Column(nowhere(fname), null, typeOfC(fa[1])))

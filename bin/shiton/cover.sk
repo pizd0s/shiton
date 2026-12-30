@@ -172,27 +172,23 @@ fn told(cv: *mut Cover, program: Str, made: Str, flags: []Str) -> Str:
 // ---- what is made -----------------------------------------------------------
 
 
+fn coverHits(p: *Program) -> ?*mut Global_:
+    return p.hookGlobal(INT_HOOK_COVER_HITS)
+
+
 // Before a statement: that it is come to.
 fn covers(k: *mut Checker, s: *Step, to_: *mut Vec<Act>) throws:
-    cv = COVERING else:
-        return
+    if cv = COVERING if id = cv.ids[s.first] if g = k.p.coverHits():
+        at  = s.first
+        all = asValue(kGlobal(g), k.p.knownGlobal(g), at)
 
-    id = cv.ids[s.first] else:
-        return
+        all.place   = true
+        all.changes = true
 
-    g = k.p.hookGlobal(INT_HOOK_COVER_HITS) else:
-        return
+        place = k.indexed(all, constant(num(id), basic(IS_NUMBER), at), at, at)
+        one_  = k.given(constant(num(1), basic(IS_NUMBER), at), place.t, at)
 
-    at  = s.first
-    all = asValue(kGlobal(g), k.p.knownGlobal(g), at)
-
-    all.place   = true
-    all.changes = true
-
-    place = k.indexed(all, constant(num(id), basic(IS_NUMBER), at), at, at)
-    one_  = k.given(constant(num(1), basic(IS_NUMBER), at), place.t, at)
-
-    to_.pushBack(asAct(DoAssign(place, one_), at))
+        to_.pushBack(asAct(DoAssign(place, one_), at))
 
 
 // The number of the statement that this says is come to, when it says that.
@@ -247,8 +243,9 @@ fn coversCalled(k: *mut Checker, s: *Step) throws:
 // What is left of a function put where it is called: when that is a value
 // alone but for what says its statements are come to, they are all come to
 // with the statement that calls it, and the value is left alone, to be known
-// as it is with nothing counted.
-fn coversCalled(k: *mut Checker, acts: *mut Vec<Act>, label: *Label):
+// as it is with nothing counted. The value is what the function gives: nothing
+// else leaves it at once.
+fn coversCalled(k: *mut Checker, acts: *mut Vec<Act>):
     cv = COVERING else:
         return
 
@@ -264,12 +261,8 @@ fn coversCalled(k: *mut Checker, acts: *mut Vec<Act>, label: *Label):
     if rest.size() > 1:
         return
 
-    if rest.size() == 1:
-        br = rest[0].is.doBreak else:
-            return
-
-        if br.label != label:
-            return
+    if rest.size() == 1 and rest[0].is.doBreak == null:
+        return
 
     if k.of != null:
         k.ahead.append(hits.all())

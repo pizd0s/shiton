@@ -1,0 +1,119 @@
+// What may be thrown that is no struct and no number: a pair, what may be
+// none, some of a count, and a function. Each is an error of its own name, and
+// is caught as what it was thrown as.
+
+
+@error("pair")
+type Pair = (u32, u32)
+
+
+@error("opt")
+type Opt = ?*u32
+
+
+@error("four")
+type Four = [4]u8
+
+
+@error("does")
+type Does = fn(u32) -> u32
+
+
+@error("acts")
+type Acts = fn(u32) throws
+
+
+fn what(_: Pair) -> Str return "pair"
+fn what(_: Opt) -> Str return "opt"
+fn what(_: Four) -> Str return "four"
+fn what(_: Does) -> Str return "does"
+fn what(_: Acts) -> Str return "acts"
+
+
+struct Named:
+    n: u32
+
+
+fn construct(p: *mut Named, n: u32) throws:
+    if n > 100:
+        throw i32(n)
+
+    p.n = n
+
+
+// One that is made anew of what is worked out: that is worked out before it,
+// and nothing is made when making throws.
+fn made(n: u32) throws -> *Named return &Named(n + 1)
+fn twice(n: u32) -> u32 return n + n
+
+
+fn never(n: u32) throws:
+    throw i32(n)
+
+
+fn thrown(which: u32, n: *u32) throws:
+    if which == 0:
+        throw Pair((*n, *n + 1))
+
+    if which == 1:
+        throw Opt(n)
+
+    if which == 2:
+        throw Four([1, 2, 3, u8(*n)])
+
+    if which == 3:
+        throw Does(twice)
+
+    throw Acts(never)
+
+
+// What was thrown, as a number: which it is and what is in it.
+fn caught(which: u32, n: u32) -> u32:
+    thrown(which, &n) else e:
+        if p = e.pair:
+            a, b = p
+
+            return a + b
+
+        if o = e.opt if at = o:
+            return 10 + *at
+
+        if f = e.four:
+            return 20 + f[0] + f[3]
+
+        if d = e.does:
+            return 30 + d(n)
+
+        if a = e.acts:
+            a(n) else inner:
+                return 40 + u32(inner.code.orElse(0))
+
+    return 0
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size()) + 2
+
+    if caught(0, n) != 7 or caught(1, n) != 13 or caught(2, n) != 24:
+        return 1
+
+    if caught(3, n) != 36 or caught(4, n) != 43:
+        return 2
+
+    said = Vec<Str>()
+
+    for which in range(u32(5)):
+        thrown(which, &n) else e:
+            said.pushBack(e.what())
+
+    if " ".join(said.all()) != "pair opt four does acts":
+        return 3
+
+    one = made(n) else:
+        return 4
+
+    two = made(200) else e:
+        return e.code.orElse(0) - 201 + i32(one.n) - 4
+
+    return i32(two.n)

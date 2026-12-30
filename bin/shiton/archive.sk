@@ -39,11 +39,8 @@ fn isArchivePath(path: Str) -> bool return path.ends(".a")
 
 
 // Longest common directory prefix (ending with '/') of normalized absolute
-// paths.
+// paths, of which there is one at least.
 fn commonDir(paths: []Str) -> usize:
-    if not paths.size():
-        return 0
-
     first = paths[0].all()
     best  = usize(0)
 
@@ -79,10 +76,8 @@ fn suffixComponents(p: []u8, count: usize) -> []u8:
             if seen == count:
                 return p.rest(i + 1)
 
-    if p.size() > 0 and p[0] == '/':
-        return p.rest(1)
-
-    return p
+    // It has fewer parts than that: all of it, after the / it begins with.
+    return p.rest(1)
 
 
 // Computes deterministic archive member names from input file paths. Unique

@@ -54,11 +54,11 @@ fn error(at: *Token, what: Str, more: Str, a: []u8) -> Wrong:
 
 
 fn error(at: *Token, what: Str, a: []u8) -> Wrong:
-    return at.error(filled(what, a, a, a))
+    return at.error(filled(what, a, a))
 
 
 fn error(at: *Token, what: Str, a: []u8, b: []u8) -> Wrong:
-    return at.error(filled(what, a, b, b))
+    return at.error(filled(what, a, b))
 
 
 // Where a file begins, or a line of it.
@@ -70,8 +70,7 @@ fn placeOf(path: Str, line: u32) -> *Token:
         column = 1
 
 
-fn filled(what: Str, a: []u8) -> Str return filled(what, a, a, a)
-fn filled(what: Str, a: []u8, b: []u8) -> Str return filled(what, a, b, b)
+fn filled(what: Str, a: []u8) -> Str return filled(what, a, a)
 
 
 // Of as many as there are places; words too long for a line are several.
@@ -110,8 +109,9 @@ fn filled(what: []Str, of: []Str) -> Str:
                 at += 1
 
 
-// Words with others in the place of each %.
-fn filled(what: Str, a: []u8, b: []u8, d: []u8) -> Str:
+// Words with others in the place of each %: one in the first, and another in
+// those after it.
+fn filled(what: Str, a: []u8, b: []u8) -> Str:
     return fmtStr fn(f):
         at = 0
 
@@ -119,16 +119,7 @@ fn filled(what: Str, a: []u8, b: []u8, d: []u8) -> Str:
             if letter != '%':
                 _ = f.outChar(letter)
             else:
-                _ = f.out(
-                    block
-                    if at == 0
-                    break a
-                    else
-                    if at == 1
-                    break b
-                    else
-                    break d
-                )
+                _ = f.out(block if at == 0 break a else break b)
 
                 at += 1
 
@@ -205,11 +196,6 @@ var KNOWN = HashMap<Str, u32>()
 const NOT      = 3
 const COMPARES = 4
 const SHIFTS   = 8
-
-
-fn bindsOf(op: Str) -> u32:
-    return KNOWN[op] else:
-        return 0
 
 
 fn know(all: Str, binds: u32):

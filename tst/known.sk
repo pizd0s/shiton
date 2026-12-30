@@ -1,0 +1,48 @@
+// What a function of a number the compiler knows is given, when that is known
+// too: it is put for the name it is given as, where the name is of nothing
+// that changes. Here each changes, and where it does is in what a struct is
+// made of, in what is gathered, and in what a loop steps by.
+
+
+struct Pair:
+    a: u32
+    b: u32
+
+
+fn bumped(p: *mut u32) -> u32:
+    *p += 1
+
+    return *p
+
+
+fn paired(n: Int, by: u32) -> u32:
+    made = Pair:
+        a = bumped(&by)
+        b = n
+
+    return made.a + made.b + by
+
+
+fn gathered(n: Int, by: u32) -> u32:
+    v = Vec(bumped(&by) for _ in range(u32(n)))
+
+    return v[0] + by
+
+
+fn stepped(n: Int, by: u32) -> u32:
+    i = u32(0)
+
+    while i < n step i += bumped(&by):
+        _ = i
+
+    return by
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if paired(3, 4) != 13 or gathered(2, 4) != 11 or stepped(9, 1) != 4:
+        return 1
+
+    return i32(n) - 1
