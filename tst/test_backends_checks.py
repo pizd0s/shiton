@@ -208,6 +208,52 @@ fn main(args: []Str) -> i32:
         assert ran.returncode == 0, f"strlen in Python: {ran.returncode} {ran.stderr.decode()}"
 
 
+def test_c_struct_parts_in_python(args):
+    """A struct of C's that Python has, said with what Python has none of: some
+    bits are refused, and an array of as many as only its owner knows is where
+    its first is."""
+    names = Path(args.wasi).read_text()
+    plain = '"wasi_iovec": {"size": 8, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4]]},'
+    assert plain in names, "wasi.json says wasi_iovec in another way"
+    names = names.replace(
+        plain,
+        '"wasi_iovec": {"size": 12, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4], '
+        '["low", "u32", 64, 4], ["rest", ["[]", null, "char"], 12]]},',
+    )
+    cases = (
+        (
+            "bits",
+            "@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    v = c.wasi_iovec()\n\n    return i32(v.low)\n",
+            "the Python has no low, which is some bits",
+        ),
+        (
+            "items",
+            "@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    v = c.wasi_iovec()\n\n"
+            "    unsafe:\n        s = Span<u8>(v.rest, 0)\n\n        return i32(s.size())\n",
+            None,
+        ),
+    )
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        (td_path / "names.json").write_text(names)
+
+        for name, code, want in cases:
+            src = td_path / f"{name}.sk"
+            src.write_text(code)
+            run.run_cmd([args.shiton, "fmt", str(src)])
+
+            res = run.run_cmd([
+                args.shiton, "cc", "-o", str(td_path / f"{name}.py"), "--flag", "wasi",
+                "--c", str(td_path / "names.json"), args.libsk, str(src),
+            ])
+            said = res.stderr.decode()
+
+            if want is None:
+                assert res.returncode == 0, f"{name}: {said}"
+            else:
+                assert res.returncode != 0 and want in said, f"{name}: {res.returncode} {said}"
+
+
 def main():
     args = run.parse_args()
     failed = []
@@ -221,6 +267,7 @@ def main():
         test_proc_run_signal_exit_code,
         test_intrinsic_that_makes_is_a_construct,
         test_strlen_in_python,
+        test_c_struct_parts_in_python,
     ):
         try:
             fn(args)

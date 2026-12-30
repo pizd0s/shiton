@@ -26,9 +26,22 @@ def made_dir(path):
     return ["mkdir", "-p", path]
 
 
+def beside(path, name):
+    """What is named so on PATH or, if there is none there, next to path; None where there is neither."""
+    there = Path(path).parent / name
+
+    return shutil.which(name) or (str(there) if there.is_file() else None)
+
+
 CLANG = tool("clang")
 GO = tool("go")
 ROOT = Path(__file__).resolve().parent
+
+# wasm-ld links what the compiler makes through LLVM (`cc --llvm`), and not every machine with a clang has one.
+# Where there is none, nothing is made that way here, and what the compiler has for that way is seen as missed
+# by the coverage report.
+WASM_LD = beside(CLANG, "wasm-ld")
+LLVM_ENV = {"SHITON_CLANG": CLANG, "SHITON_WASM_LD": WASM_LD}
 
 # The standard library, packed into libsk.a by `shiton ar`: each file says
 # which targets build it (`// sk:build`), so one .a serves all targets. It is
@@ -266,8 +279,9 @@ def counted(runs, **node):
     return made
 
 
-def sk_program(name, outputs, srcs, *, flags=None, inputs=(), deps=(), then=()):
-    """The programs of some .sk, each named by what it is made as, by the counted compiler."""
+def sk_program(name, outputs, srcs, *, flags=None, inputs=(), deps=(), then=(), args=(), env=None):
+    """The programs of some .sk, each named by what it is made as, by the counted compiler; args are what cc
+    is told besides, for every one of them."""
     flags = sk_flags(srcs[-1]) if flags is None else flags
     maps = [out + ".cover" for out in outputs] if "coverage" in flags else []
     made = counted(
@@ -278,11 +292,12 @@ def sk_program(name, outputs, srcs, *, flags=None, inputs=(), deps=(), then=()):
         deps=[shiton_cover, libsk, *deps],
         cmd=[
             *(
-                [shiton_cover.outputs[0], "cc", *(arg for flag in flags for arg in ("--flag", flag)), "-o", out, libsk.outputs[0], *srcs]
+                [shiton_cover.outputs[0], "cc", *args, *(arg for flag in flags for arg in ("--flag", flag)), "-o", out, libsk.outputs[0], *srcs]
                 for out in outputs
             ),
             *(cmd for cmd, _ in then),
         ],
+        env=env or {},
         descr="SK",
         color="cyan",
     )
@@ -695,6 +710,10 @@ def sk_test_targets(src_path):
     return tuple(targets)
 
 
+# Under -chaos the runner collects at every allocation, and the core of the library, made through LLVM, is
+# 108 s of that where it is 27 s made by the compiler alone: it is run as it is only.
+LLVM_NO_CHAOS = {"stdlib_core"}
+
 discovered_tests = []
 paired_drivers = set()
 
@@ -768,6 +787,30 @@ for src in sk_test_files:
         color="green",
     )
     discovered_tests.append(test_node)
+
+    # The same program made through LLVM, and run as the wasm of it is.
+    if "wasm" in targets and WASM_LD is not None:
+        llvm_out = f"$(B)/tst/{rel_stem}.llvm.wasm"
+        llvm_node = sk_program(f"build_{case_name}_llvm", [llvm_out], [src], args=["--llvm"], env=LLVM_ENV)
+        stamp = f"$(B)/tst/{rel_stem}.llvm.stamp"
+        discovered_tests.append(counted(
+            f"$(B)/tst/{rel_stem}.llvm.cov",
+            name=f"test_{case_name}_llvm",
+            inputs=test_inputs,
+            outputs=[stamp],
+            deps=[llvm_node, *test_deps],
+            cmd=[
+                [
+                    "python3", driver, "--skrun", skrun.outputs[0], "--wasm", llvm_out,
+                    *(["--no-chaos"] if case_name in LLVM_NO_CHAOS else []),
+                    *extra_driver_args,
+                ],
+                touch(stamp),
+            ],
+            env={"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": "$(S)/tst"},
+            descr="TS",
+            color="green",
+        ))
 
 for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
     base = os.path.basename(test_path)
