@@ -1,0 +1,712 @@
+// What is given to a local may leave a block that is around it: a block that
+// gives, which has in it a break of one farther out. Each of these has that
+// break in another thing that is done, and Python writes them one by one.
+
+
+var SEEN = u32(0)
+
+
+@cold
+fn note(n: u32) SEEN += n
+
+
+@cold
+fn it(n: u32) -> u32 return n
+
+
+@cold
+fn pair(n: u32) -> (u32, u32) return (n, 8)
+
+
+@cold
+fn may(n: u32) -> ?u32:
+    if n > 1000:
+        return null
+
+    return n
+
+
+fn count(n: u32) -> u32:
+    for i in range(n):
+        yield i
+
+
+@cold
+fn byBreak(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            break g it(block if x > 100 break out else break n) + 1
+
+        return x
+
+    return 0
+
+
+@cold
+fn byBlock(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            block if x > 100:
+                break out
+
+            break g n + 2
+
+        return x
+
+    return 0
+
+
+@cold
+fn byNamed(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            block inner:
+                if n & 4:
+                    break inner
+
+                if x > 100:
+                    break out
+
+            break g n + 22
+
+        return x
+
+    return 0
+
+
+@cold
+fn byTest(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            if it(block if x > 100 break out else break n) & 1:
+                break g n + 3
+
+            break g 3
+
+        return x
+
+    return 0
+
+
+@cold
+fn byThen(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            if n & 1 if x > 100:
+                break out
+
+            break g n + 4
+
+        return x
+
+    return 0
+
+
+@cold
+fn byOther(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            if n & 2:
+                SEEN += 1
+            else if x > 100:
+                break out
+
+            break g n + 5
+
+        return x
+
+    return 0
+
+
+@cold
+fn byEach(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            total = u32(0)
+
+            for i in count(x + 2):
+                if i > 100:
+                    break out
+
+                total += i
+
+            break g total + 6
+
+        return x
+
+    return 0
+
+
+@cold
+fn byOf(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            total = u32(0)
+
+            for i in count(it(block if x > 100 break out else break n)):
+                total += i + 1
+
+            break g total + 7
+
+        return x
+
+    return 0
+
+
+@cold
+fn byLoop(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            i = u32(0)
+
+            while i < n + 2:
+                if i > 100:
+                    break out
+
+                i += 1
+
+            break g i + x + 8
+
+        return x
+
+    return 0
+
+
+@cold
+fn byWhile(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            i = u32(0)
+
+            while i < it(block if n > 100 break out else break n):
+                i += 1
+
+            break g i + x + 9
+
+        return x
+
+    return 0
+
+
+@cold
+fn byStep(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            i = u32(0)
+
+            while i < n + 2 step i += 1 if i > 100:
+                break out
+
+            break g i + x + 10
+
+        return x
+
+    return 0
+
+
+@cold
+fn byStepped(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            i = u32(0)
+            t = u32(0)
+
+            while i < 2 step i += it(block if n > 100 break out else break n):
+                t += 1
+
+            break g t + x + 10
+
+        return x
+
+    return 0
+
+
+@cold
+fn byLocal(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            y = it(block if x > 100 break out else break n)
+
+            break g y + 12
+
+        return x
+
+    return 0
+
+
+@cold
+fn byNames(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            a, b = pair(it(block if x > 100 break out else break n))
+
+            break g a + b + 5
+
+        return x
+
+    return 0
+
+
+@cold
+fn byAssign(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            y = u32(0)
+
+            if n & 1:
+                y = 1
+
+            y = it(block if x > 100 break out else break n)
+
+            break g y + 14
+
+        return x
+
+    return 0
+
+
+@cold
+fn byTo(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            all = [u32(0), 0]
+
+            all[it(block if x > 100 break out else break n) & 1] = n
+
+            break g all[0] + all[1] + 15
+
+        return x
+
+    return 0
+
+
+@cold
+fn byChange(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            y = u32(16)
+
+            y += it(block if x > 100 break out else break n)
+
+            break g y
+
+        return x
+
+    return 0
+
+
+@cold
+fn bySay(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            note(it(block if x > 100 break out else break n))
+
+            break g n + 17
+
+        return x
+
+    return 0
+
+
+@cold
+fn byReturn(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            if n & 2:
+                return it(block if x > 100 break out else break n) + 30
+
+            break g n + 18
+
+        return x
+
+    return 0
+
+
+@cold
+fn byTail(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            if n & 2:
+                tail it(it(block if x > 100 break out else break n))
+
+            break g n + 24
+
+        return x
+
+    return 0
+
+
+@cold
+fn byElse(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            y = may(it(block if x > 100 break out else break n)) else:
+                break g 0
+
+            break g y + 19
+
+        return x
+
+    return 0
+
+
+@cold
+fn byElsed(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            y = may(n) else:
+                if x > 100:
+                    break out
+
+                break g 0
+
+            break g y + 20
+
+        return x
+
+    return 0
+
+
+@cold
+fn byGot(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            if y = may(n):
+                if x > 100:
+                    break out
+
+                break g y + 21
+
+            break g 0
+
+        return x
+
+    return 0
+
+
+@cold
+fn byLater(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            later = count(it(block if x > 100 break out else break n))
+            total = u32(0)
+
+            for i in later:
+                total += i + 1
+
+            break g total + 25
+
+        return x
+
+    return 0
+
+
+@cold
+fn byYield(n: u32) -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            yield it(block if x > 100 break out else break n)
+
+            break g n + 1
+
+        yield x
+
+    yield 0
+
+
+@cold
+fn byThrow(n: u32) throws -> u32:
+    x = n
+
+    block out:
+        x = block g:
+            if n & 2:
+                throw i32(it(block if x > 100 break out else break n))
+
+            break g n + 26
+
+        return x
+
+    return 0
+
+
+@cold
+fn usedEach(n: u32) -> u32:
+    x = n
+
+    x = block g:
+        t = u32(0)
+
+        for i in count(n + 1):
+            t += x + i - i
+
+        break g t
+
+    return x
+
+
+@cold
+fn usedLoop(n: u32) -> u32:
+    x = n
+
+    x = block g:
+        i = u32(0)
+        t = u32(0)
+
+        while i < n + 1:
+            t += x
+            i += 1
+
+        break g t
+
+    return x
+
+
+@cold
+fn usedDefer(n: u32) -> u32:
+    x = n
+
+    x = block g:
+        block:
+            defer note(x)
+
+            SEEN += 0
+
+        break g n + 28
+
+    return x
+
+
+@cold
+fn usedInFn(n: u32) -> u32:
+    x = n
+
+    x = block g:
+        f = fn(a: u32) -> u32 return a + x
+
+        break g f(n)
+
+    return x
+
+
+@cold
+fn usedByFn(n: u32) -> u32:
+    x = n
+
+    x = block g:
+        f = fn(a: u32) -> u32 return a + 1
+
+        break g f(x)
+
+    return x
+
+
+// And what is given to a block farther out, when there is something to give.
+@cold
+fn byGiven(n: u32) -> u32:
+    x = n
+
+    z = block big:
+        x = block g:
+            break big may(x) else:
+                break g 7
+
+        break big x + 27
+
+    return z
+
+
+// And with no else: a block that gives, left from one that is given in it.
+@cold
+fn byInner(n: u32) -> u32:
+    x = n
+
+    z = block big:
+        x = block g:
+            if x > 5:
+                break big 3
+
+            break g 7
+
+        break big x + 27
+
+    return z
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if byBreak(n) != n + 1 or byBreak(201) != 0:
+        return 1
+
+    if byBlock(n) != n + 2 or byBlock(201) != 0:
+        return 2
+
+    if byNamed(n) != n + 22 or byNamed(201) != 0:
+        return 3
+
+    if byTest(n) != n + 3 or byTest(201) != 0:
+        return 4
+
+    if byThen(n) != n + 4 or byThen(201) != 0:
+        return 5
+
+    if byOther(n) != n + 5 or byOther(201) != 0:
+        return 6
+
+    if byEach(n) != n * (n + 1) / 2 + n + 1 + 6 or byEach(201) != 0:
+        return 7
+
+    if byOf(n) != n * (n + 1) / 2 + 7 or byOf(201) != 0:
+        return 8
+
+    if byLoop(n) != 2 * n + 2 + 8 or byLoop(201) != 0:
+        return 9
+
+    if byWhile(n) != 2 * n + 9 or byWhile(201) != 0:
+        return 10
+
+    if byStep(n) != 2 * n + 2 + 10 or byStep(201) != 0:
+        return 11
+
+    if byStepped(n) != (1 + n) / n + n + 10 or byStepped(201) != 0:
+        return 12
+
+    if byLocal(n) != n + 12 or byLocal(201) != 0:
+        return 14
+
+    if byNames(n) != n + 13 or byNames(201) != 0:
+        return 15
+
+    if byAssign(n) != n + 14 or byAssign(201) != 0:
+        return 16
+
+    if byTo(n) != n + 15 or byTo(201) != 0:
+        return 17
+
+    if byChange(n) != n + 16 or byChange(201) != 0:
+        return 18
+
+    if bySay(n) != n + 17 or bySay(201) != 0:
+        return 19
+
+    if byReturn(n) != n + 18 or byReturn(202) != 0:
+        return 20
+
+    if byTail(n) != n + 24 or byTail(202) != 0:
+        return 21
+
+    if byElse(n) != n + 19 or byElse(201) != 0:
+        return 22
+
+    if byElsed(n) != n + 20 or byElsed(2001) != 0:
+        return 23
+
+    if byGot(n) != n + 21 or byGot(201) != 0:
+        return 24
+
+    if byLater(n) != n * (n + 1) / 2 + 25 or byLater(201) != 0:
+        return 25
+
+    total = u32(0)
+
+    for y in byYield(n):
+        total = total * 10 + y
+
+    for y in byYield(201):
+        total = total * 10 + y
+
+    if total != (n * 10 + n + 1) * 100:
+        return 40
+
+    a = byThrow(n) else:
+        return 41
+
+    b = byThrow(202) else:
+        return 42
+
+    c_ = block got:
+        y = byThrow(2) else e:
+            break got u32(e.errno())
+
+        break got y
+
+    if a != n + 26 or b != 0 or c_ != 2:
+        return 43
+
+    if usedEach(n) != n * (n + 1):
+        return 60
+
+    if usedLoop(n) != n * (n + 1):
+        return 61
+
+    if usedDefer(n) != n + 28:
+        return 62
+
+    if usedInFn(n) != 2 * n:
+        return 63
+
+    if usedByFn(n) != n + 1:
+        return 64
+
+    if byGiven(n) != n or byGiven(2001) != 34:
+        return 70
+
+    if byInner(n) != 34 or byInner(n + 5) != 3:
+        return 71
+
+    if SEEN != 2 * n:
+        return 50
+
+    return 0

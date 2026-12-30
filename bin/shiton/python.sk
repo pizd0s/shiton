@@ -4454,8 +4454,10 @@ fn target(y: *mut Py, x: *mut Var) -> Str:
     if x.name != "_":
         name = y.own(x.name)
 
+        // Another name, when a function has this one: and not one of those
+        // that Python or what is written before a program has.
         if y.usedTop.has(name):
-            while y.usedTop.has(name):
+            while y.usedTop.has(name) or y.words.has(name):
                 name = filled("%_", [name])
 
             x.called = name
@@ -5056,48 +5058,6 @@ fn emitPlainSteps(y: *mut Py, all: []Act, label: *Label) throws:
             i += 1
 
 
-fn hasBreakTo(act: *Act, label: *Label) -> bool:
-    is_ = &act.is
-
-    if b = is_.doBreak:
-        return b.label == label
-
-    if s = is_.doIf:
-        return (
-            anyBreakTo(s.then.all(), label) or anyBreakTo(s.other.all(), label)
-        )
-
-    if s = is_.doEach:
-        return anyBreakTo(s.body.all(), label)
-
-    if s = is_.doLoop:
-        return anyBreakTo(s.body.all(), label)
-
-    if s = is_.doStep:
-        return (
-            anyBreakTo(s.body.all(), label) or anyBreakTo(s.steps.all(), label)
-        )
-
-    if s = is_.doBlock:
-        return anyBreakTo(s.body.all(), label)
-
-    if s = is_.doOtherwise:
-        if anyBreakTo(s.body.all(), label):
-            return true
-
-        if then = s.then:
-            return hasBreakTo(&then, label)
-
-    return false
-
-
-fn anyBreakTo(all: []Act, label: *Label) -> bool:
-    for i in range(all.size()) if hasBreakTo(&all[i], label):
-        return true
-
-    return false
-
-
 fn doLocal(y: *mut Py, s: *DoLocal) throws:
     x = s.named
 
@@ -5157,134 +5117,140 @@ fn doNames(y: *mut Py, s: *DoNames) throws:
         y.boxes(x)
 
 
-fn hasOuterBreak(v: *Value, inner: *mut Vec<*Label>) -> bool:
+// What is looked for in what is done: a break of one block, or of any block
+// that is not in what is looked in. What a value has in it is looked in too: a
+// block that gives may leave one that is around it.
+struct Leaves:
+    to:    ?*Label
+    inner: Vec<*Label>
+
+
+fn isOf(w: *Leaves, label: *Label) -> bool:
+    if to = w.to:
+        return to == label
+
+    for x in w.inner if x == label:
+        return false
+
+    return true
+
+
+fn leaves(w: *mut Leaves, v: *Value) -> bool:
     is_ = &v.is
 
     if x = is_.vBlock:
-        if lbl = x.label:
-            inner.pushBack(lbl)
+        if label = x.label:
+            w.inner.pushBack(label)
 
-        bad = hasOuterBreakSteps(x.body.all(), inner)
+        bad = w.leaves(x.body.all())
 
         if x.label != null:
-            _ = inner.pop()
+            _ = w.inner.pop()
 
         return bad
 
     if x = is_.vLater:
-        return hasOuterBreak(x, inner)
+        return w.leaves(x)
 
-    for a in v.of if hasOuterBreak(a, inner):
+    for a in v.of if w.leaves(a):
         return true
 
     return false
 
 
-fn hasOuterBreakOpt(v: ?*Value, inner: *mut Vec<*Label>) -> bool:
+fn leavesOpt(w: *mut Leaves, v: ?*Value) -> bool:
     if x = v:
-        return hasOuterBreak(x, inner)
+        return w.leaves(x)
 
     return false
 
 
-fn hasOuterBreakSteps(all: []Act, inner: *mut Vec<*Label>) -> bool:
+// What ends a block is not here: it is done when the block is over, and
+// leaves none that is around it.
+fn leaves(w: *mut Leaves, all: []Act) -> bool:
     for i in range(all.size()):
         is_ = &all[i].is
 
         if s = is_.doBreak:
-            found = false
-
-            for lbl in *inner if lbl == s.label:
-                found = true
-
-            if not found:
-                return true
-
-            if hasOuterBreakOpt(s.value, inner):
+            if w.isOf(s.label) or w.leavesOpt(s.value):
                 return true
         else if s = is_.doBlock:
-            if lbl = s.label:
-                inner.pushBack(lbl)
+            if label = s.label:
+                w.inner.pushBack(label)
 
-            bad = hasOuterBreakSteps(s.body.all(), inner)
+            bad = w.leaves(s.body.all())
 
             if s.label != null:
-                _ = inner.pop()
+                _ = w.inner.pop()
 
             if bad:
                 return true
         else if s = is_.doIf:
             if (
-                hasOuterBreak(s.test, inner)
-                or hasOuterBreakSteps(s.then.all(), inner)
-                or hasOuterBreakSteps(s.other.all(), inner)
+                w.leaves(s.test)
+                or w.leaves(s.then.all())
+                or w.leaves(s.other.all())
             ):
                 return true
         else if s = is_.doEach:
-            if (
-                hasOuterBreak(s.of, inner)
-                or hasOuterBreakSteps(s.body.all(), inner)
-            ):
+            if w.leaves(s.of) or w.leaves(s.body.all()):
                 return true
         else if s = is_.doLoop:
-            if (
-                hasOuterBreakOpt(s.test, inner)
-                or hasOuterBreakSteps(s.body.all(), inner)
-            ):
+            if w.leavesOpt(s.test) or w.leaves(s.body.all()):
                 return true
         else if s = is_.doStep:
-            if (
-                hasOuterBreakSteps(s.body.all(), inner)
-                or hasOuterBreakSteps(s.steps.all(), inner)
-            ):
-                return true
-        else if s = is_.doDefer:
-            if hasOuterBreakSteps(s.body.all(), inner):
+            if w.leaves(s.body.all()) or w.leaves(s.steps.all()):
                 return true
         else if s = is_.doYield:
-            if hasOuterBreak(s.value, inner):
+            if w.leaves(s.value):
                 return true
         else if s = is_.doReturn:
-            if hasOuterBreakOpt(s.value, inner):
+            if w.leavesOpt(s.value):
                 return true
         else if s = is_.doTail:
-            if hasOuterBreak(s.value, inner):
+            if w.leaves(s.value):
                 return true
         else if s = is_.doThrow:
-            if hasOuterBreak(s.value, inner):
+            if w.leaves(s.value):
                 return true
         else if s = is_.doLocal:
-            if hasOuterBreakOpt(s.value, inner):
+            if w.leavesOpt(s.value):
                 return true
         else if s = is_.doNames:
-            if hasOuterBreak(s.value, inner):
+            if w.leaves(s.value):
                 return true
         else if s = is_.doAssign:
-            if hasOuterBreak(s.to, inner) or hasOuterBreak(s.value, inner):
+            if w.leaves(s.to) or w.leaves(s.value):
                 return true
         else if s = is_.doChange:
-            if hasOuterBreak(s.to, inner) or hasOuterBreak(s.value, inner):
+            if w.leaves(s.to) or w.leaves(s.value):
                 return true
         else if s = is_.doSay:
-            if hasOuterBreak(s.value, inner):
+            if w.leaves(s.value):
                 return true
         else if s = is_.doOtherwise:
-            if (
-                hasOuterBreak(s.value, inner)
-                or hasOuterBreakSteps(s.body.all(), inner)
-            ):
+            if w.leaves(s.value) or w.leaves(s.body.all()):
                 return true
 
-            if then = s.then if hasOuterBreakSteps([then], inner):
+            if then = s.then if w.leaves([then]):
                 return true
 
     return false
 
 
+// Whether a value leaves a block that is around it.
 fn hasOuterBreak(v: *Value) -> bool:
-    inner = Vec<*Label>()
+    w = Leaves()
 
-    return hasOuterBreak(v, &inner)
+    return w.leaves(v)
+
+
+// Whether what is done, or a value in it, leaves that block.
+fn hasBreakTo(act: *Act, label: *Label) -> bool:
+    w = Leaves:
+        to = label
+
+    return w.leaves([*act])
 
 
 fn doAssign(y: *mut Py, s: *DoAssign) throws:
