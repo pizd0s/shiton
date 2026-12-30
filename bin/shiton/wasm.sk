@@ -14417,7 +14417,8 @@ struct WasmWriter:
     slots:  Vec<u32>
     // Of a value that is worked out where it is asked for, as no other is
     // written before that.
-    late: Vec<bool>
+    late:    Vec<bool>
+    inlines: Vec<bool>
     // The local that was set last, where that is written, and where it ends.
     put_: u32
     from: u32
@@ -14506,8 +14507,13 @@ fn counted(w: *mut WasmWriter):
             w.use(v, i, OP_NONE)
 
 
-// Whether a value is worked out where it is asked for.
-fn isInline(w: *WasmWriter, v: u32) -> bool:
+// Whether a value is worked out where it is asked for: asked of each many
+// times, and the same from when all that is read late is found.
+fn isInline(w: *WasmWriter, v: u32) -> bool return w.inlines[v]
+
+
+// The same while what is read late is looked for.
+fn isInlineYet(w: *WasmWriter, v: u32) -> bool:
     op = u32(w.f.vals[v].op)
 
     if isFree(op) or w.late[v]:
@@ -14536,7 +14542,7 @@ fn delays(w: *mut WasmWriter, i: u32):
         v     = block if ends_ break u32(0) else break (*all)[j]
         op    = u32(f.vals[v].op)
 
-        if ends_ or not w.isInline(v) and op != OP_MORE:
+        if ends_ or not w.isInlineYet(v) and op != OP_MORE:
             w.delays(v, i, ends_, &open)
 
         if not ends_ and op == OP_LOAD:
@@ -14577,7 +14583,7 @@ fn delayed(w: *mut WasmWriter, v: u32, open: *Vec<u32>):
         if not w.late[v]:
             return
 
-    if w.isInline(v) for a in w.f.argsOf(v):
+    if w.isInlineYet(v) for a in w.f.argsOf(v):
         w.delayed(a, open)
 
 
@@ -16640,6 +16646,11 @@ fn written(o: *mut Wasm, f: *mut Func) throws:
 
     for i in range(g.order.size()):
         w.delays(i)
+
+    w.inlines.resize(count)
+
+    for v in range(count):
+        w.inlines[v] = w.isInlineYet(v)
 
     for s in f.slots:
         w.frame = rounded(w.frame, s.align)
