@@ -3918,10 +3918,8 @@ fn foreignOf(
 fn isExactBytes(y: *Py, v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.vText != null or is_.vEmbed != null:
-        return true
-
-    if y.isStr(v.t):
+    // What is in a file is bytes: a text is a Str, and is no []u8.
+    if is_.vEmbed != null:
         return true
 
     if of = is_.vCall if of.fn_.foreign:
@@ -3949,13 +3947,13 @@ fn isPtrKey(y: *Py, t: *Type) -> bool:
     if not y.isThing(to):
         return false
 
-    if y.isOwnRecord(to):
-        if cls = y.classes[to]:
-            return cls.hashFn != null and cls.sameFn != null
+    // A thing of the program's own is the same as another by what its class
+    // says: a pointer to it is not.
+    if cls = y.classes[to]:
+        return cls.hashFn != null and cls.sameFn != null
 
-        return false
-
-    return true
+    // A list or a map is no key to Python; a struct of C's is one as it is.
+    return not y.isOwnRecord(to)
 
 
 // Ensure []u8 (which may come from a bytearray) is hashable bytes as a dict
@@ -6073,11 +6071,6 @@ fn foldDeadElse(lines: *mut Vec<Str>):
                     while k < n and leadingSpaces((*lines)[k].all()) > ind:
                         k += 1
 
-                    if k == j + 1:
-                        allJmp = false
-
-                        break chain
-
                     lastLine = (*lines)[k - 1].all()
 
                     if (
@@ -6394,6 +6387,16 @@ fn rtBlockName(line: []u8) -> Str:
     return Str(line.upTo(' '))
 
 
+// A block of the runtime is over: it is kept without the empty lines after
+// it.
+fn closed(blocks: *mut Vec<RtBlock>, name: Str, lines: *mut Vec<Str>) throws:
+    while lines.size() > 0 and (*lines)[lines.size() - 1].all().size() == 0:
+        _ = lines.pop()
+
+    blocks.pushBack(RtBlock(name, joinLines(lines.all())))
+    lines.clear()
+
+
 fn emitRuntime(o: *mut Fmt, body: []u8) throws:
     header   = Vec<Str>()
     imports  = Vec<RtBlock>()
@@ -6414,14 +6417,7 @@ fn emitRuntime(o: *mut Fmt, body: []u8) throws:
             inHeader = false
 
             if curName.all().size() > 0:
-                while (
-                    curLines.size() > 0
-                    and curLines[curLines.size() - 1].all().size() == 0
-                ):
-                    _ = curLines.pop()
-
-                blocks.pushBack(RtBlock(curName, joinLines(curLines.all())))
-                curLines.clear()
+                blocks.closed(curName, &curLines)
 
             curName = rtBlockName(line)
 
@@ -6430,13 +6426,7 @@ fn emitRuntime(o: *mut Fmt, body: []u8) throws:
             curLines.pushBack(Str(line))
 
     if curName.all().size() > 0:
-        while (
-            curLines.size() > 0
-            and curLines[curLines.size() - 1].all().size() == 0
-        ):
-            _ = curLines.pop()
-
-        blocks.pushBack(RtBlock(curName, joinLines(curLines.all())))
+        blocks.closed(curName, &curLines)
 
     needed = HashSet<Str>()
 

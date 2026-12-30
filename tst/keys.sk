@@ -1,0 +1,88 @@
+// What a map is asked by, in Python: bytes that are a key as they are, bytes
+// that are to be made one, and a pointer.
+
+
+struct Key:
+    n: u32
+
+
+fn hash(k: *Key) -> u32 return hash(k.n)
+fn same(a: *Key, b: *Key) -> bool return a.n == b.n
+fn hash(p: *u32) -> u32 return hash(*p)
+fn same(a: *u32, b: *u32) -> bool return *a == *b
+fn hash(p: *[2]u32) -> u32 return hash((*p)[0]) ^ hash((*p)[1])
+
+
+fn same(a: *[2]u32, b: *[2]u32) -> bool:
+    return (*a)[0] == (*b)[0] and (*a)[1] == (*b)[1]
+
+
+fn ofBuffer(b: *Buffer, m: *Map<[]u8, u32>) -> u32:
+    return m[b.all()].orElse(0) + m[b.part(0, 1)].orElse(0)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n    = u32(args.size())
+    m    = Map<[]u8, u32>()
+    text = Str("ab".all())
+    raw  = [u8('a'), 'b']
+    buf  = Buffer()
+
+    buf.append("ab".all())
+
+    m["ab".all()] = n
+    m["a".all()]  = n + 1
+    m[text.all()] = n + 2
+
+    // The bytes of an array may change: the key is what they are now.
+    if m[raw.all()].orElse(0) != 3 or m[buf.all()].orElse(0) != 3:
+        return 1
+
+    if ofBuffer(&buf, &m) != 5:
+        return 2
+
+    if not m.has(raw.all()) or not m.has("ab".all()) or m.has("zz".all()):
+        return 3
+
+    // What is in a file, which nobody changes.
+    if m.has(embed("keys.sk")) or m.has(buf.all()) != m.has(text.all()):
+        return 3
+
+    raw[0] = 'z'
+
+    if m.has(raw.all()) or not m.has(text.all()):
+        return 4
+
+    // A pointer to a thing of the program's, to a number, and to an array.
+    a  = &Key(n)
+    by = Map<*Key, u32>()
+
+    by[a] = 7
+
+    other = &Key(n + 1)
+
+    if not by.has(a) or by[a].orElse(0) != 7 or by.has(other):
+        return 5
+
+    x    = n
+    y    = n + 1
+    px   = &x
+    nums = Map<*u32, u32>()
+
+    nums[px] = 8
+
+    if not nums.has(px) or nums.has(&y):
+        return 6
+
+    row   = [n, n]
+    far   = [n + 1, n]
+    pr    = &row
+    lists = Map<*[2]u32, u32>()
+
+    lists[pr] = 9
+
+    if not lists.has(pr) or lists.has(&far) or lists[pr].orElse(0) != 9:
+        return 7
+
+    return 0

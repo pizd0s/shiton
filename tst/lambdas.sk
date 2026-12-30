@@ -1,0 +1,141 @@
+// Functions made in a line, which Python says in a line when it can: and what
+// yields, kept to be gone through later.
+
+
+union Both:
+    one: ?u32
+    two: bool
+
+
+var COUNT = u32(0)
+
+
+fn pickMay(m: ??u32) -> u32:
+    if x = m if y = x:
+        return y
+
+    return 7
+
+
+// What a function in a line gives needs a line of its own before it.
+fn ofVariant(b: Both, n: u32) -> u32:
+    held = fn(x: Both) -> u32 return pickMay(x.one) + n
+
+    return held(b)
+
+
+fn grown(v: Vec<u32>, by: fn(a: u32) -> u32) -> Vec<u32>:
+    out = Vec<u32>()
+
+    for x in v:
+        out.pushBack(by(x))
+
+    return out
+
+
+// A list is given on to what gives it back, with a function that reads none of
+// it.
+fn moved(n: u32) -> u32:
+    v = Vec<u32>()
+
+    v.pushBack(n)
+    v.pushBack(n + 1)
+
+    v = grown(v, fn(a: u32) -> u32 return a + n)
+
+    return v[0] + v[1]
+
+
+struct Row:
+    n: u32
+    m: u32
+
+
+fn raised(r: Row, by: fn(a: u32) -> u32) -> Row:
+    out = r
+
+    out.n = by(r.n)
+
+    return out
+
+
+// And so a thing of fields.
+fn movedRow(n: u32) -> u32:
+    r = Row(n, n)
+
+    r.m = 4
+    r   = raised(r, fn(a: u32) -> u32 return a + n)
+
+    return r.n + r.m
+
+
+fn anyIs(k: Int, n: u32) -> bool:
+    for i in range(n) if i == k:
+        return true
+
+    return false
+
+
+// One of two, and one of them is steps.
+fn picked(n: u32, yes: bool) -> bool:
+    x = block if yes break anyIs(3, n) else break false
+
+    return x
+
+
+fn listed(v: Vec<u32>, from: u32) -> u32:
+    for x in v:
+        yield x + from
+
+
+// What yields is kept with a list of its own, and a number.
+fn later(n: u32) -> u32:
+    v = Vec<u32>()
+
+    v.pushBack(n)
+    v.pushBack(n + 1)
+
+    it    = listed(v, 10)
+    total = u32(0)
+
+    for x in it:
+        total += x
+
+    return total
+
+
+// A pointer to a number that is the program's.
+fn counted(n: u32) -> u32:
+    p = &COUNT
+
+    *p += n
+
+    return COUNT
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    one = Both:
+        one = ?u32(n + 4)
+
+    two = Both:
+        two = true
+
+    if ofVariant(one, n) != 6 or ofVariant(two, n) != 8:
+        return 1
+
+    if moved(n) != 5 or movedRow(n) != 6:
+        return 2
+
+    if picked(n, true) or not picked(4, true) or picked(4, false):
+        return 3
+
+    if later(n) != 23:
+        return 4
+
+    if counted(n) != 1 or counted(2) != 3:
+        return 5
+
+    return 0

@@ -1,0 +1,55 @@
+// What Python makes less of in the lines of a function: a name that is only
+// another name, and what makes a thing.
+
+
+struct Row:
+    n: u32
+
+
+struct Named:
+    text: Str
+    n:    u32
+
+
+// A text with what is said by a backslash, in what makes a thing.
+fn construct(p: *mut Named, n: u32):
+    p.text = "a\"b\n"
+    p.n    = n
+
+
+fn bumped(n: u32):
+    p = n
+
+    p = p + 1
+
+
+fn cutTo(v: *mut Vec<u32>, n: usize):
+    p = v
+
+    p.cut(n)
+
+
+fn set(r: *mut Row, n: u32):
+    p = r
+
+    p.n = n
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    v = Vec<u32>()
+    r = Row(n)
+
+    v.pushBack(n)
+    v.pushBack(n)
+    cutTo(&v, 1)
+    bumped(n)
+    set(&r, 5)
+
+    named = Named(n)
+
+    if named.text.all().size() != 4 or named.n != 1:
+        return 1
+
+    return i32(v.size()) + i32(r.n) - 6

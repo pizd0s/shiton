@@ -1,0 +1,38 @@
+// A list that may be none, twice: a copy of it is a list of its own.
+
+
+fn made(n: u32) -> ?Vec<u32>:
+    if n > 100:
+        return null
+
+    v = Vec<u32>()
+
+    v.pushBack(n)
+
+    return v
+
+
+fn sized(m: ??Vec<u32>) -> usize:
+    copy = m
+    more = usize(0)
+
+    if a = m if v = a:
+        more = v.size()
+
+    if a = copy if v = a:
+        return v.size() + more
+
+    return 99
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if sized(??Vec<u32>(made(n))) != 2 or sized(??Vec<u32>(made(200))) != 99:
+        return 1
+
+    if sized(null) != 99:
+        return 2
+
+    return 0
