@@ -117,9 +117,6 @@ struct EscFn:
     loopDepth: u32
     frames:    Vec<*mut EscLambda>
     built:     bool
-    // Those that call it, and whether it is to be solved again.
-    callers: Vec<*mut EscFn>
-    again:   bool
 
 
 struct Escape:
@@ -527,7 +524,7 @@ fn evalForeign(
 
         return NODE_NONE
 
-    if id == INT_MEM_COPY or id == INT_MEM_COPY_BYTES:
+    if id == INT_MEM_COPY:
         _  = e.eval(g, args[0])
         a1 = e.eval(g, args[1])
         _  = e.eval(g, args[2])
@@ -1026,9 +1023,7 @@ fn solveFn(g: *mut EscFn) -> bool:
     while more:
         more = false
 
-        // What is known of one goes to those before it.
-        for n in range(g.edges.size()):
-            ed     = g.edges[g.edges.size() - 1 - n]
+        for ed in g.edges:
             before = g.flags[ed.src]
             after  = before | g.flags[ed.dst]
 
@@ -1268,41 +1263,17 @@ fn analyzeEscapes(p: *mut Program) throws:
     while i < e.order.size() step i += 1:
         e.buildFn(e.order[i])
 
-    for g in e.order:
-        g.again = true
-
-        for call in g.calls:
-            call.callee.callers.pushBack(g)
-
     changed = true
 
-    // Those that are called are after those that call them, mostly.
     while changed:
         changed = false
 
-        for n in range(e.order.size()):
-            g = e.order[e.order.size() - 1 - n]
-
-            if g.again:
-                g.again = false
-
-                if g.solveFn():
-                    changed = true
-
-                    for by in g.callers:
-                        by.again = true
+        for g in e.order if g.solveFn():
+            changed = true
 
     for g in e.order:
-        isCStack = false
-
-        if of = g.inst.fn_.of if of.said.cStack:
-            isCStack = true
-
         for ev in g.vars:
-            if isCStack:
-                ev.var_.escapes = false
-            else:
-                ev.var_.escapes = (g.flags[ev.addrNode] & REACH_ANY) != 0
+            ev.var_.escapes = (g.flags[ev.addrNode] & REACH_ANY) != 0
 
         for al in g.allocs:
             al.val.escapes = (g.flags[al.addrNode] & REACH_ANY) != 0

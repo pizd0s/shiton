@@ -211,8 +211,6 @@ struct Fn:
     inferred:   bool
     intrinsic:  u32
     instances:  Vec<*mut Instance>
-    // Its parameters with each letter a type of nothing else, once asked.
-    others: Vec<*Type>
 
 
 fn isSynthMaker(f: *Fn) -> bool:
@@ -244,16 +242,6 @@ fn autoRank(f: *Fn) -> u32:
 
 struct Fns:
     of: Vec<*mut Fn>
-    // Which of those of the names of a program it is, and 1: more is known of
-    // such, as none of them is ever taken away.
-    id: u32
-
-
-// Of each function of a name, whether it takes a value of one type as the
-// first argument, whatever the others are: 0 while nobody asked, then
-// FIRST_NO or FIRST_MAY.
-struct Firsts:
-    of: Vec<u8>
 
 
 enum:
@@ -366,21 +354,13 @@ struct Probe:
 
 
 struct Program:
-    names:     *mut NamesOfC
-    assets:    *HashMap<Str, Str>
-    records:   Map<Str, *mut Record>
-    aliases:   Map<Str, *mut Aliased>
-    globals:   Map<Str, *mut Global_>
-    functions: Map<Str, *mut Fns>
-    // Which of the constructs are of the records of a name, and which are of
-    // any type: of so many of them, as more are made.
-    makers:      HashMap<Str, Vec<u32>>
-    makersOfAll: Vec<u32>
-    madeKnown:   u32
+    names:       *mut NamesOfC
+    assets:      *HashMap<Str, Str>
+    records:     Map<Str, *mut Record>
+    aliases:     Map<Str, *mut Aliased>
+    globals:     Map<Str, *mut Global_>
+    functions:   Map<Str, *mut Fns>
     errVariants: Vec<ErrorVariant>
-    // By the functions of a name and the type of a first argument.
-    firsts: HashMap<u64, *mut Firsts>
-    lists:  u32
     // What is known of types.
     fielded:    HashMap<*Type, *Fields>
     zeros:      HashMap<*Type, ?Str>
@@ -1419,33 +1399,26 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     all.of.pushBack(f)
 
-    if not all.id:
-        p.lists += 1
-        all.id   = p.lists
-
     p.functions[name] = all
 
 
 // Whether f takes everything g does.
-fn takesAll(p: *Program, f: *Fn, g: *mut Fn) -> bool:
+fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
     if f.params.size() != g.params.size():
         return false
 
-    if g.others.size() != g.params.size():
-        opaque = &Letters()
+    opaque = &Letters()
 
-        for name in g.letters:
-            opaque[name] = named(IS_STRUCT, filled("% of another", name.all()))
-
-        g.others.clear()
-
-        for t in g.params:
-            g.others.pushBack(t.replaced(opaque))
+    for name in g.letters:
+        opaque[name] = named(IS_STRUCT, filled("% of another", name.all()))
 
     letters = &Letters()
 
     for i in range(f.params.size()):
-        if not g.others[i].relaxed(f.params[i], letters, false):
+        if (
+            not g.params[i].replaced(opaque)
+                .relaxed(f.params[i], letters, false)
+        ):
             return false
 
     return true
@@ -2206,45 +2179,19 @@ fn constructOverloads(
 
         closed = p.isClosed(compound(kind_, name, []), at)
 
-    of = &Fns()
-
-    for f in p.makersOf(recName) if f.maker != MAKER_FIELDS or not closed:
-        of.of.pushBack(f)
-
-    return of
-
-
-// The constructs of the records of a name and of any type, in the order they
-// are known.
-fn makersOf(p: *mut Program, recName: ?Str) -> *mut Fn:
+    of  = &Fns()
     all = p.constructFns()
-    own = Vec<u32>()
 
-    while p.madeKnown < all.of.size() step p.madeKnown += 1:
-        selfT = all.of[p.madeKnown].params[0].to()
+    for f in all.of:
+        selfT = f.params[0].to()
 
         if selfT.kind == IS_LETTER:
-            p.makersOfAll.pushBack(p.madeKnown)
-        else if selfT.name.size():
-            its = p.makers[selfT.name].orElse(Vec<u32>())
+            of.of.pushBack(f)
+        else if name = recName if selfT.name == name:
+            if f.maker != MAKER_FIELDS or not closed:
+                of.of.pushBack(f)
 
-            its.pushBack(p.madeKnown)
-
-            p.makers[selfT.name] = its
-
-    if name = recName:
-        own = p.makers[name].orElse(own)
-
-    i = usize(0)
-
-    for n in p.makersOfAll:
-        while i < own.size() and own[i] < n step i += 1:
-            yield all.of[own[i]]
-
-        yield all.of[n]
-
-    while i < own.size() step i += 1:
-        yield all.of[own[i]]
+    return of
 
 
 // Fills the body of a synthesized auto constructor instance when called

@@ -208,15 +208,11 @@ fn startApp(args: []Str) -> i32:
 
 # ---- the style ----
 
-# What is another's, kept here as it is: the kernel's compiler, which is as long
-# as all of ours. It is in the style, and is not a text to try the style on.
-KEPT = {ROOT / "bin" / "aot" / "aot.sk"}
-
 
 def styles(shiton, compiled):
     """How the two make another of a text, or one does of what it made; and the
     files there are which are not in the style."""
-    files = {str(path): path.read_text() for path in sorted(ROOT.glob("*/**/*.sk")) if ".build" not in path.parts and path not in KEPT}
+    files = {str(path): path.read_text() for path in sorted(ROOT.glob("*/**/*.sk")) if ".build" not in path.parts}
     texts = [*files.values(), *(spoiled(text, seed) for seed, text in enumerate(files.values())), *(text for text, *_ in test_sk.styles()), *test_sk.WRONG]
     parts = [range(i, len(texts), PARTS) for i in range(PARTS)]
 

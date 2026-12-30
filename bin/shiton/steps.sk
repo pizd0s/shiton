@@ -21,7 +21,7 @@ fn block_(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws -> bool:
 
         if chosen_:
             k.pass(s, to_)
-        else if leaves and s.is.mark_ == null:
+        else if leaves:
             throw s.first.error("nothing comes here")
         else:
             done = k.step_(s, s.at)
@@ -617,14 +617,6 @@ fn step_(k: *mut Checker, s: *Unsafe, at: *Token) throws -> Done:
     frame.inUnsafe = wasUnsafe
 
     return Done(asAct(&DoBlock("", null, body), at), leaves)
-
-
-fn step_(_: *mut Checker, s: *Mark, at: *Token) throws -> Done:
-    return done(asAct(DoMark(s.name), at))
-
-
-fn step_(_: *mut Checker, s: *Jump, at: *Token) throws -> Done:
-    return Done(asAct(DoJump(s.name), at), true)
 
 
 fn labelled(

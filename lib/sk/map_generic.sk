@@ -46,14 +46,7 @@ fn which(d: *MapData<K, V>, key: Q, h: u32) -> ?usize:
 
 
 // Which entry is of a key.
-fn which(d: *MapData<K, V>, key: Q) -> ?usize:
-    if not d.slots.size():
-        for i in range(d.entries.size()) if d.entries.at(i).key == key:
-            return i
-
-        return null
-
-    return d.which(key, hash(key))
+fn which(d: *MapData<K, V>, key: Q) -> ?usize return d.which(key, hash(key))
 
 
 fn hasBy(m: *Map<K, V>, key: Q) -> bool:
@@ -119,17 +112,13 @@ fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V return m.findBy(key)
 
 // Twice the slots, and each entry where it is to be.
 fn grow(d: *mut MapData<K, V>):
-    wasSmall = not d.slots.size()
-    count    = max(d.slots.size() * 2, 16)
+    count = max(d.slots.size() * 2, 8)
 
     d.slots.clear()
     d.slots.resize(count)
 
     for i in range(d.entries.size()):
-        if wasSmall:
-            d.entries.at(i).hash = hash(d.entries.at(i).key)
-
-        d.slot(d.entries.at(i).hash, i)
+        d.slot(d.entries[i].hash, i)
 
 
 // Puts an entry in the first slot there is of its hash.
@@ -152,22 +141,6 @@ fn add(d: *mut MapData<K, V>, e: Keyed<K, V>):
     d.entries.pushBack(e)
 
 
-fn reserve(m: *mut Map<K, V>, cap: usize):
-    if not cap:
-        return
-
-    d = block if existing = m.data:
-        break existing
-    else:
-        made = &MapData<K, V>()
-
-        m.data = made
-
-        break made
-
-    d.entries.reserve(cap)
-
-
 fn indexPut(m: *mut Map<K, V>, key: K, value: V):
     d = block if existing = m.data:
         break existing
@@ -178,32 +151,10 @@ fn indexPut(m: *mut Map<K, V>, key: K, value: V):
 
         break made
 
-    if not d.slots.size():
-        for i in range(d.entries.size()):
-            e = d.entries.at(i)
-
-            if e.key == key:
-                e.value = value
-
-                return
-
-        if d.entries.size() < 8:
-            d.entries.pushBack(Keyed(key, value, 0))
-
-            return
-
-        d.grow()
-
-        h = hash(key)
-
-        d.add(Keyed(key, value, h))
-
-        return
-
     h = hash(key)
 
     if i = d.which(key, h):
-        d.entries.at(i).value = value
+        d.entries[i].value = value
     else:
         d.add(Keyed(key, value, h))
 
@@ -229,13 +180,10 @@ fn removeBy(m: *mut Map<K, V>, key: Q) -> bool:
 
         return true
 
-    if not d.slots.size():
-        return true
-
     d.slots.fill(d.slots.size(), 0)
 
     for k in range(d.entries.size()):
-        d.slot(d.entries.at(k).hash, k)
+        d.slot(d.entries[k].hash, k)
 
     return true
 

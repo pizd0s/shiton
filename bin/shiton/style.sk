@@ -135,7 +135,6 @@ fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<Str>:
     pushed = Vec<bool>()
     depth  = from
 
-    line.reserve(WIDTH)
     line.spaces(depth)
     line.append(before)
 
@@ -196,31 +195,6 @@ fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<Str>:
     lines.pushBack(Str(line.all()))
 
     return lines
-
-
-// How wide all of it is on one line.
-fn wide(o: []Piece) -> usize:
-    all = usize(0)
-
-    for p in o if p.kind == WORDS or p.kind == GAP:
-        all += p.text.all().width()
-
-    return all
-
-
-// Whether a line may end somewhere else than in a group.
-fn isLoose(o: *Pieces) -> bool:
-    deep = 0
-
-    for p in o:
-        if p.kind == GROUP:
-            deep += 1
-        else if p.kind == CLOSE:
-            deep -= 1
-        else if (p.kind == GAP or p.kind == TRY_GAP) and not deep:
-            return true
-
-    return false
 
 
 // All of it on one line.
@@ -362,25 +336,6 @@ struct ChainStep:
     index:  ?*Index
 
 
-// How many calls there are in fields, items and calls of one another.
-fn callsOf(start: Expr) -> u32:
-    cur   = start
-    count = u32(0)
-
-    loop:
-        if cal = cur.is.call:
-            count += 1
-
-            cur = cal.on else:
-                return count
-        else if f = cur.is.field:
-            cur = f.of
-        else if x = cur.is.index:
-            cur = x.of
-        else:
-            return count
-
-
 fn unwindChain(start: Expr, rev: *mut Vec<ChainStep>) -> Expr:
     cur = start
 
@@ -421,9 +376,7 @@ fn emitChainStep(o: *mut Pieces, step_: *ChainStep):
         o.listed("[", 1, "]") fn(_) o.express(&x.index)
 
 
-// Fields, items and calls of one another, two calls at least: each but the
-// first may be on a line of its own.
-fn emitChain(o: *mut Pieces, base: *Expr, rev: *Vec<ChainStep>):
+fn emitChain(o: *mut Pieces, base: *Expr, rev: *Vec<ChainStep>) -> bool:
     n     = rev.size()
     steps = Vec<ChainStep>()
 
@@ -438,6 +391,9 @@ fn emitChain(o: *mut Pieces, base: *Expr, rev: *Vec<ChainStep>):
             seenCall = true
         else:
             splits.pushBack(j)
+
+    if not splits.size():
+        return false
 
     o.mark(GROUP)
     o.express(base)
@@ -470,20 +426,35 @@ fn emitChain(o: *mut Pieces, base: *Expr, rev: *Vec<ChainStep>):
 
     o.mark(CLOSE)
 
+    return true
 
-fn isChain(e: *Expr) -> bool return callsOf(*e) > 1
+
+fn isChain(e: *Expr) -> bool:
+    rev      = Vec<ChainStep>()
+    base     = unwindChain(*e, &rev)
+    seenCall = base.is.call != null
+    i        = rev.size()
+
+    while i > 0:
+        i -= 1
+
+        if rev[i].call != null:
+            if not seenCall:
+                seenCall = true
+            else:
+                return true
+
+    return false
 
 
 fn express(o: *mut Pieces, e: *Field):
-    if callsOf(e.of) > 1:
-        rev = Vec<ChainStep>()
+    rev = Vec<ChainStep>()
 
-        rev.pushBack(ChainStep(null, 0, false, e, null))
+    rev.pushBack(ChainStep(null, 0, false, e, null))
 
-        base = unwindChain(e.of, &rev)
+    base = unwindChain(e.of, &rev)
 
-        o.emitChain(&base, &rev)
-
+    if o.emitChain(&base, &rev):
         return
 
     o.express(&e.of)
@@ -492,15 +463,13 @@ fn express(o: *mut Pieces, e: *Field):
 
 
 fn express(o: *mut Pieces, e: *Index):
-    if callsOf(e.of) > 1:
-        rev = Vec<ChainStep>()
+    rev = Vec<ChainStep>()
 
-        rev.pushBack(ChainStep(null, 0, false, null, e))
+    rev.pushBack(ChainStep(null, 0, false, null, e))
 
-        base = unwindChain(e.of, &rev)
+    base = unwindChain(e.of, &rev)
 
-        o.emitChain(&base, &rev)
-
+    if o.emitChain(&base, &rev):
         return
 
     o.express(&e.of)
@@ -513,15 +482,13 @@ fn express(o: *mut Pieces, e: *Call) o.called(e, e.args.of.size(), true)
 // A call with as many of what it is given.
 fn called(o: *mut Pieces, e: *Call, count: usize, parens: bool):
     if on = e.on:
-        if callsOf(on):
-            rev = Vec<ChainStep>()
+        rev = Vec<ChainStep>()
 
-            rev.pushBack(ChainStep(e, count, parens, null, null))
+        rev.pushBack(ChainStep(e, count, parens, null, null))
 
-            base = unwindChain(on, &rev)
+        base = unwindChain(on, &rev)
 
-            o.emitChain(&base, &rev)
-
+        if o.emitChain(&base, &rev):
             return
 
         o.express(&on)
@@ -726,10 +693,9 @@ fn names(o: *mut Pieces, names: *Vec<*Token>):
 // A header, and what is under it, as a block, as the parts of a value or as
 // what a call is given; or, with nothing under it, what a line ends with. And
 // whether it is what leaves; and the if whose else comes after what is under
-// it. So many of the first pieces are what is said before a value.
+// it.
 struct Link:
     text:   Pieces
-    before: usize
     flat:   Pieces
     body:   ?*Body
     parts:  ?*Parts
@@ -759,17 +725,10 @@ fn link(all: *mut Links, o: *mut Pieces) -> *mut Link:
 
 
 // So many of them, on one line.
-fn joined(o: *mut Pieces, all: *Links, count: usize) o.joined(all, count, 0)
-
-
-// The same without so many of the first pieces.
-fn joined(o: *mut Pieces, all: *Links, count: usize, without: usize):
+fn joined(o: *mut Pieces, all: *Links, count: usize):
     for i in range(count):
-        if i:
-            o.add(" ")
-            o.append(all[i].text.all())
-        else:
-            o.append(all[i].text.all().rest(without))
+        o.add(block if i == 0 break "" else break " ")
+        o.append(all[i].text.all())
 
 
 // Puts what is before the first of some.
@@ -789,7 +748,7 @@ fn useFlat(all: *Links, depth: usize) -> bool:
     if not all[0].flat.size():
         return false
 
-    return depth + all[0].flat.all().wide() <= WIDTH
+    return depth + all[0].flat.flat().all().width() <= WIDTH
 
 
 fn isFlatLeaf(s: *Step) -> bool:
@@ -1071,8 +1030,6 @@ fn simple(o: *mut Pieces, s: *Tail):
 
 
 fn simple(o: *mut Pieces, _: *Throw) o.add("throw ")
-fn simple(o: *mut Pieces, s: *Mark) o.add(s.name)
-fn simple(o: *mut Pieces, s: *Jump) o.add(s.name)
 
 
 fn simple(o: *mut Pieces, s: *Const):
@@ -1212,45 +1169,24 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
         if value = valueOf(s):
             from = all.size()
 
-            if s.is.say_ != null and isBare(&value):
-                o.express(&value)
-                all.link(&o)
-            else:
-                all.links(y, &o, &value, inside)
+            all.links(y, &value, inside)
+
+            // What is said alone keeps the brackets it has.
+            if s.is.say_ != null and not all[from].isUnder():
+                all[from].text.clear()
+                all[from].text.express(&value)
+
+            all.begin(from, &o)
 
             all[from].leaves = leaves(s, false)
         else:
             all.link(&o).leaves = leaves(s, false)
 
 
-// Whether what is said alone keeps the brackets it has, and gets none.
-fn isBare(e: *Expr) -> bool:
-    if e.is.within:
-        return true
+// And a value.
+fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
+    o = Pieces()
 
-    if unary = e.is.unary if unary.op != "not":
-        return false
-
-    return (e.is.binary or e.is.unary) and ending(e) == null
-
-
-// And a value, after what is said before it.
-fn links(all: *mut Links, y: ?*Styler, o: *mut Pieces, e: *Expr, inside: bool):
-    first_ = all.size()
-    said   = o.size()
-
-    all.valueLinks(y, o, e, inside)
-
-    all[first_].before = said
-
-
-fn valueLinks(
-    all: *mut Links,
-    y: ?*Styler,
-    o: *mut Pieces,
-    e: *Expr,
-    inside: bool
-):
     if lambda = e.is.lambda:
         o.add("fn")
         o.signed(lambda.head)
@@ -1259,7 +1195,7 @@ fn valueLinks(
 
         all.goes(
             y,
-            o,
+            &o,
             lambda.body,
             first(e).line,
             true,
@@ -1281,7 +1217,7 @@ fn valueLinks(
 
         all.goes(
             y,
-            o,
+            &o,
             giving.body,
             giving.word.line,
             false,
@@ -1306,7 +1242,7 @@ fn valueLinks(
                 sub = Links()
 
                 sub.links(null, s0, true)
-                all[from].flat.append(all[from].text.all())
+                all[from].flat.before(e)
                 all[from].flat.add(" ")
                 all[from].flat.joined(&sub, sub.size())
 
@@ -1315,7 +1251,7 @@ fn valueLinks(
     if value = e.is.whole:
         o.add(typed(&value.of))
 
-        all.link(o).parts = value.parts
+        all.link(&o).parts = value.parts
 
         return
 
@@ -1326,7 +1262,7 @@ fn valueLinks(
             o.add("&")
             o.add(typed(&value.of))
 
-            all.link(o).parts = value.parts
+            all.link(&o).parts = value.parts
 
             return
 
@@ -1347,15 +1283,15 @@ fn valueLinks(
         o.called(call, first, first > 0)
 
     if some = args:
-        all.link(o).args = some
+        all.link(&o).args = some
 
         if some.chains:
-            all.links(y, o, &some.of[some.of.size() - 1], inside)
+            all.links(y, &some.of[some.of.size() - 1], inside)
 
         return
 
     o.whole(e)
-    all.link(o)
+    all.link(&o)
 
 
 // ---- lines ------------------------------------------------------------------
@@ -1749,17 +1685,6 @@ enum:
 
 
 fn isWrapped(all: *Links, count: usize, depth: usize) -> bool:
-    used  = depth + count - 1
-    loose = false
-
-    for i in range(count):
-        used  += all[i].text.all().wide()
-        loose  = loose or all[i].text.isLoose()
-
-    // What all fits on a line is on one, if no other may end it.
-    if used <= WIDTH and not loose:
-        return false
-
     o = Pieces()
 
     o.joined(all, count)
@@ -1859,37 +1784,35 @@ fn stepKind(
 
 // Emits an aligned assignment row (key, op, rhs) for a 1-line
 // bind/assign/local.
-fn putAligned(y: *mut Styler, s: *Step, all: *Links, depth: usize, line: u32):
-    key = ""
-    op  = "="
+fn putAligned(y: *mut Styler, s: *Step, depth: usize, line: u32):
+    ko = Pieces()
+    op = "="
 
     if a = s.is.assign_:
-        if name = a.to.is.name:
-            key = name.name
-        else:
-            o = Pieces()
-
-            o.express(&a.to)
-
-            key = o.flat()
+        ko.express(&a.to)
 
         op = a.op
     else if cs = s.is.const_:
-        key = filled("const %", [cs.name.text])
+        ko.add("const ")
+        ko.add(cs.name.text)
     else if n = s.is.names_:
-        o = Pieces()
+        ko.names(&n.names)
 
-        o.names(&n.names)
+    key = ko.flat()
 
-        key = o.flat()
+    val = valueOf(s) else:
+        return
 
-    r    = row(depth)
-    said = all[0].before
+    restAll = Links()
 
-    if all[0].flat.size():
-        r.rest.append(all[0].flat.all().rest(said))
+    restAll.links(y, &val, false)
+
+    r = row(depth)
+
+    if restAll[0].flat.size():
+        r.rest.append(restAll[0].flat.all())
     else:
-        r.rest.joined(all, all.fit(depth, said), said)
+        r.rest.joined(&restAll, restAll.fit(depth))
 
     r.key        = key
     r.op         = op
@@ -1911,7 +1834,7 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
 
         all.links(y, &s, false)
 
-        count = all.fit(depth, 0)
+        count = all.fit(depth)
         kind  = y.stepKind(&s, &all, count, depth)
 
         wants = (
@@ -1925,7 +1848,7 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
         aligns = kind == STEP_BIND or kind == STEP_ASSIGN
 
         if aligns:
-            y.putAligned(&s, &all, depth, line)
+            y.putAligned(&s, depth, line)
         else:
             y.linked(&all, depth, line, "", 0, false, true)
 
@@ -2020,10 +1943,13 @@ fn partsOf(y: *mut Styler, p: *Parts, depth: usize):
         y.lead(line, depth, part.first.column, false, i == 0)
 
         all = Links()
-        o   = Pieces()
+
+        all.links(y, &part.value, false)
+
+        o = Pieces()
 
         o.add("= ")
-        all.links(y, &o, &part.value, false)
+        all.begin(0, &o)
         y.linked(&all, depth, line, keys[i], room, false, false)
 
     y.rest(lastLine(p), depth, p.of[p.of.size() - 1].first.column)
@@ -2040,26 +1966,25 @@ fn argsOf(y: *mut Styler, a: *Args, depth: usize):
         y.lead(t.line, depth, t.column, deep, i == from)
 
         all = Links()
-        o   = Pieces()
 
-        all.links(y, &o, &e, false)
+        all.links(y, &e, false)
 
         deep = y.linked(&all, depth, t.line)
 
     y.rest(lastLine(a), depth, first(&a.of[a.of.size() - 1]).column)
 
 
-// How many of the links there are fit on the first line, without so many of the
-// first pieces: none that leaves, when something is under that.
-fn fit(all: *Links, depth: usize, without: usize) -> usize:
+// How many of the links there are fit on the first line: none that leaves, when
+// something is under that.
+fn fit(all: *Links, depth: usize) -> usize:
     count = usize(1)
     used  = depth
 
     for i in range(all.size()):
-        used += block if i == 0:
-            break all[i].text.all().rest(without).wide()
-        else:
-            break all[i].text.all().wide() + 1
+        used += (
+            all[i].text.flat().all().width()
+            + (block if i == 0 break 0 else break 1)
+        )
 
         if (
             i
@@ -2103,7 +2028,7 @@ fn linked(
 
         return false
 
-    count = all.fit(depth + room, 0)
+    count = all.fit(depth + room)
     last  = all[count - 1]
     r     = row(depth)
 
@@ -2298,7 +2223,7 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
             o.named(item, fn_)
             all.goes(y, &o, body, item.at.line, true, null, false, false, true)
 
-            return not all.useFlat(0) and all[all.fit(0, 0) - 1].isUnder()
+            return not all.useFlat(0) and all[all.fit(0) - 1].isUnder()
 
         return false
 
@@ -2327,9 +2252,10 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
 
         all = Links()
 
-        all.links(y, &o, &global.value, false)
+        all.links(y, &global.value, false)
+        all.begin(0, &o)
 
-        count = all.fit(0, 0)
+        count = all.fit(0)
 
         return all[count - 1].isUnder() or isWrapped(&all, count, 0)
 
@@ -2571,12 +2497,11 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             key = o.flat()
             all = Links()
 
-            o.clear()
-            all.links(y, &o, &global.value, false)
+            all.links(y, &global.value, false)
 
             r = row(0)
 
-            r.rest.joined(&all, all.fit(0, 0))
+            r.rest.joined(&all, all.fit(0))
 
             r.key        = key
             r.op         = "="
@@ -2589,7 +2514,8 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
             all = Links()
 
-            all.links(y, &o, &global.value, false)
+            all.links(y, &global.value, false)
+            all.begin(0, &o)
             y.linked(&all, 0, line, "", 0, false, false)
 
 
@@ -2758,38 +2684,26 @@ fn align(y: *Styler, texts: *mut Vec<Vec<Str>>, run: Range):
         opWidth = usize(0)
         stop    = start
 
-        // Whether the texts are of these widths.
-        right = true
-
         block done while stop < run.to step stop += 1:
             r = y.rows[stop] else:
                 return
 
             wide   = max(width_, r.key.all().width())
             opWide = max(opWidth, r.op.all().width())
-            from   = stop
 
-            if wide != width_ or opWide != opWidth:
-                from  = start
-                right = stop == start
-
-            for i in range(from, stop + 1) if one = y.rows[i]:
+            for i in range(start, stop + 1) if one = y.rows[i]:
                 lines = one.lines(wide, opWide)
 
                 if lines.size() > 1 or lines[0].all().width() > WIDTH:
                     break done
 
-                texts[i] = lines
-
             width_  = wide
             opWidth = opWide
-            right   = true
 
         stop = max(stop, start + 1)
 
         for i in range(start, stop) if r = y.rows[i]:
-            if not right or not texts[i].size():
-                texts[i] = r.lines(width_, opWidth)
+            texts[i] = r.lines(width_, opWidth)
 
         start = stop
 
@@ -2883,20 +2797,8 @@ fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
 
 // The text a file has in the style: the same program.
 fn styled(path: Str, of: []u8) throws -> Str:
-    first = Styler(path, of)
-
-    return first.styled(path, of)
-
-
-// The text in the style of what a styler was made of.
-fn styled(first: *mut Styler, path: Str, of: []u8) throws -> Str:
-    out = first.file()
-
-    // A text that is in the style, as all that is compiled is, is what it is
-    // made again: it is so again of itself, and of its own words.
-    if out.all() == of:
-        return out
-
+    first  = Styler(path, of)
+    out    = first.file()
     second = Styler(path, out.all())
     again  = second.file()
 
@@ -2942,20 +2844,14 @@ fn wordsOf(l: *Lexer) -> Str:
 
 
 // An error where a file is not in the style.
-fn inStyle(path: Str, was: []u8) throws _ = itemsInStyle(path, was)
-
-
-// What a file that is in the style is of, or an error where it is not: it is
-// read for its style as it is for a program, so who compiles it reads it once.
-fn itemsInStyle(path: Str, was: []u8) throws -> Vec<Item>:
-    first  = Styler(path, was)
-    made   = first.styled(path, was)
+fn inStyle(path: Str, was: []u8) throws:
+    made   = styled(path, was)
     want   = made.all()
     number = u32(0)
     at     = usize(0)
 
     if want == was:
-        return first.items
+        return
 
     for line in was.split('\n') step at += line.size() + 1:
         number += 1

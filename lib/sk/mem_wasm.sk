@@ -12,11 +12,6 @@ fn rawFill(p: *mut u8, byte: i32, count: usize)
 fn rawCopy(to: *mut u8, from: ?*u8, count: usize)
 
 
-@intrinsic("mem.copyBytes")
-@unsafe
-fn rawCopyBytes(to: *mut u8, from: ?*u8, count: usize)
-
-
 @unsafe
 @inline
 fn rawZero(p: *mut u8, count: usize) rawFill(p, 0, count)

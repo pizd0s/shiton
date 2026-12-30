@@ -59,7 +59,6 @@ struct Go:
     at:         ?*Token
     inlineEach: ?*mut GoEach
     within:     Vec<*mut Instance>
-    usedMarks:  HashSet<Str>
 
 
 // State for an inlined yielding call in `for ... in f(...):`.
@@ -1542,8 +1541,6 @@ fn body(g: *mut Go, of: *mut Instance, name: Str) throws:
         for x in named_ if x.changed:
             g.say("% := %", [g.local(x), g.local(x)])
 
-    g.usedMarks.clear()
-    collectJumpMarks(of.body.all(), &g.usedMarks)
     g.steps(of.body.all())
 
     if f.yields:
@@ -2071,41 +2068,6 @@ fn does(g: *mut Go, s: *DoBreak) throws:
     name = label.called else fatal("shiton: a break of no block")
 
     g.say("break %", name)
-
-
-fn collectJumpMarks(acts: []Act, out: *mut HashSet<Str>):
-    for i in range(acts.size()):
-        is_ = &acts[i].is
-
-        if s = is_.doJump:
-            out.add(s.name)
-        else if s = is_.doIf:
-            collectJumpMarks(s.then.all(), out)
-            collectJumpMarks(s.other.all(), out)
-        else if s = is_.doEach:
-            collectJumpMarks(s.body.all(), out)
-        else if s = is_.doLoop:
-            collectJumpMarks(s.body.all(), out)
-        else if s = is_.doStep:
-            collectJumpMarks(s.body.all(), out)
-            collectJumpMarks(s.steps.all(), out)
-        else if s = is_.doBlock:
-            collectJumpMarks(s.body.all(), out)
-        else if s = is_.doDefer:
-            collectJumpMarks(s.body.all(), out)
-        else if s = is_.doOtherwise:
-            collectJumpMarks(s.body.all(), out)
-
-            if then = s.then:
-                collectJumpMarks([then], out)
-
-
-fn does(g: *mut Go, s: *DoMark) throws:
-    if g.usedMarks.has(s.name):
-        g.say("c_lbl_%:;", s.name)
-
-
-fn does(g: *mut Go, s: *DoJump) throws g.say("goto c_lbl_%", s.name)
 
 
 fn does(g: *mut Go, s: *DoYield) throws:

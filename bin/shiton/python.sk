@@ -2054,8 +2054,6 @@ fn box(y: *mut Py, s: *DoYield) y.box(s.value)
 fn box(y: *mut Py, s: *DoReturn) y.box(s.value)
 fn box(y: *mut Py, s: *DoTail) y.box(s.value)
 fn box(y: *mut Py, s: *DoThrow) y.box(s.value)
-fn box(_: *mut Py, _: *DoMark) return
-fn box(_: *mut Py, _: *DoJump) return
 
 
 fn box(y: *mut Py, s: *DoLocal):
@@ -4869,8 +4867,6 @@ fn doStep(y: *mut Py, act: *Act) throws:
         y.doSay(&s)
     else if s = is_.doOtherwise:
         y.doOtherwise(s)
-    else if is_.doMark != null or is_.doJump != null:
-        throw act.at.error("python backend does not support C goto/label")
 
 
 // Checks whether a labeled DoBlock's breaks are all tail-position branches of

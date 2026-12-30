@@ -244,34 +244,9 @@ fn knowAll():
 // ---- tokens -----------------------------------------------------------------
 
 
-// A word of a file or a mark of the language, as all tokens that say it have
-// it: how it binds, and whether it is one of the language's.
-struct Word:
-    text:  Str
-    binds: u32
-    known: bool
-
-
-// Those there were, each once.
-var SAID = HashMap<Str, *Word>()
-
-
-fn wordOf(of: []u8) -> *Word:
-    if word = SAID[of]:
-        return word
-
-    text  = Str(of)
-    binds = KNOWN[text]
-    word  = &Word(text, binds.orElse(0), binds != null)
-
-    SAID[text] = word
-
-    return word
-
-
 struct Lexer:
     path:       Str
-    tokens:     Vec<Token>
+    tokens:     Vec<*Token>
     comments:   Vec<Comment>
     depths:     Vec<usize>
     brackets:   Vec<*Token>
@@ -340,21 +315,17 @@ fn quotedIn(s: []u8) -> ?usize:
     return null
 
 
-fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> Token:
-    t = Token:
+fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
+    t = &Token:
         kind   = kind
+        text   = Str(of)
         path   = l.path
         line   = l.line
         column = column
 
-    if kind == IDENT or kind == PUNCT:
-        word = wordOf(of)
-
-        t.text  = word.text
-        t.binds = word.binds
-        t.word  = word.known and kind == IDENT
-    else:
-        t.text = Str(of)
+    if kind == IDENT or kind == PUNCT if binds = KNOWN[of]:
+        t.binds = binds
+        t.word  = kind == IDENT
 
     return t
 
@@ -371,10 +342,7 @@ fn wrongAt(l: *Lexer, column: usize, what: Str, s: []u8) -> Wrong:
     return l.token(NONE, s, column).error(what, quoted(s).all())
 
 
-fn comment(l: *mut Lexer, of: []u8, column: usize, own: bool) throws -> *Token:
-    of_ = l.token(COMMENT, of, column)
-    t   = &of_
-
+fn comment(l: *mut Lexer, t: *Token, own: bool) throws:
     l.comments.pushBack(Comment(t, own))
 
     if l.brackets.size():
@@ -382,8 +350,6 @@ fn comment(l: *mut Lexer, of: []u8, column: usize, own: bool) throws -> *Token:
             "a comment within brackets: it goes above the line, or %",
             "after its end"
         )
-
-    return t
 
 
 // The tokens of a line, and its comment. What is in brackets, or a deeper line
@@ -399,7 +365,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
         return
 
     if line.rest(at).begins("//"):
-        _ = l.comment(line.rest(at).rstrip(), at + 1, true)
+        l.comment(l.token(COMMENT, line.rest(at).rstrip(), at + 1), true)
 
         if not l.brackets.size():
             l.canDot     = false
@@ -447,17 +413,21 @@ fn read(l: *mut Lexer, line: []u8) throws:
 
         at += count
 
+        t = l.token(kind, s.part(0, count).rstrip(), column)
+
         if kind == COMMENT:
-            lineComment = l.comment(s.part(0, count).rstrip(), column, false)
+            l.comment(t, false)
+
+            lineComment = t
         else if kind != SPACE:
-            l.tokens.pushBack(l.token(kind, s.part(0, count), column))
-            l.bracket(&l.tokens[l.tokens.size() - 1])
+            l.bracket(t)
+            l.tokens.pushBack(t)
 
         if kind == STRING or kind == CHAR:
             more += count - s.part(0, count).width()
 
     if not l.brackets.size():
-        last = &l.tokens[l.tokens.size() - 1]
+        last = l.tokens[l.tokens.size() - 1]
 
         l.canDot = lineComment == null and not last.says(":")
 
@@ -517,15 +487,8 @@ fn lexer(path: Str, depth: usize) -> *mut Lexer:
     return l
 
 
-// So many letters of a program there are for each of its tokens, or more.
-const LETTERS = 4
-
-
 fn lex(path: Str, of: []u8) throws -> *mut Lexer:
     l = lexer(path, 0)
-
-    // Room for all of them at once: seldom are there more.
-    l.tokens.reserve(of.size() / LETTERS + 16)
 
     for line in of.split('\n'):
         l.line += 1

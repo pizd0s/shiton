@@ -581,15 +581,6 @@ struct Otherwise:
     body:  *Body
 
 
-// Internal CFG label / goto used by the C-to-AST frontend.
-struct Mark:
-    name: Str
-
-
-struct Jump:
-    name: Str
-
-
 union StepIs:
     if_:        *mut If
     for_:       *For
@@ -608,8 +599,6 @@ union StepIs:
     assign_:    *Assign
     say_:       Say
     otherwise_: *Otherwise
-    mark_:      Mark
-    jump_:      Jump
 
 
 // A statement; first is what its line begins with.
@@ -721,18 +710,6 @@ fn asStep(of: *Otherwise, at: *Token, first: *Token) -> Step:
             otherwise_ = of
 
 
-fn asStep(of: Mark, at: *Token, first: *Token) -> Step:
-    return Step(at, first):
-        StepIs:
-            mark_ = of
-
-
-fn asStep(of: Jump, at: *Token, first: *Token) -> Step:
-    return Step(at, first):
-        StepIs:
-            jump_ = of
-
-
 fn simple(o: *mut O, s: *Step):
     if x = s.is.if_:
         o.simple(x)
@@ -768,10 +745,6 @@ fn simple(o: *mut O, s: *Step):
         o.simple(&x)
     else if x = s.is.otherwise_:
         o.simple(x)
-    else if x = s.is.mark_:
-        o.simple(&x)
-    else if x = s.is.jump_:
-        o.simple(&x)
     else:
         fatal("sk: a Step of none")
 
@@ -828,12 +801,6 @@ fn inner(s: *Step, look: Look) -> bool:
     if x = s.is.otherwise_:
         return x.inner(look)
 
-    if x = s.is.mark_:
-        return x.inner(look)
-
-    if x = s.is.jump_:
-        return x.inner(look)
-
     fatal("sk: a Step of none")
 
 
@@ -888,12 +855,6 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
 
     if x = s.is.otherwise_:
         return k.step_(x, at)
-
-    if x = s.is.mark_:
-        return k.step_(&x, at)
-
-    if x = s.is.jump_:
-        return k.step_(&x, at)
 
     fatal("sk: a Step of none")
 

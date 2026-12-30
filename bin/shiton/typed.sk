@@ -741,14 +741,6 @@ struct DoOtherwise:
     cold:  bool
 
 
-struct DoMark:
-    name: Str
-
-
-struct DoJump:
-    name: Str
-
-
 union Do:
     doIf:        *mut DoIf
     doEach:      *mut DoEach
@@ -767,8 +759,6 @@ union Do:
     doChange:    DoChange
     doSay:       DoSay
     doOtherwise: *mut DoOtherwise
-    doMark:      DoMark
-    doJump:      DoJump
 
 
 // What is done: a statement with its values.
@@ -879,18 +869,6 @@ fn asAct(of: *mut DoOtherwise, at: *Token) -> Act:
             doOtherwise = of
 
 
-fn asAct(of: DoMark, at: *Token) -> Act:
-    return Act(at):
-        Do:
-            doMark = of
-
-
-fn asAct(of: DoJump, at: *Token) -> Act:
-    return Act(at):
-        Do:
-            doJump = of
-
-
 fn does(o: *mut O, s: *Act) throws:
     if x = s.is.doIf:
         o.does(x)
@@ -926,10 +904,6 @@ fn does(o: *mut O, s: *Act) throws:
         o.does(&x)
     else if x = s.is.doOtherwise:
         o.does(x)
-    else if x = s.is.doMark:
-        o.does(&x)
-    else if x = s.is.doJump:
-        o.does(&x)
     else:
         fatal("sk: an Act of none")
 
@@ -969,10 +943,6 @@ fn do_(o: *mut O, s: *Act) throws:
         o.do_(&x)
     else if x = s.is.doOtherwise:
         o.do_(x)
-    else if x = s.is.doMark:
-        o.do_(&x)
-    else if x = s.is.doJump:
-        o.do_(&x)
     else:
         fatal("sk: an Act of none")
 
@@ -1012,10 +982,6 @@ fn box(o: *mut O, s: *Act):
         o.box(&x)
     else if x = s.is.doOtherwise:
         o.box(x)
-    else if x = s.is.doMark:
-        o.box(&x)
-    else if x = s.is.doJump:
-        o.box(&x)
     else:
         fatal("sk: an Act of none")
 
@@ -1055,10 +1021,6 @@ fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
         e.step_(&x, at, to_)
     else if x = s.is.doOtherwise:
         e.step_(x, at, to_)
-    else if x = s.is.doMark:
-        e.step_(&x, at, to_)
-    else if x = s.is.doJump:
-        e.step_(&x, at, to_)
     else:
         fatal("sk: an Act of none")
 

@@ -554,14 +554,6 @@ fn step_(
     to_.pushBack(asAct(s, at))
 
 
-fn step_(_: *mut Errors, s: *DoMark, at: *Token, to_: *mut Vec<Act>) throws:
-    to_.pushBack(asAct(*s, at))
-
-
-fn step_(_: *mut Errors, s: *DoJump, at: *Token, to_: *mut Vec<Act>) throws:
-    to_.pushBack(asAct(*s, at))
-
-
 fn step_(
     e: *mut Errors,
     s: *mut DoYield,

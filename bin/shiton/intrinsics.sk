@@ -22,7 +22,6 @@ enum:
     INT_COPY
     INT_MEM_FILL
     INT_MEM_COPY
-    INT_MEM_COPY_BYTES
     INT_PTR_OFFSET
     INT_FAM_HEAD
     INT_FAM_ITEMS
@@ -227,9 +226,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id == "mem.copy":
         return intHit(INT_MEM_COPY, T_WASM)
-
-    if id == "mem.copyBytes":
-        return intHit(INT_MEM_COPY_BYTES, T_WASM)
 
     if id == "ptr.offset":
         return intHit(INT_PTR_OFFSET, T_WASM)
@@ -542,7 +538,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and res == v
         )
 
-    if got == INT_MEM_COPY or got == INT_MEM_COPY_BYTES:
+    if got == INT_MEM_COPY:
         return (
             n == 3
             and isPtrTo(f.params[0], true)

@@ -22,7 +22,6 @@ struct Checker:
     count: u32
     // The functions this is in, the one of a name first.
     frames: Vec<*mut Frame>
-    draft:  ?*mut Draft // for the next look whether a function fits
 
 
 fn frameOf(name: Str, result: ?*Type, throws_: bool) -> *mut Frame:

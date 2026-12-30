@@ -140,10 +140,6 @@ fn inner(s: *Otherwise, look: Look) -> bool:
     return walk(&s.of, look) or walk(s.body, look)
 
 
-fn inner(_: *Mark, _: Look) -> bool return false
-fn inner(_: *Jump, _: Look) -> bool return false
-
-
 // ---- what is looked for -----------------------------------------------------
 
 

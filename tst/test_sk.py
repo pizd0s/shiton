@@ -1852,7 +1852,7 @@ def runs(skrun, program):
 
 
 def ir_checks(shiton, json_scan, toml_scan):
-    """Optimizer eliminates empty loops (including auto construct loops) while keeping non-empty and infinite ones, and asks nothing twice."""
+    """Optimizer eliminates empty loops (including auto construct loops) while keeping non-empty and infinite ones."""
     src = """
 struct Pt:
     x: u32
@@ -1902,16 +1902,6 @@ fn cmpNull(p: ?*Pt) -> bool return p == null
 fn cmpVer(a: Ver, b: Ver) -> bool return a < b
 
 
-fn lastItem(v: *Vec<u32>) -> u32:
-    if v.size():
-        return v[v.size() - 1]
-
-    return 0
-
-
-fn twoItems(v: *Vec<u32>, i: usize) -> u32 return wrapAdd(v[i], v[0])
-
-
 @entry
 fn main(args: []Str) -> i32:
     v1 = Vec<u32>()
@@ -1953,8 +1943,6 @@ fn main(args: []Str) -> i32:
     if args.size() > 999999:
         spinForever()
 
-    k += lastItem(&v1) + lastItem(&v1) + twoItems(&v1, 0) + twoItems(&v1, 1)
-
     return i32(v1.size() + v2.size() + v3.size() + k)
 """
     with tempfile.TemporaryDirectory() as where:
@@ -1973,8 +1961,7 @@ fn main(args: []Str) -> i32:
         cur = None
         for line in ir.splitlines():
             if line.startswith("fn "):
-                # Its name, with what it takes when others have the name, and then its form.
-                cur = re.fullmatch(r"fn (.*)\([^()]*\)( -> .*)?", line).group(1)
+                cur = line.split("(", 1)[0][3:]
                 fns[cur] = []
             elif cur is not None:
                 if not line:
@@ -1983,7 +1970,7 @@ fn main(args: []Str) -> i32:
                     fns[cur].append(line)
 
         wrong = []
-        for name in ("initSlice([]mut u32)", "initSlice([]mut Pt)", "emptyRange", "emptyDown"):
+        for name in ("initSlice", "initSlice.1", "emptyRange", "emptyDown"):
             body = fns.get(name)
             if body is None:
                 wrong.append(f"ir_checks: missing function {name}")
@@ -1992,9 +1979,9 @@ fn main(args: []Str) -> i32:
             if "jump " in text or "if " in text:
                 wrong.append(f"ir_checks: {name} still has a loop:\n{text}")
 
-        ctr_body = "\n".join(fns.get("initSlice([]mut Ctr)", []))
+        ctr_body = "\n".join(fns.get("initSlice.2", []))
         if "store.u32" not in ctr_body or "jump " not in ctr_body or "call " in ctr_body:
-            wrong.append(f"ir_checks: initSlice([]mut Ctr) unexpected IR:\n{ctr_body}")
+            wrong.append(f"ir_checks: initSlice.2 (Ctr) unexpected IR:\n{ctr_body}")
 
         spin_body = "\n".join(fns.get("spinForever", []))
         if "jump " not in spin_body:
@@ -2026,7 +2013,7 @@ fn main(args: []Str) -> i32:
                 return False
             return any(state.get(b, 0) == 0 and dfs(b) for b in adj)
 
-        resize_fns = sorted(k for k in fns if k == "resize" or k.startswith("resize("))
+        resize_fns = sorted(k for k in fns if k == "resize" or k.startswith("resize."))
         no_loop = [k for k in resize_fns if not has_loop(fns[k])]
         with_ctr = [k for k in resize_fns if has_loop(fns[k]) and "store.u32" in "\n".join(fns[k]) and "call construct" not in "\n".join(fns[k])]
         if len(no_loop) < 2 or len(with_ctr) != 1:
@@ -2050,13 +2037,6 @@ fn main(args: []Str) -> i32:
             text = "\n".join(body)
             if op not in text or "call " in text or "sub " in text:
                 wrong.append(f"ir_checks: {name} did not optimize to single {op.strip()}:\n{text}")
-
-        # A vector is asked once whether it has memory and how many it has, and
-        # its last item is in it when there are any.
-        for name, bounds in (("lastItem", 0), ("twoItems", 2)):
-            text = "\n".join(fns.get(name, []))
-            if (text.count("0:ptr"), text.count("bound "), text.count("load.ref"), text.count("+ 4 ")) != (1, bounds, 1, 1):
-                wrong.append(f"ir_checks: {name} asks more than once of a vector:\n{text}")
 
         return wrong
 

@@ -71,8 +71,5 @@ fn remove(m: *mut Map<K, V>, key: Q) -> bool
 fn clear(m: *mut Map<K, V>)
 
 
-fn reserve(_: *mut Map<K, V>, _: usize) return
-
-
 @intrinsic("map.each")
 fn each(m: *Map<K, V>) -> Iter<(K, V)>

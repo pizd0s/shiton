@@ -27,7 +27,7 @@ union JsonValue:
     flag:  bool
     num:   Str
     str:   Str
-    items: *Vec<JsonValue>
+    items: Vec<JsonValue>
     obj:   Map<Str, JsonValue>
 
 
@@ -54,17 +54,9 @@ fn jsonString(s: Str) -> JsonValue:
         str = s
 
 
-fn jsonArray(items: *Vec<JsonValue>) -> JsonValue:
+fn jsonArray(items: Vec<JsonValue>) -> JsonValue:
     return JsonValue:
         items = items
-
-
-fn jsonArray(items: Vec<JsonValue>) -> JsonValue:
-    p = &Vec<JsonValue>()
-
-    *p = items
-
-    return jsonArray(p)
 
 
 fn jsonObject(obj: Map<Str, JsonValue>) -> JsonValue:
@@ -132,7 +124,7 @@ fn indexGet(v: JsonValue, index: usize) -> ?JsonValue return v.get(index)
 struct JsonDomSink:
     root:  ?JsonValue
     isObj: Vec<bool>
-    arrs:  Vec<*mut Vec<JsonValue>>
+    arrs:  Vec<Vec<JsonValue>>
     objs:  Vec<Map<Str, JsonValue>>
     keys:  Vec<Str>
 
@@ -183,7 +175,8 @@ fn onKey(s: *mut JsonDomSink, key: []u8) -> bool:
 
 fn onArrayBegin(s: *mut JsonDomSink) -> bool:
     s.isObj.pushBack(false)
-    s.arrs.pushBack(&Vec<JsonValue>())
+
+    _ = s.arrs.added()
 
     return true
 
