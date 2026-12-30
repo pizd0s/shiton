@@ -1110,6 +1110,8 @@ fn hasTailVal(v: *Value) -> bool:
     return false
 
 
+// Whether a call that is the last of its function is somewhere in these: none
+// is in what yields, which has no such call.
 fn hasTail(all: []Act) -> bool:
     for i in range(all.size()):
         is_ = &all[i].is
@@ -1141,9 +1143,6 @@ fn hasTail(all: []Act) -> bool:
                 return true
         else if s = is_.doBreak:
             if v = s.value if hasTailVal(v):
-                return true
-        else if s = is_.doYield:
-            if hasTailVal(s.value):
                 return true
         else if s = is_.doReturn:
             if v = s.value if hasTailVal(v):

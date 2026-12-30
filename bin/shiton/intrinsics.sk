@@ -146,10 +146,7 @@ fn intrinsicNeedsZero(id: u32) -> bool:
 
 
 fn typeIntrinsic(p: *Program, t: *Type) -> u32:
-    if not t.isRecord():
-        return INT_NONE
-
-    if rec = p.records[t.name]:
+    if t.isRecord() if rec = p.records[t.name]:
         return rec.intrinsic
 
     return INT_NONE
@@ -1100,12 +1097,8 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and res == int(I32)
         )
 
-    if got == INT_FS_MKDIR_ALL or got == INT_FS_REMOVE_ALL:
-        return (
-            n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == int(I32)
-        )
-
-    return false
+    // What is left is fs.mkdirAll or fs.removeAll.
+    return n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == int(I32)
 
 
 fn checkCompilerFn(p: *mut Program, f: *Fn, id: Str) throws -> u32:
@@ -1407,10 +1400,8 @@ fn hookFnFits(p: *Program, f: *Fn, got: u32) -> bool:
     if got == INT_HOOK_RT_ENDED:
         return n == 1 and f.params[0] == int(I32) and res == v
 
-    if got == INT_HOOK_COVER_SAVED:
-        return n == 0 and res == v
-
-    return false
+    // What is left is cover.saved.
+    return n == 0 and res == v
 
 
 fn registerHookFn(p: *mut Program, f: *mut Fn, id: Str) throws -> u32:

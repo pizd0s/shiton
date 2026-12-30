@@ -83,6 +83,12 @@ WRONG_GO = {
     "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton fmt writes it",
     "fn f() need(true)\nfn g() return": None,
     "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton fmt writes it",
+    # What a wasm alone has by name the Go has not, and what the Go has is as the compiler knows it.
+    "@intrinsic(\"str\")\nstruct Text:\n    p: ?*u8\n    n: usize\n\n\nfn f() return": "text:2:8: no struct intrinsic \"str\"",
+    "@intrinsic(\"span\")\nstruct Sp<T>:\n    ptr: ?*T\n    len: usize\n\n\nfn f() return": "text:2:8: no struct intrinsic \"span\"",
+    "@intrinsic(\"vec.append\")\nfn appended(v: *mut Vec<T>, s: []T) throws\n\n\nfn f() return": "text:2:4: @intrinsic(\"vec.append\") does not match appended(v: *mut Vec<T>, s: []T) throws",
+    "@intrinsic(\"vec.append\")\nfn appended(a: u32, b: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"vec.append\") does not match appended(a: u32, b: u32)",
+    "@intrinsic(\"span.new\")\nfn construct(a: *mut u32, b: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"span.new\") does not match construct(a: *mut u32, b: u32)",
     # A file that is of another program is to be in it too.
     "// sk:build wasm or python\n\n\nfn f() return": "common:39:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton fmt writes it",
@@ -94,6 +100,8 @@ WRONG_GO = {
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
+    "@intrinsic(\"vec.only\")\nfn onlyOf(a: u32, b: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"vec.only\") does not match onlyOf(a: u32, b: u32)",
+    "@intrinsic(\"map.each\")\nfn eachOf(a: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"map.each\") does not match eachOf(a: u32)",
     "fn f() unsafe c.fork()": "text:1:15: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when sk.python and not sk.wasm unsafe c.fork()": "text:2:43: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f() unsafe:\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Python has no c.fork: bin/shiton/rt.py is where it would be",
@@ -203,6 +211,7 @@ WRONG_WASM_IN = {
     "fn f():\n    when sk.wasi and sk.wasm and not sk.go unsafe c.getpid()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
     "fn f() unsafe c.fork()": None,
+    "@intrinsic(\"vec.append\")\nfn appended(a: u32, b: u32)\n\n\nfn f() return": "text:2:4: the compiler makes no @intrinsic(\"vec.append\")",
     "fn f():\n    a = c.in_addr()\n\n    unsafe c.inet_ntoa(a)": "text:4:12: the wasm gives C no c.in_addr itself, only where it is",
 }
 MAIN = """

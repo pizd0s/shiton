@@ -1966,14 +1966,18 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
             s.of.nameIn()
         )
 
-    k.ahead.append(ahead.all())
-
     if of = then:
+        k.ahead.append(ahead.all())
+
         made.then = of.act
 
         return Done(asAct(made, at), of.leaves)
 
+    // What is asked is said before this statement, and so after the place of
+    // what it gives is looked at: a block in that place has its own steps, and
+    // what is ahead of a step goes before it.
     k.afterElse(s, made)
+    k.ahead.append(ahead.all())
 
     return done(asAct(made, at))
 

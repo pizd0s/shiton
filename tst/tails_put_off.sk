@@ -1,0 +1,245 @@
+// A call that is the last of a function, somewhere in what comes after what
+// was put off: in a way of an if, in a loop, in a block, in what is done when
+// a call throws, and in a value that is worked out by steps. What was put off
+// is done before the call, once.
+
+
+struct Log:
+    said: Vec<u32>
+
+
+fn note(l: *mut Log, n: u32) l.said.pushBack(n)
+fn twice(n: u32) -> u32 return n * 2
+
+
+fn upTo(n: u32) -> u32:
+    for i in range(n):
+        yield i
+
+
+fn code(n: u32) throws -> u32:
+    if n > 50:
+        throw 5
+
+    return n
+
+
+fn inThen(l: *mut Log, n: u32) -> u32:
+    defer l.note(1)
+
+    if n > 1:
+        tail twice(n)
+
+    return 0
+
+
+fn inElse(l: *mut Log, n: u32) -> u32:
+    defer l.note(2)
+
+    if n > 100:
+        l.note(0)
+    else:
+        tail twice(n)
+
+    return 0
+
+
+fn inEach(l: *mut Log, n: u32) -> u32:
+    defer l.note(3)
+
+    for i in range(n) if i == 2:
+        tail twice(i)
+
+    return 0
+
+
+fn inLoop(l: *mut Log, n: u32) -> u32:
+    defer l.note(4)
+
+    while n > 0:
+        tail twice(n)
+
+    return 0
+
+
+fn inStep(l: *mut Log, n: u32) -> u32:
+    defer l.note(5)
+
+    i = u32(0)
+
+    while i < n step i += 1 if i == 3:
+        tail twice(i)
+
+    return 0
+
+
+fn inBlock(l: *mut Log, n: u32) -> u32:
+    defer l.note(6)
+
+    block out:
+        if n > 100:
+            break out
+
+        tail twice(n)
+
+    return 0
+
+
+fn inCaught(l: *mut Log, n: u32) -> u32:
+    defer l.note(7)
+
+    k = code(n) else:
+        tail twice(n)
+
+    return k
+
+
+fn inValue(l: *mut Log, n: u32) -> u32:
+    defer l.note(8)
+
+    x = block:
+        if n > 3:
+            tail twice(n)
+
+        break n
+
+    return x
+
+
+fn kept(n: u32) -> u32 return n
+fn pair(n: u32) -> (u32, u32) return (n, n + 1)
+
+
+fn inAsked(l: *mut Log, n: u32) -> u32:
+    defer l.note(1)
+
+    while kept(block if n > 3 tail twice(n) else break n) > 9:
+        n -= 1
+
+    return 0
+
+
+fn inGiven(l: *mut Log, n: u32) -> u32:
+    defer l.note(2)
+
+    return kept(block if n > 3 tail twice(n) else break n)
+
+
+fn inBroken(l: *mut Log, n: u32) -> u32:
+    defer l.note(3)
+
+    x = block out:
+        if n > 100:
+            break out 1
+
+        break out kept(block if n > 3 tail twice(n) else break n)
+
+    return x
+
+
+fn inThrown(l: *mut Log, n: u32) throws -> u32:
+    defer l.note(4)
+
+    throw i32(kept(block if n > 3 tail code(n * 2) else break n))
+
+
+fn inNames(l: *mut Log, n: u32) -> u32:
+    defer l.note(5)
+
+    a, b = pair(block if n > 3 tail twice(n) else break n)
+
+    return a + b
+
+
+fn inPlace(l: *mut Log, n: u32) -> u32:
+    defer l.note(6)
+
+    v = Vec<u32>()
+
+    v.resize(4)
+
+    v[kept(block if n > 3 tail twice(n) else break n)] = 1
+
+    return v[0]
+
+
+fn inPut(l: *mut Log, n: u32) -> u32:
+    defer l.note(7)
+
+    x = u32(0)
+
+    x = kept(block if n > 3 tail twice(n) else break n)
+
+    return x
+
+
+fn inChanged(l: *mut Log, n: u32) -> u32:
+    defer l.note(8)
+
+    x = u32(1)
+
+    x += kept(block if n > 3 tail twice(n) else break n)
+
+    return x
+
+
+fn inSaid(l: *mut Log, n: u32) -> u32:
+    defer l.note(9)
+
+    l.note(kept(block if n > 3 tail twice(n) else break n))
+
+    return 0
+
+
+fn inCaughtPlace(l: *mut Log, n: u32) -> u32:
+    defer l.note(10)
+
+    v = Vec<u32>()
+
+    v.resize(4)
+
+    v[kept(block if n > 3 tail twice(n) else break n)] = code(n) else:
+        return 0
+
+    return v[0]
+
+
+@entry
+fn main(args: []Str) -> i32:
+    l = &Log()
+    n = u32(args.size()) + 4
+
+    if l.inThen(n) != 10 or l.inElse(n) != 10 or l.inEach(n) != 4:
+        return 1
+
+    if l.inLoop(n) != 10 or l.inStep(n) != 6 or l.inBlock(n) != 10:
+        return 2
+
+    if l.inCaught(n) != 5 or l.inCaught(60) != 120 or l.inValue(n) != 10:
+        return 3
+
+    // And in a value that is somewhere in a statement.
+    if l.inAsked(n) != 10 or l.inGiven(n) != 10 or l.inBroken(n) != 10:
+        return 6
+
+    k = l.inThrown(n) else:
+        return 7
+
+    if k != 10 or l.inNames(n) != 10 or l.inPlace(n) != 10:
+        return 8
+
+    if l.inPut(n) != 10 or l.inChanged(n) != 10 or l.inSaid(n) != 10:
+        return 9
+
+    if l.inCaughtPlace(n) != 10:
+        return 10
+
+    want = [u32(1), 2, 3, 4, 5, 6, 7, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+    if l.said.size() != want.size():
+        return 4
+
+    for i in range(want.size()) if l.said[i] != want[i]:
+        return 5
+
+    return 0
