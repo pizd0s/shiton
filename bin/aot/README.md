@@ -47,3 +47,11 @@ It was taken as it is at the kernel's commit
   `build.py`), with the marks after the instance and as much closed after them
   as after the memory. The note has the flag 1024 then. Of the compiler
   compiling itself this takes 2% to 3% of the cycles off.
+- Where a branch is by whether a value is 0, and one of its two ways soon
+  reads or writes the memory at that value, the value is where something is,
+  and that is seldom nowhere: the other way is written after the rest of the
+  function, as the ways that only call or trap are (`reads`,
+  `tryRareBranch`). The code that is mostly run then has no jump there. Where
+  that way cannot be moved, the two are in the order they were in. Of the
+  compiler compiling itself this takes 1% to 2% of the cycles off; its object
+  is 0.7% larger.

@@ -7970,10 +7970,36 @@ fn isTwoComp(f: *Func, cVal: u32) -> bool:
     return isTest(u32(f.vals[a0].op)) and isTest(u32(f.vals[a1].op))
 
 
+// Whether a block soon reads or writes the memory at a value: that is then
+// where something is, and seldom nowhere.
+fn reads(f: *Func, v: u32, b: u32) -> bool:
+    at = f.blocks[b].first
+
+    for _ in irange(8):
+        if not at:
+            return false
+
+        x = f.vals.at(at)
+
+        if (x.op == OP_LOAD or x.op == OP_STORE) and x.args[0] == v:
+            return true
+
+        at = x.next
+
+    return false
+
+
 // Returns the likely target of a branch condition cVal (`holds`, `fails`, or
 // NOWHERE) based on condition shape: single flag bit clear, value != const,
-// signed value >= 0, through eqz and ==/!= 0 chains (d914acc).
-fn likelyWay(f: *Func, cVal: u32, holdsIn: u32, failsIn: u32) -> u32:
+// signed value >= 0, through eqz and ==/!= 0 chains (d914acc); and, when
+// places are asked for, where something is that is then read or written at.
+fn likelyWay(
+    f: *Func,
+    cVal: u32,
+    holdsIn: u32,
+    failsIn: u32,
+    places: bool
+) -> u32:
     cv    = cVal
     holds = holdsIn
     fails = failsIn
@@ -7992,6 +8018,9 @@ fn likelyWay(f: *Func, cVal: u32, holdsIn: u32, failsIn: u32) -> u32:
             and op != OP_LE_S
             and op != OP_GE_S
         ):
+            if places and xv.kind == I32 and reads(f, cv, holds):
+                return holds
+
             return NOWHERE
 
         if op == OP_EQZ:
@@ -8064,11 +8093,11 @@ fn likelyWay(f: *Func, cVal: u32, holdsIn: u32, failsIn: u32) -> u32:
 
 // Condition-shape preference for a BRANCHES terminator, including
 // two-comparison AND/OR branches.
-fn likelyBranch(f: *Func, test: u32, so: u32, other: u32) -> u32:
+fn likelyBranch(f: *Func, test: u32, so: u32, other: u32, places: bool) -> u32:
     if isTwoComp(f, test):
         tv = f.vals[test]
-        l0 = likelyWay(f, tv.args[0], so, other)
-        l1 = likelyWay(f, tv.args[1], so, other)
+        l0 = likelyWay(f, tv.args[0], so, other, places)
+        l1 = likelyWay(f, tv.args[1], so, other, places)
 
         if tv.op == OP_AND:
             if l0 == other or l1 == other:
@@ -8087,7 +8116,7 @@ fn likelyBranch(f: *Func, test: u32, so: u32, other: u32) -> u32:
 
             return NOWHERE
 
-    return likelyWay(f, test, so, other)
+    return likelyWay(f, test, so, other, places)
 
 
 // Whether `edge` is a direct loop continuation to the same loop body that
@@ -8371,10 +8400,17 @@ fn tryRareBranch(ol: *mut OutOfLine, b: u32):
     if s0 == s1:
         return
 
-    lk = likelyBranch(f, blk.test, s0, s1)
+    lk = likelyBranch(f, blk.test, s0, s1, false)
 
-    if lk != s0 and lk != s1:
-        return
+    // By where something is: then the other way is after the rest whatever
+    // the two are like, for the order of the blocks is not by this.
+    placed = lk != s0 and lk != s1
+
+    if placed:
+        lk = likelyBranch(f, blk.test, s0, s1, true)
+
+        if lk != s0 and lk != s1:
+            return
 
     rare    = block if lk == s0 break s1 else break s0
     twoSkip = false
@@ -8394,7 +8430,7 @@ fn tryRareBranch(ol: *mut OutOfLine, b: u32):
         or o.outCold[lk]
         or o.depth[lk] != o.depth[rare]
         or rb.preds != 1
-        or (rb.first == 0 and rb.end == JUMPS)
+        or (rb.first == 0 and rb.end == JUMPS and not placed)
     ):
         return
 
@@ -8404,11 +8440,14 @@ fn tryRareBranch(ol: *mut OutOfLine, b: u32):
     while (
         hops < 8
         and f.blocks[join].end == JUMPS
-        and f.blocks[join].first == 0
+        and (placed or f.blocks[join].first == 0)
         and f.blocks[join].preds == 1
     ):
         step hops += 1:
             join = f.edges[f.blocks[join].out].to
+
+    if placed and f.blocks[join].preds < 2 and rb.end == JUMPS:
+        join = f.edges[rb.out].to
 
     if (
         o.outCold[join]
@@ -24496,7 +24535,7 @@ fn layoutSucc(e: *mut Maker, b: u32, idx: u32) -> u32:
                 if d0 != d1:
                     secondLast = d0 < d1
                 else:
-                    lk = likelyBranch(f, blk.test, s0, s1)
+                    lk = likelyBranch(f, blk.test, s0, s1, false)
 
                     if lk == s0 or lk == s1:
                         secondLast = lk == s1
