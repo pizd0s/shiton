@@ -6984,7 +6984,7 @@ struct Maker:
     // the one it is over that is done now, and 1, if it is near enough.
     facts:   HashMap<u64, u32>
     noted:   Vec<Noted>
-    tops:    HashMap<u32, u32>
+    tops:    Vec<u32>
     lowered: Vec<Lowered>
     near:    Vec<u32>
     // Of a block, the last search that came to it, and how many there were.
@@ -8125,7 +8125,10 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
 // A number is so much at most, from here on.
 fn lowers(k: *mut Maker, v: u32, to_: u64):
     if to_ < k.top(v):
-        k.lowered.pushBack(Lowered(k.at, k.tops[v].orElse(0), to_))
+        if v >= k.tops.size():
+            k.tops.resize(max(v + 1, k.old.f.vals.size()))
+
+        k.lowered.pushBack(Lowered(k.at, k.tops[v], to_))
 
         k.tops[v] = k.lowered.size()
 
@@ -8140,7 +8143,7 @@ fn top(k: *Maker, v: u32) -> u64:
     if x.op == OP_LONG:
         return k.top(x.args[0])
 
-    i = k.tops[v].orElse(0)
+    i = block if v < k.tops.size() break k.tops[v] else break 0
 
     while i:
         n = k.lowered[i - 1]
@@ -9848,12 +9851,6 @@ const TINY   = 3   // so much of a function is no more than a call of it
 const LITTLE = 24  // so much of a function is put wherever it is called
 const MUCH   = 400 // and so much where it is called only once
 
-// So much of a function is put in no matter how many call it; when there is
-// more of it than that, only when no more than so many do. Else what is a
-// little each time is a lot of the program.
-const LEAST = 12
-const FEWER = 16
-
 // values a function may have, for more to be put in it
 const MOST_OF_ALL = 6000
 const MOST_LITTLE = 24000
@@ -9896,10 +9893,7 @@ fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
     for a in args if k.f.vals[a].op == OP_CODE:
         most_ = 5 * LITTLE
 
-    if its.cost > most_ or frame > 128:
-        return false
-
-    return its.cost <= LEAST or its.calls <= FEWER
+    return its.cost <= most_ and frame <= 128
 
 
 // A function that is put into another: its blocks, and of each the new one, how
@@ -10508,11 +10502,16 @@ fn better(m: *mut Module, id: u32) throws:
     f.state = 2
 
 
+// Most are as they are to be after two turns. A few find a little to do in
+// each, with no end of it.
+const TURNS = 5
+
+
 // Makes a function anew while that changes something.
 fn settle(m: *mut Module, id: u32) throws:
     k = m.maker(m.funcs[id])
 
-    for _ in irange(12):
+    for _ in irange(TURNS):
         next = k.remade()
 
         if not k.more:
@@ -10591,7 +10590,9 @@ struct Saver:
     points:   *mut Points // those of the slots
     tagSlots: Vec<Leaf>   // (at, size) of slots that hold a tagged union
     // What each is as a value now: 0 is the frame.
-    now:      HashMap<u32, u32>
+    // It is so of those that are noted since the last time all was forgotten.
+    now:      Vec<Now_>
+    turn:     u32
     var0:     u32
     pre:      ?*mut Basic // what is done before the look whether there is room
     on:       ?*mut Basic
@@ -10600,6 +10601,11 @@ struct Saver:
     wrapAt:   u32      // RPO index where GC frame begins (0 = function entry)
     inFramed: bool     // whether current rewritten block is inside GC frame
     deferred: Vec<u32> // unframed dominator pointers to store at wrapAt
+
+
+struct Now_:
+    turn: u32
+    is:   u32
 
 
 struct Pointers:
@@ -11590,7 +11596,9 @@ fn heap(k: *mut Saver) -> u32 return k.f.pure(OP_DATA, PTR, [], u64(k.m.heapAt))
 
 // What a value is now, of what its pointers are.
 fn value(k: *mut Saver, v: u32) -> u32:
-    if known_ = k.now[v]:
+    known_ = k.nowOf(v)
+
+    if known_:
         return known_
 
     f = k.f
@@ -11599,14 +11607,14 @@ fn value(k: *mut Saver, v: u32) -> u32:
     if k.at[v]:
         got = k.reads(k.var_[v], 0, k.inFrame(v))
 
-        k.now[v] = got
+        k.notes(v, got)
 
         return got
 
     if x.op == OP_SLOT:
         got = f.past(k.its(), k.slots[u32(x.n)])
 
-        k.now[v] = got
+        k.notes(v, got)
 
         return got
 
@@ -11625,34 +11633,53 @@ fn value(k: *mut Saver, v: u32) -> u32:
 
     got = f.less(u32(x.op), u32(x.kind), args.all(), x.n)
 
-    k.now[v] = got
+    k.notes(v, got)
 
     return got
 
 
+// What a value is now, or 0.
+fn nowOf(k: *Saver, v: u32) -> u32:
+    if v < k.now.size() and k.now[v].turn == k.turn:
+        return k.now[v].is
+
+    return 0
+
+
+fn notes(k: *mut Saver, v: u32, is_: u32):
+    if v >= k.now.size():
+        k.now.resize(max(v + 1, k.f.vals.size()))
+
+    k.now[v] = Now_(k.turn, is_)
+
+
+// Nothing is known of what any is now.
+fn forgets(k: *mut Saver) k.turn += 1
+
+
 // Where the frame is now.
 fn its(k: *mut Saver) -> u32:
-    if known_ = k.now[0]:
+    known_ = k.nowOf(0)
+
+    if known_:
         return known_
 
     got = k.reads(k.var0, 0, IN_PTR)
 
-    k.now[0] = got
+    k.notes(0, got)
 
     return got
 
 
 fn isAt(k: *mut Saver, frame: u32):
     k.writes(k.var0, 0, IN_PTR, frame)
-
-    k.now[0] = frame
+    k.notes(0, frame)
 
 
 // Notes what a pointer is from now on.
 fn holds(k: *mut Saver, p: u32, v: u32):
     k.writes(k.var_[p], 0, k.inFrame(p), v)
-
-    k.now[p] = v
+    k.notes(p, v)
 
 
 fn usesFrameSlot(k: *mut Saver, v: u32) -> bool:
@@ -11792,15 +11819,21 @@ fn rewrites(k: *mut Saver):
     for v in range(1, k.at.size()) if k.at[v]:
         k.var_[v] = f.slot("moved", 4, 4)
 
-    more = HashMap<u32, *mut Pointers>() // of a call, what of it is kept
+    k.turn = 1
 
-    for v in range(1, k.at.size()) if k.at[v] and f.vals[v].op == OP_MORE:
-        call = f.vals[v].args[0]
-        all  = more[call].orElse(&Pointers())
+    // Of a call, the first of what of it is kept, and of each the next one.
+    more = Vec<u32>()
 
-        all.of.pushBack(v)
+    more.resize(k.at.size())
 
-        more[call] = all
+    for i in range(1, k.at.size()):
+        v = k.at.size() - i
+
+        if k.at[v] and f.vals[v].op == OP_MORE:
+            call = f.vals[v].args[0]
+
+            more[v]    = more[call]
+            more[call] = v
 
     for i in range(k.g.order.size()):
         b = k.g.order[i]
@@ -11809,7 +11842,7 @@ fn rewrites(k: *mut Saver):
         k.last     = 0
         k.inFramed = k.wrapAt == 0 or k.g.isOver(k.wrapAt, i)
 
-        k.now.clear()
+        k.forgets()
 
         old_  = b.does
         fresh = Vec<u32>()
@@ -11850,8 +11883,11 @@ fn rewrites(k: *mut Saver):
             if k.at[v]:
                 k.makes(v)
 
-            if all = more[v] for p in all.of:
-                k.makes(p)
+            if v < more.size() and more[v]:
+                p = more[v]
+
+                while p step p = more[p]:
+                    k.makes(p)
 
         if b.end == BRANCHES:
             b.test = k.value(b.test)
@@ -11886,7 +11922,7 @@ fn rewrites(k: *mut Saver):
 fn around(k: *mut Saver, v: u32, all: *Pointers):
     if k.framed and not k.inFramed:
         k.b.does.pushBack(v)
-        k.now.clear()
+        k.forgets()
 
         return
 
@@ -11911,7 +11947,7 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
         points.tags.append(k.points.tags.all())
         k.writes(k.its(), 0, IN_PTR, k.map(k.size, points))
         k.b.does.pushBack(v)
-        k.now.clear()
+        k.forgets()
         k.isAt(k.reads(k.heap(), k.m.heapStack, IN_PTR))
 
         for p in all.of:
@@ -11936,7 +11972,7 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
         k.writes(frame, x.at, x.of, k.value(all.of[i]))
 
     k.b.does.pushBack(v)
-    k.now.clear()
+    k.forgets()
 
     again = k.reads(k.heap(), k.m.heapStack, IN_PTR)
 
