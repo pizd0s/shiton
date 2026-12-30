@@ -69,18 +69,27 @@ fn which(d: *HashMapData<K, V>, key: Q) -> ?usize:
     if not d.cap:
         return null
 
-    ctrl  = d.ctrlSlice()
+    hc = d.ctrl.head() else:
+        return null
+
+    hs = d.slots.head() else:
+        return null
+
+    ctrl  = block unsafe break d.ctrl.items(hc, d.cap)
+    slots = block unsafe break d.slots.items(hs, d.cap)
     h     = hash(key)
     tag   = u8(0x80 | h >> 25)
     mask  = d.cap - 1
     at    = h & mask
-    slots = d.slotsSlice()
 
-    while ctrl[at] != 0 step at = at + 1 & mask:
-        if ctrl[at] == tag and slots[at].key == key:
+    loop step at = at + 1 & mask:
+        b = ctrl[at]
+
+        if b == 0:
+            return null
+
+        if b == tag and slots[at].key == key:
             return at
-
-    return null
 
 
 fn hasBy(m: *HashMap<K, V>, key: Q) -> bool:
@@ -94,15 +103,39 @@ fn has(m: *HashMap<K, V>, key: K) -> bool return m.hasBy(key)
 fn has(m: *HashMap<K, V>, key: Q) -> bool return m.hasBy(key)
 
 
+fn getVal(d: *HashMapData<K, V>, key: Q) -> ?V:
+    if not d.cap:
+        return null
+
+    hc = d.ctrl.head() else:
+        return null
+
+    hs = d.slots.head() else:
+        return null
+
+    ctrl  = block unsafe break d.ctrl.items(hc, d.cap)
+    slots = block unsafe break d.slots.items(hs, d.cap)
+    h     = hash(key)
+    tag   = u8(0x80 | h >> 25)
+    mask  = d.cap - 1
+    at    = h & mask
+
+    loop step at = at + 1 & mask:
+        b = ctrl[at]
+
+        if b == 0:
+            return null
+
+        if b == tag and slots[at].key == key:
+            return slots[at].value
+
+
 @inline
 fn getBy(m: *HashMap<K, V>, key: Q) -> ?V:
     d = m.data else:
         return null
 
-    at = d.which(key) else:
-        return null
-
-    return d.slotsSlice()[at].value
+    return d.getVal(key)
 
 
 fn indexGet(m: *HashMap<K, V>, key: K) -> ?V return m.getBy(key)

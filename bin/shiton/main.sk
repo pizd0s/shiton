@@ -49,6 +49,7 @@ struct Options:
     // What is made, and of which name: none when a program is only looked at.
     name: ?Str
     to:   ?Str
+    llvm: bool
 
 
 fn parsed(o: *mut Options, path: Str) throws:
@@ -138,6 +139,8 @@ fn options(o: *mut Options, args: []Str) throws:
 
             i      += 1
             o.name  = args[i]
+        else if arg == "--llvm":
+            o.llvm = true
         else if arg == "-o":
             if i + 1 >= args.size():
                 throw placeOf("shiton", 0).error("-o needs a value")
@@ -167,6 +170,11 @@ fn raiseAll(o: *Options) throws:
 
         // The same as text, for who looks at it.
         when sk.to_wasm if to_.all().ends(".ir".all()):
+            raise("wasm")
+
+            made = true
+
+        when sk.to_wasm and sk.bind if to_.all().ends(".ll".all()):
             raise("wasm")
 
             made = true
@@ -313,7 +321,7 @@ fn program(args: []Str, emit: bool) throws:
 
     outName = o.name.orElse(pathStem(to_))
 
-    made = p.madeAs(outName, to_) else e:
+    made = p.madeAs(outName, to_, o.llvm) else e:
         saidOf("shiton", e)
 
         throw e
@@ -347,14 +355,21 @@ fn counts(o: *mut Options, cv: *mut Cover) throws:
 
 // A program as the file of a name. Which outputs there are is for who made the
 // compiler to say: all of them, but in the one it is first made by.
-fn madeAs(p: *mut Program, name: Str, to_: Str) throws -> Str:
+fn madeAs(p: *mut Program, name: Str, to_: Str, llvm: bool) throws -> Str:
+    if llvm and not isRaised("wasm".all()):
+        throw placeOf(to_, 0).error("--llvm makes a .wasm or .ll")
+
     when sk.to_go if isRaised("go".all()):
         return asGo(p, name)
 
     when sk.to_python if isRaised("python".all()):
         return asPython(p, name)
 
-    when sk.to_wasm if isRaised("wasm".all()):
+    when sk.to_wasm and sk.bind:
+        if isRaised("wasm".all()) and (llvm or to_.all().ends(".ll".all())):
+            return asLlvm(p, name, to_.all().ends(".ll".all()), llvm)
+
+    when sk.to_wasm if isRaised("wasm".all()) if not llvm:
         return asWasm(p, name, to_.all().ends(".ir".all()))
 
     throw placeOf(to_, 0).error("this compiler has no such output")

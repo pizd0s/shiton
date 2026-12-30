@@ -26,9 +26,12 @@ fn memSame(a: []u8, b: []u8) -> bool:
     i = usize(0)
 
     if pa = a.items() if pb = b.items() unsafe:
-        while i + 8 <= n step i += 8:
-            if *cast<*u64>(offset(pa, i)) != *cast<*u64>(offset(pb, i)):
-                return false
+        if n >= 8:
+            lim = n - 8
+
+            while i <= lim step i += 8:
+                if *cast<*u64>(offset(pa, i)) != *cast<*u64>(offset(pb, i)):
+                    return false
 
         while i < n step i += 1 if *offset(pa, i) != *offset(pb, i):
             return false
@@ -42,11 +45,17 @@ fn asciiPrefix(s: []u8) -> usize:
     i = usize(0)
 
     if p = s.items() unsafe:
-        block ascii while i + 8 <= n:
-            if (*cast<*u64>(offset(p, i)) & u64(0x8080_8080_8080_8080)) != 0:
-                break ascii
+        if n >= 8:
+            lim = n - 8
 
-            i += 8
+            block ascii while i <= lim:
+                if (
+                    (*cast<*u64>(offset(p, i)) & u64(0x8080_8080_8080_8080))
+                    != 0
+                ):
+                    break ascii
+
+                i += 8
 
         while i < n and *offset(p, i) < 0x80:
             i += 1

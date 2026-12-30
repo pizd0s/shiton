@@ -1,0 +1,262 @@
+// sk:flags coverage
+
+
+// Integration test for Wasm optimizer passes: br_table multi-way dispatch,
+// 4x counted loop unrolling, null-guarded REF header LICM, heapsort/bsearch/
+// hash-probe bounds elimination, and slot/GC-spill coalescing under moving GC.
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+// ---- 1. Dense multi-way dispatch (WASM_BR_TABLE) ----------------------------
+
+
+@cold
+fn dispatchDense(op: u32, acc: u32) -> u32:
+    if op == 10:
+        return acc + 101
+    else if op == 11 or op == 15:
+        return acc + 202
+    else if op == 12:
+        return acc ^ 0x55aa
+    else if op == 13:
+        return acc * 3 + 7
+    else if op == 14:
+        return acc + 404
+    else if op == 17:
+        return acc + 707
+    else:
+        return acc + 999
+
+
+fn testSwitchDispatch():
+    need(dispatchDense(9, 5) == 1004, "switch below min")
+    need(dispatchDense(10, 5) == 106, "switch arm 10")
+    need(dispatchDense(11, 5) == 207, "switch shared arm 11")
+    need(dispatchDense(12, 0x5500) == 0x00aa, "switch arm 12")
+    need(dispatchDense(13, 10) == 37, "switch arm 13")
+    need(dispatchDense(14, 1) == 405, "switch arm 14")
+    need(dispatchDense(15, 5) == 207, "switch shared arm 15")
+    need(dispatchDense(16, 5) == 1004, "switch hole 16")
+    need(dispatchDense(17, 3) == 710, "switch arm 17")
+    need(dispatchDense(99, 5) == 1004, "switch above max")
+
+
+// ---- 2. 4x counted loop unrolling & null-guarded REF header LICM ------------
+
+
+fn sumWeighted(xs: []u32) -> u32:
+    tot = u32(0)
+
+    for i in range(xs.size()):
+        tot = wrapAdd(tot, wrapMul(xs[i], u32(i + 1)))
+
+    return tot
+
+
+@cold
+fn fillAndXor(v: *mut Vec<u32>, count: usize) -> u32:
+    acc = u32(0)
+
+    for i in range(count):
+        (*v)[i]  = u32(i * 17 + 3)
+        acc     ^= (*v)[i]
+
+    return acc
+
+
+fn testUnrollAndLicm():
+    // Empty Vec (null Fam backing) with 0 iterations must never trap under
+    // LICM.
+    empty = Vec<u32>()
+
+    need(fillAndXor(&empty, 0) == 0, "empty Vec 0-iter LICM")
+    need(sumWeighted(empty.all()) == 0, "empty slice unroll")
+
+    // Test every remainder mod 4 (0..19) for unrolled loops, hash, and memSame.
+    for n in range(usize(0), 20):
+        v = Vec<u32>()
+
+        v.resize(n)
+
+        want = u32(0)
+
+        for i in range(n):
+            v[i] = u32(i * 7 + 5)
+            want = wrapAdd(want, wrapMul(u32(i * 7 + 5), u32(i + 1)))
+
+        need(sumWeighted(v.all()) == want, "unrolled sumWeighted mismatch")
+
+        b1 = Buffer()
+        b2 = Buffer()
+
+        for i in range(n):
+            ch = u8(65 + (i % 26))
+
+            b1.pushBack(ch)
+            b2.pushBack(ch)
+
+        s1 = Str(b1.all())
+        s2 = Str(b2.all())
+
+        need(s1 == s2, "Str same mismatch")
+        need(hash(s1) == hash(s2), "Str hash mismatch")
+
+        if n > 0:
+            b2[n - 1] = '!'
+
+            s3 = Str(b2.all())
+
+            need(s1 != s3, "Str diff mismatch")
+
+
+// ---- 3. Heapsort, binary search, and HashMap/Map masked probing -------------
+
+
+fn bsearch(s: []u32, target: u32) -> usize:
+    lo = usize(0)
+    hi = s.size()
+
+    while lo < hi:
+        mid = lo + (hi - lo) / 2
+
+        if s[mid] < target:
+            lo = mid + 1
+        else:
+            hi = mid
+
+    return lo
+
+
+fn testSortSearchAndMaps():
+    for sz in [usize(0), 1, 2, 3, 4, 5, 15, 16, 17, 64, 129]:
+        v = Vec<u32>()
+
+        v.resize(sz)
+
+        seed = u32(0x9e37_79b9) ^ u32(sz)
+
+        for i in range(sz):
+            seed ^= seed << 13
+            seed ^= seed >> 17
+            seed ^= seed << 5
+            v[i]  = seed & 0xffff
+
+        v.all().sort()
+
+        for i in range(usize(1), sz):
+            need(v[i - 1] <= v[i], "heapsort order broken")
+
+        for i in range(sz):
+            pos = bsearch(v.all(), v[i])
+
+            need(pos < sz and v[pos] == v[i], "bsearch missed element")
+
+    hm = HashMap<Str, u32>()
+    mp = Map<u64, u64>()
+
+    for i in range(u32(0), 96):
+        k = toStr(i * 13 + 7)
+
+        hm[k]               = i + 100
+        mp[u64(i) * 97 + 3] = u64(i) * 1000 + 1
+
+    for i in range(u32(0), 96):
+        k = toStr(i * 13 + 7)
+
+        need(hm[k].orElse(0) == i + 100, "HashMap getVal mismatch")
+
+        need(
+            mp[u64(i) * 97 + 3].orElse(0) == u64(i) * 1000 + 1,
+            "Map getBy mismatch"
+        )
+
+    need(hm["missing"].orElse(999) == 999, "HashMap missing key")
+
+
+// ---- 4. Slot sharing & GC spill interference coloring under moving GC -------
+
+
+// 40-byte struct (32 < size <= 64 -> inline FEW_BYTES copy/fill + pointer
+// roots).
+struct RichChunk:
+    head:  u64
+    title: Str
+    nums:  Vec<u32>
+    extra: u64
+    tail_: u64
+
+
+@cold
+fn makeChunk(stepId: u32, fail: bool) throws -> RichChunk:
+    if fail:
+        throw "chunk failed"
+
+    v = Vec<u32>()
+
+    v.pushBack(stepId * 10 + 1)
+    v.pushBack(stepId * 10 + 2)
+    v.pushBack(stepId * 10 + 3)
+
+    label = Str(
+        cBytes(toStr(stepId * 111)).all().part(0, toStr(stepId * 111).size())
+    )
+
+    return RichChunk(
+        u64(stepId) * 100,
+        label,
+        v,
+        u64(stepId) + 7,
+        u64(stepId) + 9
+    )
+
+
+@cold
+fn runSharedSlotsAndSpills(turn: u32) throws -> u64:
+    // Sequential throws calls produce disjoint Result<RichChunk, Err> sret
+    // slots that shareSlots coalesces into one pointer-bearing KeptFrame slot
+    // while disjoint SSA Str/Vec pointers share Saver spill slots across GC
+    // calls.
+    p1 = toStr(turn + 1001)
+    c1 = makeChunk(turn + 1, false)
+    s1 = c1.head + u64(c1.nums[0]) + u64(p1.size())
+    p2 = toStr(turn + 2002)
+    c2 = makeChunk(turn + 2, false)
+    s2 = c2.tail_ + u64(c2.nums[1]) + u64(p2.size())
+
+    recovered = block -> u64:
+        c3 = makeChunk(turn + 3, true) else _:
+            break u64(77)
+
+        break c3.extra
+
+    c4 = makeChunk(turn + 4, false)
+
+    need(c4.title == toStr((turn + 4) * 111), "GC moved Str corrupted")
+    need(c4.nums[2] == (turn + 4) * 10 + 3, "GC moved Vec corrupted")
+
+    return s1 + s2 + recovered + c4.extra
+
+
+fn testSlotAndSpillSharing():
+    total = u64(0)
+
+    for t in range(u32(1), 12):
+        got = runSharedSlotsAndSpills(t) else fatal("unexpected throw")
+
+        total += got
+
+    need(total > 5000, "shared slots total mismatch")
+
+
+@entry
+fn main(_: []Str) -> i32:
+    testSwitchDispatch()
+    testUnrollAndLicm()
+    testSortSearchAndMaps()
+    testSlotAndSpillSharing()
+
+    return 0

@@ -6,12 +6,10 @@
 
 fn siftDown(s: []mut T, start: usize, end: usize, less: fn(a: T, b: T) -> bool):
     root = start
+    half = end >> 1
 
-    loop:
-        child = root * 2 + 1
-
-        if child >= end:
-            return
+    while root < half:
+        child = (root << 1) + 1
 
         if child + 1 < end and less(s[child], s[child + 1]):
             child += 1
