@@ -5178,12 +5178,10 @@ struct Left_:
     into: ?*mut Spot
 
 
-fn onBlock(w: *mut Low, x: *mut DoBlock, v: *mut Value, to_: u32) throws -> u32:
-    label = x.label else fatal("shiton: a block that gives, and no label")
+fn onBlock(w: *mut Low, x: *mut VBlock, v: *mut Value, to_: u32) throws -> u32:
+    label = x.label
 
-    if label.last:
-        last = x.lastOf()
-
+    if last = x.lastOf():
         w.steps(x.allButLast())
 
         if w.lay(v.t).one:

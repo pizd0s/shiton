@@ -768,10 +768,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         return lat.addrNode
 
     if blk = is_.vBlock:
-        node = u32(NODE_NONE)
-
-        if label = blk.label:
-            node = g.labelOf(label).node
+        node = g.labelOf(blk.label).node
 
         e.walkSteps(g, blk.body.all())
 

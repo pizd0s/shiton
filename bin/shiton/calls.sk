@@ -850,7 +850,7 @@ fn materialized(k: *mut Checker, on: *mut Value, kind_: u32) -> *mut Value:
     body.pushBack(asAct(DoLocal(tmp, on), on.at))
     body.pushBack(asAct(brk, on.at))
 
-    return asValue(kBlock(&DoBlock("block", label, body)), res.t, on.at)
+    return asValue(kBlock(&VBlock("block", label, body)), res.t, on.at)
 
 
 // What x is as the first parameter of f, for x.f(): itself, or where it is, or
@@ -1577,7 +1577,7 @@ fn inlineIntCall(
             asAct(&DoBreak(label, asValue(kUnit(), nothing(), at)), at)
         )
 
-    made = &DoBlock(f.name, label, acts)
+    made = &VBlock(f.name, label, acts)
 
     return asValue(kBlock(made), resT, at)
 

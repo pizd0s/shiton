@@ -165,11 +165,54 @@ def test_intrinsic_that_makes_is_a_construct(args):
                 assert (res.returncode, said) == (1, want), f"{out}: {res.returncode}, {said}"
 
 
+def test_strlen_in_python(args):
+    """C's strlen, which no host has for Python, counts to the 0 from where it
+    is given: the first of an array, and one further in."""
+    code = """const WORD = [u8('a'), 'b', 'c', 0, 'd']
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    unsafe:
+        if c.strlen(&WORD[0]) != n + 2 or c.strlen(&WORD[n + 1]) != 1:
+            return 1
+
+        if c.strlen(&WORD[3]) != 0:
+            return 2
+
+    return 0
+"""
+    names = """{
+"functions": {
+"strlen": {"params": [["text", ["*", "char"]]], "result": "u32", "module": "env"}
+}
+}
+"""
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        src = td_path / "counted.sk"
+        src.write_text(code)
+        (td_path / "strlen.json").write_text(names)
+        run.run_cmd([args.shiton, "fmt", str(src)])
+
+        py_out = td_path / "counted.py"
+        res = run.run_cmd([
+            args.shiton, "cc", "-o", str(py_out), "--flag", "wasi", "--c", args.wasi,
+            "--c", str(td_path / "strlen.json"), args.libsk, str(src),
+        ])
+        assert res.returncode == 0, f"compile counted.py failed: {res.stderr.decode()}"
+
+        ran = run.run_cmd([sys.executable, "-B", str(py_out)])
+        assert ran.returncode == 0, f"strlen in Python: {ran.returncode} {ran.stderr.decode()}"
+
+
 def main():
     args = run.parse_args()
     failed = []
 
-    for name in ("shiton", "libsk"):
+    for name in ("shiton", "libsk", "wasi"):
         setattr(args, name, str(Path(getattr(args, name)).resolve()))
 
     for fn in (
@@ -177,6 +220,7 @@ def main():
         test_buf_pending_no_leak,
         test_proc_run_signal_exit_code,
         test_intrinsic_that_makes_is_a_construct,
+        test_strlen_in_python,
     ):
         try:
             fn(args)

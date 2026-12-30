@@ -254,7 +254,7 @@ fn gives(s: *mut Steps, v: *mut Value, last: bool) -> *mut Value:
 fn asValue(s: *mut Steps, t: *Type, last: bool) -> *mut Value:
     s.label.last = last
 
-    made = &DoBlock("block", s.label, s.of)
+    made = &VBlock("block", s.label, s.of)
 
     return asValue(kBlock(made), t, s.at)
 

@@ -81,7 +81,7 @@ union Kind:
     vCall:         *mut Instance
     vCallOfC:      VOfC
     vThrough:      Str
-    vBlock:        *mut DoBlock
+    vBlock:        *mut VBlock
     vGot:          *mut VGot
 
 
@@ -325,7 +325,7 @@ fn kThrough(name: Str) -> Kind:
         vThrough = name
 
 
-fn kBlock(of: *mut DoBlock) -> Kind:
+fn kBlock(of: *mut VBlock) -> Kind:
     return Kind:
         vBlock = of
 
@@ -677,6 +677,13 @@ struct DoStep:
 struct DoBlock:
     name:  Str
     label: ?*mut Label
+    body:  Vec<Act>
+
+
+// A block that gives a value: each break of its label says what.
+struct VBlock:
+    name:  Str
+    label: *mut Label
     body:  Vec<Act>
 
 

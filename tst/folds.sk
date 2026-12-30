@@ -1,0 +1,269 @@
+// What Python says in fewer words than were written: one of several asked at
+// once, a test that is what a function gives, a function in a line, and what
+// is around a value that another is made of.
+
+
+struct Point:
+    x: u32
+    y: u32
+
+
+struct Row:
+    of: [2]u32
+
+
+union Either:
+    one: u32
+    two: Point
+
+
+union Deep:
+    may:  ?u32
+    none: Point
+
+
+var G = u32(1)
+
+
+fn maybe(n: u32) -> ?u32:
+    if n > 100:
+        return null
+
+    return n
+
+
+// ---- one of several ---------------------------------------------------------
+
+
+fn ofLocal(n: u32) -> bool return n == 1 or n == 2 or n == 3
+fn notOfLocal(n: u32) -> bool return n != 1 and n != 2
+fn ofGlobal() -> bool return G == 1 or G == 2
+fn ofGlobalOrLocal(n: u32) -> bool return G == 4 or n == 2
+fn ofLocalOrGlobal(n: u32) -> bool return n == 4 or G == 1
+fn ofField(p: *Point) -> bool return p.x == 1 or p.x == 2
+fn ofFieldOrLocal(p: *Point, n: u32) -> bool return p.x == 4 or n == 1
+fn ofTwoFields(p: *Point) -> bool return p.x == 4 or p.y == 2
+fn ofFirst(t: *Row, i: usize) -> bool return t.of[0] == 5 or t.of[i] == 2
+fn ofAny(t: *Row, i: usize) -> bool return t.of[i] == 5 or t.of[0] == 1
+fn ofSame(t: *Row) -> bool return t.of[1] == 5 or t.of[1] == 2
+fn ofVec(v: *Vec<u32>, i: usize, j: usize) -> bool return v[i] == 5 or v[j] == 2
+fn ofVecSame(v: *Vec<u32>, i: usize) -> bool return v[i] == 5 or v[i] == 1
+fn ofThere(p: *u32, t: *Row) -> bool return *p == 5 or t.of[1] == 2
+fn ofWider(n: u8) -> bool return u32(n) == 1 or u32(n) == 2
+
+
+// ---- a test that is what is given -------------------------------------------
+
+
+fn isBig(n: u32) -> bool if n > 3 return true else return false
+fn isSmall(n: u32) -> bool if n > 3 return false else return true
+
+
+// ---- what is around a value -------------------------------------------------
+
+
+fn chosen(n: u32) -> u32:
+    f = block if n > 1:
+        break fn(a: u32) -> u32 return a + n
+    else:
+        break fn(a: u32) -> u32 return a * n
+
+    return f(3)
+
+
+fn summed(a: u32, b: u32) -> u32:
+    x = block g:
+        break g a + b
+
+    return x * 2
+
+
+// A way of an if that leaves more than the block.
+fn early(n: u32) -> u32:
+    x = block g if n > 3 return 9 else break g n
+
+    return x + 1
+
+
+fn peek(p: *u32) -> u32 return *p
+fn notSo(flag: bool, n: u32) -> bool return flag == (not n)
+fn notLess(flag: bool, a: u32, b: u32) -> bool return flag == (not (a < b))
+fn notNot(flag: bool, a: u32, b: u32) -> bool return flag == (not (not (a < b)))
+fn flipped(a: i32, b: i32) -> i32 return (~a) * b
+fn isNone(flag: bool, p: ?*Point) -> bool return flag == (not p)
+fn isSome(flag: bool, p: ?*Point) -> bool return flag == (p != null)
+
+// What a function of a number known gives where it is called: a block of its
+// own, with one way out.
+fn both(n: Int, b: u32) -> u32 when sk.go return b + n else return n + b
+
+
+// And one with a step before what it gives.
+fn scaled(n: Int, b: u32) -> u32:
+    x = b + n
+
+    return x + 1
+
+
+// And one of the number alone: no step is before what it gives.
+fn over(n: Int) -> u32 when sk.go return G + n else return n + G
+fn isOver(flag: bool) -> bool return flag and over(2) > 2
+fn twiceOver() -> u32 return over(2) * 2
+fn doubled(b: u32) -> u32 return both(1, b) * 2
+fn tripled(b: u32) -> u32 return scaled(1, b) * 3
+fn less(b: u32) -> u32 return 10 - scaled(1, b)
+fn twice(n: u32) -> bool return ??u32(maybe(n)) == null
+
+
+fn pick(u: *Either, m: ?u32, own: bool) -> ?u32:
+    x = block if own break u.one else break m
+
+    return x
+
+
+fn pickMay(u: *Deep, m: ??u32, own: bool) -> ??u32:
+    x = block if own break u.may else break m
+
+    return x
+
+
+// ---- a function in a line, and one that is not ------------------------------
+
+
+fn note(to: *mut u32, k: u32) *to += k
+
+
+fn lines(n: u32) -> u32:
+    seen  = u32(0)
+    s     = Set<u32>()
+    total = u32(0)
+
+    // What is given is nothing.
+    noted = fn(k: u32) return note(&seen, k)
+
+    noted(n)
+
+    // A thing Python says as a step.
+    added = fn(k: u32) s.add(k)
+
+    added(n)
+
+    // A value that is not looked at, and has steps of its own.
+    stepped = fn(k: u32):
+        _ = block g:
+            if k > n:
+                break g k
+
+            break g 7
+
+    stepped(n)
+
+    // And one that has none.
+    plain = fn(k: u32) _ = k + n
+
+    plain(n)
+
+    // A parameter that is looked at where it is.
+    held = fn(a: u32) -> u32 return peek(&a) + n
+
+    total += held(n) - 2
+
+    // A parameter that a function in it changes.
+    counter = fn(a: u32) -> fn() -> u32:
+        return fn() -> u32:
+            a += n
+
+            return a
+
+    next = counter(n)
+
+    total += next() + next()
+
+    return total + seen + u32(s.size())
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    p = &Point(n, 2)
+    t = Row()
+
+    t.of[0] = n
+    t.of[1] = 2
+
+    v = Vec<u32>([n, 2])
+    w = n
+
+    if not ofLocal(n) or ofLocal(4) or notOfLocal(n) or not notOfLocal(3):
+        return 1
+
+    if not ofGlobal() or ofGlobalOrLocal(n) or not ofLocalOrGlobal(n):
+        return 2
+
+    if not ofField(p) or not ofFieldOrLocal(p, n) or not ofTwoFields(p):
+        return 3
+
+    if not ofFirst(&t, 1) or not ofAny(&t, 1) or not ofSame(&t):
+        return 4
+
+    if not ofVec(&v, 0, 1) or not ofVecSame(&v, 0) or not ofThere(&w, &t):
+        return 5
+
+    if not ofWider(u8(n)) or ofWider(7):
+        return 6
+
+    if isBig(n) or not isBig(4) or not isSmall(n) or isSmall(4):
+        return 7
+
+    if chosen(n) != 3 or chosen(2) != 5 or summed(n, 2) != 6:
+        return 8
+
+    if notSo(true, n) or not notSo(false, n) or flipped(1, 3) != -6:
+        return 9
+
+    if early(n) != 2 or early(4) != 9:
+        return 16
+
+    if notLess(true, n, 2) or not notLess(true, 2, n) or not notNot(true, n, 2):
+        return 17
+
+    if twice(n) or twice(200):
+        return 10
+
+    if isNone(true, p) or not isNone(true, null) or not isSome(true, p):
+        return 14
+
+    if doubled(2) != 6 or tripled(n) != 9 or less(n) != 7:
+        return 15
+
+    if not isOver(n == 1) or isOver(n == 2) or twiceOver() != 6:
+        return 18
+
+    one = &Either:
+        one = n
+
+    two = &Either:
+        two = *p
+
+    if (
+        pick(one, null, true).orElse(9) != n
+        or pick(two, n, true).orElse(9) != 9
+    ):
+        return 11
+
+    if pick(one, null, false).orElse(9) != 9:
+        return 11
+
+    may = &Deep:
+        may = ?u32(n)
+
+    got = pickMay(may, null, true) else:
+        return 12
+
+    if got.orElse(9) != n or pickMay(may, null, false) != null:
+        return 12
+
+    if lines(n) != 7:
+        return 13
+
+    return 0

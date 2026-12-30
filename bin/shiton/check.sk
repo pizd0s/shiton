@@ -872,9 +872,8 @@ struct Vec_:
 
 // The values one is of: what a block's breaks give.
 fn ways(v: *Value) -> *mut Value:
-    if of = v.is.vBlock if label = of.label for x in label.gives:
-        if value = x.value:
-            yield value
+    if of = v.is.vBlock for x in of.label.gives if value = x.value:
+        yield value
 
 
 // The least of those that are none of a type; the least of all when all are.
@@ -927,8 +926,8 @@ fn numbered(v: *mut Value, t: *Type) -> *mut Value:
     for i in range(made.of.size()) if made.of[i].t.kind == IS_NUMBER:
         made.of[i] = made.of[i].numbered(t)
 
-    if of = made.is.vBlock if label = of.label for x in label.gives:
-        if val = x.value if val.t.kind == IS_NUMBER:
+    if of = made.is.vBlock for x in of.label.gives if val = x.value:
+        if val.t.kind == IS_NUMBER:
             x.value = val.numbered(t)
 
     return made

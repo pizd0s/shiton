@@ -801,7 +801,7 @@ fn valued(
         x.value = got
 
     name = block if e.name.all().size() != 0 break e.name else break "block"
-    made = &DoBlock(name, label, body)
+    made = &VBlock(name, label, body)
 
     return asValue(kBlock(made), t, at)
 

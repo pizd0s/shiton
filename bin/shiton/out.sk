@@ -36,10 +36,7 @@ fn isFixed(v: *Value) -> bool:
     is_ = &v.is
 
     if of = is_.vBlock:
-        if label = of.label if label.last:
-            return false
-
-        return true
+        return not of.label.last
 
     return (
         v.known() != null
@@ -136,13 +133,14 @@ fn given(of: *Instance, i: usize) -> ?*mut Var:
     return null
 
 
-// What a block is left with by its last step, and those before that.
-fn lastOf(s: *DoBlock) -> *mut Value:
-    left = s.body[s.body.size() - 1].is.doBreak else:
-        fatal("shiton: a block whose last step does not leave it")
+// What a block is left with by its last step, when that step is its one way
+// out; and the steps before that.
+fn lastOf(s: *VBlock) -> ?*mut Value:
+    if s.label.last if left = s.body[s.body.size() - 1].is.doBreak:
+        return left.value
 
-    return left.value else fatal("shiton: a block that is left with nothing")
+    return null
 
 
-fn allButLast(s: *DoBlock) -> []Act:
+fn allButLast(s: *VBlock) -> []Act:
     return s.body.all().part(0, s.body.size() - 1)

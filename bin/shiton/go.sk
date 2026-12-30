@@ -1042,20 +1042,20 @@ fn onGot(_: *mut Go, x: *VGot, _: *mut Value) throws -> Str:
     return x.text else fatal("shiton: what an else is of, and nothing is there")
 
 
-fn onBlock(g: *mut Go, x: *mut DoBlock, v: *mut Value) throws -> Str:
-    label = x.label else fatal("shiton: a block that gives, and no label")
+fn onBlock(g: *mut Go, x: *mut VBlock, v: *mut Value) throws -> Str:
+    label = x.label
 
-    if label.last:
+    if last = x.lastOf():
         g.steps(x.allButLast())
 
-        return g.go(x.lastOf())
+        return g.go(last)
 
     got = g.named("gives")
 
     label.into = got
 
     g.say("var % %", [got, g.goType(v.t)])
-    g.blockOf(x)
+    g.left(label, x.body.all())
 
     return got
 
@@ -2039,6 +2039,10 @@ fn blockOf(g: *mut Go, s: *DoBlock) throws:
 
         return
 
+    g.left(label, s.body.all())
+
+
+fn left(g: *mut Go, label: *mut Label, body: []Act) throws:
     name = g.named("out")
     was  = label.called
 
@@ -2047,7 +2051,7 @@ fn blockOf(g: *mut Go, s: *DoBlock) throws:
     g.say("%:", name)
     g.say("switch {")
     g.say("default:")
-    g.under(s.body.all())
+    g.under(body)
     g.say("}")
 
     label.called = was

@@ -1,0 +1,146 @@
+// Things made by their own functions: what Python says of such a function in
+// one line when it can, and in the lines of it when it cannot.
+
+
+struct Empty:
+    n: u32
+
+
+// Nothing is done.
+fn construct(e: *mut Empty, _: u32) return
+
+
+struct Bare:
+    n: u32
+
+
+// What is given is not looked at.
+fn construct(b: *mut Bare, n: u32) _ = n
+
+
+struct Held:
+    n: u32
+    m: u32
+
+
+// Each field once, of what is given: one line.
+fn construct(h: *mut Held, n: u32):
+    h.n = n
+    h.m = n + 1
+
+
+struct Twice:
+    n: u32
+
+
+// A field given twice.
+fn construct(t: *mut Twice, n: u32):
+    t.n = n
+    t.n = n + 2
+
+
+struct Grown:
+    n: u32
+
+
+// A field that is changed, and not given.
+fn construct(g: *mut Grown, n: u32) g.n += n
+
+
+struct Chosen:
+    n: u32
+
+
+// A step in a step.
+fn construct(x: *mut Chosen, n: u32):
+    if n > 3:
+        x.n = n
+
+
+struct Row:
+    of: [2]u32
+    n:  u32
+
+
+// A place in a field.
+fn construct(r: *mut Row, n: u32):
+    r.of[0] = n
+    r.n     = 1
+
+
+struct Named:
+    n: u32
+
+
+// A name of its own before the field.
+fn construct(x: *mut Named, n: u32):
+    twice = n * 2
+
+    x.n = twice + twice
+
+
+struct Leaned:
+    a: u32
+    b: u32
+
+
+// A field of what another is.
+fn construct(l: *mut Leaned, n: u32):
+    l.a = n
+    l.b = l.a + 1
+
+
+struct Copied:
+    n: u32
+
+
+// All of it at once.
+fn construct(x: *mut Copied, of: *Copied) *x = *of
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    e = Empty(n)
+
+    if e.n != 0:
+        return 1
+
+    if Bare(n).n != 0:
+        return 10
+
+    h = Held(n)
+
+    if h.n != 1 or h.m != 2:
+        return 2
+
+    if Twice(n).n != 3:
+        return 3
+
+    if Grown(n).n != 1:
+        return 4
+
+    if Chosen(n).n != 0 or Chosen(n + 4).n != 5:
+        return 5
+
+    r = Row(n)
+
+    if r.of[0] != 1 or r.of[1] != 0 or r.n != 1:
+        return 6
+
+    if Named(n).n != 4:
+        return 7
+
+    l = Leaned(n)
+
+    if l.a != 1 or l.b != 2:
+        return 8
+
+    was = Copied()
+
+    was.n = n + 6
+
+    if Copied(&was).n != 7:
+        return 9
+
+    return 0

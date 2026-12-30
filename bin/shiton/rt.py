@@ -243,6 +243,13 @@ def span_new_(p, n, empty):
     return empty if p is None else p[:n]
 
 
+def strlen_(text):
+    n = 0
+    while text[n] != 0:
+        n += 1
+    return n
+
+
 def part_(s, off, n):
     if off < 0 or n < 0 or off + n > len(s):
         raise IndexError((off, n, len(s)))

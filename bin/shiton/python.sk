@@ -113,6 +113,8 @@ struct PyFrame:
     outer:    Vec<Str>
     defers:   Vec<PyDefer>
     yielding: bool
+    // Whether this makes a thing: it gives the thing wherever it returns.
+    makes: bool
 
 
 struct Py:
@@ -1618,56 +1620,61 @@ fn nameFreeFns(y: *Py, used: *mut HashMap<Str, bool>, from: usize):
 // ---- pre-pass per function: boxing & aliasing -------------------------------
 
 
-fn isTernaryBlock(x: *DoBlock) -> bool:
-    label = x.label else:
-        return false
+// A block that is one if, each way of which gives a value at once: what Python
+// says in a line, as a value if a test else another.
+struct Ternary:
+    test:  *mut Value
+    then:  *mut Value
+    other: *mut Value
 
+
+fn ternaryOf(x: *VBlock) -> ?Ternary:
     if x.body.size() != 1:
-        return false
+        return null
 
     s = x.body[0].is.doIf else:
-        return false
+        return null
 
     if s.named != null or s.test.hasSteps():
-        return false
+        return null
 
     if s.then.size() != 1 or s.other.size() != 1:
-        return false
+        return null
 
     bt = s.then[0].is.doBreak else:
-        return false
+        return null
 
     bo = s.other[0].is.doBreak else:
-        return false
+        return null
 
-    if bt.label != label or bo.label != label:
-        return false
+    if bt.label != x.label or bo.label != x.label:
+        return null
 
-    vt = bt.value else:
-        return false
+    // A break of a block that gives says what.
+    if vt = bt.value if vo = bo.value:
+        if not vt.hasSteps() and not vo.hasSteps():
+            return Ternary(s.test, vt, vo)
 
-    vo = bo.value else:
-        return false
-
-    return not vt.hasSteps() and not vo.hasSteps()
+    return null
 
 
+fn isTernaryBlock(x: *VBlock) -> bool return x.ternaryOf() != null
+
+
+// What a block gives, when the one break of it is its last step: a block
+// that gives has a step, as it has a break.
 fn unwrapSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
     n = all.size()
-
-    if n == 0:
-        return null
 
     for i in range(n - 1) if hasBreakTo(&all[i], label):
         return null
 
     last = &all[n - 1].is
 
-    if b = last.doBreak:
-        if b.label == label:
-            return b.value
-
-        return null
+    // A break that is the last step is of this block: one of a block around
+    // would leave this one with no break of its own, and no block is so.
+    if b = last.doBreak if b.label == label:
+        return b.value
 
     if inner = last.doBlock if inner.label == null:
         return unwrapSingleBreak(inner.body.all(), label)
@@ -1675,11 +1682,8 @@ fn unwrapSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
     return null
 
 
-fn singleBreak(x: *DoBlock) -> ?*mut Value:
-    label = x.label else:
-        return null
-
-    return unwrapSingleBreak(x.body.all(), label)
+fn singleBreak(x: *VBlock) -> ?*mut Value:
+    return unwrapSingleBreak(x.body.all(), x.label)
 
 
 fn pureSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
@@ -1688,11 +1692,8 @@ fn pureSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
 
     only = &all[0].is
 
-    if b = only.doBreak:
-        if b.label == label:
-            return b.value
-
-        return null
+    if b = only.doBreak if b.label == label:
+        return b.value
 
     if inner = only.doBlock if inner.label == null:
         return pureSingleBreak(inner.body.all(), label)
@@ -1731,10 +1732,10 @@ fn simpleLambdaBody(x: *Frame) -> ?*mut Value:
 
     act = &x.body[0].is
 
-    if s = act.doReturn:
-        v = s.value else:
-            return null
-
+    // One step is the whole of it, and names something of a function around
+    // this: so it is no return of nothing, and no name but _ is given a value,
+    // as nothing would read it.
+    if s = act.doReturn if v = s.value:
         if v.t == nothing() or v.hasSteps() or isStmtIntrinsic(v):
             return null
 
@@ -1746,13 +1747,7 @@ fn simpleLambdaBody(x: *Frame) -> ?*mut Value:
 
         return s.value
 
-    if s = act.doLocal:
-        if s.named.name != "_" or s.named.boxed:
-            return null
-
-        v = s.value else:
-            return null
-
+    if s = act.doLocal if v = s.value:
         if v.hasSteps() or isStmtIntrinsic(v):
             return null
 
@@ -1774,7 +1769,7 @@ fn hasSteps(v: *Value) -> bool:
         if x.isTernaryBlock():
             return false
 
-        if label = x.label if bv = pureSingleBreak(x.body.all(), label):
+        if bv = pureSingleBreak(x.body.all(), x.label):
             return bv.hasSteps()
 
         return true
@@ -2086,7 +2081,9 @@ fn precOf(y: *Py, v: *Value) -> u32:
         if x.isTernaryBlock():
             return u32(5)
 
-        if label = x.label if bv = pureSingleBreak(x.body.all(), label):
+        // A block with one way out is said as what that gives, after the
+        // steps before it: so it is around what that is around.
+        if bv = x.singleBreak():
             return y.precOf(bv)
 
         return u32(100)
@@ -3338,27 +3335,21 @@ fn onGot(_: *mut Py, x: *VGot, _: *mut Value) throws -> Str:
     return x.text else fatal("shiton: what an else is of, and nothing is there")
 
 
-fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> Str:
-    label = x.label else fatal("shiton: a block that gives, and no label")
+fn onBlock(y: *mut Py, x: *mut VBlock, v: *mut Value) throws -> Str:
+    label = x.label
 
-    if x.isTernaryBlock():
-        s = x.body[0].is.doIf else fatal("shiton: ternary")
-
-        bt = s.then[0].is.doBreak else fatal("shiton: ternary")
-
-        bo = s.other[0].is.doBreak else fatal("shiton: ternary")
-
-        vt = bt.value else fatal("shiton: ternary")
-
-        vo = bo.value else fatal("shiton: ternary")
-
-        cond = y.pyCond(s.test)
-        a    = y.given(vt)
-        b    = y.given(vo)
+    if t = x.ternaryOf():
+        cond = y.pyCond(t.test)
+        a    = y.given(t.then)
+        b    = y.given(t.other)
 
         return filled(
             "% if % else %",
-            [y.paren(a, vt, 6), y.parenCond(cond, s.test, 6), y.paren(b, vo, 5)]
+            [
+                y.paren(a, t.then, 6),
+                y.parenCond(cond, t.test, 6),
+                y.paren(b, t.other, 5)
+            ]
         )
 
     if bv = x.singleBreak():
@@ -3366,16 +3357,11 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> Str:
 
         return y.given(bv)
 
-    if label.last:
-        y.steps(x.allButLast())
-
-        return y.py(x.lastOf())
-
     got = y.named("gives")
 
     label.into = got
 
-    y.doBlock(x)
+    y.level("while True:", label, x.body.all(), [], null)
 
     return got
 
@@ -3383,23 +3369,7 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> Str:
 // ---- calls ------------------------------------------------------------------
 
 
-fn onCall(y: *mut Py, _: *mut Instance, v: *mut Value) throws -> Str:
-    return y.call(v)
-
-
-fn onCallOfC(y: *mut Py, _: *VOfC, v: *mut Value) throws -> Str return y.call(v)
-fn onThrough(y: *mut Py, _: Str, v: *mut Value) throws -> Str return y.call(v)
-
-
-fn onConstruct(y: *mut Py, _: *mut Instance, v: *mut Value) throws -> Str:
-    return y.call(v)
-
-
-fn onNewConstruct(y: *mut Py, _: *mut Instance, v: *mut Value) throws -> Str:
-    return y.call(v)
-
-
-fn call(y: *mut Py, v: *mut Value) throws -> Str:
+fn onCall(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
     if nullIdx = v.isNullSameCall():
         arg = v.of[nullIdx]
 
@@ -3415,46 +3385,70 @@ fn call(y: *mut Py, v: *mut Value) throws -> Str:
 
     all = y.several(v.of.all())
 
-    return y.called(v, all.of.all())
+    return y.callOf(x, v, all.of.all())
 
 
-fn called(y: *mut Py, v: *mut Value, args: []Str) throws -> Str:
-    if v.is.vThrough:
-        return filled(
-            "%(%)",
-            [y.paren(args[0], v.of[0], 100), args.rest(1).listed()]
-        )
+// A call of a function by its name, of what is given already.
+fn callOf(
+    y: *mut Py,
+    x: *mut Instance,
+    v: *mut Value,
+    args: []Str
+) throws -> Str:
+    if x.fn_.foreign:
+        return y.foreign(x, v, args)
 
-    if x = v.is.vCallOfC:
-        if x.name == "strlen" and args.size() == 1:
-            return filled("len(%)", [args[0]])
+    return y.callFn(x, v.of.all(), args)
 
-        return filled("%(%)", [y.ofC(x.name, v.at), args.listed()])
 
-    if x = v.is.vCall:
-        if x.fn_.foreign:
-            return y.foreign(x, v, args)
+fn onCallOfC(y: *mut Py, x: *VOfC, v: *mut Value) throws -> Str:
+    all  = y.several(v.of.all())
+    args = all.of.all()
 
-        return y.callFn(x, v.of.all(), args)
+    // C's strlen is counted here, as it is of what the program has and of
+    // nothing a host does.
+    if x.name == "strlen" and args.size() == 1:
+        return filled("strlen_(%)", [args[0]])
 
-    if x = v.is.vConstruct:
-        if x.fn_.foreign:
-            return y.foreign(x, v, args)
+    return filled("%(%)", [y.ofC(x.name, v.at), args.listed()])
 
-        return y.callCtor(x, args)
 
-    if x = v.is.vNewConstruct:
-        got = block if x.fn_.foreign:
-            break y.foreign(x, v, args)
-        else:
-            break y.callCtor(x, args)
+fn onThrough(y: *mut Py, _: Str, v: *mut Value) throws -> Str:
+    all = y.several(v.of.all())
 
-        if not y.isThing(v.t.to()):
-            return filled("Box_(%)", [got])
+    return y.through(v, all.of.all())
 
-        return got
 
-    fatal("shiton: a call of nothing")
+// A call through a value that is a function: the first of what is given.
+fn through(y: *Py, v: *Value, args: []Str) -> Str:
+    return filled(
+        "%(%)",
+        [y.paren(args[0], v.of[0], 100), args.rest(1).listed()]
+    )
+
+
+// What makes a thing, called: by Python's own, or by a function of the
+// program.
+fn constructed(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
+    all = y.several(v.of.all())
+
+    if x.fn_.foreign:
+        return y.foreign(x, v, all.of.all())
+
+    return y.callCtor(x, all.of.all())
+
+
+fn onConstruct(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
+    return y.constructed(x, v)
+
+
+fn onNewConstruct(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
+    got = y.constructed(x, v)
+
+    if not y.isThing(v.t.to()):
+        return filled("Box_(%)", [got])
+
+    return got
 
 
 fn callFn(
@@ -4299,6 +4293,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     y.frame = &PyFrame:
         yielding = f.yields
+        makes    = pf.ctor and not directCtor
 
     ctorParams = Vec<Str>()
 
@@ -4331,8 +4326,8 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     y.steps(of.body.all())
 
-    if pf.ctor and not directCtor:
-        y.say("return self")
+    if y.frame.makes:
+        y.left()
 
     y.framed()
 
@@ -4864,19 +4859,15 @@ fn endsJump(all: []Act) -> bool:
     return false
 
 
-fn plainBlockOf(y: *Py, v: *mut Value) -> ?*mut DoBlock:
+fn plainBlockOf(y: *Py, v: *mut Value) -> ?*mut VBlock:
     cur = v
 
     while true:
         if b = cur.is.vBlock:
-            label = b.label else:
-                return null
-
             if (
                 not b.isTernaryBlock()
                 and b.singleBreak() == null
-                and not label.last
-                and isPlainBlock(b.body.all(), label)
+                and isPlainBlock(b.body.all(), b.label)
             ):
                 return b
 
@@ -5010,7 +5001,8 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
         return
 
     // Emit `x = block if ...:` directly into `x` without `while True:`.
-    if v = s.value if not x.boxed if b = y.plainBlockOf(v) if label = b.label:
+    if v = s.value if not x.boxed if b = y.plainBlockOf(v):
+        label = b.label
         tname = y.target(x)
 
         label.into = tname
@@ -5070,13 +5062,10 @@ fn leaves(w: *mut Leaves, v: *Value) -> bool:
     is_ = &v.is
 
     if x = is_.vBlock:
-        if label = x.label:
-            w.inner.pushBack(label)
+        w.inner.pushBack(x.label)
 
         bad = w.leaves(x.body.all())
-
-        if x.label != null:
-            _ = w.inner.pop()
+        _   = w.inner.pop()
 
         return bad
 
@@ -5207,7 +5196,9 @@ fn doAssign(y: *mut Py, s: *DoAssign) throws:
     // Emit `x = block if ...:` directly without `while True:` for simple
     // places.
     if (not inPlace or unaliasedLocal) and place.isIdle():
-        if b = y.plainBlockOf(s.value) if label = b.label:
+        if b = y.plainBlockOf(s.value):
+            label = b.label
+
             to_ = block if x = local_:
                 break y.local(x, true)
             else:
@@ -5628,7 +5619,7 @@ fn doEach(y: *mut Py, s: *DoEach) throws:
     // Call generator functions and foreign iterables directly without Iter_.
     of = block:
         if lat = s.of.is.vLater:
-            break y.call(lat)
+            break y.py(lat)
 
         if x = s.of.is.vCall if x.fn_.foreign:
             all = y.several(s.of.of.all())
@@ -5684,7 +5675,7 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
 
             return
 
-        y.say("return")
+        y.left()
 
         return
 
@@ -5733,7 +5724,14 @@ fn doTail(y: *mut Py, s: *DoTail) throws:
             y.steps(df.body.body.all())
 
         swap(&saved, &y.frame.defers)
-        y.say("return %", y.called(s.value, args.all()))
+
+        // The last call is of a function by its name, or through a value.
+        last = block if x = s.value.is.vCall:
+            break y.callOf(x, s.value, args.all())
+        else:
+            break y.through(s.value, args.all())
+
+        y.say("return %", last)
 
         return
 
@@ -5745,11 +5743,13 @@ fn emitReturnVal(y: *mut Py, v: *mut Value) throws:
         if not v.is.vUnit:
             y.emitVoid(v)
 
-        y.say("return")
+        y.left()
 
         return
 
-    if b = y.plainBlockOf(v) if label = b.label:
+    if b = y.plainBlockOf(v):
+        label = b.label
+
         level_ = &Level:
             label       = label
             plain       = true
@@ -5776,11 +5776,16 @@ fn emitReturnVal(y: *mut Py, v: *mut Value) throws:
     y.say("return %", res)
 
 
+// A return of no value: what makes a thing gives the thing.
+fn left(y: *mut Py):
+    y.say(block if y.frame.makes break "return self" else break "return")
+
+
 fn doReturn(y: *mut Py, s: *DoReturn) throws:
     if v = s.value:
         y.emitReturnVal(v)
     else:
-        y.say("return")
+        y.left()
 
 
 // ---- post-emission folding pass ---------------------------------------------
@@ -5907,22 +5912,12 @@ fn isJumpText(s: []u8) -> bool:
 
 
 // Fold `self = cls(); self.f1 = e1; ...; return self` -> `return cls(f1=e1,
-// ...)` and `self = cls(); self = expr; return self` -> `return expr`.
+// ...)` and `self = cls(); self = expr; return self` -> `return expr`. The
+// lines are those of what makes a thing: who wrote them wrote the first and the
+// last of them so.
 fn foldCtorLines(lines: *mut Vec<Str>, deep: u32):
-    n = lines.size()
-
-    if n < 2:
-        return
-
+    n   = lines.size()
     pad = usize(deep) * 4
-    s0  = (*lines)[0].all()
-    sl  = (*lines)[n - 1].all()
-
-    if leadingSpaces(s0) != pad or s0.rest(pad) != "self = cls()".all():
-        return
-
-    if leadingSpaces(sl) != pad or sl.rest(pad) != "return self".all():
-        return
 
     if n == 2:
         lines.clear()
@@ -5954,9 +5949,8 @@ fn foldCtorLines(lines: *mut Vec<Str>, deep: u32):
     for i in range(1, n - 1):
         si = (*lines)[i].all()
 
-        if leadingSpaces(si) != pad:
-            return
-
+        // A line that is further in comes after one that is not, and that
+        // one is no field given.
         rest = si.rest(pad).after("self.") else:
             return
 
