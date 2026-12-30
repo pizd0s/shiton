@@ -155,10 +155,19 @@ fn main(args: []Str) -> i32:
 
         *at = 1
 
-        if cast<?*u8>(usize(0)):
+        if cast<?*u8>(usize(0)) or cast<?*u8>(?*Kept()):
             return 1
 
         return i32(args.len) + i32(*at) - 1
+"""
+
+# What ends a program may be where something is collected, and makes nothing.
+MAKES = """
+@intrinsic("trap.notFits")
+fn notFits() -> Never:
+    held = &Kept(0, 71)
+
+    unsafe c.proc_exit(i32(held.size))
 """
 
 # What a program of the parts is made with, when it does more than that.
@@ -265,6 +274,12 @@ def main():
 
         for name, main_ in MORE.items():
             wrong("with no %s" % name, program(main=main_), none_of(name))
+
+        wrong(
+            "an end that makes something",
+            program(**{"trap.notFits": MAKES}),
+            "<none>:1:1: the end of a program makes nothing\n",
+        )
 
         for field in ("stack", "limit", "roots"):
             other = {"gc.heap": heap.replace("    %s: usize\n" % field, "    %s_: usize\n" % field), "gc.pushed": PUSHED}

@@ -129,6 +129,9 @@ fn told(a: u32, b: u32, s: i32, t: i32) -> u32:
         if t <= s:
             got += 16
 
+        if s <= t:
+            got += 64
+
     if compare(0, s) == 0:
         got += 32
 
@@ -162,7 +165,7 @@ fn main(args: []Str) -> i32:
     if chased(&x, &y, n) != n or chased(&x, &x, n) != n:
         return 5
 
-    if told(n, n + 1, i32(n), 5) != 1 + 4 or told(n + 1, n, 0, 0) != 32:
+    if told(n, n + 1, i32(n), 5) != 1 + 4 + 64 or told(n + 1, n, 0, 0) != 32:
         return 6
 
     return 0

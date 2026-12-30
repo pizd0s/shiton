@@ -1,0 +1,319 @@
+// A union of more variants than a byte says which of: where one is kept, the
+// kernel is told that two bytes say it. Some of the variants are pointers, and
+// those are found when what is not needed is collected.
+
+
+struct Node:
+    next: ?*Node
+    n:    u32
+
+
+union Wide:
+    v0:   u32
+    v1:   u32
+    v2:   u32
+    v3:   u32
+    v4:   u32
+    v5:   u32
+    v6:   u32
+    v7:   u32
+    v8:   u32
+    v9:   u32
+    v10:  u32
+    v11:  u32
+    v12:  *Node
+    v13:  u32
+    v14:  u32
+    v15:  u32
+    v16:  u32
+    v17:  u32
+    v18:  u32
+    v19:  u32
+    v20:  u32
+    v21:  u32
+    v22:  u32
+    v23:  u32
+    v24:  u32
+    v25:  *Node
+    v26:  u32
+    v27:  u32
+    v28:  u32
+    v29:  u32
+    v30:  u32
+    v31:  u32
+    v32:  u32
+    v33:  u32
+    v34:  u32
+    v35:  u32
+    v36:  u32
+    v37:  u32
+    v38:  *Node
+    v39:  u32
+    v40:  u32
+    v41:  u32
+    v42:  u32
+    v43:  u32
+    v44:  u32
+    v45:  u32
+    v46:  u32
+    v47:  u32
+    v48:  u32
+    v49:  u32
+    v50:  u32
+    v51:  *Node
+    v52:  u32
+    v53:  u32
+    v54:  u32
+    v55:  u32
+    v56:  u32
+    v57:  u32
+    v58:  u32
+    v59:  u32
+    v60:  u32
+    v61:  u32
+    v62:  u32
+    v63:  u32
+    v64:  *Node
+    v65:  u32
+    v66:  u32
+    v67:  u32
+    v68:  u32
+    v69:  u32
+    v70:  u32
+    v71:  u32
+    v72:  u32
+    v73:  u32
+    v74:  u32
+    v75:  u32
+    v76:  u32
+    v77:  *Node
+    v78:  u32
+    v79:  u32
+    v80:  u32
+    v81:  u32
+    v82:  u32
+    v83:  u32
+    v84:  u32
+    v85:  u32
+    v86:  u32
+    v87:  u32
+    v88:  u32
+    v89:  u32
+    v90:  *Node
+    v91:  u32
+    v92:  u32
+    v93:  u32
+    v94:  u32
+    v95:  u32
+    v96:  u32
+    v97:  u32
+    v98:  u32
+    v99:  u32
+    v100: u32
+    v101: u32
+    v102: u32
+    v103: *Node
+    v104: u32
+    v105: u32
+    v106: u32
+    v107: u32
+    v108: u32
+    v109: u32
+    v110: u32
+    v111: u32
+    v112: u32
+    v113: u32
+    v114: u32
+    v115: u32
+    v116: *Node
+    v117: u32
+    v118: u32
+    v119: u32
+    v120: u32
+    v121: u32
+    v122: u32
+    v123: u32
+    v124: u32
+    v125: u32
+    v126: u32
+    v127: u32
+    v128: u32
+    v129: *Node
+    v130: u32
+    v131: u32
+    v132: u32
+    v133: u32
+    v134: u32
+    v135: u32
+    v136: u32
+    v137: u32
+    v138: u32
+    v139: u32
+    v140: u32
+    v141: u32
+    v142: *Node
+    v143: u32
+    v144: u32
+    v145: u32
+    v146: u32
+    v147: u32
+    v148: u32
+    v149: u32
+    v150: u32
+    v151: u32
+    v152: u32
+    v153: u32
+    v154: u32
+    v155: *Node
+    v156: u32
+    v157: u32
+    v158: u32
+    v159: u32
+    v160: u32
+    v161: u32
+    v162: u32
+    v163: u32
+    v164: u32
+    v165: u32
+    v166: u32
+    v167: u32
+    v168: *Node
+    v169: u32
+    v170: u32
+    v171: u32
+    v172: u32
+    v173: u32
+    v174: u32
+    v175: u32
+    v176: u32
+    v177: u32
+    v178: u32
+    v179: u32
+    v180: u32
+    v181: *Node
+    v182: u32
+    v183: u32
+    v184: u32
+    v185: u32
+    v186: u32
+    v187: u32
+    v188: u32
+    v189: u32
+    v190: u32
+    v191: u32
+    v192: u32
+    v193: u32
+    v194: *Node
+    v195: u32
+    v196: u32
+    v197: u32
+    v198: u32
+    v199: u32
+    v200: u32
+    v201: u32
+    v202: u32
+    v203: u32
+    v204: u32
+    v205: u32
+    v206: u32
+    v207: *Node
+    v208: u32
+    v209: u32
+    v210: u32
+    v211: u32
+    v212: u32
+    v213: u32
+    v214: u32
+    v215: u32
+    v216: u32
+    v217: u32
+    v218: u32
+    v219: u32
+    v220: *Node
+    v221: u32
+    v222: u32
+    v223: u32
+    v224: u32
+    v225: u32
+    v226: u32
+    v227: u32
+    v228: u32
+    v229: u32
+    v230: u32
+    v231: u32
+    v232: u32
+    v233: *Node
+    v234: u32
+    v235: u32
+    v236: u32
+    v237: u32
+    v238: u32
+    v239: u32
+    v240: u32
+    v241: u32
+    v242: u32
+    v243: u32
+    v244: u32
+    v245: u32
+    v246: *Node
+    v247: u32
+    v248: u32
+    v249: u32
+    v250: u32
+    v251: u32
+    v252: u32
+    v253: u32
+    v254: u32
+    v255: u32
+    v256: u32
+    v257: u32
+    v258: u32
+    v259: *Node
+
+
+var KEPT = Wide()
+
+
+@cold
+fn made(n: u32) -> *Wide:
+    if n & 1:
+        return &Wide:
+            v259 = &Node(null, n)
+
+    return &Wide:
+        v258 = n
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n   = u32(args.size())
+    all = Vec<*Wide>()
+
+    for i in range(n + 299):
+        all.pushBack(made(i))
+
+    KEPT = Wide:
+        v12 = &Node(null, n + 6)
+
+    // What nobody keeps, for a collection or more.
+    for i in range(n + 20_000):
+        junk = &Node(null, i)
+
+        if junk.n != i:
+            return 1
+
+    total = u32(0)
+
+    for x in all:
+        if node = x.v259:
+            total += node.n
+        else if m = x.v258:
+            total += m
+
+    if total != 300 * 299 / 2:
+        return 2
+
+    if node = KEPT.v12 if node.n == n + 6:
+        return 0
+
+    return 3

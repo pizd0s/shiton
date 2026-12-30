@@ -535,6 +535,8 @@ WRONG = {
     "@intrinsic(\"delete\")\nfn delete(p: *mut T)": "2:4: the compiler makes no @intrinsic(\"delete\")",
     "@intrinsic(\"take\")\nfn take(from: *X) -> X": "2:4: the compiler makes no @intrinsic(\"take\")",
     "@intrinsic(\"swap\")\nfn swap(a: *T, b: *T)": "2:4: @intrinsic(\"swap\") does not match swap(a: *T, b: *T)",
+    # A construct is given what it makes apart from the rest, and what the compiler makes here is none.
+    "@intrinsic(\"fam.resizeRaw\")\nfn construct(f: *mut Fam<S, T>, had: usize, count: usize)": "2:4: @intrinsic(\"fam.resizeRaw\") does not match construct(f: *mut Fam<S, T>, had: u32, count: u32)",
     "@intrinsic(\"pool\")\nstruct Pool<T>": "2:8: the compiler makes no struct @intrinsic(\"pool\")",
     "@intrinsic(\"ref\")\nstruct Ref<T>": "2:8: the compiler makes no struct @intrinsic(\"ref\")",
     "@intrinsic(\"fam\")\nstruct BadFam<A>": "2:8: @intrinsic(\"fam\") takes 2 type parameters, not 1",

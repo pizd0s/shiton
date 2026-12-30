@@ -119,6 +119,17 @@ fn given() -> bool:
             return got.buf_len == 0 and NONE == null and FAILED != null and more.size() == 2000
 
 
+// A function of C's said to be of another type: who calls through it gives what
+// that type says, and so it is not called by its name.
+@unsafe
+@cold
+fn other(n: u32) -> i32:
+    if f = cast<c.pauser>(c.quit) if n > 100:
+        return f()
+
+    return 0
+
+
 // What C has for bytes is done here, with no call, and so is asked of no host:
 // a copy, a fill, and how long some words are that the program has from its
 // start.
@@ -297,6 +308,9 @@ fn main(args: []Str) -> i32:
         if *cast<*u32>(&WORDS[4]) & 0xffff != 0x6564 or past(n) != 0x6564:
             return 11
 
+        if other(n):
+            return 12
+
         c.quit(0)
 """
 
@@ -307,6 +321,14 @@ WRONG = {
     ),
     "@entry\nfn main(args: []Str) -> i32 unsafe return c.nowhere() + i32(args.size())": (
         "text.sk:2:43: the wasm has no c.nowhere"
+    ),
+    # Who calls through a value gives what C says and no more, and the host takes more of this one:
+    # it is said by the name the host has for it.
+    "@entry\nfn main(args: []Str) -> i32:\n    bytes = [8]u8()\n\n    unsafe:\n        f = c.fill\n\n        return f(&bytes[0]) + i32(args.size())": (
+        "text.sk:6:13: the wasm has no c.random_get as a value: its host takes more than C says"
+    ),
+    "var FILL = block unsafe break c.fill\n\n\n@entry\nfn main(args: []Str) -> i32:\n    bytes = [8]u8()\n\n    unsafe return FILL(&bytes[0]) + i32(args.size())": (
+        "text.sk:1:31: the wasm has no c.random_get as a value: its host takes more than C says"
     ),
 }
 

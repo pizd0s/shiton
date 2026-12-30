@@ -1,0 +1,151 @@
+// What the wasm is made better of only when something else was: a thing known
+// a round after another, two ways that are one, a place that is no memory any
+// more, and where a local is when that is asked on the way.
+
+
+struct Node:
+    next: ?*Node
+    n:    u32
+
+
+struct One:
+    x: u32
+
+
+union Either:
+    one:  One
+    wide: u64
+
+
+var NOISE = u32(0)
+
+
+@cold
+fn read(p: *u32, n: u32) -> u32:
+    made = &Node(null, n)
+
+    return *p + made.n
+
+
+@cold
+fn noise(n: u32) NOISE += n
+
+
+// Zeros of a part of what is read as a whole: the two are in one place, and
+// so the place stays memory.
+@cold
+fn mixed(n: u32) -> u64:
+    e = Either:
+        wide = u64(n) << 33
+
+    if n & 1:
+        e = Either:
+            one = One()
+
+    match e:
+        got = one:
+            return u64(got.x)
+
+        got = wide:
+            return got
+
+
+fn both(n: u32, p: *u32) -> (u32, *u32) return (n + 1, p)
+
+
+// A function that is known only when the loop it is called in is known to
+// leave it as it was: what it gives is then read where nothing is known of.
+@cold
+fn looped(n: u32) -> u32:
+    x     = n + 5
+    f     = both
+    total = u32(0)
+
+    for i in range(n + 2):
+        m, q = f(i, &x)
+
+        total += m + *q
+        f      = both
+
+    return total
+
+
+// Two ways to one place that do nothing, and a third that writes what is read
+// there: the two are one, and it gives the place what the third does.
+@cold
+fn met(n: u32, a: u32) -> u32:
+    x = n
+
+    block out:
+        if a > 5:
+            x = a
+
+            break out
+
+        if n & 1 when sk.unsaid:
+            x = 0
+
+    return x
+
+
+// Where a local is, or nowhere: asked which, where two ways meet.
+@cold
+fn asked(n: u32) -> u32:
+    if n > 100:
+        return 0
+
+    b = n + 5
+    r = read(&b, n)
+    q = ?*u32()
+
+    if n & 1:
+        q = &b
+
+    if n > 3:
+        noise(n)
+
+    if p = q:
+        return r + *p
+
+    return r
+
+
+// And given back as whether it is somewhere.
+@cold
+fn given(n: u32) -> bool:
+    if n > 100:
+        noise(n)
+
+    b = n + 5
+    r = read(&b, n)
+    q = ?*u32()
+
+    if n & 1:
+        q = &b
+
+    if r > 3:
+        noise(n)
+
+    return q != null
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if mixed(n) != 0 or mixed(n + 1) != u64(4) << 32:
+        return 1
+
+    if looped(n) != 1 + 2 + 3 + 3 * 6:
+        return 2
+
+    if met(n, 9) != 9 or met(n, 2) != 1 or met(n + 1, 2) != 2:
+        return 3
+
+    if asked(n) != 3 * n + 10 or asked(n + 1) != 2 * n + 7:
+        return 4
+
+    if not given(n) or given(n + 1) or NOISE != 2 * n + 1:
+        return 5
+
+    return 0

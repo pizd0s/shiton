@@ -3421,23 +3421,19 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> Str:
 
         vo = bo.value else fatal("shiton: ternary")
 
-        et   = block if vt.isNumber() break vt.numbered(v.t) else break vt
-        eo   = block if vo.isNumber() break vo.numbered(v.t) else break vo
         cond = y.pyCond(s.test)
-        a    = y.given(et)
-        b    = y.given(eo)
+        a    = y.given(vt)
+        b    = y.given(vo)
 
         return filled(
             "% if % else %",
-            [y.paren(a, et, 6), y.parenCond(cond, s.test, 6), y.paren(b, eo, 5)]
+            [y.paren(a, vt, 6), y.parenCond(cond, s.test, 6), y.paren(b, vo, 5)]
         )
 
     if bv = x.singleBreak():
         y.emitSingleBreakPrefix(x.body.all())
 
-        of = block if bv.isNumber() break bv.numbered(v.t) else break bv
-
-        return y.given(of)
+        return y.given(bv)
 
     if label.last:
         y.steps(x.allButLast())
@@ -3447,7 +3443,6 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> Str:
     got = y.named("gives")
 
     label.into = got
-    label.t    = v.t
 
     y.doBlock(x)
 
@@ -5129,7 +5124,6 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
         tname = y.target(x)
 
         label.into = tname
-        label.t    = x.t
 
         level_ = &Level:
             label = label
@@ -5324,7 +5318,6 @@ fn doAssign(y: *mut Py, s: *DoAssign) throws:
                 break y.py(place)
 
             label.into = to_
-            label.t    = place.t
 
             level_ = &Level:
                 label = label
@@ -5812,10 +5805,8 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
         at -= 1
 
     if levels[at].plainReturn:
-        if v = s.value if t = label.t:
-            of = block if v.isNumber() break v.numbered(t) else break v
-
-            y.emitReturnVal(of)
+        if v = s.value:
+            y.emitReturnVal(v)
 
             return
 
@@ -5823,10 +5814,8 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
 
         return
 
-    if v = s.value if into = label.into if t = label.t:
-        of = block if v.isNumber() break v.numbered(t) else break v
-
-        y.say("% = %", [into, y.given(of)])
+    if v = s.value if into = label.into:
+        y.say("% = %", [into, y.given(v)])
 
     if levels[at].plain:
         return
@@ -5887,8 +5876,6 @@ fn emitReturnVal(y: *mut Py, v: *mut Value) throws:
         return
 
     if b = y.plainBlockOf(v) if label = b.label:
-        label.t = v.t
-
         level_ = &Level:
             label       = label
             plain       = true

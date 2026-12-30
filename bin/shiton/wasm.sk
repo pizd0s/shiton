@@ -1580,14 +1580,8 @@ struct Lay:
 const MOST = 6
 const MANY = 16 // as are copied one by one
 
-
-fn kind(l: *Lay) -> u32:
-    if not l.one:
-        return NOTHING
-
-    return STORED[l.of].kind
-
-
+// Of what is one value: nobody asks it of another.
+fn kind(l: *Lay) -> u32 return STORED[l.of].kind
 fn either(is_: bool, a: u32, b: u32) -> u32 if is_ return a else return b
 
 
@@ -2252,15 +2246,9 @@ fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
         if of.of == IN_PTR or of.of == IN_REF:
             to_.of.pushBack(Leaf(at, of.of))
     else if t.kind == IS_UNION:
+        // What has a pointer is one of its types, and the pointers of that
+        // are found: there is a table of them then.
         if not w.hasPointer(t):
-            return
-
-        any_ = false
-
-        for ft in of.types if w.pointsOf(ft):
-            any_ = true
-
-        if not any_:
             return
 
         table  = w.unionTable(t)
@@ -3487,16 +3475,6 @@ fn ordered(w: *mut Low, is_: Str, p: u32, q: u32, signed_: bool) -> u32:
     return w.pure(most, W32, [q, p])
 
 
-// A ref as a pointer, when it is with one.
-fn pointed(w: *mut Low, a: u32, with_: u32) -> u32:
-    vals = &w.now.f.vals
-
-    if vals[a].kind == REF and vals[with_].kind == PTR:
-        return w.asPointer(a)
-
-    return a
-
-
 fn asPointer(w: *mut Low, a: u32) -> u32:
     if w.now.f.kindOf(a) != REF:
         return a
@@ -3889,7 +3867,7 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
     else if x = is_.vFunction:
         d.link(at, true, w.codeOf(x, w.p.closes(v.t.there())).id)
     else if x = is_.vOfC:
-        f = w.functionOfC(x.name, x.of, v.at)
+        f = w.valueOfC(x.name, x.of, v.at)
 
         d.link(at, true, w.thunkOf(f, w.p.closes(v.t.there())).id)
     else if is_.vAs:
@@ -4244,7 +4222,24 @@ fn onFunction(
 
 
 fn onOfC(w: *mut Low, x: *VOfC, v: *mut Value, to_: u32) throws -> u32:
-    return w.code(w.functionOfC(x.name, x.of, v.at), v.t, to_)
+    return w.code(w.valueOfC(x.name, x.of, v.at), v.t, to_)
+
+
+// A function of C's as a value. Who calls through it gives what C says it
+// takes and no more, so it is none that the host takes more of.
+fn valueOfC(
+    w: *mut Low,
+    name: Str,
+    of: JsonValue,
+    at: *Token
+) throws -> *mut Func:
+    if of.has("import"):
+        throw at.error(
+            "the wasm has no c.% as a value: its host takes more than C says",
+            name
+        )
+
+    return w.functionOfC(name, of, at)
 
 
 // ---- what a call is given ---------------------------------------------------
@@ -4569,9 +4564,6 @@ fn onConstruct(
     v: *mut Value,
     to_: u32
 ) throws -> u32:
-    if x.fn_.foreign:
-        return w.foreign(x, v, to_)
-
     if to_ and not v.of.size():
         w.zero(to_, w.lay(v.t).size)
         w.called(w.function(x), [to_], nothing(), 0)
@@ -4604,19 +4596,7 @@ fn onNewConstruct(
     v: *mut Value,
     _: u32
 ) throws -> u32:
-    t = v.t.to()
-
-    if x.fn_.foreign:
-        tmp = w.room(t, "made")
-
-        w.foreign(x, v, tmp)
-
-        p = w.fresh(t)
-
-        w.move(w.kindred(p, PTR), tmp, t)
-
-        return w.kindred(p, w.lay(v.t).kind())
-
+    t    = v.t.to()
     more = Vec<u32>()
 
     for of in v.of:
@@ -4719,11 +4699,9 @@ fn foreignWith(
             v.t
         )
 
+    // The two are of one type, and so of one kind.
     if id == INT_EQ:
-        p = w.pointed(args[0], args[1])
-        q = w.pointed(args[1], p)
-
-        return w.pure(OP_EQ, W32, [p, q])
+        return w.pure(OP_EQ, W32, [args[0], args[1]])
 
     if id == INT_CMP:
         signed_ = v.of[0].t.kind == IS_INT and v.of[0].t.isSigned()
@@ -4751,10 +4729,8 @@ fn foreignWasm(
 
         return w.kindred(p, w.lay(v.t).kind())
 
+    // A slice is more than one value, and so there is where to put it.
     if id == INT_FAM_ITEMS:
-        if to_ == 0:
-            return 0
-
         fam     = v.of[0].t.to()
         h       = fam.of[0]
         t       = fam.of[1]
@@ -5221,14 +5197,12 @@ fn onBlock(w: *mut Low, x: *mut DoBlock, v: *mut Value, to_: u32) throws -> u32:
 
         return 0
 
-    of   = w.lay(v.t)
-    p    = w.room(v.t, "gives")
-    was  = w.lefts[label.id]
-    was_ = label.t
-    out  = w.now.f.newBlock()
+    of  = w.lay(v.t)
+    p   = w.room(v.t, "gives")
+    was = w.lefts[label.id]
+    out = w.now.f.newBlock()
 
     w.lefts[label.id] = &Left_(w.exit(out), w.spot(p))
-    label.t           = v.t
 
     w.steps(x.body.all())
 
@@ -5240,8 +5214,6 @@ fn onBlock(w: *mut Low, x: *mut DoBlock, v: *mut Value, to_: u32) throws -> u32:
         w.lefts[label.id] = prev
     else:
         _ = w.lefts.remove(label.id)
-
-    label.t = was_
 
     if of.one:
         return w.load(p, 0, of.of)
@@ -5257,10 +5229,10 @@ fn do_(w: *mut Low, s: *DoDefer) throws w.now.ends.pushBack(s)
 fn do_(w: *mut Low, s: *DoBreak) throws:
     left_ = w.lefts[s.label.id] else fatal("shiton: a break of no block")
 
-    if v = s.value if into_ = left_.into if t = s.label.t:
-        of = block if v.isNumber() break v.numbered(t) else break v
-
-        w.into(of, w.reach(into_))
+    // What a break gives is of the block's type: who gave the block its type
+    // gave it to each of them.
+    if v = s.value if into_ = left_.into:
+        w.into(v, w.reach(into_))
 
     w.leave(left_.exit)
 
@@ -5611,11 +5583,10 @@ fn do_(w: *mut Low, s: *DoYield) throws:
 
     w.go(then)
 
+    // What is given when enough was taken is that no error was: an error of
+    // nothing, which is not nothing.
     if stop = s.stop:
-        if w.lay(stop.t).size:
-            w.into(stop, w.reach(t.into))
-        else:
-            w.low(&stop.is, stop, 0)
+        w.into(stop, w.reach(t.into))
 
     w.leave(t.ret)
     w.go(on)
@@ -12139,7 +12110,9 @@ fn chooseWrapAt(k: *mut Saver):
 
     need.resize(count)
 
-    common = ?u32()
+    // Over all that need it: the first block, where none does.
+    at    = u32(0)
+    found = false
 
     for i in range(count) if k.blockNeedsGcFrame(g.order[i]):
         need[i] = true
@@ -12147,10 +12120,8 @@ fn chooseWrapAt(k: *mut Saver):
         if i == 0:
             return
 
-        common = block if c0 = common break g.meet(c0, i) else break i
-
-    at = common else:
-        return
+        at    = block if found break g.meet(at, i) else break i
+        found = true
 
     depth = loopsOf(g)
 
@@ -13010,27 +12981,19 @@ fn given(w: *mut WasmWriter, local: u32):
     w.free[w.kinds[local] - WASM_F64].pushBack(local)
 
 
-fn markFarUse(
-    w: *WasmWriter,
-    v: u32,
-    blk: u32,
-    lo: *mut Vec<u32>,
-    hi: *mut Vec<u32>
-):
+// Where a value is asked for: it was made before that, so it is only the last
+// block it is in that this may be.
+fn markFarUse(w: *WasmWriter, v: u32, blk: u32, hi: *mut Vec<u32>):
     x = w.f.vals[v]
 
     if isFree(u32(x.op)):
         for a in w.f.argsOf(v):
-            w.markFarUse(a, blk, lo, hi)
+            w.markFarUse(a, blk, hi)
 
         return
 
-    if w.far[v] and w.local[v] == 0:
-        if blk < (*lo)[v]:
-            (*lo)[v] = blk
-
-        if blk > (*hi)[v]:
-            (*hi)[v] = blk
+    if w.far[v] and w.local[v] == 0 and blk > (*hi)[v]:
+        (*hi)[v] = blk
 
 
 fn addFarUseMask(
@@ -14330,15 +14293,10 @@ fn whichStays(w: *mut WasmWriter, i: u32) -> u32:
     if first_ == second:
         return NOWHERE
 
-    stays = either(first_, 0, 1)
-
-    // The one that stays is another block, and the other is after the loop.
-    isNext = not w.isFar(b.to[stays], i)
-
-    if isNext and w.isFar(b.to[1 - stays], i):
-        return stays
-
-    return NOWHERE
+    // The one that stays is another block, which only this one goes to: a way
+    // back to the first is from a block of its own. And the other is after the
+    // loop.
+    return either(first_, 0, 1)
 
 
 // What the first block of a loop makes and asks, and the way out of it.
@@ -14715,19 +14673,12 @@ fn forks(w: *mut WasmWriter, b: *Basic, i: u32):
         w.way = 0
 
         w.byte(WASM_ELSE)
-
-        from = w.b.size()
-
         w.goes(block if turned_ break then else break other, i)
 
         if w.way == way:
             w.way = 0
 
         w.gone(false)
-
-        if w.b.size() == from:
-            w.b.pop()
-
         w.byte(WASM_END)
         w.around.pop()
 
@@ -15035,29 +14986,19 @@ fn isEmpty(d: *Datum) -> bool return not d.bytes.size() and not d.links.size()
 // data segment with addresses resolved and trailing zero bytes trimmed.
 fn dataTo(o: *mut Wasm) -> Buffer:
     b     = Buffer()
-    start = u32(0)
+    start = u32(0xffff_ffff)
     end_  = u32(0)
-    any_  = false
 
+    // There is always some: the heap, which says where the roots are.
     for i in range(o.data.size()) if o.data[i] and not isEmpty(o.m.data[i]):
         at = o.places[i]
         to = at + o.m.data[i].size
 
-        if not any_:
+        if at < start:
             start = at
-            end_  = to
-            any_  = true
-        else:
-            if at < start:
-                start = at
 
-            if to > end_:
-                end_ = to
-
-    if not any_:
-        b.leb(u32(0))
-
-        return b
+        if to > end_:
+            end_ = to
 
     pay = Buffer()
 

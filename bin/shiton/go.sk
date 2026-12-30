@@ -1058,7 +1058,6 @@ fn onBlock(g: *mut Go, x: *mut DoBlock, v: *mut Value) throws -> Str:
     got = g.named("gives")
 
     label.into = got
-    label.t    = v.t
 
     g.say("var % %", [got, g.goType(v.t)])
     g.blockOf(x)
@@ -2062,10 +2061,8 @@ fn blockOf(g: *mut Go, s: *DoBlock) throws:
 fn does(g: *mut Go, s: *DoBreak) throws:
     label = s.label
 
-    if v = s.value if into = label.into if t = label.t:
-        of = block if v.isNumber() break v.numbered(t) else break v
-
-        g.say("% = %", [into, g.go(of)])
+    if v = s.value if into = label.into:
+        g.say("% = %", [into, g.go(v)])
 
     name = label.called else fatal("shiton: a break of no block")
 

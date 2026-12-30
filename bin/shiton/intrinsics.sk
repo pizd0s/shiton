@@ -514,6 +514,20 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
     if f.throws_ and got != INT_VEC_FROM_ITER and got != INT_SET_FROM_ITER:
         return false
 
+    // What makes is a construct, and nothing else is one: a construct is given
+    // what it makes apart from the rest, and what is made of it counts on that.
+    makes = (
+        got == INT_STR_FROM_BYTES
+        or got == INT_SPAN_NEW
+        or got == INT_VEC_FROM_SLICE
+        or got == INT_VEC_FROM_ITER
+        or got == INT_SET_FROM_SLICE
+        or got == INT_SET_FROM_ITER
+    )
+
+    if makes != (f.name == "construct"):
+        return false
+
     if got == INT_SWAP:
         return (
             n == 2

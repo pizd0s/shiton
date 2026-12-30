@@ -73,7 +73,6 @@ struct Label:
     want:   ?*Type
     called: ?Str // in what is made of the program, and what it gives there
     into:   ?Str
-    t:      ?*Type
 
 
 var NEXT_LABEL_ID = u32()

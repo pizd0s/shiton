@@ -139,13 +139,44 @@ fn main(args: []Str) -> i32:
             )
 
 
+def test_intrinsic_that_makes_is_a_construct(args):
+    """What the compiler makes for a construct is given what is made apart from
+    the rest: a construct is one of those, and one of those is a construct."""
+    main = "\n\n\n@entry\nfn main(args: []Str) -> i32 return i32(args.size()) - 1\n"
+    cases = (
+        (
+            '@intrinsic("str.fromBytes")\nfn made(s: *mut Str, bytes: []u8)',
+            'text.sk:2:4: @intrinsic("str.fromBytes") does not match made(s: *mut Str, bytes: []u8)\n',
+        ),
+        (
+            '@intrinsic("vec.pushBack")\nfn construct(v: *mut Vec<T>, x: T)',
+            'text.sk:2:4: @intrinsic("vec.pushBack") does not match construct(v: *mut Vec<T>, x: T)\n',
+        ),
+    )
+
+    with tempfile.TemporaryDirectory() as td:
+        for text, want in cases:
+            Path(td, "text.sk").write_text(text + main)
+
+            for out in ("text.py", "text.go"):
+                res = run.run_cmd([args.shiton, "cc", "-o", out, args.libsk, "text.sk"], cwd=td)
+                said = (res.stdout + res.stderr).decode()
+
+                assert (res.returncode, said) == (1, want), f"{out}: {res.returncode}, {said}"
+
+
 def main():
     args = run.parse_args()
     failed = []
+
+    for name in ("shiton", "libsk"):
+        setattr(args, name, str(Path(getattr(args, name)).resolve()))
+
     for fn in (
         test_copy_oob_traps_all_targets,
         test_buf_pending_no_leak,
         test_proc_run_signal_exit_code,
+        test_intrinsic_that_makes_is_a_construct,
     ):
         try:
             fn(args)
