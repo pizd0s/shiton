@@ -1010,6 +1010,9 @@ struct Placed:
     last:     Vec<u32>
     asks:     Vec<Asking>
     loops_:   Vec<u32> // of a block, how many loops it is in
+    // For one block after another.
+    begins_: Vec<u32>
+    sorted_: Vec<u32>
 
 
 // Who asks for a value: another value, or a block, by what it goes by, by what
@@ -1401,26 +1404,35 @@ fn asked(p: *mut Placed, v: u32) throws:
 fn line(p: *mut Placed, at: u32):
     b = p.g.order[at]
 
-    // How many there are of each spot, and then where these begin.
-    begins_ = Vec<u32>()
+    p.of[at].reserve(b.does.size() + p.free[at].size())
 
+    if not p.free[at].size():
+        p.of[at].append(b.does.all())
+
+        return
+
+    // How many there are of each spot, and then where these begin.
+    begins_ = &p.begins_
+
+    begins_.resize(0)
     begins_.resize(b.does.size() + 2)
 
     for v in p.free[at]:
-        begins_[p.spot[v] + 1] += 1
+        (*begins_)[p.spot[v] + 1] += 1
 
     for i in range(1, begins_.size()):
-        begins_[i] += begins_[i - 1]
+        (*begins_)[i] += (*begins_)[i - 1]
 
-    of = Vec<u32>()
+    of = &p.sorted_
 
+    of.resize(0)
     of.resize(p.free[at].size())
 
     for v in p.free[at]:
         spot = p.spot[v]
 
-        of[begins_[spot]]  = v
-        begins_[spot]     += 1
+        (*of)[(*begins_)[spot]]  = v
+        (*begins_)[spot]        += 1
 
     // Each of these ends now where the next begins.
     i = usize(0)
@@ -1429,8 +1441,8 @@ fn line(p: *mut Placed, at: u32):
         if spot:
             p.of[at].pushBack(b.does[spot - 1])
 
-        while i < begins_[spot] step i += 1:
-            p.of[at].pushBack(of[i])
+        while i < (*begins_)[spot] step i += 1:
+            p.of[at].pushBack((*of)[i])
 
 
 fn wrongOf(p: *Placed, v: u32, what: Str) -> Wrong:
@@ -6945,6 +6957,14 @@ struct Told:
     value: u32
 
 
+// What a reg is at the end of what there is of a block; and the one before it
+// in the chain, and 1.
+struct Held:
+    key:  u32
+    is:   u32
+    last: u32
+
+
 struct Maker:
     m:    *mut Module
     old:  *mut Old
@@ -6962,7 +6982,8 @@ struct Maker:
     // By the place of a block in the order: the regs that are its params, and
     // what each reg is at its end.
     given: Vec<Few>
-    now:   Vec<HashMap<u32, u32>>
+    now:   Vec<u32> // the last of a chain, and 1
+    nows:  Vec<Held>
     to:    Vec<?*mut Basic>
     done:  Vec<bool>
     at:    u32
@@ -6982,7 +7003,7 @@ struct Maker:
     // What is so from a block on, and how much a number is at most from one
     // on: the last note of each, and 1, and all the notes. And of a block,
     // the one it is over that is done now, and 1, if it is near enough.
-    facts:   HashMap<u64, u32>
+    facts:   Vec<u32>
     noted:   Vec<Noted>
     tops:    Vec<u32>
     lowered: Vec<Lowered>
@@ -7402,7 +7423,7 @@ fn places(k: *mut Maker):
     last.resize(k.regs.size())
     puts_.resize(k.regs.size())
     needs.resize(k.regs.size())
-    k.now.resize(count)
+    k.now.resize(chainsFor(count * k.regs.size()))
 
     for i in range(count) for v in g.order[i].does:
         x = k.old.f.vals[v]
@@ -7506,13 +7527,42 @@ fn edges(g: *Graph) -> Vec<Few>:
     return out
 
 
+// What a reg is there, if anybody said it of that very block, or 0.
+fn heldAt(k: *Maker, i: u32, r: u32) -> u32:
+    key = i * k.regs.size() + r
+    n   = k.now[key & (k.now.size() - 1)]
+
+    while n step n = k.nows[n - 1].last if k.nows[n - 1].key == key:
+        return k.nows[n - 1].is
+
+    return 0
+
+
+fn holds(k: *mut Maker, i: u32, r: u32, v: u32):
+    key    = i * k.regs.size() + r
+    first_ = k.now.at(key & (k.now.size() - 1))
+    n      = *first_
+
+    while n step n = k.nows[n - 1].last if k.nows[n - 1].key == key:
+        k.nows[n - 1].is = v
+
+        return
+
+    k.nows.pushBack(Held(key, v, *first_))
+
+    *first_ = k.nows.size()
+
+
 // What a reg is at the end of what there is of a block.
 fn held(k: *mut Maker, r: u32, i: u32) -> u32:
     x = i
 
     loop step x = k.g.over[x]:
-        if v = k.now[x][r]:
-            k.now[i][r] = v
+        v = k.heldAt(x, r)
+
+        if v:
+            if x != i:
+                k.holds(i, r, v)
 
             return v
 
@@ -7983,11 +8033,22 @@ fn isPointed(kind: u32) -> bool return kind == F32 or kind == F64
 fn fact(op: u32, a: u32, b: u32) -> u64 return u64(op) << 56 | u64(a) << 28 | b
 
 
+// As many chains as a power of two, for about so many things.
+fn chainsFor(n: usize) -> usize:
+    count = usize(16)
+
+    while count < n and count < 1 << 14:
+        count *= 2
+
+    return count
+
+
 // A note of something that is so from a block on: the block, and the note
 // before it of the same, and 1.
 struct Noted:
     at:   u32
     last: u32
+    key:  u64
 
 
 // A note of how much a number is at most from a block on.
@@ -8009,22 +8070,43 @@ fn nears(k: *mut Maker, i: u32):
 
 
 fn notes(k: *mut Maker, op: u32, a: u32, b: u32):
-    key  = fact(op, a, b)
-    last = k.facts[key].orElse(0)
+    key = fact(op, a, b)
 
-    if not last or k.noted[last - 1].at != k.at:
-        k.noted.pushBack(Noted(k.at, last))
+    if not k.facts.size():
+        k.facts.resize(chainsFor(k.old.f.vals.size()))
 
-        k.facts[key] = k.noted.size()
+    first_ = k.facts.at(chainOf(key, k.facts.size()))
+    i      = *first_
+
+    while i and k.noted[i - 1].key != key:
+        i = k.noted[i - 1].last
+
+    if not i or k.noted[i - 1].at != k.at:
+        k.noted.pushBack(Noted(k.at, *first_, key))
+
+        *first_ = k.noted.size()
+
+
+// Which of so many chains a fact is in.
+fn chainOf(key: u64, count: usize) -> usize:
+    x = wrap<u32>(key ^ key >> 51)
+
+    x ^= wrapMul(wrap<u32>(key >> 28), 0x9e37)
+
+    return (x ^ x >> 13) & (count - 1)
 
 
 fn isFact(k: *Maker, op: u32, a: u32, b: u32) -> bool:
-    i = k.facts[fact(op, a, b)].orElse(0)
+    if not k.facts.size():
+        return false
+
+    key = fact(op, a, b)
+    i   = k.facts[chainOf(key, k.facts.size())]
 
     while i:
         n = k.noted[i - 1]
 
-        if k.near[n.at] == k.at + 1:
+        if n.key == key and k.near[n.at] == k.at + 1:
             return true
 
         i = n.last
@@ -8339,8 +8421,9 @@ fn joins(k: *mut Maker, i: u32):
         n            += 1
 
     for r in k.given[i]:
-        k.now[i][r]  = way.gives[n]
-        n           += 1
+        k.holds(i, r, way.gives[n])
+
+        n += 1
 
     way.gives.cut(0)
     k.b.params.cut(0)
@@ -8366,7 +8449,7 @@ fn blockOf(k: *mut Maker, i: u32) -> *mut Basic:
         k.old.map[p] = k.f.param(b, k.old.f.kindOf(p))
 
     for r in k.given[i]:
-        k.now[i][r] = k.f.param(b, STORED[k.regs[r].of].kind)
+        k.holds(i, r, k.f.param(b, STORED[k.regs[r].of].kind))
 
     return b
 
@@ -8487,7 +8570,7 @@ fn jumps(k: *mut Maker, e: *Edge) throws -> ?u32:
             k.old.map[e.to().params[n]] = k.value(k.old, e.gives[n])
 
         for r in k.given[j]:
-            k.now[j][r] = k.held(r, k.at)
+            k.holds(j, r, k.held(r, k.at))
 
         k.b.end        = OPEN
         k.b.cold       = k.b.cold or e.to().cold
@@ -9196,8 +9279,9 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
             its  = k.regs[r - 1].of
             what = k.value(o, x.args[1])
 
-            k.now[k.at][r - 1]  = k.f.asOf(what, of, its)
-            k.more             += 1
+            k.holds(k.at, r - 1, k.f.asOf(what, of, its))
+
+            k.more += 1
 
             return
 
@@ -9208,7 +9292,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
             for r in k.zeroed(v):
                 its = STORED[k.regs[r].of].kind
 
-                k.now[k.at][r] = k.f.const_(its, 0)
+                k.holds(k.at, r, k.f.const_(its, 0))
 
             return
 
@@ -9222,7 +9306,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
                 reg    = k.regs[r]
                 p, off = k.f.passed(src, u64(reg.at - at))
 
-                k.now[k.at][r] = k.puts(
+                got_ = k.puts(
                     OP_LOAD,
                     reg.of,
                     STORED[reg.of].kind,
@@ -9230,6 +9314,8 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
                     off,
                     x.line
                 )
+
+                k.holds(k.at, r, got_)
 
             k.more += 1
 
@@ -10574,6 +10660,10 @@ struct Saver:
     b: *mut Basic
     // Of each value, the pointers of blocks it is made of, once asked for.
     made: Vec<?*Pointers>
+    none: *Pointers // of what is of none
+    // Of a block, those needed where it is looked at now, and what each is.
+    live:   Vec<u32>
+    isLive: Vec<u8>
     // Those needed after a call that may come to a collection: where in the
     // frame, whether they are put there only at the call, and the slot of what
     // one is now, which no memory is of.
@@ -10673,6 +10763,7 @@ fn saved(m: *mut Module, all: bool) throws:
             g      = g
             b      = f.blocks[0]
             size   = FRAME_FROM
+            none   = &Pointers()
             points = &Points()
 
         // Its frame's slots become values by one turn, and it was as good as
@@ -10694,19 +10785,48 @@ fn pointersOf(k: *mut Saver, v: u32) -> *Pointers:
     if known_ = k.made[v]:
         return known_
 
-    all      = &Pointers()
-    x        = k.f.vals[v]
-    isPlaced = x.place != NOWHERE or x.op == OP_MORE
+    x   = k.f.vals[v]
+    all = k.none
 
-    if isPlaced:
+    if x.place != NOWHERE or x.op == OP_MORE:
         if isPointer(u32(x.kind)):
-            all.of.pushBack(v)
+            all = onePointer(v)
     else if x.op == OP_SLOT:
-        all.of.pushBack(0)
-    else for a in k.f.argsOf(v) for p in k.pointersOf(a).of:
-        all.adds(p)
+        all = onePointer(0)
+    else:
+        all = k.pointersOf(k.f.argsOf(v))
 
     k.made[v] = all
+
+    return all
+
+
+fn onePointer(p: u32) -> *Pointers:
+    all = &Pointers()
+
+    all.of.pushBack(p)
+
+    return all
+
+
+// Those of all of some. Most are of one that has any: what that has is theirs.
+fn pointersOf(k: *mut Saver, args: []u32) -> *Pointers:
+    all = k.none
+
+    for a in args:
+        its = k.pointersOf(a)
+
+        if not all.of.size():
+            all = its
+        else if its.of.size() and its != all:
+            both = &Pointers()
+
+            both.of.append(all.of.all())
+
+            for p in its.of:
+                both.adds(p)
+
+            all = both
 
     return all
 
@@ -10725,6 +10845,7 @@ fn saves(k: *mut Saver) throws -> bool:
 
     markCold(k.m, f, k.g)
     k.made.resize(f.vals.size())
+    k.isLive.resize(f.vals.size())
     k.at.resize(f.vals.size())
     k.late.resize(f.vals.size())
     k.var_.resize(f.vals.size())
@@ -11102,38 +11223,51 @@ fn asksOf(k: *mut Saver, asks: *mut Map<u32, *mut Pointers>, v: u32, i: u32):
             asks[p] = all_
 
 
+const NOT_YET = u8(0)
+const IS_LIVE = u8(1)
+const NO_MORE = u8(2)
+
+
 // From the end of a block to its start: what is needed after each call there.
 fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
-    f    = k.f
-    live = Map<u32, bool>()
+    f = k.f
+
+    // Those that were needed below, in the order they came.
+    live = &k.live
+
+    for p in *live:
+        k.isLive[p] = NOT_YET
+
+    live.resize(0)
 
     for p in *ends:
-        live[p] = true
+        k.lives(p)
 
     if b.end == BRANCHES:
-        k.needs(&live, b.test)
+        k.needs(b.test)
 
     for v in b.gives:
-        k.needs(&live, v)
+        k.needs(v)
 
     for e in b.to for v in e.gives:
-        k.needs(&live, v)
+        k.needs(v)
 
     for i in range(b.does.size()):
         v = b.does[b.does.size() - 1 - i]
         x = f.vals[v]
 
         // What it makes is not there before it.
-        if x.op == OP_CALL or x.op == OP_THROUGH for p, is_ in live:
-            if is_ and f.vals[p].op == OP_MORE if f.vals[p].args[0] == v:
-                live[p] = false
+        if x.op == OP_CALL or x.op == OP_THROUGH for p in *live:
+            if f.vals[p].op == OP_MORE and f.vals[p].args[0] == v:
+                k.isLive[p] = NO_MORE
 
-        live[v] = false
+        if k.isLive[v]:
+            k.isLive[v] = NO_MORE
 
         if k.m.isCollecting(&x):
             all = &Pointers()
 
-            for p, is_ in live if is_ and p:
+            for p in *live if p and k.isLive[p] == IS_LIVE:
                 all.of.pushBack(p)
                 k.keeps(p)
 
@@ -11142,12 +11276,19 @@ fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
             k.after[v] = all
 
         for a in f.argsOf(v):
-            k.needs(&live, a)
+            k.needs(a)
 
 
-fn needs(k: *mut Saver, live: *mut Map<u32, bool>, v: u32):
+fn needs(k: *mut Saver, v: u32):
     for p in k.pointersOf(v).of:
-        live[p] = true
+        k.lives(p)
+
+
+fn lives(k: *mut Saver, p: u32):
+    if k.isLive[p] == NOT_YET:
+        k.live.pushBack(p)
+
+    k.isLive[p] = IS_LIVE
 
 
 // A place in the frame for a pointer.

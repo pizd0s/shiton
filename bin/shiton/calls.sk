@@ -1257,6 +1257,14 @@ fn isNotFirst(
     return all.of[i] == FIRST_NO
 
 
+// What there is of a look whether a function fits: most do not, and the next
+// look has the room of it.
+struct Draft:
+    values:  Vec<*mut Value>
+    names:   Vec<Str>
+    letters: *mut Letters
+
+
 fn fits(
     k: *mut Checker,
     f: *mut Fn,
@@ -1264,28 +1272,60 @@ fn fits(
     types: []*Type,
     on: bool
 ) throws -> ?*mut Choice:
-    values = Vec<*mut Value>()
+    d = block if had = k.draft:
+        break had
+    else:
+        break &Draft(Vec<*mut Value>(), Vec<Str>(), &Letters())
 
-    values.append(args)
+    k.draft = null
 
+    d.values.append(args)
+
+    if got = k.fits(f, args, types, on, d):
+        return got
+
+    // The body of a function with no types may have been given its letters, and
+    // there may be one in a list or in what a for gives.
+    for v in args if v.is.vUntyped or v.is.vLambda or v.t.kind == IS_LIST:
+        return null
+
+    d.values.cut(0)
+    d.names.cut(0)
+    d.letters.names.cut(0)
+    d.letters.types.cut(0)
+
+    k.draft = d
+
+    return null
+
+
+fn fits(
+    k: *mut Checker,
+    f: *mut Fn,
+    args: []*mut Value,
+    types: []*Type,
+    on: bool,
+    d: *mut Draft
+) throws -> ?*mut Choice:
+    values   = &d.values
     mat      = u32(MAT_NONE)
     recvRank = u32(0)
 
     if on:
         first_ = received(args[0], f.params[0], &mat)
 
-        values[0] = first_ else:
+        (*values)[0] = first_ else:
             return null
 
         recvRank = block if mat != MAT_NONE:
             break u32(2)
-        else if values[0] != args[0]:
+        else if (*values)[0] != args[0]:
             break u32(1)
         else:
             break u32(0)
 
-    letters = &Letters()
-    names   = Vec<Str>()
+    letters = d.letters
+    names   = &d.names
 
     for i in range(types.size()):
         letters[f.letters[i]] = types[i]
@@ -1295,14 +1335,14 @@ fn fits(
     for i in range(values.size()):
         of = f.params[i]
 
-        if of.kind == IS_POINTER or of.isSlice() if values[i].is.vMade == null:
-            for name in of.lettersOf():
+        if of.kind == IS_POINTER or of.isSlice():
+            if (*values)[i].is.vMade == null for name in of.lettersOf():
                 names.pushBack(name)
 
     widen = f.maker == MAKER_FIELDS
 
     for i in range(values.size()):
-        if not k.matches(values[i], f.params[i], letters, &names, widen):
+        if not k.matches((*values)[i], f.params[i], letters, names, widen):
             return null
 
     for t in letters.types if not t:
@@ -1311,7 +1351,7 @@ fn fits(
     for name in f.letters if not letters.has(name):
         said_ = false
 
-        for i in range(values.size()) if values[i].is.vUntyped:
+        for i in range(values.size()) if (*values)[i].is.vUntyped:
             said_ = said_ or f.params[i].says(name)
 
         if not said_:
@@ -1322,19 +1362,19 @@ fn fits(
             letters.types[i] = int(I32)
 
     for i in range(values.size()):
-        v = values[i]
+        v = (*values)[i]
 
         if v.t.kind == IS_NUMBER or v.t.kind == IS_NULL or v.t.kind == IS_LIST:
             if f.params[i].kind != IS_NUMBER:
                 paramT = f.params[i].replaced(letters)
 
-                if not k.matches(v, paramT, letters, &names, widen):
+                if not k.matches(v, paramT, letters, names, widen):
                     return null
 
     convRank = u32(0)
 
     for i in range(values.size()):
-        argT   = values[i].t
+        argT   = (*values)[i].t
         paramT = f.params[i].replaced(letters)
 
         if argT.kind == IS_ARRAY and paramT.there().isSlice():
@@ -1353,7 +1393,7 @@ fn fits(
         ):
             convRank += 1
 
-    return &Choice(f, letters, values, mat, recvRank, convRank)
+    return &Choice(f, letters, *values, mat, recvRank, convRank)
 
 
 fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
