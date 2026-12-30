@@ -910,6 +910,35 @@ fn received(on: *mut Value, of: *Type, mat: *mut u32) throws -> ?*mut Value:
     return on
 
 
+// Whether the first argument is given to a function as where it is (received).
+fn isGivenThere(on: *Value, of: *Type) -> bool:
+    kind = on.t.kind
+
+    return (
+        of.kind == IS_POINTER
+        and kind != IS_POINTER
+        and kind != IS_MAYBE
+        and on.place
+        and (on.changes or not of.changes)
+    )
+
+
+// Whether the first argument is given to a function as it is (received).
+fn isGivenAsIs(on: *Value, of: *Type) -> bool:
+    kind = on.t.kind
+
+    if of.kind == IS_LETTER or kind == IS_MAYBE:
+        return true
+
+    if of.kind == IS_POINTER and kind != IS_POINTER:
+        return false
+
+    if of.isSlice() and (kind == IS_ARRAY or kind == IS_POINTER):
+        return false
+
+    return kind != IS_POINTER or of.kind == IS_POINTER or of.kind == IS_MAYBE
+
+
 // The call of the function of a name that is of these arguments: of those that
 // take them, the one every other would take what it does. An x of x.f() is
 // given as it is to those that take it so; only when none does, it is where it
@@ -1167,17 +1196,39 @@ fn fitting(
 ) throws:
     known = k.firsts(fns, args)
 
+    // Where the first argument is, for those that take that: it is the same
+    // for each of them, so it is made once, and nearly none of them takes it,
+    // which its type alone says as well.
+    there      = ?*mut Value()
+    knownThere = ?*mut Firsts()
+    plain      = arePlain(args)
+
     for i in range(fns.of.size()):
         f = fns.of[i]
 
         if args.size() == f.params.size() and types.size() <= f.letters.size():
             one_ = ?*mut Choice()
+            asIs = not k.isNotFirst(known, i, f, args)
 
-            if not k.isNotFirst(known, i, f, args):
-                one_ = k.fits(f, args, types, false)
+            if asIs:
+                one_ = k.fits(f, args, types, false, null)
 
             if one_ == null and allowOn:
-                one_ = k.fits(f, args, types, true)
+                if isGivenThere(args[0], f.params[0]):
+                    if there == null:
+                        made = args[0].address(args[0].at)
+
+                        there      = made
+                        knownThere = k.firsts(fns, [made])
+
+                    if x = there if not k.isNotFirst(knownThere, i, f, [x]):
+                        one_ = k.fits(f, args, types, true, x)
+                else if (
+                    not isGivenAsIs(args[0], f.params[0]) or asIs and not plain
+                ):
+                    // Given as it is, it is what was not taken, or what is
+                    // known not to be.
+                    one_ = k.fits(f, args, types, true, null)
 
             if fit = one_:
                 to_.pushBack(fit)
@@ -1248,13 +1299,25 @@ fn isNotFirst(
 
         all.of[i] = FIRST_MAY
 
-        if not of.isOpen():
+        // With letters, what does not go when none of them is said yet does
+        // not go when some are.
+        if of.kind != IS_LETTER:
             widen = f.maker == MAKER_FIELDS
 
             if not k.matches(args[0], of, &Letters(), null, widen):
                 all.of[i] = FIRST_NO
 
     return all.of[i] == FIRST_NO
+
+
+// Whether a look at these that fails leaves nothing of itself: the body of a
+// function with no types may have been given its letters, and there may be one
+// in a list or in what a for gives.
+fn arePlain(args: []*mut Value) -> bool:
+    for v in args if v.is.vUntyped or v.is.vLambda or v.t.kind == IS_LIST:
+        return false
+
+    return true
 
 
 // What there is of a look whether a function fits: most do not, and the next
@@ -1270,7 +1333,8 @@ fn fits(
     f: *mut Fn,
     args: []*mut Value,
     types: []*Type,
-    on: bool
+    on: bool,
+    there: ?*mut Value
 ) throws -> ?*mut Choice:
     d = block if had = k.draft:
         break had
@@ -1281,12 +1345,10 @@ fn fits(
 
     d.values.append(args)
 
-    if got = k.fits(f, args, types, on, d):
+    if got = k.fits(f, args, types, on, there, d):
         return got
 
-    // The body of a function with no types may have been given its letters, and
-    // there may be one in a list or in what a for gives.
-    for v in args if v.is.vUntyped or v.is.vLambda or v.t.kind == IS_LIST:
+    if not arePlain(args):
         return null
 
     d.values.cut(0)
@@ -1305,6 +1367,7 @@ fn fits(
     args: []*mut Value,
     types: []*Type,
     on: bool,
+    there: ?*mut Value,
     d: *mut Draft
 ) throws -> ?*mut Choice:
     values   = &d.values
@@ -1312,7 +1375,10 @@ fn fits(
     recvRank = u32(0)
 
     if on:
-        first_ = received(args[0], f.params[0], &mat)
+        first_ = there
+
+        if first_ == null:
+            first_ = received(args[0], f.params[0], &mat)
 
         (*values)[0] = first_ else:
             return null
