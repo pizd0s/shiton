@@ -2126,7 +2126,7 @@ fn precOf(y: *Py, v: *Value) -> u32:
         if inner.is.vNot:
             return y.precOf(inner.of[0])
 
-        if inner.is.vCompare if inner.of[0].t.kind != IS_FLOAT:
+        if inner.is.vCompare:
             return 40
 
         if inner.is.vTruth != null or inner.isNullSameCall() != null:
@@ -2738,13 +2738,9 @@ fn onFlip(y: *mut Py, v: *mut Value) throws -> Str:
     return filled("% ^ %", [y.paren(of, v.of[0], 50), said(num(most))])
 
 
-fn invertCmpOp(op: Str) -> ?Str:
-    if op == "==":
-        return "!="
-
-    if op == "!=":
-        return "=="
-
+// What is so when a comparison is not. There are four: a compare() that is
+// less, more, or one of them or 0; what is the same is asked another way.
+fn invertCmpOp(op: Str) -> Str:
     if op == "<":
         return ">="
 
@@ -2754,10 +2750,7 @@ fn invertCmpOp(op: Str) -> ?Str:
     if op == ">":
         return "<="
 
-    if op == ">=":
-        return "<"
-
-    return null
+    return "<"
 
 
 fn onNot(y: *mut Py, v: *mut Value) throws -> Str:
@@ -2767,10 +2760,10 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> Str:
     if inner.is.vNot:
         return y.py(inner.of[0])
 
-    // Invert non-float comparison: `not (a < b)` -> `a >= b`
-    if op = inner.is.vCompare if inner.of[0].t.kind != IS_FLOAT:
-        if inv = invertCmpOp(op):
-            return y.onCompare(inv, inner)
+    // `not (a < b)` -> `a >= b`: what is compared is no float, which C alone
+    // has and nobody compares.
+    if op = inner.is.vCompare:
+        return y.onCompare(invertCmpOp(op), inner)
 
     // Idiomatic `k not in m`, `b not in s`, `a != b`, `x is None`, `x == 0`.
     if inner.is.vTruth:
@@ -3241,33 +3234,24 @@ fn onCompare(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
     a = v.of[0]
     b = v.of[1]
 
+    // What two numbers compare as against 0 is the two compared.
     if call = a.is.vCall if call.fn_.foreign and call.fn_.intrinsic == INT_CMP:
-        if n = b.known() if n.isZero():
-            two = y.several(a.of.all(), true)
+        two = y.several(a.of.all(), true)
 
-            return filled(
-                "% % %",
-                [
-                    y.paren(two.of[0], a.of[0], 41),
-                    x,
-                    y.paren(two.of[1], a.of[1], 41)
-                ]
-            )
+        return filled(
+            "% % %",
+            [
+                y.paren(two.of[0], a.of[0], 41),
+                x,
+                y.paren(two.of[1], a.of[1], 41)
+            ]
+        )
 
     two = y.several(v.of.all(), true)
-    t   = a.t.there()
-    op  = x
-
-    if (
-        a.is.vNull != null
-        or b.is.vNull != null
-        or t.kind == IS_POINTER and y.isThing(t.to())
-    ):
-        op = block if op == "==" break "is" else break "is not"
 
     return filled(
         "% % %",
-        [y.paren(two.of[0], a, 41), op, y.paren(two.of[1], b, 41)]
+        [y.paren(two.of[0], a, 41), x, y.paren(two.of[1], b, 41)]
     )
 
 
@@ -4527,9 +4511,8 @@ fn negateBoolExpr(y: *mut Py, v: *mut Value) throws -> Str:
     if v.is.vNot:
         return y.py(v.of[0])
 
-    if op = v.is.vCompare if v.of[0].t.kind != IS_FLOAT:
-        if inv = invertCmpOp(op):
-            return y.onCompare(inv, v)
+    if op = v.is.vCompare:
+        return y.onCompare(invertCmpOp(op), v)
 
     if nullIdx = v.isNullSameCall():
         arg = v.of[nullIdx]
@@ -5445,8 +5428,7 @@ struct LenTruth:
     positive: bool
 
 
-// Matches `len(x) == 0` -> (x, false) or `len(x) != 0` / `len(x) > 0` -> (x,
-// true).
+// Matches `len(x) == 0` -> (x, false) or `len(x) != 0` -> (x, true).
 fn lenTruth(v: *Value) -> ?LenTruth:
     if v.is.vTruth if x = lenOf(v.of[0]):
         return LenTruth(x, true)
@@ -5471,27 +5453,6 @@ fn lenTruth(v: *Value) -> ?LenTruth:
 
         if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
             return LenTruth(x, false)
-
-    if op = v.is.vCompare:
-        if op == "==":
-            if isZeroConst(v.of[1]) if x = lenOf(v.of[0]):
-                return LenTruth(x, false)
-
-            if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
-                return LenTruth(x, false)
-
-        if op == "!=":
-            if isZeroConst(v.of[1]) if x = lenOf(v.of[0]):
-                return LenTruth(x, true)
-
-            if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
-                return LenTruth(x, true)
-
-        if op == ">" if isZeroConst(v.of[1]) if x = lenOf(v.of[0]):
-            return LenTruth(x, true)
-
-        if op == "<" if isZeroConst(v.of[0]) if x = lenOf(v.of[1]):
-            return LenTruth(x, true)
 
     return null
 

@@ -1,0 +1,316 @@
+// A function that gives no when something is so, and yes after: Python says
+// that it gives what is not so, each kind of test in its own words.
+
+
+struct Point:
+    x: u32
+    y: u32
+
+
+union Either:
+    one: u32
+    two: Point
+
+
+@cold
+fn notNot(n: u32) -> bool:
+    if not n:
+        return false
+
+    return true
+
+
+@cold
+fn less(a: Str, b: Str) -> bool:
+    if a < b:
+        return false
+
+    return true
+
+
+@cold
+fn lessEq(a: Str, b: Str) -> bool:
+    if a <= b:
+        return false
+
+    return true
+
+
+@cold
+fn more(a: Str, b: Str) -> bool:
+    if a > b:
+        return false
+
+    return true
+
+
+@cold
+fn moreEq(a: Str, b: Str) -> bool:
+    if a >= b:
+        return false
+
+    return true
+
+
+@cold
+fn same_(a: Str, b: Str) -> bool:
+    if a == b:
+        return false
+
+    return true
+
+
+@cold
+fn other(a: Str, b: Str) -> bool:
+    if a != b:
+        return false
+
+    return true
+
+
+@cold
+fn none(p: ?*Point) -> bool:
+    if p == null:
+        return false
+
+    return true
+
+
+@cold
+fn variant(u: *Either) -> bool:
+    if u.one == null:
+        return false
+
+    return true
+
+
+@cold
+fn equal(a: u32, b: u32) -> bool:
+    if a == b:
+        return false
+
+    return true
+
+
+@cold
+fn isSame(p: *Point, q: *Point) -> bool:
+    if p == q:
+        return false
+
+    return true
+
+
+@cold
+fn bytes(a: []u8, b: []u8) -> bool:
+    if a == b:
+        return false
+
+    return true
+
+
+@cold
+fn hasKey(m: *Map<u32, u32>, k: u32) -> bool:
+    if m.has(k):
+        return false
+
+    return true
+
+
+@cold
+fn hasBytes(m: *Map<[]u8, u32>, k: []u8) -> bool:
+    if m.has(k):
+        return false
+
+    return true
+
+
+@cold
+fn inSet(s: *Set<u32>, k: u32) -> bool:
+    if s.has(k):
+        return false
+
+    return true
+
+
+@cold
+fn inSlice(all: []u8, x: u8) -> bool:
+    if all.has(x):
+        return false
+
+    return true
+
+
+@cold
+fn plain(a: u32, b: u32) -> bool:
+    if a & b:
+        return false
+
+    return true
+
+
+@cold
+fn empty(v: *Vec<u32>) -> u32:
+    if v.size() == 0:
+        return 1
+
+    return 2
+
+
+@cold
+fn emptyBy(v: *Vec<u32>) -> u32:
+    if 0 == v.size():
+        return 1
+
+    return 2
+
+
+@cold
+fn some(v: *Vec<u32>) -> u32:
+    if v.size() != 0:
+        return 1
+
+    return 2
+
+
+@cold
+fn someBy(v: *Vec<u32>) -> u32:
+    if 0 != v.size():
+        return 1
+
+    return 2
+
+
+@cold
+fn many(v: *Vec<u32>) -> u32:
+    if v.size() > 0:
+        return 1
+
+    return 2
+
+
+@cold
+fn manyBy(v: *Vec<u32>) -> u32:
+    if 0 < v.size():
+        return 1
+
+    return 2
+
+
+@cold
+fn notSome(v: *Vec<u32>) -> u32:
+    if not v.size():
+        return 1
+
+    return 2
+
+
+@cold
+fn notEmpty(v: *Vec<u32>) -> u32:
+    if not (v.size() == 0):
+        return 1
+
+    return 2
+
+
+@cold
+fn notEmptyBy(v: *Vec<u32>) -> u32:
+    if not (0 == v.size()):
+        return 1
+
+    return 2
+
+
+@cold
+fn sized(v: *Vec<u32>) -> u32:
+    if v.size():
+        return 1
+
+    return 2
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    a = Str("a")
+    b = Str("b")
+    p = &Point(n, 2)
+    q = &Point(n, 2)
+    m = Map<u32, u32>()
+    w = Map<[]u8, u32>()
+    s = Set<u32>([n])
+    v = Vec<u32>()
+    f = Vec<u32>([n])
+
+    m[n]       = 1
+    w[a.all()] = 2
+
+    one = &Either:
+        one = n
+
+    two = &Either:
+        two = *p
+
+    if notNot(0) or not notNot(n):
+        return 1
+
+    if less(a, b) or not less(b, a) or lessEq(a, a) or not lessEq(b, a):
+        return 2
+
+    if more(b, a) or not more(a, b) or moreEq(a, a) or not moreEq(a, b):
+        return 3
+
+    if same_(a, a) or not same_(a, b) or other(a, b) or not other(a, a):
+        return 4
+
+    if none(null) or not none(p) or variant(two) or not variant(one):
+        return 5
+
+    if equal(n, n) or not equal(n, 2) or isSame(p, p) or not isSame(p, q):
+        return 6
+
+    if bytes(a.all(), a.all()) or not bytes(a.all(), b.all()):
+        return 7
+
+    if (
+        hasKey(&m, n)
+        or not hasKey(&m, 9)
+        or hasBytes(&w, a.all())
+        or not hasBytes(&w, b.all())
+    ):
+        return 8
+
+    if (
+        inSet(&s, n)
+        or not inSet(&s, 9)
+        or inSlice(a.all(), 'a')
+        or not inSlice(a.all(), 'b')
+    ):
+        return 9
+
+    if plain(n, 1) or not plain(n, 2):
+        return 10
+
+    if empty(&v) != 1 or empty(&f) != 2 or emptyBy(&v) != 1 or emptyBy(&f) != 2:
+        return 11
+
+    if some(&v) != 2 or some(&f) != 1 or someBy(&v) != 2 or someBy(&f) != 1:
+        return 12
+
+    if many(&v) != 2 or many(&f) != 1 or manyBy(&v) != 2 or manyBy(&f) != 1:
+        return 13
+
+    if (
+        notSome(&v) != 1
+        or notSome(&f) != 2
+        or notEmpty(&v) != 2
+        or notEmpty(&f) != 1
+    ):
+        return 14
+
+    if notEmptyBy(&v) != 2 or notEmptyBy(&f) != 1:
+        return 15
+
+    if sized(&v) != 2 or sized(&f) != 1:
+        return 16
+
+    return 0
