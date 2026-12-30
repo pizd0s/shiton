@@ -1,0 +1,137 @@
+// What is asked of numbers, said so that the wasm is made of less: each is
+// asked of what is not known until the program is run, and gives what it is.
+
+
+fn bit(s: i32) -> i32 return s & 1
+
+
+// 0 on the left.
+@cold
+fn zeroFirst(n: u32, s: i32, a: u32, b: u32) -> u32:
+    got = u32(0)
+
+    if 0 <= n:
+        got += 1
+
+    if 0 < n:
+        got += 2
+
+    if 0 < bit(s):
+        got += 4
+
+    if 0 <= bit(s):
+        got += 8
+
+    if 0 < wrapSub(0, bit(s)):
+        got += 16
+
+    if 0 <= wrapSub(0, bit(s)):
+        got += 32
+
+    if 0 < compare(a, b):
+        got += 64
+
+    if 0 <= compare(a, b):
+        got += 128
+
+    return got
+
+
+// 0 on the right.
+@cold
+fn zeroLast(n: u32, s: i32) -> u32:
+    got = u32(0)
+
+    if bit(s) < 0:
+        got += 1
+
+    if bit(s) <= 0:
+        got += 2
+
+    if wrapSub(0, bit(s)) < 0:
+        got += 4
+
+    if wrapSub(0, bit(s)) != 0:
+        got += 8
+
+    if wrapSub(0, bit(s)) <= 0:
+        got += 16
+
+    if wrapSub(0, bit(s)) == 0:
+        got += 32
+
+    if n <= 0:
+        got += 64
+
+    if u64(n) == 0:
+        got += 128
+
+    if bit(s) != 1:
+        got += 256
+
+    if n & 7 == 9:
+        got += 512
+
+    return got
+
+
+// What is not so, as a value.
+@cold
+fn nots(a: u32, b: u32, s: i32, t: i32) -> u32:
+    x   = not (a <= b)
+    y   = not (s < t)
+    z   = not (s <= t)
+    got = u32(0)
+
+    if x:
+        got += 1
+
+    if y:
+        got += 2
+
+    if z:
+        got += 4
+
+    return got
+
+
+fn most(a: i32, b: i32) -> bool return a <= b
+
+
+@cold
+fn known(n: u32) -> u32:
+    got = n
+
+    if most(-3, 5):
+        got += 1
+
+    if most(5, -3):
+        got += 2
+
+    return got + wrapSub(n, n) + (n ^ n)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    s = i32(n)
+
+    if zeroFirst(n, s, 3, n) != 1 + 2 + 4 + 8 + 64 + 128:
+        return 1
+
+    if zeroFirst(n - 1, s - 1, n, 3) != 1 + 8 + 32:
+        return 2
+
+    if zeroLast(n, s) != 4 + 8 + 16:
+        return 3
+
+    if zeroLast(n - 1, s - 1) != 2 + 16 + 32 + 64 + 128 + 256:
+        return 4
+
+    if nots(n, 0, s, 0) != 1 + 2 + 4 or nots(0, n, 0, s) != 0:
+        return 5
+
+    if known(n) != n + 1:
+        return 6
+
+    return 0

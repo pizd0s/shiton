@@ -3043,14 +3043,11 @@ fn into(w: *mut Low, v: *mut Value, to_: u32) throws:
 
 
 // Where a value is to be read: its place, or one that is made for it.
-fn where(w: *mut Low, v: *mut Value) throws -> u32 return w.where(v, false)
-
-
-fn where(w: *mut Low, v: *mut Value, escapes: bool) throws -> u32:
+fn where(w: *mut Low, v: *mut Value) throws -> u32:
     if v.place or v.is.vDeref:
         return w.place(v)
 
-    p = block if escapes break w.heapRoom(v.t) else break w.room(v.t, "")
+    p = w.room(v.t, "")
 
     w.into(v, p)
 
@@ -3093,6 +3090,8 @@ fn homeOf(w: *Low, x: *Var) -> *Spot:
     return w.spots[x.id] else fatal("shiton: a local that is nowhere")
 
 
+// Where what is somewhere is: the checker says that it is, of a local, a
+// global, C's, what a pointer is to, a field, and what is left, an item.
 fn place(w: *mut Low, v: *mut Value) throws -> u32:
     is_ = &v.is
 
@@ -3114,17 +3113,7 @@ fn place(w: *mut Low, v: *mut Value) throws -> u32:
 
         return w.past(p, at)
 
-    if is_.vIndex:
-        return w.item(v)
-
-    if is_.vGot != null:
-        return w.gotAt(v)
-
-    p = w.room(v.t, "")
-
-    w.into(v, p)
-
-    return p
+    return w.item(v)
 
 
 // The place of an item, which there is.
@@ -3320,27 +3309,19 @@ fn onNot(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
 // ---- what is so -------------------------------------------------------------
 
 
-// Whether what may be none is there, or a number is not 0.
+// Whether what may be none is there, or a number is not 0: a bool is asked
+// nothing, it is so itself.
 fn isThere(w: *mut Low, v: *mut Value) throws -> u32:
     of = w.lay(v.t)
 
     if of.one:
-        a = w.value(v)
-
-        if v.t.kind == IS_BOOL:
-            return a
-
-        return w.pure(OP_NE, W32, [a, w.null_(of.kind())])
+        return w.pure(OP_NE, W32, [w.value(v), w.null_(of.kind())])
 
     return w.thereAt(w.where(v), v.t)
 
 
+// Whether what may be none, and is more than one, is there.
 fn thereAt(w: *mut Low, p: u32, t: *Type) throws -> u32:
-    of = w.lay(t)
-
-    if of.one:
-        return w.pure(OP_NE, W32, [w.load(p, 0, of.of), w.null_(of.kind())])
-
     // A bool or a closure.
     if w.p.closes(t.there()):
         return w.pure(OP_NE, W32, [w.load(p, 0, IN_U32), w.number(0)])
@@ -3556,13 +3537,14 @@ fn onAddress(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.place(of)
 
 
+// The items are of an array that is somewhere, and so is a slice of one.
 fn onItems(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
-    return w.where(v.of[0], v.escapes)
+    return w.place(v.of[0])
 
 
 fn onSlice(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
-    p  = w.where(of, v.escapes)
+    p  = w.place(of)
 
     w.store(to_, 0, IN_PTR, p)
     w.store(to_, 4, IN_U32, w.number(u32(of.t.count)))
@@ -4165,27 +4147,18 @@ fn give(w: *mut Low, args: *mut Vec<u32>, v: *mut Value) throws:
         args.pushBack(p)
 
 
+// What is few, from where it is, as a call has it.
 fn giveFrom(w: *mut Low, args: *mut Vec<u32>, p: u32, of: *Lay):
-    if not of.few and of.size:
-        args.pushBack(p)
-
     for leaf in of.leaves:
         args.pushBack(w.load(p, leaf.at, leaf.of))
 
 
 // Where what a call gives is to be put, when it is not few.
 fn away(w: *mut Low, args: *mut Vec<u32>, t: *Type, to_: u32) throws -> u32:
-    if not w.isAway(t):
-        return to_
+    if w.isAway(t):
+        args.pushBack(to_)
 
-    p = to_
-
-    if not p:
-        p = w.room(t, "")
-
-    args.pushBack(p)
-
-    return p
+    return to_
 
 
 // What came of a call, put where it is to be.
@@ -4878,10 +4851,9 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
 
         w.giveFrom(&args, put_.v, w.lay(iterOf(call.t).takes()[0]))
 
-        got = w.called(w.giver(of), args.all(), result, away_)
-
-        if got:
-            w.putAs(into, result, got)
+        // An error or nothing, and neither is one value: it is put where it is
+        // to be by who is called.
+        w.called(w.giver(of), args.all(), result, away_)
 
     return 0
 
@@ -5393,8 +5365,8 @@ fn do_(w: *mut Low, s: *DoOtherwise) throws:
     w.go(out)
 
 
-fn onGot(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
-    p = w.gotAt(v)
+fn onGot(w: *mut Low, got: *VGot, v: *mut Value, to_: u32) throws -> u32:
+    p = w.gots[got.id] else fatal("shiton: what an else is of, and none")
 
     if w.lay(v.t).one:
         return p
@@ -5402,12 +5374,6 @@ fn onGot(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
     w.move(to_, p, v.t)
 
     return 0
-
-
-fn gotAt(w: *mut Low, v: *mut Value) -> u32:
-    got = v.is.vGot else fatal("shiton: what is no else's")
-
-    return w.gots[got.id] else fatal("shiton: what an else is of, and none")
 
 
 // ---- what a for goes through ------------------------------------------------
@@ -5597,19 +5563,16 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
         w.giveFrom(&all, body_, w.lay(putT))
 
         form_ = w.formOf(true, v.t.takes(), result, false)
-        got   = w.through(form_, all.all(), result, away_)
 
-        if got:
-            w.putAs(into, result, got)
+        // An error or nothing, and neither is one value: it is put where it is
+        // to be by who is called.
+        w.through(form_, all.all(), result, away_)
     else:
         w.giveFrom(&args, body_, w.lay(putT))
 
         call = x else fatal("shiton: a for of what gives nothing")
 
-        got = w.called(w.giver(call), args.all(), result, away_)
-
-        if got:
-            w.putAs(into, result, got)
+        w.called(w.giver(call), args.all(), result, away_)
 
     // It was left by one of these ways.
     n = w.load(out, 0, IN_U32)
@@ -5843,10 +5806,9 @@ fn less(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
         a = args[0]
         b = args[1]
 
+        // An item is of what has a size: of what has none, the first is
+        // asked for.
         if op == OP_ITEM:
-            if not n:
-                return a
-
             if i = f.constOf(b):
                 return f.past(a, wrap<u32>(i * n))
 
@@ -6000,13 +5962,11 @@ fn powerOf(n: u64) -> u64:
     return power
 
 
-// Whether something is so.
+// Whether something is so, of whole numbers and of pointers: the checker has no
+// same() and no compare() of the others, which are C's.
 fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
     kind = f.kindOf(a)
     x    = f.vals[a]
-
-    if kind == F32 or kind == F64:
-        return f.pure(op, W32, [a, b], 0)
 
     if a == b:
         return f.const_(
@@ -6056,16 +6016,13 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
                     and px.args[0] == qx.args[1]
                     and px.args[1] == qx.args[0]
                 ):
-                    its = f.kindOf(px.args[0])
+                    if op == OP_LTS:
+                        return p
 
-                    if its != F32 and its != F64:
-                        if op == OP_LTS:
-                            return p
+                    if op == OP_LES:
+                        most = either(px.op == OP_LT, OP_LE, OP_LES)
 
-                        if op == OP_LES:
-                            most = either(px.op == OP_LT, OP_LE, OP_LES)
-
-                            return f.lessOfAsked(most, px.args[0], px.args[1])
+                        return f.lessOfAsked(most, px.args[0], px.args[1])
 
         return f.pure(op, W32, [a, b], 0)
 
@@ -6113,25 +6070,21 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
                 and px.args[0] == qx.args[1]
                 and px.args[1] == qx.args[0]
             ):
-                its = f.kindOf(px.args[0])
+                if op == OP_LTS:
+                    return q
 
-                if its != F32 and its != F64:
-                    if op == OP_LTS:
-                        return q
+                if op == OP_LES:
+                    most = either(px.op == OP_LT, OP_LE, OP_LES)
 
-                    if op == OP_LES:
-                        most = either(px.op == OP_LT, OP_LE, OP_LES)
+                    return f.lessOfAsked(most, qx.args[0], qx.args[1])
 
-                        return f.lessOfAsked(most, qx.args[0], qx.args[1])
-
-                    if is_ or op == OP_NE:
-                        return f.lessOfAsked(op, qx.args[0], qx.args[1])
+                if is_ or op == OP_NE:
+                    return f.lessOfAsked(op, qx.args[0], qx.args[1])
 
         // It is not so that it is so.
         if is_ and x.op >= OP_EQ and x.op <= OP_LES:
-            p   = x.args[0]
-            q   = x.args[1]
-            its = f.kindOf(p)
+            p = x.args[0]
+            q = x.args[1]
 
             if x.op == OP_EQ or x.op == OP_NE:
                 return f.less(
@@ -6141,15 +6094,14 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
                     0
                 )
 
-            if its != F32 and its != F64:
-                turned_ = block if x.op == OP_LT:
-                    break OP_LE
-                else if x.op == OP_LE:
-                    break OP_LT
-                else:
-                    break either(x.op == OP_LTS, OP_LES, OP_LTS)
+            turned_ = block if x.op == OP_LT:
+                break OP_LE
+            else if x.op == OP_LE:
+                break OP_LT
+            else:
+                break either(x.op == OP_LTS, OP_LES, OP_LTS)
 
-                return f.less(turned_, W32, [q, p], 0)
+            return f.less(turned_, W32, [q, p], 0)
 
         if op == OP_LT:
             return f.const_(W32, 0)
@@ -7098,9 +7050,6 @@ fn readsFirst(
 // ---- what is so where something is ------------------------------------------
 
 
-// Whether a number is one with a point.
-fn isPointed(kind: u32) -> bool return kind == F32 or kind == F64
-
 // A fact is an op and two values it is so of.
 fn fact(op: u32, a: u32, b: u32) -> u64 return u64(op) << 56 | u64(a) << 28 | b
 
@@ -7136,7 +7085,6 @@ fn notesLess(k: *mut Maker, op: u32, a: u32, b: u32):
 
         if (
             (cond.op == OP_LT or cond.op == OP_LE)
-            and not isPointed(k.f.kindOf(t))
             and cond.args[0] == t
             and cond.args[1] == e
         ):
@@ -7150,14 +7098,6 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
     op = u32(x.op)
     a  = x.args[0]
     b  = x.args[1]
-
-    if (
-        (op == OP_EQ or op == OP_NE or op == OP_LT or op == OP_LE)
-        and isPointed(k.f.kindOf(a))
-    ):
-        k.notes(either(is_, OP_NE, OP_EQ), v, 0)
-
-        return
 
     if op == OP_EQ or op == OP_NE:
         if k.f.isConst(b, 0):
@@ -7181,10 +7121,9 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
             a    = x.args[1]
             b    = x.args[0]
 
+        // None is less than 0, and so nothing is asked so: what is more than
+        // 0 is asked whether it is 0.
         k.notesLess(u32(x.op), a, b)
-
-        if x.op == OP_LT and k.f.isConst(a, 0):
-            k.notes(OP_NE, b, 0)
 
         most_ = k.top(b)
 
@@ -7249,12 +7188,6 @@ fn tells(k: *Maker, v: u32) -> ?bool:
 
     if op == OP_CONST:
         return x.n != 0
-
-    if (
-        (op == OP_EQ or op == OP_NE or op == OP_LT or op == OP_LE)
-        and isPointed(k.f.kindOf(a))
-    ):
-        op = OP_NONE
 
     if op == OP_EQ or op == OP_NE:
         isEq = op == OP_EQ
@@ -7322,7 +7255,6 @@ fn isLess(k: *Maker, a: u32, b: u32) -> bool:
 
         if (
             (cond.op == OP_LT or cond.op == OP_LE)
-            and not isPointed(k.f.kindOf(t))
             and cond.args[0] == t
             and cond.args[1] == e
         ):
@@ -7511,10 +7443,7 @@ fn deadLoop(k: *Maker, i: u32) -> ?*Edge:
 
         inLoop.resize(f.vals.size())
 
-        for p in b.params:
-            inLoop[p] = true
-
-        if bodyIdx != i for p in k.g.order[bodyIdx].params:
+        for at in [i, bodyIdx] for p in k.g.order[at].params:
             inLoop[p] = true
 
         changed = true
@@ -7587,14 +7516,10 @@ fn deadLoop(k: *Maker, i: u32) -> ?*Edge:
         if kind != W32 and kind != W64:
             break next
 
-        rawNext = k.sameAs(latchEdge.gives[paramI])
-
-        if bodyIdx != i and f.vals[rawNext].op == OP_PARAM:
-            if k.g.at(f.blocks[f.vals[rawNext].place]) == bodyIdx:
-                rawNext = k.sameAs(stayEdge.gives[u32(f.vals[rawNext].n)])
-
-        nx  = f.vals[rawNext]
-        nop = u32(nx.op)
+        // What a body with one way to it is given is the same as what gives
+        // it; and a count is of what was made anew, where a number that is
+        // known is added, and last.
+        nx = f.vals[k.sameAs(latchEdge.gives[paramI])]
 
         allOne = block if kind == W64:
             break u64(0xffff_ffff_ffff_ffff)
@@ -7603,24 +7528,12 @@ fn deadLoop(k: *Maker, i: u32) -> ?*Edge:
 
         delta = i32(0)
 
-        if nop == OP_ADD:
-            na0 = k.sameAs(nx.args[0])
-            na1 = k.sameAs(nx.args[1])
-
-            if na0 == iv:
-                if c_ = f.constOf(na1):
-                    if c_ == 1:
-                        delta = 1
-                    else if (c_ & allOne) == allOne:
-                        delta = -1
-            else if na1 == iv if c_ = f.constOf(na0):
+        if nx.op == OP_ADD and k.sameAs(nx.args[0]) == iv:
+            if c_ = f.constOf(k.sameAs(nx.args[1])):
                 if c_ == 1:
                     delta = 1
                 else if (c_ & allOne) == allOne:
                     delta = -1
-        else if nop == OP_SUB if k.sameAs(nx.args[0]) == iv:
-            if c_ = f.constOf(k.sameAs(nx.args[1])) if c_ == 1:
-                delta = -1
 
         if not delta:
             break next
@@ -10360,10 +10273,6 @@ fn made(w: *mut WasmWriter, v: u32):
 
     if op == OP_ITEM:
         w.arg(args[0])
-
-        if not x.n:
-            return
-
         w.arg(args[1])
 
         if x.n & x.n - 1:

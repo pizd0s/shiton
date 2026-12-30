@@ -1,0 +1,138 @@
+// What is more than a few words, where a for and a call have it: given by a for
+// whose body is a function, taken by a function that yields and is called
+// later, taken under no name, and given by a call nobody asks. And a function
+// value that never comes back.
+
+
+struct Wide:
+    a: u64
+    b: u64
+    m: u64
+    d: u64
+    e: u64
+    f: u64
+    g: u64
+    h: u64
+
+
+struct Tree:
+    left:  ?*Tree
+    right: ?*Tree
+    n:     u32
+
+
+struct Nothing
+
+fn wide(n: u64) -> Wide return Wide(n, n + 1, n, n, n, 0, 0, 0)
+
+
+// What a for is given is more than a few words, and its body is a function.
+fn wides(t: ?*Tree) -> Wide:
+    if x = t:
+        for w in wides(x.left):
+            yield w
+
+        yield wide(u64(x.n))
+
+        for w in wides(x.right):
+            yield w
+
+
+@cold
+fn sumWides(t: *Tree) -> u64:
+    n = u64(0)
+
+    for w in wides(t):
+        n += w.a + w.b
+
+    return n
+
+
+fn spread(w: Wide, n: u32) -> u64:
+    for i in range(n):
+        yield w.a + u64(i)
+
+
+@cold
+fn totalOf(items: Iter<u64>) -> u64:
+    n = u64(0)
+
+    for x in items:
+        n += x
+
+    return n
+
+
+fn tries(n: u32) throws -> u32:
+    for i in range(n):
+        if i > 5:
+            throw 7
+
+        yield i
+
+
+@cold
+fn totalTry(items: TryIter<u32>) throws -> u32:
+    n = u32(0)
+
+    for x in items:
+        n += x
+
+    return n
+
+
+@cold
+fn skipped(_: Wide, _: [4]Nothing, n: u32) -> u32 return n + 1
+
+
+@cold
+fn dropped(n: u32) -> u32:
+    wide(u64(n))
+
+    return n
+
+
+@cold
+fn stops(f: fn(n: u32) -> Never, n: u32) -> u32:
+    if n > 100:
+        f(n)
+
+    return n
+
+
+fn quits(n: u32) -> Never leave(i32(n))
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n    = u32(args.size())
+    tree = &Tree(&Tree(null, null, 1), &Tree(null, null, 9), 5)
+
+    if sumWides(tree) != 33:
+        return 1
+
+    if (
+        totalOf(spread(wide(3), n + 2))
+        != 3 * u64(n + 2) + u64(n + 1) * u64(n + 2) / 2
+    ):
+        return 2
+
+    a = totalTry(tries(n + 3)) else:
+        return 3
+
+    b = block got:
+        x = totalTry(tries(n + 9)) else e:
+            break got u32(e.errno())
+
+        break got x
+
+    if a != 3 + 3 * n or b != 7:
+        return 4
+
+    if skipped(wide(1), [4]Nothing(), n) != n + 1 or dropped(n) != n:
+        return 5
+
+    if stops(quits, n) != n:
+        return 6
+
+    return 0

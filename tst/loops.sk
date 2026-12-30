@@ -1,0 +1,168 @@
+// Loops that do nothing but count, and are no more when the wasm is made; and
+// those that look so, and are not.
+
+
+var SEEN = u32(0)
+
+
+// What is counted is not asked after: the loop is none.
+@cold
+fn counted(n: u32, x: u32, m: u64) -> u32:
+    i = x + 100
+
+    while i > x:
+        i = wrapSub(i, 1)
+
+    j = u64(0)
+
+    while j < m:
+        j = wrapAdd(j, 1)
+
+    d = x + 50
+
+    while not (d <= x):
+        d = wrapSub(d, 1)
+
+    u = u32(0)
+
+    while not (n <= u):
+        u = wrapAdd(u, 1)
+
+    return n
+
+
+// What is counted is asked after, each in a way of its own.
+@cold
+fn given(n: u32) -> u32:
+    i = u32(0)
+
+    while i < n:
+        i = wrapAdd(i, 1)
+
+    return i
+
+
+@cold
+fn joined(n: u32) -> u32:
+    i = u32(0)
+
+    if n > 2 while i < n:
+        i = wrapAdd(i, 1)
+
+    return i
+
+
+@cold
+fn kept(n: u32) -> u32:
+    i = u32(0)
+
+    while i < n:
+        i = wrapAdd(i, 1)
+
+    SEEN = i
+
+    return n
+
+
+@cold
+fn asked(n: u32) -> u32:
+    i = u32(0)
+
+    while i < n:
+        i = wrapAdd(i, 1)
+
+    if i == 7:
+        return 1
+
+    return 0
+
+
+// No count is asked whether it is over.
+@cold
+fn going(n: u32) -> u32:
+    on = n > 3
+
+    while on:
+        on = false
+
+    k = n
+
+    while k & 7 != 0:
+        k = wrapAdd(k, 1)
+
+    t = u32(0)
+
+    while t < n:
+        t = wrapAdd(t, 2)
+
+    return n
+
+
+@cold
+fn chased(a: *u32, b: *u32, n: u32) -> u32:
+    p = a
+
+    while p != b:
+        p = b
+
+    return n
+
+
+// What is known where something was asked.
+@cold
+fn told(a: u32, b: u32, s: i32, t: i32) -> u32:
+    got = u32(0)
+
+    if a <= b:
+        if a <= b:
+            got += 1
+    else if a <= b:
+        got += 2
+
+    if s < t:
+        if s < t:
+            got += 4
+
+        if t < s:
+            got += 8
+
+        if t <= s:
+            got += 16
+
+    if compare(0, s) == 0:
+        got += 32
+
+    return got
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if counted(n, n + 4, u64(n) + 9) != n:
+        return 1
+
+    if given(n + 5) != n + 5 or joined(n + 5) != n + 5 or joined(n) != 0:
+        return 2
+
+    if (
+        kept(n + 2) != n + 2
+        or SEEN != n + 2
+        or asked(n + 6) != 1
+        or asked(n) != 0
+    ):
+        return 3
+
+    if going(n + 5) != n + 5 or going(n) != n:
+        return 4
+
+    x = n
+    y = n + 1
+
+    if chased(&x, &y, n) != n or chased(&x, &x, n) != n:
+        return 5
+
+    if told(n, n + 1, i32(n), 5) != 1 + 4 or told(n + 1, n, 0, 0) != 32:
+        return 6
+
+    return 0

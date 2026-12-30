@@ -27,6 +27,9 @@ HOST = """{
 "pause": {"params": [], "result": "i32", "module": "wasi_snapshot_preview1", "symbol": "sched_yield"},
 "quit": {"params": [["code", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1", "symbol": "proc_exit"},
 "halved": {"params": [["n", "i32"]], "result": ["struct", "Head"], "module": "host"},
+"memcpy": {"params": [["to", ["*mut", "u8"]], ["from", ["*", "u8"]], ["size", "u32"]], "result": ["*mut", "u8"], "module": "env"},
+"memset": {"params": [["to", ["*mut", "u8"]], ["byte", "i32"], ["size", "u32"]], "result": "void", "module": "env"},
+"strlen": {"params": [["text", ["*", "char"]]], "result": "u32", "module": "env"},
 "nowhere": {"params": [], "result": "i32"},
 "told": {"params": [["to", ["*mut", "u8"]]], "result": "i32", "import": [[0, 16]]}
 },
@@ -36,6 +39,7 @@ HOST = """{
 },
 "structs": {
 "Either": {"size": 8, "align": 4, "fields": [["i", "i32", 0], ["p", ["*", "u8"], 0], ["f", "f32", 4]]},
+"Named": {"size": 4, "align": 4, "fields": [["size", "u32", 0], ["name", ["[]", 0, "char"], 4]]},
 "Head": {"size": 16, "align": 8, "fields": [["id", "u32", 0, 16], ["flag", "u32", 16, 1], ["level", "i32", 17, 5], ["wide", "u64", 64, 40], ["far", "i64", 104, 20]]},
 "Reals": {"size": 24, "align": 8, "fields": [["x", "f64", 0], ["y", "f64", 8], ["s", "f32", 16]]}
 },
@@ -43,7 +47,8 @@ HOST = """{
 ],
 "types": {
 "pauser": ["*mut", ["fn", [], "i32"]],
-"real": "f64"
+"real": "f64",
+"small": "f32"
 },
 "absent": {
 }
@@ -51,7 +56,8 @@ HOST = """{
 """
 
 PROGRAM = """
-const NONE = c.NOTHING
+const NONE  = c.NOTHING
+const WORDS = [u8('a'), 'b', 'c', 0, 'd', 'e']
 
 var PAUSE = block unsafe break c.pause
 
@@ -111,6 +117,60 @@ fn given() -> bool:
 
         got = iov:
             return got.buf_len == 0 and NONE == null and FAILED != null and more.size() == 2000
+
+
+// What C has for bytes is done here, with no call, and so is asked of no host:
+// a copy, a fill, and how long some words are that the program has from its
+// start.
+@unsafe
+@cold
+fn copied(n: u32) -> bool:
+    a = [8]u8()
+    b = [8]u8()
+
+    c.memset(&a[0], 7, 8)
+
+    to = c.memcpy(&b[0], &a[0], n + 5)
+
+    return c.strlen(&WORDS[0]) == 3 and b[n + 4] == 7 and b[n + 5] == 0 and to != null
+
+
+// Numbers that are no whole ones, given on more than once, and none of each.
+@unsafe
+@cold
+fn reals(r: *mut c.Reals, to: *mut c.Reals):
+    x = r.x
+    s = r.s
+
+    to.x = x
+    to.y = x
+    to.s = s
+    r.s  = s
+    r.x  = c.real()
+    r.s  = c.small()
+
+
+// What is read is past where what the program has from its start ends: it is
+// not known here.
+@unsafe
+@cold
+fn past(n: u32) -> u32 return *cast<*u32>(&WORDS[n + 3]) & 0xffff
+
+
+// An array of as many as only who has it knows is where its first is.
+@unsafe
+@cold
+fn named(n: u32) -> bool:
+    bytes = [16]u8()
+    of    = cast<*mut c.Named>(&bytes[0])
+
+    of.size = n
+
+    name = of.name
+
+    *name = 'x'
+
+    return bytes[4] == 'x' and bytes[0] == u8(n)
 
 
 @unsafe
@@ -224,6 +284,19 @@ fn main(args: []Str) -> i32:
         if c.fill(&bytes[0]) or not given():
             return 9
 
+        n = u32(args.size())
+
+        if not copied(n) or not named(n):
+            return 10
+
+        a = c.Reals()
+        b = c.Reals()
+
+        reals(&a, &b)
+
+        if *cast<*u32>(&WORDS[4]) & 0xffff != 0x6564 or past(n) != 0x6564:
+            return 11
+
         c.quit(0)
 """
 
@@ -238,13 +311,27 @@ WRONG = {
 }
 
 # One that is of no module the program says is of "env": such a program is made,
-# and there is nobody here to run it.
+# and there is nobody here to run it. How long some words are is asked of who
+# runs it when that is not known here: of what is not the program's from its
+# start, of what has no end, and of what a pointer is after.
 ENV = """
+struct Tagged:
+    text: [4]u8
+    name: Str
+
+
+const SHORT  = [u8('a'), 'b']
+const TAGGED = Tagged([u8('a'), 'b', 'c', 'd'], "name")
+
+
 @entry
 fn main(args: []Str) -> i32:
     bytes = [16]u8()
 
-    unsafe return c.told(&bytes[0]) + i32(args.size())
+    unsafe:
+        n = c.strlen(&bytes[0]) + c.strlen(&SHORT[0]) + c.strlen(&TAGGED.text[0])
+
+        return c.told(&bytes[0]) + i32(args.size()) + i32(n)
 """
 
 
@@ -299,6 +386,8 @@ def main():
             failed.append("the program of env's is not made: %s" % said)
         elif b"\x03env\x04told" not in wasm.read_bytes():
             failed.append("the program of env's has no told of env")
+        elif b"\x03env\x06strlen" not in wasm.read_bytes():
+            failed.append("the program of env's has no strlen of env")
 
     if failed:
         raise SystemExit("\n\n".join(failed))

@@ -1,0 +1,100 @@
+// What is somewhere, and what is nothing: a slice of an array a call gave, two
+// ways out of the body of a for that is a function, arrays of what has no size,
+// and shifts by what is not known until the program is run.
+
+
+struct Tree:
+    left:  ?*Tree
+    right: ?*Tree
+    n:     u32
+
+
+struct Nothing
+
+fn four(n: u32) -> [4]u32 return [n, n + 1, n + 2, n + 3]
+
+
+@cold
+fn kept(n: u32) -> []u32 return four(n).all()
+
+
+@cold
+fn keptMut(n: u32) -> []mut u32 return four(n).all()
+
+
+fn walk(t: ?*Tree) -> u32:
+    if x = t:
+        for n in walk(x.left):
+            yield n
+
+        yield x.n
+
+        for n in walk(x.right):
+            yield n
+
+
+// Two ways out of the body of a for that is a function of its own.
+@cold
+fn find(t: *Tree, n: u32) -> u32:
+    block found for x in walk(t):
+        if x == n:
+            break found
+
+        if x > n:
+            return 100
+
+    return 1
+
+
+@cold
+fn none(a: [4]Nothing, b: Nothing, i: u32) -> u32:
+    _ = b
+
+    return u32(a.size()) + i
+
+
+@cold
+fn noneKept(a: [4]Nothing) -> *[4]Nothing return &a
+
+
+@cold
+fn nothingAt(all: [4]Nothing, i: u32) -> Nothing return all[i]
+
+
+@cold
+fn shifts(a: u32, by: u64, wide: u64, n: u32) -> u64:
+    return u64(a << by) + (wide >> n) + (~wide & 0xff)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    a = kept(n)
+    b = keptMut(n)
+
+    b[0] = 9
+
+    tree = &Tree(&Tree(null, null, 1), &Tree(null, null, 9), 5)
+
+    if (
+        a[3] != n + 3
+        or b[0] != 9
+        or find(tree, 5) != 1
+        or find(tree, 4) != 100
+        or find(tree, 10) != 1
+    ):
+        return 1
+
+    nothings = [4]Nothing()
+    _        = nothingAt(nothings, n)
+
+    if none(nothings, Nothing(), n) != n + 4 or noneKept(nothings).size() != 4:
+        return 2
+
+    if (
+        shifts(n, 3, 0x100, n + 3)
+        != 8 * u64(n) + (u64(0x100) >> (n + 3)) + 0xff
+    ):
+        return 3
+
+    return 0

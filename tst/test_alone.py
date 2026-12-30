@@ -144,6 +144,23 @@ fn main(args: []Str) -> i32:
     return i32(args.len)
 """
 
+# What new made is a pointer of a kind of its own, and is as any other where it
+# is asked for as a number; and a pointer of a number that is known is known.
+KEPT = """
+@entry
+fn main(args: []Str) -> i32:
+    unsafe:
+        made = newKept(8, null)
+        at   = cast<*mut u8>(cast<usize>(made))
+
+        *at = 1
+
+        if cast<?*u8>(usize(0)):
+            return 1
+
+        return i32(args.len) + i32(*at) - 1
+"""
+
 # What a program of the parts is made with, when it does more than that.
 MORE = {
     "trap.byZero": """
@@ -226,16 +243,17 @@ def main():
             failed.append("%s\n  want: %s  says, with status %d: %s" % (what, want, status, said))
 
     with tempfile.TemporaryDirectory() as where:
-        status, said, wasm = made(args, where, program())
+        for main_ in (MAIN, KEPT):
+            status, said, wasm = made(args, where, program(main=main_))
 
-        if status or said:
-            failed.append("the program that is all there is, is not made: %s" % said)
-        else:
-            for how in ([], ["-chaos"]):
-                ran = run.run_cmd([args.skrun, *how, wasm])
+            if status or said:
+                failed.append("the program that is all there is, is not made: %s" % said)
+            else:
+                for how in ([], ["-chaos"]):
+                    ran = run.run_cmd([args.skrun, *how, wasm])
 
-                if ran.returncode or ran.stdout or ran.stderr:
-                    failed.append("the program that is all there is, %s: %d, %r, %r" % (how, ran.returncode, ran.stdout, ran.stderr))
+                    if ran.returncode or ran.stdout or ran.stderr:
+                        failed.append("the program that is all there is, %s: %d, %r, %r" % (how, ran.returncode, ran.stdout, ran.stderr))
 
         heap = PARTS["gc.heap"]
 
