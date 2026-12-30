@@ -2310,7 +2310,7 @@ fn isPlain(w: *mut Low, t: *Type) throws -> bool:
 
 
 // So many pointers, from that far in.
-fn pointAt(_: *Low, at: u32, count: u32) -> ?*Points:
+fn pointAt(_: *Low, at: u32, count: u32) -> *Points:
     all = &Points()
 
     for i in range(count):
@@ -2512,9 +2512,7 @@ fn through(w: *mut Low, of: *mut Made, escapes: bool) -> u32:
         return w.now.f.const_(PTR, 0)
 
     p = block if escapes:
-        all = w.pointAt(0, count) else fatal("shiton: empty through")
-
-        map = w.dataAt(w.m.mapOf(count * 4, all))
+        map = w.dataAt(w.m.mapOf(count * 4, w.pointAt(0, count)))
 
         break w.asPointer(
             w.op(OP_CALL, 0, REF, [w.number(count * 4), map], u64(w.m.made - 1))
@@ -7349,10 +7347,6 @@ fn readsFirst(
 
 
 // ---- what is so where something is ------------------------------------------
-
-
-// A fact is an op and two values it is so of.
-fn fact(op: u32, a: u32, b: u32) -> u64 return u64(op) << 56 | u64(a) << 28 | b
 
 
 fn dominates(g: *Graph, dom: u32, blk: u32) -> bool:
@@ -12981,21 +12975,6 @@ fn given(w: *mut WasmWriter, local: u32):
     w.free[w.kinds[local] - WASM_F64].pushBack(local)
 
 
-// Where a value is asked for: it was made before that, so it is only the last
-// block it is in that this may be.
-fn markFarUse(w: *WasmWriter, v: u32, blk: u32, hi: *mut Vec<u32>):
-    x = w.f.vals[v]
-
-    if isFree(u32(x.op)):
-        for a in w.f.argsOf(v):
-            w.markFarUse(a, blk, hi)
-
-        return
-
-    if w.far[v] and w.local[v] == 0 and blk > (*hi)[v]:
-        (*hi)[v] = blk
-
-
 fn addFarUseMask(
     w: *WasmWriter,
     v: u32,
@@ -15020,13 +14999,9 @@ fn dataTo(o: *mut Wasm) -> Buffer:
             for k in irange(4):
                 pay[from + x.at + k] = u8(n >> 8 * k & 255)
 
-    while pay.size() > 0 and pay[pay.size() - 1] == 0:
+    // Where the roots are is in it, and that is not 0: something is left.
+    while pay[pay.size() - 1] == 0:
         pay.pop()
-
-    if not pay.size():
-        b.leb(u32(0))
-
-        return b
 
     b.leb(u32(1))
     b.pushBack(0)
