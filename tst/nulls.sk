@@ -1,0 +1,40 @@
+// None, as a type of its own: what gives one may do something, and is called.
+
+
+var SEEN = u32(0)
+
+
+struct Held:
+    none: Null
+    n:    u32
+
+
+fn noted(n: u32) -> Null:
+    SEEN += n
+
+    return null
+
+
+fn maybe(n: u32) -> ?u32:
+    if n > 100:
+        return null
+
+    return n
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if maybe(n) == noted(2) or SEEN != 2:
+        return 1
+
+    if noted(3) != maybe(200) or SEEN != 5:
+        return 2
+
+    h = Held()
+
+    if h.n != 0 or maybe(n) == h.none:
+        return 3
+
+    return 0

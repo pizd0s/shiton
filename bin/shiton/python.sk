@@ -315,16 +315,14 @@ fn whatIs(y: *Py, t: *Type, of: Str) -> Str:
     return filled(block if y.isDouble(t) break "%[0]" else break "%", [of])
 
 
-// What a thing is called. A struct of C's is one Python has: a type that is
-// reached is refused when it has none.
+// What a thing is called: its class, when it is of the program's own. What is
+// left is a struct of C's that Python has: a type that is reached is refused
+// when it has none.
 fn className(y: *mut Py, t: *Type) -> Str:
-    if y.p.layout(t):
-        return filled("c__%", [Str(t.name.all().rest(2))])
-
     if cls = y.classes[t]:
         return cls.name
 
-    return y.own(t.name)
+    return filled("c__%", [Str(t.name.all().rest(2))])
 
 
 // A fresh zero value expression for type t.
@@ -445,6 +443,7 @@ fn isNullSameCall(v: *Value) -> ?usize:
     idx = isNullSame(x) else:
         return null
 
+    // A Null that is not said in place may do something: it is to be called.
     if v.of[1 - idx].is.vNull == null:
         return null
 
@@ -751,8 +750,7 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
             id = x.fn_.intrinsic
 
             if id == INT_SWAP or id == INT_COPY:
-                if t = x.letters.types[0]:
-                    y.markMut(t)
+                y.markMut(x.params[0].to())
             else if id == INT_EQ:
                 t = v.of[0].t.there()
 
@@ -1006,10 +1004,9 @@ fn samePyRep(y: *Py, a: *Type, b: *Type) -> bool:
 // Checks that two instances of the same generic Fn produce identical Python
 // code: same parameter/result shapes and same call targets (matching method
 // names or identical free functions).
+// Whether two of one generic function are the same to Python: they take as
+// many, being of one.
 fn sameSignature(y: *Py, a: *Instance, b: *Instance) -> bool:
-    if a.params.size() != b.params.size():
-        return false
-
     if not y.samePyRep(a.result, b.result):
         return false
 
@@ -2989,9 +2986,6 @@ fn isSingleInFold(y: *Py, v: *Value, op: Str) -> bool:
     collectLogic(v.of[0], op, &items)
     collectLogic(v.of[1], op, &items)
 
-    if items.size() < 2:
-        return false
-
     wantEq = op == "or"
 
     first = y.extractEq(items[0], wantEq) else:
@@ -3015,9 +3009,6 @@ fn hasAnyInFold(y: *Py, v: *Value, op: Str) -> bool:
 
     collectLogic(v.of[0], op, &items)
     collectLogic(v.of[1], op, &items)
-
-    if items.size() < 2:
-        return false
 
     wantEq = op == "or"
     prev   = ?*mut Value()
@@ -3052,7 +3043,7 @@ fn onLogic(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
         for item in items if item.hasSteps():
             canFold = false
 
-        if canFold and items.size() >= 2:
+        if canFold:
             wantEq = x == "or"
             inOp   = block if wantEq break "in" else break "not in"
             p      = block if x == "and" break u32(20) else break u32(10)
@@ -3063,7 +3054,11 @@ fn onLogic(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
                 merged = false
 
                 if ep = y.extractEq(items[i], wantEq):
-                    j = i + 1
+                    // What the same is asked to be, one after another.
+                    asked = Vec<*mut Value>()
+                    j     = i + 1
+
+                    asked.pushBack(ep.rhs)
 
                     block scan while j < items.size():
                         nxt = y.extractEq(items[j], wantEq) else:
@@ -3072,17 +3067,16 @@ fn onLogic(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
                         if not sameIdleExpr(ep.lhs, nxt.lhs):
                             break scan
 
+                        asked.pushBack(nxt.rhs)
+
                         j += 1
 
                     if j - i >= 2:
                         lhsStr = y.pySub(ep.lhs, 41)
                         rhss   = Vec<Str>()
 
-                        for k in range(i, j):
-                            ek = y.extractEq(items[k], wantEq) else:
-                                fatal("shiton: in fold")
-
-                            rhss.pushBack(y.py(ek.rhs))
+                        for rhs in asked:
+                            rhss.pushBack(y.py(rhs))
 
                         parts.pushBack(
                             filled(
@@ -3202,13 +3196,8 @@ fn onWrap(y: *mut Py, v: *mut Value) throws -> Str:
     return y.aroundExpr(v.t, of, v.of[0])
 
 
-fn onTo(y: *mut Py, v: *mut Value) throws -> Str:
-    of = y.py(v.of[0])
-
-    if v.of[0].t == boolean():
-        return filled("int(%)", [of])
-
-    return of
+// A number as one of another size: a number in Python is of any.
+fn onTo(y: *mut Py, v: *mut Value) throws -> Str return y.py(v.of[0])
 
 
 fn onCast(y: *mut Py, v: *mut Value) throws -> Str:
@@ -3274,17 +3263,9 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []Str) throws -> Str:
         return y.zero(t)
 
     if t.kind == IS_UNION:
-        class_ = y.className(t)
+        tag = filled("'%'", [which[0].name])
 
-        if which.size():
-            tag = filled("'%'", [which[0].name])
-
-            return filled("%(%, %)", [class_, tag, of[0]])
-
-        return filled("%()", [class_])
-
-    if y.isVec(t) or y.isMap(t) or y.isSet(t) or y.isStr(t):
-        return y.zero(t)
+        return filled("%(%, %)", [y.className(t), tag, of[0]])
 
     parts = Vec<Str>()
 
@@ -3469,8 +3450,9 @@ fn foreignOf(
 ) throws -> Str:
     id = of.fn_.intrinsic
 
+    // What is copied, and what is swapped, is of what the first is given.
     if id == INT_COPY:
-        t = of.letters.types[0] else fatal("shiton: a call of no type")
+        t = of.params[0].to()
 
         if not y.needsCopy(t):
             return filled("copy_slice_(%, %)", [args[0], args[1]])
@@ -3481,8 +3463,7 @@ fn foreignOf(
         )
 
     if id == INT_SWAP:
-        t = of.letters.types[0] else fatal("shiton: a call of no type")
-
+        t = of.params[0].to()
         d = y.depth(t)
 
         if not y.isThing(t):
@@ -3922,18 +3903,16 @@ fn foreignOf(
     if id == INT_MATH_HASH:
         return filled("(hash(%) & 0xffffffff)", [args[0]])
 
-    if id == INT_ITER_RANGE:
-        rng = block if args.size() == 2 and args[0] == "0":
-            break filled("range(%)", [args[1]])
-        else:
-            break filled("range(%)", [args.listed()])
+    // What is left is range(), the last that Python has.
+    rng = block if args.size() == 2 and args[0] == "0":
+        break filled("range(%)", [args[1]])
+    else:
+        break filled("range(%)", [args.listed()])
 
-        if direct:
-            return rng
+    if direct:
+        return rng
 
-        return filled("Iter_(iter, %)", [rng])
-
-    fatal("shiton: unhandled intrinsic in Python")
+    return filled("Iter_(iter, %)", [rng])
 
 
 fn isExactBytes(y: *Py, v: *Value) -> bool:
@@ -4011,13 +3990,14 @@ fn made(
     yielding: bool,
     frame: *Frame
 ) throws -> Str:
-    name = y.named("fn")
-    was  = Vec<Str>()
+    name  = y.named("fn")
+    was   = Vec<Str>()
+    outer = y.frame
 
     swap(&was, &y.lines)
 
     y.frame = &PyFrame:
-        around   = y.frame
+        around   = outer
         yielding = yielding
 
     y.deep += 1
@@ -4044,7 +4024,7 @@ fn made(
 
     swap(&was, &y.lines)
 
-    y.frame = y.frame.around else fatal("shiton: a function made in none")
+    y.frame = outer
 
     y.say("def %(%):", [name, heads_])
     y.lines.append(was.all())
@@ -4099,12 +4079,13 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
         for vr in x.vars:
             savedCalled.pushBack(vr.called)
 
-        was = Vec<Str>()
+        was   = Vec<Str>()
+        outer = y.frame
 
         swap(&was, &y.lines)
 
         y.frame = &PyFrame:
-            around = y.frame
+            around = outer
 
         names = Vec<Str>()
 
@@ -4135,7 +4116,7 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
         else:
             break y.py(bodyVal)
 
-        y.frame = y.frame.around else fatal("shiton: a lambda in none")
+        y.frame = outer
 
         if y.lines.size() == 0:
             swap(&was, &y.lines)
@@ -4814,25 +4795,21 @@ fn endsJump(all: []Act) -> bool:
 fn plainBlockOf(y: *Py, v: *mut Value) -> ?*mut VBlock:
     cur = v
 
-    while true:
-        if b = cur.is.vBlock:
-            if (
-                not b.isTernaryBlock()
-                and b.singleBreak() == null
-                and isPlainBlock(b.body.all(), b.label)
-            ):
-                return b
-
-            return null
-        else if cur.is.vWiden != null:
-            cur = cur.of[0]
-        else if cur.is.vAs != null:
-            if y.isDouble(cur.t) and maybes(cur.t) > maybes(cur.of[0].t):
+    // What is around a block is nothing to Python, but a maybe of a maybe.
+    while cur.is.vWiden != null or cur.is.vAs != null:
+        if cur.is.vAs != null and y.isDouble(cur.t):
+            if maybes(cur.t) > maybes(cur.of[0].t):
                 return null
 
-            cur = cur.of[0]
-        else:
-            return null
+        cur = cur.of[0]
+
+    if b = cur.is.vBlock:
+        if (
+            not b.isTernaryBlock()
+            and b.singleBreak() == null
+            and isPlainBlock(b.body.all(), b.label)
+        ):
+            return b
 
     return null
 
@@ -4931,28 +4908,32 @@ fn emitPlainSteps(y: *mut Py, all: []Act, label: *Label) throws:
             i += 1
 
 
+// A local is given a value: one with none is only where what throws is taken
+// apart, which is not done for Python.
 fn doLocal(y: *mut Py, s: *DoLocal) throws:
-    x = s.named
+    if v = s.value:
+        y.asLocal(s.named, v)
 
+
+fn asLocal(y: *mut Py, x: *mut Var, v: *mut Value) throws:
     if x.name == "_" and not x.boxed:
-        if v = s.value:
-            is_ = &v.is
+        is_ = &v.is
 
-            if lv = is_.vLocal:
-                if n = y.remUses[lv.id] if n > 0:
-                    y.remUses[lv.id] = n - 1
-            else if (
-                v.known() == null
-                and is_.vGlobal == null
-                and is_.vUnit == null
-                and is_.vNull == null
-            ):
-                y.emitVoid(v)
+        if lv = is_.vLocal:
+            if n = y.remUses[lv.id] if n > 0:
+                y.remUses[lv.id] = n - 1
+        else if (
+            v.known() == null
+            and is_.vGlobal == null
+            and is_.vUnit == null
+            and is_.vNull == null
+        ):
+            y.emitVoid(v)
 
         return
 
     // Emit `x = block if ...:` directly into `x` without `while True:`.
-    if v = s.value if not x.boxed if b = y.plainBlockOf(v):
+    if not x.boxed if b = y.plainBlockOf(v):
         label = b.label
         tname = y.target(x)
 
@@ -4970,10 +4951,9 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
 
         return
 
-    value = block if v = s.value break y.given(v) else break y.zero(x.t)
-    form  = block if x.boxed break "% = Box_(%)" else break "% = %"
+    form = block if x.boxed break "% = Box_(%)" else break "% = %"
 
-    y.say(form, [y.target(x), value])
+    y.say(form, [y.target(x), y.given(v)])
 
     y.homes[x.id] = y.frame
 
@@ -5569,9 +5549,6 @@ fn leaves(y: *mut Py, test: *mut Value) throws:
 fn doEach(y: *mut Py, s: *DoEach) throws:
     // Call generator functions and foreign iterables directly without Iter_.
     of = block:
-        if lat = s.of.is.vLater:
-            break y.py(lat.call)
-
         if x = s.of.is.vCall if x.fn_.foreign:
             all = y.several(s.of.of.all())
 
@@ -5620,13 +5597,9 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
     while levels[at].label != label:
         at -= 1
 
-    if levels[at].plainReturn:
-        if v = s.value:
-            y.emitReturnVal(v)
-
-            return
-
-        y.left()
+    // A block that is returned gives a value at each break of it.
+    if levels[at].plainReturn if v = s.value:
+        y.emitReturnVal(v)
 
         return
 
@@ -5639,10 +5612,15 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
     if at < last:
         to_ = levels[at]
 
-        if to_.out == null:
-            to_.out = y.named("out")
+        out = block:
+            if had = to_.out:
+                break had
 
-        out = to_.out else fatal("shiton: a loop that is left, and no name")
+            name = y.named("out")
+
+            to_.out = name
+
+            break name
 
         y.say("% = True", out)
 
