@@ -25,7 +25,7 @@ fn wasiInitPaths():
 
     block done loop step fd += 1:
         ps  = c.wasi_prestat()
-        err = block unsafe break c.fd_prestat_get(fd, &ps)
+        err = failed(block unsafe break c.fd_prestat_get(fd, &ps))
 
         if err != 0:
             break done
@@ -41,7 +41,7 @@ fn wasiInitPaths():
                 err2 = block unsafe:
                     break c.fd_prestat_dir_name(fd, name.at(0), ps.name_len)
 
-                if err2 != 0:
+                if failed(err2) != 0:
                     ok = false
 
             if ok:
@@ -55,13 +55,31 @@ fn wasiInitPaths():
     if WASI_CWD_FD >= 0 or WASI_ROOT_FD < 0:
         return
 
+    // Where the program is, by what it was started with: a wasm has no other
+    // word of it.
+    when sk.wasm if cwd = envOf("PWD"):
+        WASI_CWD = cwd
+
+
+// What a call of the system came to. With a monkey it is the monkey that says
+// so (monkey.sk).
+@inline
+fn failed(err: i32) -> i32:
+    when sk.monkey if monkey():
+        return c.EIO
+
+    return err
+
+
+// What a name is said to be, of those a program is started with.
+fn envOf(name: Str) -> ?Str:
     when sk.wasm:
         count   = u32()
         bufSize = u32()
-        err     = block unsafe break c.environ_sizes_get(&count, &bufSize)
+        err = failed(block unsafe break c.environ_sizes_get(&count, &bufSize))
 
         if err != 0 or not count or not bufSize:
-            return
+            return null
 
         ptrs = Vec<u32>()
         buf  = Buffer()
@@ -69,10 +87,10 @@ fn wasiInitPaths():
         ptrs.resize(count)
         buf.resize(bufSize)
 
-        err2 = block unsafe break c.environ_get(ptrs.at(0), buf.at(0))
+        err2 = failed(block unsafe break c.environ_get(ptrs.at(0), buf.at(0)))
 
         if err2 != 0:
-            return
+            return null
 
         base = block unsafe break cast<usize>(buf.at(0))
 
@@ -85,10 +103,16 @@ fn wasiInitPaths():
 
             entry = buf.part(off, end - off)
 
-            if entry.begins("PWD="):
-                WASI_CWD = Str(entry.rest(4))
+            if (
+                entry.size() > name.size()
+                and entry.begins(name)
+                and entry[name.size()] == '='
+            ):
+                return Str(entry.rest(name.size() + 1))
 
-                return
+        return null
+    else:
+        return getEnv(name)
 
 
 // The end of a program.
@@ -99,7 +123,8 @@ fn leave(status: i32) -> Never unsafe c.proc_exit(left(status))
 // those it came to (cover.sk): after all of this is counted, and so the last
 // thing here.
 fn left(status: i32) -> i32:
-    when sk.coverage defer coverSaved()
+    defer when sk.coverage:
+        coverSaved()
 
     return status
 
@@ -279,7 +304,7 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
 
     fd = i32()
 
-    err = block unsafe:
+    opened = block unsafe:
         break c.path_open(
             dirfd,
             c.WASI_LOOKUP_SYMLINK_FOLLOW,
@@ -291,6 +316,8 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
             fdflags,
             &fd
         )
+
+    err = failed(opened)
 
     if err != 0:
         throw err
@@ -307,12 +334,15 @@ fn started() -> []Str:
     when sk.wasm:
         unsafe moreRoom(0)
 
+        when sk.monkey:
+            monkeyAsked()
+
         when sk.coverage:
             coverOpened()
 
         argc    = u32()
         bufSize = u32()
-        err     = block unsafe break c.args_sizes_get(&argc, &bufSize)
+        err     = failed(block unsafe break c.args_sizes_get(&argc, &bufSize))
 
         if err != 0 or not argc:
             return []
@@ -324,7 +354,7 @@ fn started() -> []Str:
         buf.resize(bufSize)
 
         if bufSize:
-            err2 = block unsafe break c.args_get(ptrs.at(0), buf.at(0))
+            err2 = failed(block unsafe break c.args_get(ptrs.at(0), buf.at(0)))
 
             if err2 != 0:
                 return []

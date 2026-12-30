@@ -358,8 +358,6 @@ fn parseJson(text: []u8, sink: JsonSink) throws:
         throw ParseError(parser.line, parser.columnOf(), msg)
 
 
-fn columnOf(p: *JsonParser) -> u32:
-    if p.ts >= p.lineStart:
-        return u32(p.ts - p.lineStart) + 1
-
-    return 1
+// Which of its line a token begins: no line begins after the token that is
+// looked at.
+fn columnOf(p: *JsonParser) -> u32 return u32(p.ts - p.lineStart) + 1

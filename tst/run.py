@@ -23,6 +23,7 @@ def parse_args(argv=None):
     parser.add_argument("--py")
     parser.add_argument("--shiton")
     parser.add_argument("--shiton-py")
+    parser.add_argument("--shiton-monkey")
     parser.add_argument("--libsk")
     parser.add_argument("--ragel")
     parser.add_argument("--ragel-wasm")

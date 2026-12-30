@@ -187,6 +187,8 @@ fn through(f: *mut Fmt) throws:
 
     // Numbers ask for room and say how much of it they took: 5 after 3 is all
     // the 8 there are, and 5 after 5 is more.
+    f.flush()
+
     _ = f.out("abc").out(u32(12345)).out(u32(67890)).out(u32(13579))
 
     f.flush()
@@ -392,6 +394,37 @@ fn deep(n: u32) -> u32:
     return deep(n - 1) + u32(here.size())
 
 
+struct Link:
+    next: ?*Link
+    n:    u32
+
+
+// The same where it is seldom that anything is called: what is kept is put
+// away around each call then, and not once for all of them.
+@cold
+fn seldom(n: u32) -> *mut Link:
+    at = &Link(null, n)
+
+    if n:
+        at.next = seldom(n - 1)
+
+    return at
+
+
+// How many links there are from this one on.
+fn links(from: *Link) -> u32:
+    count = u32(1)
+    at    = from
+
+    block walk while true:
+        at = at.next else:
+            break walk
+
+        count += 1
+
+    return count
+
+
 fn testGc():
     gcManual(true)
 
@@ -411,7 +444,15 @@ fn testGc():
         "what is kept through a collection"
     )
 
+    // The first of the two finds the room for what is kept as little as it is
+    // at first, and is who asks for more of it.
+    need(links(seldom(20_000)) == 20_001, "what is kept around a deep call")
     need(deep(20_000) > 20_000, "what is kept through a deep call")
+
+    when sk.wasm:
+        z = cBytes("abc")
+
+        unsafe need(fromC(z.at(0)) == "abc", "the bytes of what C has as text")
 
 
 fn testClocks():

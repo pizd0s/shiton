@@ -55,7 +55,12 @@ fn newKept(size: usize, map: ?*u8) -> *mut Kept:
 @unsafe
 @cold
 fn moreKept(size: usize, map: ?*u8) -> *mut Kept:
-    made = c.gc_new(size, map) else:
+    got = c.gc_new(size, map)
+
+    when sk.monkey if monkey():
+        got = null
+
+    made = got else:
         stopped("out of memory")
 
     return cast<*mut Kept>(made)

@@ -1,0 +1,54 @@
+// sk:flags coverage monkey
+
+
+// What the library does when the system lets it down: this is made with the
+// monkey (lib/sk/monkey.sk), and stdlib_monkey.py runs it once for each call of
+// the system it makes, with that call failing. Whatever fails, the program goes
+// on or says why it is over: it does not fall.
+
+
+fn tried(what: Str, path: Str):
+    writeFile(path, "what the monkey lets through".all()) else e:
+        said(what, e.what())
+
+        return
+
+    got = readFile(path) else e:
+        said(what, e.what())
+
+        return
+
+    if got.size() and Str(got.all()) != "what the monkey lets through":
+        fatal("another text is read than is written")
+
+
+@entry
+fn main(args: []Str) -> i32:
+    // The words it is called by: none, when the system does not say.
+    if args.size() > 1:
+        fatal("stdlib_monkey takes no words")
+
+    // What it is started with.
+    if envOf("SK_THERE_IS_NO_SUCH_VARIABLE") != null:
+        fatal("a variable there is none of")
+
+    if envOf("SK_MONKEY") == null:
+        said("", "no word of the monkey")
+
+    // Files, by a name that is not from the root and by one that is.
+    tried("here: ", "stdlib_monkey.tmp")
+    tried("from the root: ", "/dev/null")
+
+    // Room, more than there is at first, so the system is asked for it.
+    kept = Vec<Buffer>()
+
+    for _ in range(64):
+        b = Buffer()
+
+        b.resize(1 << 16)
+        kept.pushBack(b)
+
+    if kept.size() != 64:
+        fatal("not all of the room is kept")
+
+    return 0

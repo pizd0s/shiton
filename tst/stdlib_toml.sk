@@ -227,6 +227,20 @@ fn testMistakes():
 
     deep.append(" = 1\n".all())
     need(tomlFails(Str(deep.all())) != "", "a key of too many parts in quotes")
+    deep.cut(0)
+
+    // 64 parts are as many as there may be, and a number with a dot is two
+    // more.
+    for _ in range(64):
+        deep.append("a.".all())
+
+    deep.append("1.5 = 1\n".all())
+
+    need(
+        tomlFails(Str(deep.all())) != "",
+        "a key of too many parts, the last of them a number"
+    )
+
     need(tomlTypeName(99) == "string", "the name of a kind there is none of")
 
 

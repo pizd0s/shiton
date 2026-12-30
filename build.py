@@ -356,6 +356,110 @@ language_wasm = sk_program(
     flags=["coverage"], deps=[language_code],
 )
 
+# The compiler made other ways, each counted as shiton_cover is: what one of
+# them alone has in it is come to by its runs, and what none of them has is
+# dead.
+#
+#   shiton_cover_bare    with no flag but to_go, as the seed is made: it has
+#                        what a compiler with no style in it has;
+#   shiton_cover_wasm    a wasm, which skrun runs: it has the library of a wasm
+#                        under it, and the hashes of what it keeps things by;
+#   shiton_cover_monkey  with the monkey (lib/sk/monkey.sk): a call of the
+#                        system fails it, each in its turn.
+SHITON_WASM = ["to_go", "to_python", "to_wasm", "style"]
+
+shiton_cover_bare_go = shiton_by(
+    "shiton_cover_bare_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/cover/bare/shiton.go", shiton_first,
+    flags=[*SHITON_SEEDS, "coverage"], libs=[libsk],
+)
+shiton_cover_bare = go_program("shiton_cover_bare", shiton_cover_bare_go, "$(B)/bin/shiton/cover/bare/shiton")
+shiton_cover_monkey_go = shiton_by(
+    "shiton_cover_monkey_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/cover/monkey/shiton.go", shiton_first,
+    flags=[*SHITON_ALL, "coverage", "monkey"], libs=[libsk],
+)
+shiton_cover_monkey = go_program("shiton_cover_monkey", shiton_cover_monkey_go, "$(B)/bin/shiton/cover/monkey/shiton")
+shiton_cover_wasm = shiton_by(
+    "shiton_cover_wasm", [shiton_cover.outputs[0]], "$(B)/bin/shiton/cover/wasm/shiton.wasm", shiton_cover,
+    flags=[*SHITON_WASM, "coverage"], libs=[libsk],
+)
+
+COVER_MAPS += [
+    (shiton_cover_bare_go, shiton_cover_bare_go.outputs[1]),
+    (shiton_cover_monkey_go, shiton_cover_monkey_go.outputs[1]),
+    (shiton_cover_wasm, shiton_cover_wasm.outputs[1]),
+]
+
+
+def same(name, made, argv, srcs, *, by=None, deps=()):
+    """A node that has `by`, the counted compiler when it is none, make `made` once more, and be given the same bytes."""
+    by = [shiton_cover.outputs[0]] if by is None else by
+    again = "$(B)/tst/same/" + name + "/" + os.path.basename(made.outputs[0])
+    stamp = "$(B)/tst/same/" + name + ".stamp"
+
+    return counted(
+        "$(B)/tst/same/" + name + ".cov",
+        name="same_" + name,
+        inputs=[*(src for src in srcs if src.startswith("$(S)")), *SHITON_EMBEDDED],
+        outputs=[stamp],
+        deps=[shiton_cover, libsk, made, *deps],
+        cmd=[
+            made_dir("$(B)/tst/same/" + name),
+            [*by, "cc", *argv, "-o", again, libsk.outputs[0], *srcs],
+            ["cmp", again, made.outputs[0]],
+            touch(stamp),
+        ],
+        descr="TS",
+        color="green",
+    )
+
+
+def flagged(flags):
+    return [arg for flag in flags for arg in ("--flag", flag)]
+
+
+# What the counted compilers make of the greatest programs there are, the
+# compiler itself and ragel: the same as shiton does, a byte for a byte.
+SAME = [
+    same("shiton_python", shiton_python, ["--name", "shiton", *flagged(SHITON_ALL)], SHITON_SRCS),
+    same("shiton_seed", shiton_seed, ["--name", "shiton", *flagged(SHITON_SEEDS)], SHITON_SRCS),
+    same("ragel_py", ragel_py, [], RAGEL_SRCS),
+    same("ragel_go", ragel_go, [], RAGEL_SRCS),
+    same("ragel_wasm", ragel_wasm, [], RAGEL_SRCS),
+    same("bare", ragel_go, [], RAGEL_SRCS, by=[shiton_cover_bare.outputs[0]], deps=[shiton_cover_bare]),
+    same(
+        "wasm", ragel_wasm, [], RAGEL_SRCS,
+        by=[skrun.outputs[0], shiton_cover_wasm.outputs[0]], deps=[skrun, shiton_cover_wasm],
+    ),
+]
+
+# And what counts is counted by the wasm the same way. A map says where its
+# sources are, and what a node is given is elsewhere for each node: so the two
+# are made here, one beside the other.
+WASM_COUNTED = "$(B)/tst/same/wasm_counted"
+SAME.append(counted(
+    WASM_COUNTED + ".cov",
+    name="same_wasm_counted",
+    inputs=[*SHITON_EMBEDDED],
+    outputs=[WASM_COUNTED + ".stamp"],
+    deps=[shiton_cover, shiton_cover_wasm, skrun, libsk, language_code],
+    cmd=[
+        made_dir(WASM_COUNTED + "/go"),
+        made_dir(WASM_COUNTED + "/wasm"),
+        *(
+            [*by, "cc", "--flag", "coverage", "-o", WASM_COUNTED + to + "/language.wasm", libsk.outputs[0], language_code.outputs[0]]
+            for by, to in (
+                ([shiton_cover.outputs[0]], "/go"),
+                ([skrun.outputs[0], shiton_cover_wasm.outputs[0]], "/wasm"),
+            )
+        ),
+        ["cmp", WASM_COUNTED + "/go/language.wasm", WASM_COUNTED + "/wasm/language.wasm"],
+        ["cmp", WASM_COUNTED + "/go/language.wasm.cover", WASM_COUNTED + "/wasm/language.wasm.cover"],
+        touch(WASM_COUNTED + ".stamp"),
+    ],
+    descr="TS",
+    color="green",
+))
+
 # Test suites.
 test_sk = counted(
     "$(B)/tst/sk.cov",
@@ -652,11 +756,12 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
             "$(S)/tst/sk/c/mock_c.json",
         ],
         outputs=[stamp],
-        deps=[shiton_cover, shiton_python, libsk, skrun, ragel, ragel_wasm],
+        deps=[shiton_cover, shiton_cover_monkey, shiton_python, libsk, skrun, ragel, ragel_wasm],
         cmd=[
             [
                 *ASIDE, "python3", test_path,
                 "--shiton", shiton_cover.outputs[0],
+                "--shiton-monkey", shiton_cover_monkey.outputs[0],
                 "--shiton-py", shiton_python.outputs[0],
                 "--libsk", libsk.outputs[0],
                 "--skrun", skrun.outputs[0],
@@ -674,7 +779,7 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
         color="green",
     ))
 
-group("test", test_sk, test_shiton, test_alike, test_runs_go, test_language, test_parse, *discovered_tests)
+group("test", test_sk, test_shiton, test_alike, test_runs_go, test_language, test_parse, *SAME, *discovered_tests)
 
 # What the tests come to, of the compiler and of the library: every node that
 # has a map or the hits of its runs is read. The compiler's own sources are a
@@ -685,7 +790,7 @@ coverage_report = command(
     inputs=["$(S)/dev/cover.py", *SK_CORE, *SHITON_SRCS],
     outputs=["$(B)/coverage"],
     deps=list(dict.fromkeys([
-        test_sk, test_shiton, test_alike, test_runs_go, test_language, test_parse, *discovered_tests,
+        test_sk, test_shiton, test_alike, test_runs_go, test_language, test_parse, *SAME, *discovered_tests,
         *(node for node, _ in COVER_MAPS), *(node for node, _ in COVER_RUNS),
     ])),
     cmd=[

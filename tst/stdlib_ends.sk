@@ -6,6 +6,14 @@
 // name.
 
 
+// The items of some room by the head of other room, neither of them changed.
+fn lookedAt(f: *Fam<Unit, u8>, g: *Fam<Unit, u8>, count: usize) -> usize:
+    h = f.head() else fatal("the head of some room")
+
+    unsafe:
+        return g.items(h, count).size()
+
+
 // zero is 0, and the compiler is not to know.
 fn ended(which: Str, zero: usize):
     if which == "fatal":
@@ -104,6 +112,19 @@ fn ended(which: Str, zero: usize):
         h = f.head() else fatal("the head of some room")
 
         _ = block unsafe break g.items(h, zero)
+
+    if which == "fam-other-read":
+        f = Fam<Unit, u8>()
+        g = Fam<Unit, u8>()
+
+        unsafe f.resizeRaw(0, zero + 8)
+
+        _ = lookedAt(&f, &g, zero)
+
+    if which == "copy-more":
+        room = [2]u8()
+
+        room.all().copy("abcd".all().rest(zero))
 
     if which == "memory-resize":
         v = Vec<u64>()

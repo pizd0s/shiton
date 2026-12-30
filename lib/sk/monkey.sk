@@ -1,0 +1,50 @@
+// sk:build monkey
+
+
+// The monkey. A program made with --flag monkey counts the calls of the system
+// that may fail it, and one of them does fail: the one SK_MONKEY says, the
+// first being 1. So what a program does when the system lets it down is come
+// to by a test, a call at a time, with nothing done to the system itself.
+//
+// A call the monkey fails is still made, and what it gave is not looked at.
+// The monkey says which call it fails, so a run it says nothing in had fewer
+// calls than SK_MONKEY: who walks through them all stops there.
+
+
+// The call that fails, 0 for none; how many there were; and whether SK_MONKEY
+// is looked at.
+var MONKEY_AT    = u32(0)
+var MONKEY_CALLS = u32(0)
+var MONKEY_ASKED = bool()
+
+
+// What SK_MONKEY says, once. A wasm asks as it starts (os_wasi.sk), as what
+// asks makes things, and a wasm makes none in the middle of making one.
+fn monkeyAsked():
+    if MONKEY_ASKED:
+        return
+
+    MONKEY_ASKED = true
+
+    if said = envOf("SK_MONKEY"):
+        MONKEY_AT = said.number().orElse(0)
+
+    // The calls that asking was are not among those that fail.
+    MONKEY_CALLS = 0
+
+
+// Whether this call of the system fails.
+fn monkey() -> bool:
+    when not sk.wasm:
+        monkeyAsked()
+
+    MONKEY_CALLS += 1
+
+    if MONKEY_CALLS != MONKEY_AT:
+        return false
+
+    wasiStderr("sk: the monkey fails call ".all())
+    saidOf(MONKEY_AT)
+    said("", "")
+
+    return true

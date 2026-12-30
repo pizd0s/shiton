@@ -65,10 +65,11 @@ fn part(s: []T, off: usize, count: usize) -> []T:
     if not count unsafe:
         return Span<T>(null, 0)
 
-    if p = s.ptr unsafe:
-        return Span(offset(p, off), count)
+    // What has something in it is somewhere.
+    p = s.ptr.orFatal("sk: a span of something, and nowhere")
 
-    outside(off, s.len)
+    unsafe:
+        return Span(offset(p, off), count)
 
 
 @inline
@@ -82,7 +83,7 @@ fn part(s: []mut T, off: usize, count: usize) -> []mut T:
     if not count unsafe:
         return MutSpan<T>(null, 0)
 
-    if p = s.ptr unsafe:
-        return MutSpan(offset(p, off), count)
+    p = s.ptr.orFatal("sk: a span of something, and nowhere")
 
-    outside(off, s.len)
+    unsafe:
+        return MutSpan(offset(p, off), count)
