@@ -96,6 +96,8 @@ WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
     "fn f() unsafe c.fork()": "text:1:15: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when sk.python and not sk.wasm unsafe c.fork()": "text:2:43: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f() unsafe:\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f() unsafe need(c.words[0] != null)": "text:1:20: the Python has no c.words: bin/shiton/rt.py is where it would be",
     "fn f():\n    when not sk.python or sk.go or sk.wasm unsafe c.fork()": None,
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
     "fn f():\n    x = u8(1)\n\n    unsafe need(cast<usize>(&x) > 0)": "text:4:17: the Python has no cast of a *mut u8 to a u32",

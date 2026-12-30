@@ -1,0 +1,103 @@
+// What an else of a call that throws starts with, and what Python makes of it:
+// the error by its name, or steps that are no name of it.
+
+
+var SEEN = u32(0)
+
+fn note(n: u32) SEEN += n
+
+
+fn risky(n: u32) throws -> u32:
+    if n > 3:
+        throw i32(7)
+
+    return n + 1
+
+
+fn other(n: u32) -> u32 return n + 100
+fn error(a: u32, b: u32) -> u32 return a + b
+fn error(a: u32) -> u32 return a + 50
+
+
+// The else does nothing.
+fn quiet(n: u32) -> u32:
+    risky(n) else when sk.monkey:
+        note(1)
+
+    return SEEN
+
+
+// The else starts with a name given what another call gives.
+fn named(n: u32) -> u32:
+    x = risky(n) else:
+        m = other(n)
+
+        return m
+
+    return x
+
+
+// And with one given what an error of the program's own is.
+fn own(n: u32) -> u32:
+    x = risky(n) else:
+        m = error(n, 2)
+
+        return m
+
+    return x
+
+
+// With one given what an error is of something else.
+fn single(n: u32) -> u32:
+    x = risky(n) else:
+        m = error(n)
+
+        return m
+
+    return x
+
+
+fn codeOf(e: *Err) -> u32 return u32(e.errno())
+
+
+// The error is named, and a pointer to it is taken.
+fn pointed(n: u32) -> u32:
+    x = risky(n) else e:
+        return codeOf(&e)
+
+    return x
+
+
+// It is named, and what is made in the else reads it.
+fn held(n: u32) -> u32:
+    x = risky(n) else e:
+        more = fn(by: u32) -> u32 return u32(e.errno()) + by
+
+        return more(2)
+
+    return x
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if quiet(n) != 0 or quiet(4) != 0:
+        return 1
+
+    if named(n) != 2 or named(4) != 104:
+        return 2
+
+    if own(n) != 2 or own(4) != 6:
+        return 3
+
+    if single(n) != 2 or single(4) != 54:
+        return 4
+
+    if pointed(n) != 2 or pointed(4) != 7:
+        return 5
+
+    if held(n) != 2 or held(4) != 9:
+        return 6
+
+    return 0

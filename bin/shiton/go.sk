@@ -598,11 +598,9 @@ fn onPlaceOfC(_: *mut Go, x: *VOfC, v: *mut Value) throws -> Str:
     throw v.at.no("c.%", x.name)
 
 
-fn onSize(g: *mut Go, x: *Type, v: *mut Value) throws -> Str:
-    if x.kind != IS_INT:
-        throw v.at.no("size of a %", said(x))
-
-    return filled("%(%)", [g.goType(v.t), said(num(x.count / 8))])
+// How large a number is, who checks has said: of the rest the Go knows none.
+fn onSize(_: *mut Go, x: *Type, v: *mut Value) throws -> Str:
+    throw v.at.no("size of a %", said(x))
 
 
 fn onLocal(g: *mut Go, x: *mut Var, _: *mut Value) throws -> Str:

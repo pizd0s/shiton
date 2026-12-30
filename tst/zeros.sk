@@ -1,0 +1,120 @@
+// What a field is when nothing is said of it, and what a thing is when it is
+// made of nothing.
+
+
+struct Inner:
+    n: u32
+
+
+struct Pair:
+    both:  (u32, bool)
+    lists: (Vec<u32>, u32)
+    parts: ([]u32, u32)
+    seen:  Set<u32>
+    known: HashSet<u32>
+    by:    Map<u32, u32>
+    n:     u32
+    yes:   bool
+    unit:  Unit
+    bytes: []u8
+    nums:  []u32
+    vec:   Vec<u32>
+    buf:   Buffer
+    text:  Str
+    inner: Inner
+    later: Later
+    raw:   [4]u8
+    rows:  [2]Vec<u32>
+    grid:  [2][2]u32
+    mixed: (Unit, []u8, ?u32)
+
+
+struct Later:
+    n: u32
+
+
+struct Maybe:
+    one: ?Pair
+    two: ??u32
+    arr: [3]u32
+
+
+fn sizes(p: *Pair) -> usize:
+    return (
+        p.bytes.size()
+        + p.nums.size()
+        + p.vec.size()
+        + p.buf.size()
+        + p.text.all().size()
+        + p.rows[1].size()
+    )
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+    i = Inner()
+    p = Pair()
+
+    p.seen.add(n)
+    p.known.add(n)
+
+    p.by[n] = n + 1
+
+    a, b = p.both
+
+    if a != 0 or b or not p.seen.has(n) or p.n != 0 or p.yes or i.n != 0:
+        return 1
+
+    _, bs, may = p.mixed
+
+    if bs.size() != 0 or may != null:
+        return 1
+
+    vs, m = p.lists
+    ps, k = p.parts
+
+    if vs.size() != 0 or m != 0 or ps.size() != 0 or k != 0:
+        return 2
+
+    if sizes(&p) != 0 or p.inner.n != 0 or p.later.n != 0:
+        return 3
+
+    if p.raw[3] != 0 or p.grid[1][1] != 0:
+        return 4
+
+    p.rows[0].pushBack(n)
+
+    if p.rows[1].size() != 0 or p.rows[0].size() != 1:
+        return 5
+
+    q = Maybe()
+
+    if q.one != null or q.two != null or q.arr[1] != 0:
+        return 6
+
+    // Made of nothing, each on its own.
+    raw  = [4]u8()
+    rows = [2]Vec<u32>()
+    nums = [3]u32()
+    pair = (Vec<u32>(), u32(0))
+    buf  = Buffer()
+    set  = Set<u32>()
+    hs   = HashSet<u32>()
+    map  = Map<u32, u32>()
+    text = Str()
+
+    rows[1].pushBack(n)
+
+    x, _ = pair
+
+    if raw[0] != 0 or rows[0].size() != 0 or nums[2] != 0 or x.size() != 0:
+        return 7
+
+    if buf.size() != 0 or set.has(n) or hs.has(n) or map.has(n):
+        return 8
+
+    if text.all().size() != 0:
+        return 9
+
+    return 0

@@ -1,0 +1,81 @@
+// What Python calls a function of a thing, when the name it would have is
+// taken.
+
+
+struct Left:
+    n: u32
+
+
+struct Right:
+    n: u32
+
+
+struct Box:
+    size:     u32
+    max:      u32
+    put_Left: u32
+    inner:    Inner
+
+
+struct Inner:
+    n: u32
+
+
+// A function with the name Python gives a field, which is a word of its own.
+fn max_(b: *Box) -> u32 return b.size + b.max + 1
+
+// Two of a name, told apart by what they take: and a field has the name one
+// would have.
+fn put(b: *mut Box, x: *Left) b.size += x.n
+fn put(b: *mut Box, x: *Right) b.size += x.n * 2
+
+
+struct Node:
+    n:    u32
+    next: Inner
+
+
+struct Holder:
+    node: Node
+
+
+// What makes a Node writes to another Node, and to one of its own: neither is
+// the one made.
+fn construct(p: *mut Node, o: *mut Holder, n: u32):
+    o.node.n = n
+
+    q = o.node
+
+    q.n = n + 5
+    p.n = q.n - 4
+
+
+// A function of a struct of C's.
+fn lenOf(v: *c.wasi_ciovec) -> u32 return u32(v.buf_len)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    b = Box:
+        size = n
+
+    b.put(&Left(2))
+    b.put(&Right(3))
+
+    if b.max_() != 10 or b.put_Left != 0:
+        return 1
+
+    h    = Holder()
+    node = Node(&h, n)
+
+    if h.node.n != 1 or node.n != 2:
+        return 2
+
+    v = c.wasi_ciovec()
+
+    if lenOf(&v) != 0:
+        return 3
+
+    return 0

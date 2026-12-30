@@ -129,11 +129,14 @@ struct Py:
     reached:     Vec<*mut Instance>
     seenInst:    HashMap<u32, bool>
     directCtors: HashSet<u32>
-    byInst:      HashMap<u32, *mut PyFn>
-    freeFns:     Vec<*mut PyFn>
-    globalList:  Vec<*mut Global_>
-    seenGlobal:  HashMap<Str, bool>
-    seenType:    HashMap<*Type, bool>
+    // What each function is in Python, by its number: `none` till it is
+    // planned.
+    byInst:     Vec<*mut PyFn>
+    none:       *mut PyFn
+    freeFns:    Vec<*mut PyFn>
+    globalList: Vec<*mut Global_>
+    seenGlobal: HashMap<Str, bool>
+    seenType:   HashMap<*Type, bool>
     // Immutability analysis (populated in pass 1, closed in plan()).
     mutTypes:       HashSet<*Type>
     addrTypes:      HashSet<*Type>
@@ -165,7 +168,7 @@ struct Py:
     exitExpr:      ?*Value
     boxFrames:     Vec<*mut PyCap>
     pyCaps:        Vec<*mut PyCap>
-    at:            ?*Token
+    at:            *Token
 
 
 fn noPython(at: *Token, what: Str, of: []Str) -> Wrong:
@@ -312,16 +315,11 @@ fn whatIs(y: *Py, t: *Type, of: Str) -> Str:
     return filled(block if y.isDouble(t) break "%[0]" else break "%", [of])
 
 
-fn className(y: *mut Py, t: *Type) throws -> Str:
+// What a thing is called. A struct of C's is one Python has: a type that is
+// reached is refused when it has none.
+fn className(y: *mut Py, t: *Type) -> Str:
     if y.p.layout(t):
-        cname = Str(t.name.all().rest(2))
-
-        if y.cStructs.has(cname):
-            return filled("c__%", [cname])
-
-        at = y.at else fatal("shiton: a struct of C's, nowhere")
-
-        throw at.noPython("has no %, a struct of C's", [said(t)])
+        return filled("c__%", [Str(t.name.all().rest(2))])
 
     if cls = y.classes[t]:
         return cls.name
@@ -339,14 +337,8 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
     if kind == IS_VOID:
         return "()"
 
-    if kind == IS_NULL:
-        return "None"
-
     if kind == IS_INT:
         return "0"
-
-    if kind == IS_FLOAT:
-        return "0.0"
 
     if t.isSlice():
         if t.to().isByte():
@@ -483,28 +475,15 @@ fn throwsPair(all: []Act, i: usize) -> ?ThrowsPair:
 
 // Checks if body[0] of a throws-else is `e = error(asked)`.
 fn errorBind(body: []Act, asked: *Var) -> ?*mut Var:
-    if not body.size():
-        return null
+    if loc = body[0].is.doLocal if v = loc.value if cal = v.is.vCall:
+        if cal.fn_.name == "error" and v.of.size() == 1:
+            arg = v.of[0]
 
-    loc = body[0].is.doLocal else:
-        return null
+            while arg.is.vWiden or arg.is.vAs or arg.is.vAddress:
+                arg = arg.of[0]
 
-    v = loc.value else:
-        return null
-
-    cal = v.is.vCall else:
-        return null
-
-    if cal.fn_.name != "error" or v.of.size() != 1:
-        return null
-
-    arg = v.of[0]
-
-    while arg.is.vWiden or arg.is.vAs or arg.is.vAddress:
-        arg = arg.of[0]
-
-    if x = arg.is.vLocal if x == asked:
-        return loc.named
+            if x = arg.is.vLocal if x == asked:
+                return loc.named
 
     return null
 
@@ -570,9 +549,7 @@ fn reachType(y: *mut Py, t: *Type) throws:
         if y.cStructs.has(Str(t.name.all().rest(2))):
             return
 
-        at = y.at else fatal("shiton: a struct of C's, nowhere")
-
-        throw at.noPython("has no %, a struct of C's", [said(t)])
+        throw y.at.noPython("has no %, a struct of C's", [said(t)])
 
     if not y.classes.has(t):
         base = y.own(t.name)
@@ -1161,7 +1138,9 @@ fn callsKey(y: *Py, all: []Act, o: *mut Buffer) -> bool:
 // What makes a thing, as a part of a key: no, when Python has not named it
 // yet.
 fn makerKey(y: *Py, x: *Instance, o: *mut Buffer) -> bool:
-    f = y.byInst[x.id] else:
+    f = y.byInst[x.id]
+
+    if f == y.none:
         return false
 
     o.append("C:")
@@ -1234,12 +1213,15 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Buffer) -> bool:
                     "EQ:",
                     [u32(et.kind == IS_POINTER and y.isThing(et.to()))]
                 )
-        else if f = y.byInst[x.id]:
+        else:
+            f = y.byInst[x.id]
+
+            if f == y.none:
+                return false
+
             o.append(block if f.owner != null break "M:" else break "F:")
             o.append(f.name)
             o.pushBack(';')
-        else:
-            return false
     else if op = is_.vBinary:
         if op == "/" or op == "%" or op == "<<":
             o.append("OP:")
@@ -1888,20 +1870,16 @@ fn box(y: *mut Py, v: *mut Value):
                         y.box(a)
 
                 return
-        else if pf = y.byInst[x.id] if pf.owner == null:
-            y.usedTop[pf.name] = true
+        else:
+            y.uses(y.byInst[x.id])
     else if x = is_.vConstruct:
-        if not x.fn_.foreign if pf = y.byInst[x.id] if cls = pf.owner:
-            y.usedTop[cls.name] = true
+        if not x.fn_.foreign:
+            y.uses(y.byInst[x.id])
     else if x = is_.vNewConstruct:
-        if not x.fn_.foreign if pf = y.byInst[x.id] if cls = pf.owner:
-            y.usedTop[cls.name] = true
+        if not x.fn_.foreign:
+            y.uses(y.byInst[x.id])
     else if x = is_.vFunction:
-        if pf = y.byInst[x.id]:
-            if cls = pf.owner:
-                y.usedTop[cls.name] = true
-            else:
-                y.usedTop[pf.name] = true
+        y.uses(y.byInst[x.id])
     else if is_.vMake or is_.vWhole or is_.vNew:
         bt = v.t.behind()
 
@@ -1935,6 +1913,14 @@ fn box(y: *mut Py, v: *mut Value):
 
     if x = is_.vLater:
         y.box(x.call)
+
+
+// A name at the top that a function is said by: its class's, or its own.
+fn uses(y: *mut Py, pf: *PyFn):
+    if cls = pf.owner:
+        y.usedTop[cls.name] = true
+    else:
+        y.usedTop[pf.name] = true
 
 
 fn box(y: *mut Py, v: ?*mut Value):
@@ -2058,10 +2044,8 @@ fn binPrec(op: Str) -> u32:
     if op == "^":
         return 50
 
-    if op == "|":
-        return 45
-
-    return 40
+    // "|", which is all that is left.
+    return 45
 
 
 fn precOf(y: *Py, v: *Value) -> u32:
@@ -2437,7 +2421,7 @@ fn inPython(s: []u8) -> Str:
 fn onFunction(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
     v.notByHand()
 
-    pf = y.byInst[x.id] else fatal("shiton: unreached function in Python")
+    pf = y.byInst[x.id]
 
     return pf.said()
 
@@ -2479,11 +2463,9 @@ fn ofC(y: *Py, name: Str, at: *Token) throws -> Str:
     return filled("c__%", [name])
 
 
+// How large a number is, who checks has said: of the rest Python knows none.
 fn onSize(_: *mut Py, x: *Type, v: *mut Value) throws -> Str:
-    if x.kind != IS_INT:
-        throw v.at.noPython("does not know how large a % is", [said(x)])
-
-    return said(num(x.count / 8))
+    throw v.at.noPython("does not know how large a % is", [said(x)])
 
 
 fn onLocal(y: *mut Py, x: *mut Var, _: *mut Value) throws -> Str:
@@ -2529,11 +2511,7 @@ fn onUntyped(_: *mut Py, _: *Lambda, _: *mut Value) throws -> Str:
 
 
 fn onField(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
-    of = v.of[0]
-
-    y.className(of.t)
-
-    return filled("%.%", [y.pySub(of, 100), y.own(x)])
+    return filled("%.%", [y.pySub(v.of[0], 100), y.own(x)])
 
 
 fn variantTag(y: *Py, t: *Type, idx: u32) throws -> Str:
@@ -2543,10 +2521,7 @@ fn variantTag(y: *Py, t: *Type, idx: u32) throws -> Str:
 
 
 fn onVariant(y: *mut Py, x: u32, v: *mut Value) throws -> Str:
-    of = v.of[0]
-
-    y.className(of.t)
-
+    of  = v.of[0]
     tag = y.variantTag(of.t, x)
 
     if y.isDouble(v.t):
@@ -2591,29 +2566,27 @@ fn onAddress(y: *mut Py, v: *mut Value) throws -> Str return y.whereIs(v.of[0])
 fn whereIs(y: *mut Py, of: *mut Value) throws -> Str:
     is_ = &of.is
 
-    if y.isThing(of.t):
-        return y.py(of)
+    if not y.isThing(of.t):
+        if x = is_.vLocal:
+            return x.called.orElse(y.own(x.name))
 
-    if x = is_.vLocal:
-        return x.called.orElse(y.own(x.name))
+        if x = is_.vGlobal:
+            return filled("Field_(G, '%')", [y.own(x.name)])
 
-    if x = is_.vGlobal:
-        return filled("Field_(G, '%')", [y.own(x.name)])
+        if x = is_.vField:
+            return filled("Field_(%, '%')", [y.py(of.of[0]), y.own(x)])
 
-    if x = is_.vField:
-        y.className(of.of[0].t)
+        if is_.vDeref:
+            return y.py(of.of[0])
 
-        return filled("Field_(%, '%')", [y.py(of.of[0]), y.own(x)])
+        if is_.vIndex:
+            two = y.several(of.of.all(), true)
 
-    if is_.vDeref:
-        return y.py(of.of[0])
+            return filled("Item_(%, %)", [two.of[0], two.of[1]])
 
-    if is_.vIndex:
-        two = y.several(of.of.all(), true)
-
-        return filled("Item_(%, %)", [two.of[0], two.of[1]])
-
-    throw of.at.error("the Python has no pointer to that")
+    // A thing is where it is. What is left is of C's, which Python has not,
+    // and says so.
+    return y.py(of)
 
 
 fn onIndex(y: *mut Py, v: *mut Value) throws -> Str:
@@ -3458,7 +3431,7 @@ fn callFn(
     argVals: []*mut Value,
     args: []Str
 ) throws -> Str:
-    pf = y.byInst[of.id] else fatal("shiton: unreached call in Python")
+    pf = y.byInst[of.id]
 
     if pf.owner != null:
         recv = y.paren(args[0], argVals[0], 100)
@@ -3474,9 +3447,7 @@ fn callFn(
 
 
 fn callCtor(y: *mut Py, of: *mut Instance, args: []Str) throws -> Str:
-    pf = y.byInst[of.id] else fatal("shiton: unreached ctor in Python")
-
-    return filled("%(%)", [pf.said(), args.listed()])
+    return filled("%(%)", [y.byInst[of.id].said(), args.listed()])
 
 
 // Emit idiomatic Python for target extern fn calls.
@@ -4190,12 +4161,9 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
 
 
 fn onLater(y: *mut Py, x: *mut VLater, _: *mut Value) throws -> Str:
-    of = x.of
-
-    pf = y.byInst[of.id] else fatal("shiton: unreached later in Python")
-
+    of     = x.of
     args   = y.several(x.call.of.all())
-    fnExpr = pf.said()
+    fnExpr = y.byInst[of.id].said()
     hasVal = false
 
     for pt in of.params if y.needsCopy(pt):
@@ -4699,10 +4667,8 @@ fn throwsElse(y: *mut Py, pair: *ThrowsPair) throws:
 
         whyExpr = y.another(ev.t, filled("%.why", [en]))
 
-        y.say(
-            block if ev.boxed break "% = Box_(%)" else break "% = %",
-            [y.target(ev), whyExpr]
-        )
+        // Why is an Err, a thing: a pointer to it needs no box.
+        y.say("% = %", [y.target(ev), whyExpr])
 
         y.homes[ev.id] = y.frame
 
@@ -4777,11 +4743,11 @@ fn doStep(y: *mut Py, act: *Act) throws:
 // Checks whether a labeled DoBlock's breaks are all tail-position branches of
 // an if/elif/else tree (including `if c: break a; break b`), so it can be
 // emitted directly without `while True:`.
+// Whether the steps of a block that gives leave it at their ends alone, so
+// that Python needs no loop to leave. There is a step: each way of such a block
+// ends with a break, or leaves.
 fn isPlainBlock(steps: []Act, label: *Label) -> bool:
     n = steps.size()
-
-    if n == 0:
-        return false
 
     for i in range(n - 1) if hasBreakTo(&steps[i], label):
         s = steps[i].is.doIf else:
@@ -4909,13 +4875,12 @@ fn emitPlainIf(
 
         y.deep -= 1
 
+    // What is done otherwise is the else, or the steps after an if with none:
+    // there are some, as each way of the block ends with a break, or leaves.
     otherSteps = block if s.other.size() > 0:
         break s.other.all()
     else:
         break fallback
-
-    if otherSteps.size() == 0:
-        return
 
     if otherSteps.size() == 1 if other = otherSteps[0].is.doIf:
         if not other.test.hasSteps():
@@ -6348,14 +6313,8 @@ fn fieldDefault(y: *mut Py, t: *Type) throws -> Str:
     if kind == IS_INT:
         return "0"
 
-    if kind == IS_FLOAT:
-        return "0.0"
-
     if kind == IS_VOID:
         return "()"
-
-    if kind == IS_NULL:
-        return "None"
 
     if t.isSlice():
         if t.to().isByte():
@@ -6551,10 +6510,20 @@ fn part(o: *mut Fmt, lines: []Str) throws:
 
 
 fn asPython(p: *mut Program, name: Str) throws -> Str:
+    mainInst = p.wayIn(name)
+
+    // What a function is till Python plans it: one of no name.
+    none = &PyFn:
+        of   = mainInst
+        name = ""
+
     y = &Py:
         p     = p
         frame = &PyFrame()
+        at    = mainInst.fn_.at
+        none  = none
 
+    y.byInst.fill(usize(p.count) + 1, y.none)
     words(&y.words, PY_WORDS.all())
 
     for line in PY_RUNTIME.split('\n'):
@@ -6562,8 +6531,6 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
             y.cs[Str(of.upTo('('))] = true
         else if of = line.after("class c__"):
             y.cStructs[Str(of.upTo('('))] = true
-
-    mainInst = p.wayIn(name)
 
     y.reachInst(mainInst)
 
@@ -6579,8 +6546,6 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
         y.reachInst(f.instances[0])
 
     y.plan()
-
-    mainPf = y.byInst[mainInst.id] else fatal("shiton: missing entry")
 
     bodyBuf = Buffer()
     bo      = Fmt(&bodyBuf)
@@ -6613,17 +6578,16 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     bo.part(y.globals.all())
 
     if init = p.initFn:
-        initPf = y.byInst[init.id] else fatal("shiton: missing init")
-
-        bo.part([filled("%()", [initPf.name])])
+        bo.part([filled("%()", [y.byInst[init.id].name])])
 
     if x = ends:
-        endPf = y.byInst[x.id] else fatal("shiton: missing end")
-
-        bo.part([filled("ending_.append(%)", [endPf.name])])
+        bo.part([filled("ending_.append(%)", [y.byInst[x.id].name])])
 
     bo.part(
-        ["if __name__ == \"__main__\":", filled("    run_(%)", [mainPf.name])]
+        [
+            "if __name__ == \"__main__\":",
+            filled("    run_(%)", [y.byInst[mainInst.id].name])
+        ]
     )
 
     b = Buffer()
