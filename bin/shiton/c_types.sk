@@ -79,22 +79,23 @@ struct CParamDecl:
 
 
 struct CGlobal:
-    cName:     Str
-    skName:    Str
-    tuIdx:     usize
-    declId:    Str
-    ty:        *CType
-    sizeBytes: u32
-    isStatic:  bool
-    isScalar:  bool
-    addrTaken: bool
-    isExtern:  bool
-    hasDef:    bool
-    hasInit:   bool
-    tuInited:  bool
-    initNode:  ?JsonValue
-    section:   ?Str
-    at:        *Token
+    cName:      Str
+    skName:     Str
+    tuIdx:      usize
+    declId:     Str
+    ty:         *CType
+    sizeBytes:  u32
+    isStatic:   bool
+    isScalar:   bool
+    addrTaken:  bool
+    isExtern:   bool
+    hasDef:     bool
+    hasInit:    bool
+    tuInited:   bool
+    initNode:   ?JsonValue
+    staticInit: ?Expr
+    section:    ?Str
+    at:         *Token
 
 
 struct CFunc:
@@ -192,6 +193,11 @@ struct CTaggedStore:
     noTagName: Str
 
 
+struct CDeferredCast:
+    srcKey: Str
+    dstKey: Str
+
+
 struct CLinker:
     names:            *mut NamesOfC
     skFns:            HashSet<Str>
@@ -220,6 +226,10 @@ struct CLinker:
     hasCMain:         ?*mut CFunc
     skHasEntry:       bool
     punnedRecs:       Set<Str>
+    completeRecs:     HashSet<Str>
+    incompleteRecs:   Set<Str>
+    recHasPtr:        HashSet<Str>
+    deferredCasts:    Vec<CDeferredCast>
     castFromVoid:     Set<Str>
     voidToPtrPtr:     bool
     recContains:      Map<Str, *mut Vec<Str>>
@@ -696,6 +706,19 @@ fn cU64ArrayShape(words: u32, at: *Token) -> Shape:
     n = block if words break words else break u32(1)
 
     return asShape(&ArrayOf(cUIntExpr(u64(n), at), simpleShape("u64", at)), at)
+
+
+fn cScalarBufShape(sz: u32, at: *Token) -> Shape:
+    if sz <= 1:
+        return asShape(&ArrayOf(cUIntExpr(1, at), simpleShape("u8", at)), at)
+
+    if sz == 2:
+        return asShape(&ArrayOf(cUIntExpr(1, at), simpleShape("u16", at)), at)
+
+    if sz <= 4:
+        return asShape(&ArrayOf(cUIntExpr(1, at), simpleShape("u32", at)), at)
+
+    return cU64ArrayShape((sz + 7) / 8, at)
 
 
 fn cCJsonShape(j: JsonValue, at: *Token) -> Shape:

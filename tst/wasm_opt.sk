@@ -138,6 +138,95 @@ fn colorSlotsTest(seed: u64) -> u64:
     return acc
 
 
+// ---- Bitfield shift/mask folds, sameArms, hotLoopsOf, conditional frame, AA -
+
+
+var OPT_CELLS = Vec<*mut HeapCell>()
+
+
+@cold
+fn bitfieldOps(x: u32, y: u32) -> u32:
+    r = u32(0)
+
+    if ((x >> 8) & 0x100) != 0:
+        r |= 1
+
+    if ((x >> 8) & 0x202) == 0x202:
+        r |= 2
+
+    cleared = (x & 0xff) | ((((x >> 8) & 0xffff_fffe) << 8) & 0xffff_ff00)
+    merged = (x & 0xff) | ((((x >> 8) | ((y >> 8) & 0x109)) << 8) & 0xffff_ff00)
+
+    return r ^ cleared ^ merged
+
+
+@cold
+fn bitfield64Overflow(x: u64) -> u32:
+    // Bit 60 shifted left by 8 overflows 64 bits: fold must NOT trigger.
+    v = (x >> 8) & 0x1000_0000_0000_0001
+
+    if v != 0:
+        return 1
+
+    return 0
+
+
+@cold
+fn sameArmsTest(p: *mut u32, flag: bool) -> u32:
+    if flag:
+        *p = *p + 1
+    else:
+        *p = *p + 1
+
+    return *p
+
+
+@cold
+fn hotLoopRareArm(xs: []u32, tag: u32) -> u32:
+    acc = u32(0)
+
+    for i in range(xs.size()):
+        v = xs[i]
+
+        if v == 0xdead:
+            acc += (tag << 5) ^ (tag >> 3) ^ (tag + 17)
+        else if v == 0xbeef:
+            acc += (tag << 7) ^ (tag >> 1) ^ (tag + 31)
+        else:
+            acc += v
+
+    return acc
+
+
+@cold
+fn condAllocFrame(a: *HeapCell, b: *HeapCell, doAlloc: bool) -> u64:
+    extra = u64(0)
+
+    if doAlloc:
+        cell = makeCell(a.v + b.v)
+
+        extra = cell.v
+
+    return a.v + b.v + extra
+
+
+fn testGlobalVecHoist(n: u32) -> u64:
+    OPT_CELLS.cut(0)
+
+    for i in range(usize(n)):
+        OPT_CELLS.pushBack(&HeapCell(u64(i * 3 + 1)))
+
+    for i in range(OPT_CELLS.size()):
+        OPT_CELLS[i].v += 10
+
+    sum = u64(0)
+
+    for cell in OPT_CELLS:
+        sum += cell.v
+
+    return sum
+
+
 // ---- Small-Map (<=8 linear -> >8 hash) & reserve + boxed JsonValue ----------
 
 
@@ -241,6 +330,43 @@ fn main(args: []Str) -> i32:
 
     // GC frame coloring check
     need(colorSlotsTest(u64(100 + n - n)) == 621, "colorSlotsTest")
+
+    // Bitfield shift/mask folds (32-bit & 64-bit overflow boundary)
+    bx  = 0x0003_03ab + n - n
+    by  = 0x0001_0900 + n - n
+    exp = u32(3) ^ 0x0003_02ab ^ 0x0003_0bab
+
+    need(bitfieldOps(bx, by) == exp, "bitfieldOps")
+    need(bitfield64Overflow(u64(0x100) + u64(n - n)) == 1, "bitfield64 low")
+
+    need(
+        bitfield64Overflow(u64(0x8000_0000_0000_0000) + u64(n - n)) == 0,
+        "bitfield64 hi"
+    )
+
+    // Identical diamond-arm dedup (sameArms)
+    ctr = u32(10)
+
+    need(sameArmsTest(&ctr, n != 999) == 11, "sameArms true")
+    need(sameArmsTest(&ctr, n == 999) == 12, "sameArms false")
+
+    // Loop with rare conditional arms (hotLoopsOf)
+    arr = [u32(1), 2, 0xdead, 4]
+
+    need(
+        hotLoopRareArm(arr, 9 + n - n) == 7 + ((9 << 5) ^ (9 >> 3) ^ 26),
+        "hotLoopRareArm"
+    )
+
+    // Single-conditional-call inline per-call GC frame (Saver)
+    ca = makeCell(11 + u64(n - n))
+    cb = makeCell(29 + u64(n - n))
+
+    need(condAllocFrame(ca, cb, false) == 40, "condAllocFrame fast")
+    need(condAllocFrame(ca, cb, true) == 80, "condAllocFrame slow")
+
+    // Global non-escaping Vec hoisting (computeGlobalsAA paramNoEsc)
+    need(testGlobalVecHoist(12 + n - n) == 330, "testGlobalVecHoist")
 
     // Small-Map & boxed JsonValue
     testSmallMapAndJson()

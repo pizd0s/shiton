@@ -270,6 +270,122 @@ again:
     return acc;
 }
 
+/* 19. Binary-search switch (>= 6 cases, signed negative & unsigned high-bit) */
+static int test_bsearch_signed(int k) {
+    int acc = 0;
+    switch (k) {
+    case -100: acc = 1; break;
+    case -1:   acc = 2; break;
+    case 0:    acc = 3; break;
+    case 5:    acc = 4; /* fallthrough */
+    case 6:    acc += 10; break;
+    case 42:   acc = 50; break;
+    case 999:  acc = 60; break;
+    default:   acc = -7; break;
+    }
+    return acc;
+}
+
+static int test_bsearch_unsigned(unsigned k) {
+    switch (k) {
+    case 0u:          return 11;
+    case 7u:          return 22;
+    case 15u:         return 33;
+    case 100u:        return 44;
+    case 0x7fffffffu: return 55;
+    case 0x80000000u: return 66;
+    case 0xffffffffu: return 77;
+    default:          return 99;
+    }
+}
+
+/* 20. Static OP_DATA constant globals (bitfields, union, fnptr table, null ptr) */
+static int fn_add1(int x) { return x + 1; }
+static int fn_mul3(int x) { return x * 3; }
+
+struct ConstGlobalRec {
+    unsigned bf_a : 5;
+    unsigned bf_b : 11;
+    int      tag;
+    union {
+        unsigned u;
+        short    s;
+    } uval;
+    int     *nilp;
+    int    (*op)(int);
+};
+
+static const struct ConstGlobalRec g_const_recs[2] = {
+    { 19u, 0x3a5u, -42, { .u = 0x12345678u }, (int *)0, fn_add1 },
+    { 7u,  0x555u,  88, { .u = 0x89abcdefu }, (int *)0, fn_mul3 },
+};
+
+/* 21. C99 prefix-struct inheritance (cIsPrefixRecord) */
+struct PrefixBase {
+    int     *bptr;
+    unsigned btag;
+};
+
+struct PrefixDerived {
+    struct PrefixBase base;
+    int              *dptr;
+    unsigned          extra;
+};
+
+static unsigned touch_prefix_base(struct PrefixBase *b, unsigned delta) {
+    b->btag += delta;
+    return b->btag;
+}
+
+/* 22. Cross-TU forward-decl struct with pointer in TU_B */
+struct CrossFwd;
+extern struct CrossFwd *tu_b_make_cross(int val);
+extern int tu_b_read_cross(struct CrossFwd *c);
+
+struct CrossPunTarget {
+    unsigned w0;
+    unsigned w1;
+};
+
+static void poke_cross_as_target(struct CrossFwd *c) {
+    struct CrossPunTarget *t = (struct CrossPunTarget *)c;
+    t->w1 = 0x55aa1234u;
+}
+
+/* 23. Tracked scalar-field memcpy/bcopy/memset + dynamic scalar-src copy */
+struct OptRec {
+    int     *keep_a;
+    unsigned tsval;
+    unsigned tsecr;
+    unsigned short mss;
+    unsigned short pad;
+    int     *keep_b;
+};
+
+static void copy_dyn_opt(unsigned char *dst, int n) {
+    unsigned char opt[40];
+    for (int i = 0; i < n; i++) opt[i] = (unsigned char)(i * 3 + 5);
+    memcpy(dst, opt, (size_t)n);
+}
+
+/* 24. Sized scalar local SROA (1B, 2B, 4B) + chained pointer assignment */
+static void bump_u8(unsigned char *p) { *p = (unsigned char)(*p + 3); }
+static void bump_u16(unsigned short *p) { *p = (unsigned short)(*p + 7); }
+static void bump_u32(unsigned *p) { *p += 11u; }
+
+struct ChainNode {
+    int *p;
+    int  val;
+};
+
+/* 25. Aligned & unaligned cCopySmall with GC pointers */
+struct AlignedCopy16 {
+    int     *p0;
+    unsigned s0;
+    int     *p1;
+    unsigned s1;
+};
+
 int c_run_all_tests(void) {
     /* 1. Multi-TU static isolation & shared globals */
     if (helper(4) != 13) return 1;
@@ -535,6 +651,100 @@ int c_run_all_tests(void) {
     if (touch_stack_ptrs(vp1, vp2) != 84) return 97;
     if (reuse_stack_scalars(100) != 410) return 98;
 
+    /* 19. Binary-search SwitchStmt (signed negative & unsigned high-bit) */
+    if (test_bsearch_signed(-100) != 1 || test_bsearch_signed(-1) != 2 ||
+        test_bsearch_signed(0) != 3 || test_bsearch_signed(5) != 14 ||
+        test_bsearch_signed(6) != 10 || test_bsearch_signed(42) != 50 ||
+        test_bsearch_signed(999) != 60 || test_bsearch_signed(7) != -7)
+        return 99;
+    if (test_bsearch_unsigned(0u) != 11 || test_bsearch_unsigned(7u) != 22 ||
+        test_bsearch_unsigned(15u) != 33 || test_bsearch_unsigned(100u) != 44 ||
+        test_bsearch_unsigned(0x7fffffffu) != 55 ||
+        test_bsearch_unsigned(0x80000000u) != 66 ||
+        test_bsearch_unsigned(0xffffffffu) != 77 ||
+        test_bsearch_unsigned(50u) != 99)
+        return 100;
+
+    /* 20. Static OP_DATA constant C globals */
+    sk_force_gc(1);
+    if (g_const_recs[0].bf_a != 19u || g_const_recs[0].bf_b != 0x3a5u ||
+        g_const_recs[0].tag != -42 || g_const_recs[0].uval.u != 0x12345678u ||
+        g_const_recs[0].nilp != (int *)0 || g_const_recs[0].op(10) != 11)
+        return 101;
+    if (g_const_recs[1].bf_a != 7u || g_const_recs[1].bf_b != 0x555u ||
+        g_const_recs[1].tag != 88 || g_const_recs[1].uval.u != 0x89abcdefu ||
+        g_const_recs[1].nilp != (int *)0 || g_const_recs[1].op(10) != 30)
+        return 102;
+
+    /* 21. C99 prefix-struct inheritance upcast/downcast across GC */
+    struct PrefixDerived *pd = (struct PrefixDerived *)calloc(1, sizeof(*pd));
+    pd->base.bptr = vp1;
+    pd->base.btag = 10u;
+    pd->dptr = vp2;
+    pd->extra = 20u;
+    struct PrefixBase *pb = (struct PrefixBase *)pd;
+    if (touch_prefix_base(pb, 5u) != 15u) return 103;
+    struct PrefixDerived *pd2 = (struct PrefixDerived *)pb;
+    pd2->extra += 7u;
+    sk_force_gc(1);
+    if (*pd2->base.bptr != 13 || pd2->base.btag != 15u ||
+        *pd2->dptr != 29 || pd2->extra != 27u)
+        return 104;
+
+    /* 22. Cross-TU forward-decl deferredCasts + completeRecs */
+    struct CrossFwd *cf = tu_b_make_cross(77);
+    poke_cross_as_target(cf);
+    sk_force_gc(1);
+    if (tu_b_read_cross(cf) != 77) return 105;
+
+    /* 23. Tracked scalar-field memcpy/memset + dynamic scalar-src copy */
+    struct OptRec *opt_rec = (struct OptRec *)calloc(1, sizeof(*opt_rec));
+    opt_rec->keep_a = vp1;
+    opt_rec->keep_b = vp2;
+    unsigned char wire[12] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0xaa, 0xbb, 0, 0 };
+    memcpy(&opt_rec->tsval, wire, 4);
+    memcpy(&opt_rec->tsecr, wire + 4, 4);
+    memcpy(&opt_rec->mss, wire + 8, 2);
+    unsigned char out_wire[16];
+    memcpy(out_wire, &opt_rec->tsval, 4);
+    copy_dyn_opt(out_wire + 4, 10);
+    sk_force_gc(1);
+    if (*opt_rec->keep_a != 13 || *opt_rec->keep_b != 29 ||
+        opt_rec->tsval != 0x44332211u || opt_rec->tsecr != 0x88776655u ||
+        opt_rec->mss != 0xbbaau || out_wire[0] != 0x11 || out_wire[4] != 5 || out_wire[13] != 32)
+        return 106;
+    memset(&opt_rec->tsecr, 0, 4);
+    sk_force_gc(1);
+    if (opt_rec->tsecr != 0u || *opt_rec->keep_a != 13 || *opt_rec->keep_b != 29)
+        return 107;
+
+    /* 24. Sized scalar local SROA + chained cStorePtrNonNull assignment */
+    unsigned char l8 = 10;
+    unsigned short l16 = 200;
+    unsigned l32 = 3000u;
+    bump_u8(&l8);
+    bump_u16(&l16);
+    bump_u32(&l32);
+    if (l8 != 13 || l16 != 207 || l32 != 3011u) return 108;
+    struct ChainNode *cn1 = (struct ChainNode *)calloc(1, sizeof(*cn1));
+    struct ChainNode *cn2 = (struct ChainNode *)calloc(1, sizeof(*cn2));
+    cn1->val = 555;
+    cn1->p = cn2->p = &cn1->val;
+    sk_force_gc(1);
+    if (*cn1->p != 555 || *cn2->p != 555) return 109;
+
+    /* 25. Aligned 16B cCopySmall carrying live GC pointers across GC */
+    struct AlignedCopy16 *ac1 = (struct AlignedCopy16 *)calloc(1, sizeof(*ac1));
+    struct AlignedCopy16 *ac2 = (struct AlignedCopy16 *)calloc(1, sizeof(*ac2));
+    ac1->p0 = vp1; ac1->s0 = 0x10203040u;
+    ac1->p1 = vp2; ac1->s1 = 0x50607080u;
+    *ac2 = *ac1;
+    ac1->p0 = (int *)0; ac1->p1 = (int *)0;
+    sk_force_gc(1);
+    if (*ac2->p0 != 13 || ac2->s0 != 0x10203040u ||
+        *ac2->p1 != 29 || ac2->s1 != 0x50607080u)
+        return 110;
+
     free(arr);
     return 0;
 }
@@ -557,6 +767,26 @@ static int helper(int x) { return x * 5 + 4; }
 
 int tu_b_compute(int x) {
     return helper(x);
+}
+
+extern void *calloc(unsigned long n, unsigned long sz);
+
+struct CrossFwd {
+    int     *ptr;
+    unsigned tag;
+};
+
+struct CrossFwd *tu_b_make_cross(int val) {
+    struct CrossFwd *c = (struct CrossFwd *)calloc(1, sizeof(*c));
+    int *box = (int *)calloc(1, sizeof(int));
+    *box = val;
+    c->ptr = box;
+    c->tag = 1u;
+    return c;
+}
+
+int tu_b_read_cross(struct CrossFwd *c) {
+    return *c->ptr;
 }
 """
 
