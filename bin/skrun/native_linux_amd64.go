@@ -463,7 +463,11 @@ func (n *Native) host(sym string) func(a *[9]uint64) {
 
 // The memory of an object that is flat, by its addresses: a slice from address
 // 0, of which the first 64 KB are not to be touched.
-func flat() []byte {
+//
+// Where Go has its heap is by chance, since 1.26, and once in 8192 times it is
+// there. Nothing is done by then that is not to be done twice: this process
+// begins again, and its heap is elsewhere.
+func (n *Native) flat() []byte {
 	const fixed = syscall.MAP_PRIVATE | syscall.MAP_ANON | syscall.MAP_NORESERVE | mapNoReplace
 
 	to, _, errno := syscall.Syscall6(syscall.SYS_MMAP, keptMarks, reach-keptMarks, syscall.PROT_NONE, fixed, ^uintptr(0), 0)
@@ -471,6 +475,12 @@ func flat() []byte {
 	// A Linux before 4.17 takes the address for a wish.
 	if errno == 0 && to != keptMarks {
 		errno = syscall.EEXIST
+	}
+
+	if errno == syscall.EEXIST && uintptr(unsafe.Pointer(n)) < reach {
+		if path, err := os.Executable(); err == nil {
+			_ = syscall.Exec(path, os.Args, os.Environ())
+		}
 	}
 
 	if errno != 0 {
@@ -499,7 +509,7 @@ func (n *Native) instantiate() {
 		whole := mmap(n.distance+reach, syscall.PROT_NONE)
 
 		n.block, n.low = whole[:n.distance], whole[n.distance:]
-		n.reserved, n.opened = flat(), keptMarks
+		n.reserved, n.opened = n.flat(), keptMarks
 
 		hugely(n.reserved[keptMarks:])
 		protect(whole[:n.distance+keptMarks], syscall.PROT_READ|syscall.PROT_WRITE)
