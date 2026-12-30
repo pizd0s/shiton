@@ -90,6 +90,109 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     return Done(asAct(made, at), leaves and others)
 
 
+// ---- match ------------------------------------------------------------------
+
+
+// Whether what a match is of is a name, or what one has: it is said again for
+// each arm, and nothing is done twice by that.
+fn isSomewhere(e: *Expr) -> bool:
+    if e.is.name != null:
+        return true
+
+    if x = e.is.field:
+        return isSomewhere(&x.of)
+
+    if x = e.is.within:
+        return isSomewhere(&x.of)
+
+    if x = e.is.unary:
+        return x.op == "*" and isSomewhere(&x.of)
+
+    return false
+
+
+// An arm for each of what a union has, and for each one: so one of them is
+// come to, and what is after is come to when one of them goes on to it.
+fn step_(k: *mut Checker, s: *Match, at: *Token) throws -> Done:
+    if not isSomewhere(&s.of):
+        throw s.of.at.error(
+            "a match is of a name, or of what one has: name this before it"
+        )
+
+    of = k.value(&s.of).some()
+    t  = of.t
+
+    if t.kind == IS_POINTER:
+        t = t.to()
+
+    if t.kind != IS_UNION:
+        throw s.of.at.error("a match is of a union, not of a %", said(of.t))
+
+    fields = k.p.fieldsOf(t)
+    met    = Vec<bool>()
+    arms   = Vec<*mut DoIf>()
+    leaves = true
+
+    met.resize(fields.names.size())
+
+    for i in range(s.arms.size()):
+        arm = &s.arms[i]
+
+        j = fields.which(arm.kind.text) else:
+            throw arm.kind.error("a % has no %", [said(t), arm.kind.text])
+
+        if met[j]:
+            throw arm.kind.error("% has an arm before this one", arm.kind.text)
+
+        met[j] = true
+
+        test   = k.fieldOf(k.value(&s.of), arm.kind.text, arm.kind)
+        then   = Vec<Act>()
+        named_ = ?*mut Var()
+
+        left = block if name = arm.name:
+            x = k.fresh(name, test.t.to())
+
+            named_ = x
+
+            break k.bound([x], arm.body, &then)
+        else:
+            test = test.truth()
+
+            break k.block_(arm.body, &then)
+
+        leaves = leaves and left
+
+        arms.pushBack(&DoIf(named_, test, then, Vec<Act>()))
+
+    for j in range(met.size()) if not met[j]:
+        throw at.error(
+            "a match has an arm for each of what a % has, and none is for %",
+            [said(t), fields.names[j]]
+        )
+
+    // The last of them is all that is left: with no name it is asked nothing.
+    // With one, what it is there is read as any other is, and what comes when
+    // it is not there is what nothing comes to.
+    i = arms.size() - 1
+
+    last = block if s.arms[i].name == null:
+        break asAct(&DoBlock("", null, arms[i].then), s.arms[i].first)
+    else:
+        arms[i].other.pushBack(asAct(&DoLoop(null, Vec<Act>()), at))
+
+        break asAct(arms[i], s.arms[i].first)
+
+    while i:
+        i -= 1
+
+        arms[i].other.pushBack(last)
+
+        last = asAct(arms[i], s.arms[i].first)
+
+    return Done(last, leaves)
+
+
 // ---- when -------------------------------------------------------------------
 
 

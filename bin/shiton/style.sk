@@ -700,6 +700,7 @@ struct Link:
     body:   ?*Body
     parts:  ?*Parts
     args:   ?*Args
+    arms:   ?*Match
     leaves: bool
     open:   ?Step
     names:  Vec<Str>
@@ -709,7 +710,7 @@ type Links = Vec<*mut Link>
 
 
 fn isUnder(l: *Link) -> bool:
-    return l.body != null or l.parts != null or l.args != null
+    return l.body != null or l.parts != null or l.args != null or l.arms != null
 
 
 fn last(all: *Links) -> *mut Link return all[all.size() - 1]
@@ -960,7 +961,7 @@ fn goes(
 
         return
 
-    if bodyOf(s) == null:
+    if bodyOf(s) == null and s.is.match_ == null:
         if not foldFn or s.hasBody() or leaves(s, false):
             return
 
@@ -1059,6 +1060,7 @@ fn simple(_: *mut Pieces, _: *Block) return
 fn simple(_: *mut Pieces, _: *Deferred) return
 fn simple(_: *mut Pieces, _: *Unsafe) return
 fn simple(_: *mut Pieces, _: *Otherwise) return
+fn simple(_: *mut Pieces, _: *Match) return
 
 
 // The block a header is of.
@@ -1098,6 +1100,14 @@ fn isOpen(s: *Step) -> bool:
 // What a statement says, link after link, in brackets or not.
 fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
     o = Pieces()
+
+    if m = s.is.match_:
+        o.add("match ")
+        o.wholeHeader(&m.of)
+
+        all.link(&o).arms = m
+
+        return
 
     if body = bodyOf(s):
         o.header(s)
@@ -1472,6 +1482,9 @@ fn hasBetween(y: *Styler, outerLine: u32, innerLine: u32) -> bool:
 
 // Column of the first indented statement under s, or FAR if none.
 fn bodyColumn(s: *Step) -> u32:
+    if m = s.is.match_:
+        return m.arms[0].first.column
+
     if if_ = s.is.if_ if otherwise = if_.otherwise:
         cur = otherwise
 
@@ -1859,6 +1872,34 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
     y.rest(lastLine(b), depth, column)
 
 
+// The arms of a match, each a header with what is under it.
+fn armsOf(y: *mut Styler, m: *Match, depth: usize):
+    column = m.arms[0].first.column
+
+    for i in range(m.arms.size()):
+        arm = &m.arms[i]
+        all = Links()
+        o   = Pieces()
+
+        if name = arm.name:
+            o.add(name.text)
+            o.add(" = ")
+
+        o.add(arm.kind.text)
+
+        l = all.link(&o)
+
+        l.body = arm.body
+
+        if name = arm.name:
+            l.names.pushBack(name.text)
+
+        y.leadBlock(arm.first.line, depth, column, true, i == 0)
+        y.linked(&all, depth, arm.first.line, "", 0, false, true)
+
+    y.rest(lastLine(m), depth, column)
+
+
 // The first line of the last line of a block, and of what else is under
 // something.
 fn lastLine(b: *Body) -> u32 return lastLine(&b.steps[b.steps.size() - 1])
@@ -1876,7 +1917,13 @@ fn lastLine(a: *Args) -> u32:
     return lastLine(&e, first(&e).line)
 
 
+fn lastLine(m: *Match) -> u32 return lastLine(m.arms[m.arms.size() - 1].body)
+
+
 fn lastLine(s: *Step) -> u32:
+    if m = s.is.match_:
+        return lastLine(m)
+
     if if_ = s.is.if_:
         if otherwise = if_.otherwise:
             return lastLine(otherwise)
@@ -2056,6 +2103,9 @@ fn linked(
 
     if args = last.args:
         y.argsOf(args, depth + STEP)
+
+    if arms = last.arms:
+        y.armsOf(arms, depth + STEP)
 
     opened = false
     i      = count

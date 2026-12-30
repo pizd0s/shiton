@@ -943,8 +943,8 @@ fn isHeader(t: *Token) -> bool:
     return t.text == "return" or t.text == "yield" or t.text == "tail"
 
 
-const HEADERS = "if when for while loop step block defer unsafe throw break"
-const BODY_HEADERS = "if when for while loop step block defer unsafe"
+const HEADERS = "if when match for while loop step block defer unsafe throw break"
+const BODY_HEADERS = "if when match for while loop step block defer unsafe"
 
 
 fn isBodyHeader(t: *Token) -> bool:
@@ -1044,6 +1044,9 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
     if p.takes("if") or p.takes("when"):
         return p.condition(at, chained)
+
+    if p.takes("match"):
+        return p.matching(at)
 
     if p.takes("for"):
         body  = &Body()
@@ -1279,6 +1282,38 @@ fn tested(p: *mut Parser, body: *Body) throws -> Step:
     return asStep(&If(at.text, name, p.expression(), body, null, null), at, at)
 
 
+// A match: under it the arms, each the name of one of what a union has, with
+// the name of what it is there before it, when that is asked for.
+fn matching(p: *mut Parser, at: *Token) throws -> Step:
+    made = &Match(p.expression(), Vec<Arm>())
+    was  = p.inIf
+
+    p.need(":")
+
+    p.inIf = false
+
+    p.begins()
+
+    while not p.takes(DEDENT):
+        first = p.name()
+        name  = ?*Token()
+        kind  = first
+
+        if p.takes("="):
+            name = first
+            kind = p.name()
+
+        if not p.sees(":"):
+            throw p.now()
+                .error("':' is needed here, not %", said(p.now()).all())
+
+        made.arms.pushBack(Arm(first, name, kind, p.under(false, false)))
+
+    p.inIf = was
+
+    return asStep(made, at, at)
+
+
 fn condition(p: *mut Parser, at: *Token, chained: bool) throws -> Step:
     body  = &Body()
     head_ = p.tested(body)
@@ -1320,6 +1355,7 @@ fn hasBody(s: *Step) -> bool:
         or s.is.defer_ != null
         or s.is.unsafe_ != null
         or s.is.otherwise_ != null
+        or s.is.match_ != null
     )
 
 

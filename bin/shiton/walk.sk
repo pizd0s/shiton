@@ -140,6 +140,16 @@ fn inner(s: *Otherwise, look: Look) -> bool:
     return walk(&s.of, look) or walk(s.body, look)
 
 
+fn inner(s: *Match, look: Look) -> bool:
+    if walk(&s.of, look):
+        return true
+
+    for i in range(s.arms.size()) if walk(s.arms[i].body, look):
+        return true
+
+    return false
+
+
 // ---- what is looked for -----------------------------------------------------
 
 

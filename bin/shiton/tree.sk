@@ -581,6 +581,21 @@ struct Otherwise:
     body:  *Body
 
 
+// What is done when a union is one of what it has: the name of that one, and
+// before it the name of what it is there, when that is asked for.
+struct Arm:
+    first: *Token
+    name:  ?*Token
+    kind:  *Token
+    body:  *Body
+
+
+// An arm for each of what a union has.
+struct Match:
+    of:   Expr
+    arms: Vec<Arm>
+
+
 union StepIs:
     if_:        *mut If
     for_:       *For
@@ -599,6 +614,7 @@ union StepIs:
     assign_:    *Assign
     say_:       Say
     otherwise_: *Otherwise
+    match_:     *Match
 
 
 // A statement; first is what its line begins with.
@@ -710,6 +726,12 @@ fn asStep(of: *Otherwise, at: *Token, first: *Token) -> Step:
             otherwise_ = of
 
 
+fn asStep(of: *Match, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            match_ = of
+
+
 fn simple(o: *mut O, s: *Step):
     if x = s.is.if_:
         o.simple(x)
@@ -744,6 +766,8 @@ fn simple(o: *mut O, s: *Step):
     else if x = s.is.say_:
         o.simple(&x)
     else if x = s.is.otherwise_:
+        o.simple(x)
+    else if x = s.is.match_:
         o.simple(x)
     else:
         fatal("sk: a Step of none")
@@ -801,6 +825,9 @@ fn inner(s: *Step, look: Look) -> bool:
     if x = s.is.otherwise_:
         return x.inner(look)
 
+    if x = s.is.match_:
+        return x.inner(look)
+
     fatal("sk: a Step of none")
 
 
@@ -854,6 +881,9 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
         return k.step_(&x, at)
 
     if x = s.is.otherwise_:
+        return k.step_(x, at)
+
+    if x = s.is.match_:
         return k.step_(x, at)
 
     fatal("sk: a Step of none")

@@ -950,6 +950,48 @@ WRONG.update({
     "interface Wide<%s>:\n    fn m(w: *Wide<%s>) -> u32\n\nfn f() -> u32:\n    return true" % (WIDE, WIDE): "5:12: this is a bool, and a u32 is needed",
 })
 
+# A match has an arm for each of what a union has, and for each one; what it is
+# of is a union that is somewhere, or a pointer to one.
+ONE_OF = "union U:\n    a: u32\n    b: Str\n    last: Unit\n\nstruct Has:\n    is: U\n\nfn made() -> U return U()\n\n"
+ARMS = "        x = a:\n            return x\n\n        b:\n            return 2\n\n        last:\n            return 3"
+WRONG.update({
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n" + ARMS: None,
+    ONE_OF + "fn f(u: U) -> u32:\n    match u:\n" + ARMS: None,
+    ONE_OF + "fn f(h: *Has) -> u32:\n    match h.is:\n" + ARMS: None,
+    ONE_OF + "fn f(h: *Has) -> u32:\n    match (*h).is:\n" + ARMS: None,
+    ONE_OF + "fn f(u: *U) -> u32:\n    match *u:\n" + ARMS: None,
+    # What is said beside an arm, above it and after the last of them stays where it is.
+    ONE_OF + "fn f(u: *U) -> u32:\n    n = u32(0)\n\n    // What it is.\n    match u: // one of three\n        // The first.\n        x = a: // a number\n            n = x\n\n        b:\n            // Nothing of it is read.\n            n = 2\n\n        // The last.\n        last:\n            n = 3\n            // And no more of it.\n\n        // And no more of them.\n\n    return n": None,
+    # An arm goes on, or leaves: what is after them is come to when one goes on.
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n        x = a:\n            return x\n\n        b:\n            _ = u\n\n        last:\n            return 3\n\n    return 2": None,
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n" + ARMS + "\n\n    return 4": "22:5: nothing comes here",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n        x = a:\n            return x\n\n        b:\n            return 2": "12:5: a match has an arm for each of what a U has, and none is for last",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n" + ARMS + "\n\n        a:\n            return 4": "22:9: a has an arm before this one",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n" + ARMS + "\n\n        other:\n            return 4": "22:9: a U has no other",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n        x = a:\n            return 1\n\n        b:\n            return 2\n\n        last:\n            return 3": "13:9: x is never read",
+    ONE_OF + "fn f(u: u32) -> u32:\n    match u:\n" + ARMS: "12:11: a match is of a union, not of a u32",
+    ONE_OF + "fn f(u: ?*U) -> u32:\n    match u:\n" + ARMS: "12:11: a match is of a union, not of a ?*U",
+    ONE_OF + "fn f() -> u32:\n    match made():\n" + ARMS: "12:11: a match is of a name, or of what one has: name this before it",
+    ONE_OF + "fn f(all: []U) -> u32:\n    match all[0]:\n" + ARMS: "12:14: a match is of a name, or of what one has: name this before it",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match not u:\n" + ARMS: "12:11: a match is of a name, or of what one has: name this before it",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n        a return 1": "13:11: ':' is needed here, not 'return'",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n        x = 1:\n            return 1": "13:13: a name is needed here, not '1'",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u:\n        1:\n            return 1": "13:9: a name is needed here, not '1'",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u\n" + ARMS: "12:12: ':' is needed here, not the end of a line",
+    ONE_OF + "fn f(u: *U) -> u32:\n    match u: return 1": "12:14: a block begins on the next line",
+    ONE_OF + "fn f(u: *U) -> u32:\n    x = u32(1)\n\n    match u:\n" + ARMS: "15:9: x is there already",
+    # It goes on from a header as any other does, and is under what gives a value.
+    ONE_OF + "fn f(u: *U) -> u32:\n    for _ in range(3) match u:\n" + ARMS + "\n\n    return 5": None,
+    ONE_OF + "fn f(u: *U) -> u32:\n    n = block match u:\n        x = a:\n            break x\n\n        b:\n            break 2\n\n        last:\n            break 3\n\n    return n": None,
+    "fn f() -> u32:\n    match = 1\n\n    return match": "2:11: a name is needed here, not '='",
+    # What is made of no zeros is not said in a match before it has what it is of, and no arm leaves before that.
+    ONE_OF + "struct One:\n    at: *u32\n    is: U\n\nfn construct(o: *mut One, x: *u32):\n    match o.is:\n        a:\n            _ = x\n\n        b:\n            _ = x\n\n        last:\n            _ = x\n\n    o.at = x\n\nfn f(x: *u32) -> u32:\n    return *One(x).at": "16:5: o.at is said before this: it is of zeros, and One.at is *u32 has none",
+    ONE_OF + "struct One:\n    at: *u32\n\nfn construct(o: *mut One, x: *u32, u: *U):\n    match u:\n        a:\n            _ = x\n\n        b:\n            return\n\n        last:\n            _ = x\n\n    o.at = x\n\nfn f(x: *u32, u: *U) -> u32:\n    return *One(x, u).at": "15:5: o.at is said before this: it is of zeros, and One.at is *u32 has none",
+    ONE_OF + "struct One:\n    at: *u32\n\nfn construct(o: *mut One, x: *u32, u: *U):\n    match u:\n        a:\n            _ = x\n\n        b:\n            _ = x\n\n        last:\n            _ = x\n\n    o.at = x\n\nfn f(x: *u32, u: *U) -> u32:\n    return *One(x, u).at": None,
+    # What the compiler alone knows has nothing an arm may be of.
+    "fn f(e: *Err) -> u32:\n    match e:\n        errno:\n            return 1": "3:9: an Err has no errno",
+})
+
 # What a file has, and what the style makes of it.
 STYLE = [
     ("""struct T:

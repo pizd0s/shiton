@@ -223,6 +223,7 @@ fn know(all: Str, binds: u32):
 
 fn knowAll():
     know("fn struct union interface enum type const var if when else for in", 0)
+    know("match", 0)
 
     know(
         "while loop step block defer unsafe break return tail throw throws yield",

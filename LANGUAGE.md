@@ -522,6 +522,7 @@ fn ratio2(a: ?u32, b: ?u32) -> u32:
 | a callback at the end, `f(x) { ... }` | `f(x) fn(): ...` |
 | `with x:`, a macro with a body | a function that takes a `fn()` |
 | `#if`, `if constexpr` | `when ...:` |
+| `switch` on a tagged union, `match` | `match u:` with `x = variant:` arms |
 
 ### On the line
 
@@ -1027,18 +1028,17 @@ union Rule:
 
 
 fn takes(r: *Rule, h: *Hit) -> bool:
-    if path = r.under:
-        p = path.all()
+    match r:
+        size = over:
+            return h.size > size
 
-        return h.path.size() >= p.size() and h.path.part(0, p.size()) == p
+        path = under:
+            p = path.all()
 
-    if size = r.over:
-        return h.size > size
+            return h.path.size() >= p.size() and h.path.part(0, p.size()) == p
 
-    if pair = r.both:
-        return takes(&pair.a, h) and takes(&pair.b, h)
-
-    return false
+        pair = both:
+            return takes(&pair.a, h) and takes(&pair.b, h)
 
 
 fn ruled():
@@ -1066,6 +1066,14 @@ fn ruled():
   behind `*T` / `*mut T`.
 - A union is made with one variant (`Rule:\n    over = 100`) or by zeroing when
   variant 0 has zeros; `u.v = x` is not allowed — assign the whole union.
+- `match u:` has an arm for each variant of `u`, and for each one: the compiler
+  says which is missing, or is there twice. An arm is the name of a variant and
+  what is under it, `over:`; with `size = over:` the payload is `size` there, a
+  `T` and no `?T`. So one arm is always come to, and when each of them leaves,
+  nothing is needed after the `match`: there is no "none of them" to write.
+- What a `match` is of is a union or a pointer to one, said as a name or as what
+  a name has (`r`, `x.is`, `*p`): it is read for each arm, so what is made by a
+  call is named first.
 
 ## Interfaces
 

@@ -711,6 +711,176 @@ fn collected():
     need(deeper(2000, first.all()) == 2000 * 1000, 45)
 
 
+// ---- match ------------------------------------------------------------------
+
+
+union Either<A, B>:
+    left:  A
+    right: B
+
+
+union Only:
+    one: u32
+
+
+struct Held:
+    is: NestedPtrL1
+
+
+// What a union of unions has, by the arms that are come to: each of them
+// leaves, so nothing is after them.
+fn worthOf(n: *NestedPtrL3) -> u64:
+    match n:
+        inner = l2:
+            match inner:
+                first = l1:
+                    match first:
+                        x = num:
+                            return u64(x)
+
+                        b = box:
+                            return b.val
+
+                t = txt:
+                    return u64(t.all().size())
+
+        p = pair:
+            return p.first + p.second.val
+
+
+// The arms of one that go on: what is after them is come to.
+fn tally(all: *Vec<NestedPtrL1>) -> u64:
+    nums  = u64(0)
+    boxes = u64(0)
+
+    for i in range(all.size()):
+        item = all[i]
+
+        match item:
+            num:
+                nums += 1
+
+            b = box:
+                if b.val > 5:
+                    boxes += b.val
+
+    return nums * 1000 + boxes
+
+
+fn leftOr(e: *Either<A, B>, other: A) -> A:
+    match *e:
+        x = left:
+            return x
+
+        right:
+            return other
+
+
+// The first that is a box: an arm leaves the block it is in.
+fn firstBox(all: *Vec<NestedPtrL1>) -> u64:
+    ends = u32(0)
+
+    got = block found:
+        for i in range(all.size()):
+            defer ends += 1
+
+            item = all[i]
+
+            match item:
+                num:
+                    _ = i
+
+                b = box:
+                    break found b.val
+
+        break found u64(0)
+
+    return got * 100 + u64(ends)
+
+
+fn matches():
+    box = &NestedBox(70)
+
+    num = NestedPtrL3:
+        l2 = NestedPtrL2:
+            l1 = NestedPtrL1:
+                num = 5
+
+    boxed = NestedPtrL3:
+        l2 = NestedPtrL2:
+            l1 = NestedPtrL1:
+                box = box
+
+    text = NestedPtrL3:
+        l2 = NestedPtrL2:
+            txt = "abc"
+
+    pair = NestedPtrL3:
+        pair = NestedPair(9, &NestedBox(1000))
+
+    need(worthOf(&num) == 5, 360)
+    need(worthOf(&boxed) == 70, 361)
+    need(worthOf(&text) == 3, 362)
+    need(worthOf(&pair) == 1009, 363)
+
+    all = Vec<NestedPtrL1>()
+
+    need(tally(&all) == 0 and firstBox(&all) == 0, 364)
+
+    for i in range(u32(0), 9):
+        if i % 3 == 2:
+            all.pushBack:
+                NestedPtrL1:
+                    box = &NestedBox(u64(i))
+        else:
+            all.pushBack:
+                NestedPtrL1:
+                    num = i
+
+    need(tally(&all) == 6008, 365)
+    need(firstBox(&all) == 203, 366)
+
+    l = Either<u32, Str>:
+        left = 7
+
+    r = Either<u32, Str>:
+        right = "no"
+
+    need(leftOr(&l, 1) == 7 and leftOr(&r, 1) == 1, 367)
+
+    // One that has one thing only: the arm of it asks nothing, or reads it.
+    only = Only:
+        one = 4
+
+    got = u32(0)
+
+    match only:
+        one:
+            got += 1
+
+    match only:
+        x = one:
+            got += x
+
+    need(got == 5, 368)
+
+    // And one that something has, which is given another while it is there.
+    held = &Held()
+
+    for i in range(u32(0), 4) match held.is:
+        x = num:
+            need(x == i, 369)
+
+            held.is = NestedPtrL1:
+                box = &NestedBox(u64(i) + 1)
+
+        b = box:
+            need(b.val == u64(i), 370)
+
+            held.is = NestedPtrL1:
+                num = i + 1
+
+
 struct Few:
     n: u64
 
@@ -1251,5 +1421,7 @@ fn main(args: []Str) -> i32:
 
     unions() else e:
         return e.errno()
+
+    matches()
 
     return 0
