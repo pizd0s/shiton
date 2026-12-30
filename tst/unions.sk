@@ -1,0 +1,381 @@
+// Unions of every shape the wasm has a way of its own for: what they are of is
+// nothing, a byte, two, eight, some that are no few words, a function, one that
+// may be none, some of them, and a union.
+
+
+struct Red
+struct Green
+
+
+union Light:
+    red:   Red
+    green: Green
+
+
+union Small:
+    low:  u16
+    high: i16
+
+
+struct Pair:
+    a: u64
+    b: u64
+
+
+union Wide:
+    one: u64
+    two: Pair
+
+
+union Odd:
+    three: [3]u8
+    one:   u8
+
+
+struct Box:
+    n: u32
+
+
+union Does:
+    by:   fn(n: u32) -> u32
+    told: u32
+
+
+union Maybe:
+    box:  ?*Box
+    none: u32
+
+
+union Some:
+    boxes: [2]*Box
+    count: u32
+
+
+union Both:
+    pair: (u32, *Box)
+    nums: (u32, u32)
+
+
+union Plain:
+    nums: (u32, u32)
+    one:  u32
+
+
+union Inner:
+    a: u8
+    b: u8
+
+
+union Outer:
+    inner: Inner
+    more:  u8
+
+
+union Deep:
+    out:  Outer
+    last: u16
+
+
+union Holds:
+    n:   u32
+    box: *Box
+
+
+union Around:
+    kept: Holds
+    m:    u64
+
+
+struct Row:
+    all: [3]Holds
+
+
+fn twice(n: u32) -> u32 return n * 2
+fn thrice(n: u32) -> u32 return n * 3
+
+
+fn lit(l: Light) -> u32:
+    match l:
+        red:
+            return 1
+
+        green:
+            return 2
+
+
+fn small(s: Small) -> i32:
+    match s:
+        x = low:
+            return i32(x)
+
+        x = high:
+            return i32(x)
+
+
+fn wide(w: Wide) -> u64:
+    match w:
+        x = one:
+            return x
+
+        x = two:
+            return x.a + x.b
+
+
+fn odd(o: Odd) -> u32:
+    match o:
+        x = three:
+            return u32(x[0]) + u32(x[1]) + u32(x[2])
+
+        x = one:
+            return u32(x)
+
+
+fn does(d: Does, n: u32) -> u32:
+    match d:
+        f = by:
+            return f(n)
+
+        x = told:
+            return x
+
+
+fn maybe(m: Maybe) -> u32:
+    match m:
+        x = box:
+            if b = x:
+                return b.n
+
+            return 0
+
+        x = none:
+            return x
+
+
+fn some(s: Some) -> u32:
+    match s:
+        x = boxes:
+            return x[0].n + x[1].n
+
+        x = count:
+            return x
+
+
+fn both(b: Both) -> u32:
+    match b:
+        x = pair:
+            n, box = x
+
+            return n + box.n
+
+        x = nums:
+            n, m = x
+
+            return n + m
+
+
+fn plain(p: Plain) -> u32:
+    match p:
+        x = nums:
+            n, m = x
+
+            return n + m
+
+        x = one:
+            return x
+
+
+fn deep(d: Deep) -> u32:
+    match d:
+        o = out:
+            match o:
+                i = inner:
+                    match i:
+                        x = a:
+                            return u32(x)
+
+                        x = b:
+                            return u32(x) + 100
+
+                x = more:
+                    return u32(x) + 200
+
+        x = last:
+            return u32(x) + 300
+
+
+fn kept(k: Holds) -> u32:
+    match k:
+        x = n:
+            return x
+
+        x = box:
+            return x.n
+
+
+fn around(a: *Around) -> u64:
+    match a:
+        k = kept:
+            return u64(kept(k))
+
+        x = m:
+            return x
+
+
+// Something of the heap, so that what was there before is moved, or lost if
+// nobody has it.
+fn churn(n: u32) -> u32:
+    all = Vec<*Box>()
+
+    for i in range(n):
+        all.pushBack(&Box(i))
+
+    return all[n - 1].n
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    green = Light:
+        green = Green()
+
+    if lit(Light()) != 1 or lit(green) != 2:
+        return 1
+
+    low = Small:
+        low = 65_000
+
+    high = Small:
+        high = -5
+
+    if small(low) != 65_000 or small(high) != -5:
+        return 2
+
+    one = Wide:
+        one = 0x1_0000_0001
+
+    two = Wide:
+        two = Pair(u64(n), 7)
+
+    if wide(one) != 0x1_0000_0001 or wide(two) != u64(n) + 7:
+        return 3
+
+    three = Odd:
+        three = [u8(1), 2, 3]
+
+    byte = Odd:
+        one = 9
+
+    if odd(three) != 6 or odd(byte) != 9:
+        return 4
+
+    by = Does:
+        by = block if n < 5 break twice else break thrice
+
+    more = n + 1
+
+    closing = Does:
+        by = fn(x: u32) -> u32 return x + more
+
+    told = Does:
+        told = 4
+
+    if does(by, 5) != 10 or does(closing, 5) != 6 + n or does(told, 5) != 4:
+        return 5
+
+    box = &Box(n + 10)
+
+    full = Maybe:
+        box = box
+
+    none = Maybe:
+        none = 3
+
+    if maybe(full) != n + 10 or maybe(Maybe()) != 0 or maybe(none) != 3:
+        return 6
+
+    boxes = Some:
+        boxes = [box, &Box(1)]
+
+    count = Some:
+        count = 2
+
+    if churn(2000) != 1999 or some(boxes) != n + 11 or some(count) != 2:
+        return 7
+
+    pair = Both:
+        pair = (u32(2), box)
+
+    nums = Both:
+        nums = (u32(2), u32(3))
+
+    if both(pair) != n + 12 or both(nums) != 5:
+        return 8
+
+    plainNums = Plain:
+        nums = (u32(4), u32(5))
+
+    plainOne = Plain:
+        one = 6
+
+    if plain(plainNums) != 9 or plain(plainOne) != 6:
+        return 9
+
+    inner = Inner:
+        b = 7
+
+    outer = Outer:
+        inner = inner
+
+    first = Deep:
+        out = outer
+
+    moreOf = Outer:
+        more = 8
+
+    second = Deep:
+        out = moreOf
+
+    last = Deep:
+        last = 9
+
+    if (
+        deep(Deep()) != 0
+        or deep(first) != 107
+        or deep(second) != 208
+        or deep(last) != 309
+    ):
+        return 10
+
+    keptBox = Holds:
+        box = box
+
+    onHeap = &Around:
+        kept = keptBox
+
+    other = &Around:
+        m = 0x2_0000_0000
+
+    row = Row()
+
+    row.all[1] = keptBox
+
+    rows = &Row()
+
+    rows.all[2] = keptBox
+
+    if (
+        churn(3000) != 2999
+        or around(onHeap) != u64(n) + 10
+        or around(other) != 0x2_0000_0000
+    ):
+        return 11
+
+    if (
+        kept(row.all[0]) != 0
+        or kept(row.all[1]) != n + 10
+        or kept(rows.all[2]) != n + 10
+    ):
+        return 12
+
+    return 0

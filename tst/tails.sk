@@ -7,21 +7,31 @@ struct Log:
     said: Vec<u32>
 
 
+// More than the few words that are given as they are.
 struct Wide:
     a: u64
     b: u64
     m: u64
     d: u64
     e: u64
+    f: u64
+    g: u64
+    h: u64
+
+
+struct Tree:
+    left:  ?*Tree
+    right: ?*Tree
+    n:     u32
 
 
 fn note(l: *mut Log, n: u32) l.said.pushBack(n)
 fn twice(n: u32) -> u32 return n * 2
 fn total(w: Wide) -> u64 return w.a + w.b + w.m + w.d + w.e
-fn wide(n: u64) -> Wide return Wide(n, n, n, n, n)
+fn wide(n: u64) -> Wide return Wide(n, n, n, n, n, 0, 0, 0)
 fn nothing(l: *mut Log) l.note(9)
 fn thrice(n: u32) -> u32 return n * 3
-fn wider(n: u64) -> Wide return Wide(n, n, n, n, n + 1)
+fn wider(n: u64) -> Wide return Wide(n, n, n, n, n + 1, 0, 0, 0)
 fn wideHead(w: Wide) -> u64 return w.a
 fn noteOther(l: *mut Log) l.note(11)
 
@@ -151,6 +161,27 @@ fn inYield(n: u32) -> u32:
     return 0
 
 
+// What yields by itself is no steps put where the for is: the body of the for
+// is a function of its own, and a call there is not the last of this one.
+fn walk(t: ?*Tree) -> u32:
+    if x = t:
+        for n in walk(x.left):
+            yield n
+
+        yield x.n
+
+        for n in walk(x.right):
+            yield n
+
+
+@cold
+fn firstOver(t: *Tree, least: u32) -> u32:
+    for n in walk(t) if n > least:
+        tail twice(n)
+
+    return 0
+
+
 @entry
 fn main(args: []Str) -> i32:
     l    = &Log()
@@ -193,6 +224,15 @@ fn main(args: []Str) -> i32:
 
     if a != 2 or b != 1 or inYield(n) != 6 or inYield(2) != 0:
         return 7
+
+    tree = &Tree(&Tree(null, null, 1), &Tree(null, null, 9), 5)
+
+    if (
+        firstOver(tree, 1) != 10
+        or firstOver(tree, 5) != 18
+        or firstOver(tree, 9) != 0
+    ):
+        return 10
 
     want = [u32(1), 2, 3, 4, 5, 6, 7, 9, 8, 9, 10, 12, 13, 14, 16, 15, 17]
 

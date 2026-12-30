@@ -1,0 +1,81 @@
+// What a program has from the start: consts and vars of every kind of value
+// the compiler knows, and what is made of nothing.
+
+
+type Way = fn(n: u32) -> u32
+
+
+struct Named:
+    name: Str
+    n:    ?u16
+
+
+struct Box:
+    n: u32
+
+
+enum:
+    RED
+    GREEN
+
+
+fn twice(n: u32) -> u32 return n * 2
+
+const EMPTY  = ""
+const NAMES  = ["", "one", ""]
+const SOME   = ?u32(7)
+const DEEP   = ??u32(8)
+const NAMED  = Named("", 3)
+const WAY    = Way(twice)
+const WAYS   = [Way(twice), Way(twice)]
+const PAIR   = (u8(1), "two")
+const BYTES  = [4]u8([1, 2, 0, 0])
+const COLORS = [GREEN, RED]
+
+var COUNT = ?u32(1)
+var TEXT  = ""
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if EMPTY.size() or NAMES[n].size() != 3 or NAMES[n + 1].size():
+        return 1
+
+    if SOME.orElse(0) != 7:
+        return 2
+
+    deep = DEEP else:
+        return 3
+
+    if deep.orElse(0) != 8 or NAMED.name.size() or NAMED.n.orElse(0) != 3:
+        return 4
+
+    f = WAYS[n]
+    g = WAYS[n - 1]
+
+    if WAY(n) != 2 * n or f(3) != 6 or g(4) != 8:
+        return 5
+
+    one, two = PAIR
+
+    if one != 1 or two != "two" or BYTES[n] != 2 or BYTES[n + 2]:
+        return 6
+
+    if COLORS[n] != RED or COLORS[n - 1] != GREEN:
+        return 7
+
+    COUNT = null
+    TEXT  = "now"
+
+    if COUNT or TEXT.size() != 3:
+        return 8
+
+    box = ?*Box()
+    no  = ?Way()
+
+    if box or no:
+        return 9
+
+    return 0

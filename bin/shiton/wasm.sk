@@ -1115,19 +1115,6 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *mut Func) throws:
     if not f.known:
         return
 
-    for i in range(f.slots.size()):
-        s = f.slots[i]
-
-        _ = o.out("    s")
-            .out(i)
-            .outChar(' ')
-            .out(s.name)
-            .out(" size ")
-            .out(s.size)
-            .out(" align ")
-            .out(s.align)
-            .nl()
-
     g = graph(f)
 
     // Of one that is not right, what is of no block is before them all.
@@ -1222,8 +1209,6 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *Func, v: u32) throws:
 
     if op == OP_CODE or op == OP_CALL:
         _ = o.outChar(' ').out(m.funcs[u32(x.n)].name)
-    else if op == OP_SLOT:
-        _ = o.out(" s").out(x.n)
     else if op == OP_DATA:
         _ = o.out(" d").out(x.n)
 
@@ -1642,9 +1627,7 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
         l.few   = true
         l.split = true
     else if kind == IS_POINTER:
-        isKept = block if k = w.kept break t.to() == k.to() else break false
-
-        l.ones(either(isKept, IN_REF, IN_PTR))
+        l.ones(either(t.to() == w.kept.to(), IN_REF, IN_PTR))
     else if kind == IS_FUNCTION and not w.p.closes(t):
         l.ones(IN_U32)
     else if kind == IS_MAYBE and t.to().isNullable():
@@ -1899,7 +1882,7 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
             l.has(w, x)
     else if w.p.typeIntrinsic(t) == INT_T_FAM:
         // Fam<H, T>: offset 0 is a single Kept pointer from gc.resizedFam.
-        l.has(w, w.kept.orElse(any))
+        l.has(w, w.kept)
 
     l.size = rounded(l.size, l.align)
 
@@ -2134,7 +2117,7 @@ struct Low:
     todo:        Vec<Task_>
     // Those whose steps are being put where a for is.
     within: Vec<*mut Instance>
-    kept:   ?*Type // a pointer to any of what new makes
+    kept:   *Type // a pointer to any of what new makes
     now:    *mut Made
     turn:   *mut Turn
 
@@ -2875,15 +2858,22 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
         into   = s
         ret    = out
 
+    entry = p.wayIn(name)
+
+    new_ = p.hookFn(INT_HOOK_GC_NEW) else:
+        throw noneOf("gc.new")
+
+    made_ = new_.instances[0]
+
     w = &Low:
         p    = p
         m    = m
+        kept = made_.result
         now  = k
         turn = t
 
-    entry = p.wayIn(name)
+    heap = w.heaped(made_)
 
-    w.heaped()
     m.helps.pushBack(w.helpOf(INT_HOOK_NOT_FITS))
     m.helps.pushBack(w.helpOf(INT_HOOK_BY_ZERO))
     m.helps.pushBack(w.helpOf(INT_HOOK_PAST_SHIFT))
@@ -2899,7 +2889,7 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
 
         w.body(&of)
 
-    w.rooted()
+    w.rooted(heap)
 
     return m
 
@@ -2915,35 +2905,28 @@ fn heapField(w: *mut Low, t: *Type, name: Str) throws -> u32:
 
 
 // What the library has for what is made: Kept is any of that, so where one is
-// is a ref.
-fn heaped(w: *mut Low) throws:
-    f = w.p.hookFn(INT_HOOK_GC_NEW) else:
-        throw noneOf("gc.new")
-
-    made_ = f.instances[0]
-
+// is a ref. The heap of the library is given.
+fn heaped(w: *mut Low, made_: *mut Instance) throws -> *mut Global_:
     g = w.p.hookGlobal(INT_HOOK_GC_HEAP) else:
         throw noneOf("gc.heap")
 
-    heapT = g.t else fatal("shiton: gc.heap has no type")
+    heapT = w.p.knownGlobal(g)
 
     w.m.heapStack = w.heapField(heapT, "stack")
     w.m.heapLimit = w.heapField(heapT, "limit")
     w.m.heapRoots = w.heapField(heapT, "roots")
-    w.kept        = made_.result
     w.m.made      = w.function(made_).id + 1
     w.m.more      = w.ofHook(INT_HOOK_GC_MORE, "gc.more").id
     w.m.room      = w.ofHook(INT_HOOK_GC_ROOM, "gc.room").id
     w.m.pushed    = w.ofHook(INT_HOOK_GC_PUSHED, "gc.pushed").id
     w.m.marked    = w.ofHook(INT_HOOK_GC_MARKED, "gc.marked").id
 
+    return g
+
 
 // Where the library has how full the heap is: there the kernel is told where in
 // the globals pointers are, the first of these how many.
-fn rooted(w: *mut Low) throws:
-    g = w.p.hookGlobal(INT_HOOK_GC_HEAP) else:
-        throw noneOf("gc.heap")
-
+fn rooted(w: *mut Low, g: *mut Global_) throws:
     w.m.heapAt = u32(w.now.f.vals[w.global(g)].n)
 
     d   = w.m.data[w.m.heapAt]
@@ -3369,65 +3352,28 @@ fn onTruth(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.isThere(v.of[0])
 
 
+// What is compared is what a compare() gave, with 0, and by one of < > <= >=:
+// the checker says so, as == and != are a same(). Of the compiler's own
+// compare() it is the two that were given to it.
 fn onCompare(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
-    a   = v.of[0]
-    b   = v.of[1]
-    is_ = x
+    a = v.of[0]
 
-    // Fast path: compare(x, y) <op> 0 where compare is @intrinsic("cmp").
     if call = a.is.vCall if call.fn_.foreign and call.fn_.intrinsic == INT_CMP:
-        if n = b.known if n.isZero():
-            p       = w.value(a.of[0])
-            q       = w.value(a.of[1])
-            signed_ = a.of[0].t.kind == IS_INT and a.of[0].t.isSigned()
-            less    = either(signed_, OP_LTS, OP_LT)
-            most    = either(signed_, OP_LES, OP_LE)
+        p       = w.value(a.of[0])
+        q       = w.value(a.of[1])
+        signed_ = a.of[0].t.kind == IS_INT and a.of[0].t.isSigned()
 
-            if is_ == "<":
-                return w.pure(less, W32, [p, q])
-
-            if is_ == ">":
-                return w.pure(less, W32, [q, p])
-
-            if is_ == "<=":
-                return w.pure(most, W32, [p, q])
-
-            if is_ == ">=":
-                return w.pure(most, W32, [q, p])
-
-            return w.pure(either(is_ == "==", OP_EQ, OP_NE), W32, [p, q])
-
-    // null is of what may be none.
-    if a.t.kind == IS_NULL or b.t.kind == IS_NULL:
-        there_ = w.isThere(block if a.t.kind == IS_NULL break b else break a)
-
-        if is_ == "!=":
-            return there_
-
-        return w.pure(OP_EQ, W32, [there_, w.number(0)])
+        return w.ordered(x, p, q, signed_)
 
     p = w.value(a)
-    q = w.value(b)
+    q = w.value(v.of[1])
 
-    // A null is a pointer of either kind.
-    if a.t.kind == IS_NULL:
-        p = w.null_(w.lay(b.t).kind())
-    else if b.t.kind == IS_NULL:
-        q = w.null_(w.lay(a.t).kind())
+    return w.ordered(x, p, q, true)
 
-    p = w.pointed(p, q)
-    q = w.pointed(q, p)
 
-    if is_ == "==" or is_ == "!=":
-        return w.pure(either(is_ == "==", OP_EQ, OP_NE), W32, [p, q])
-
-    if a.t.kind != IS_INT:
-        p = w.asNumber(p)
-        q = w.asNumber(q)
-
-    signed_ = a.t.kind == IS_INT and a.t.isSigned()
-    less    = either(signed_, OP_LTS, OP_LT)
-    most    = either(signed_, OP_LES, OP_LE)
+fn ordered(w: *mut Low, is_: Str, p: u32, q: u32, signed_: bool) -> u32:
+    less = either(signed_, OP_LTS, OP_LT)
+    most = either(signed_, OP_LES, OP_LE)
 
     if is_ == "<":
         return w.pure(less, W32, [p, q])
@@ -3456,15 +3402,6 @@ fn asPointer(w: *mut Low, a: u32) -> u32:
         return a
 
     return w.kindred(a, PTR)
-
-
-fn asNumber(w: *mut Low, a: u32) -> u32:
-    kind = w.now.f.vals[a].kind
-
-    if kind == PTR or kind == REF:
-        return w.pure(OP_NUMBER, W32, [a])
-
-    return a
 
 
 // Goes to one of two blocks, by whether something is so.
@@ -3659,19 +3596,10 @@ fn onListed(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 // to what is not to be changed.
 fn onAs(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
-    a  = w.lay(of.t)
     b  = w.lay(v.t)
 
     if b.one:
-        got = w.value(of)
-
-        if of.t.kind == IS_NULL:
-            return w.null_(b.kind())
-
-        return w.kindred(got, b.kind())
-
-    if a.one and of.t.kind != IS_NULL and not v.t.isMore(of.t):
-        fatal("shiton: one value as several")
+        return w.kindred(w.value(of), b.kind())
 
     w.asInto(of, v.t, to_)
 
@@ -3686,12 +3614,8 @@ fn isMore(t: *Type, of: *Type) -> bool:
 
 // A value put where one of a type is, which is it or may be it.
 fn asInto(w: *mut Low, of: *mut Value, t: *Type, to_: u32) throws:
-    b = w.lay(t)
-
-    if of.t.kind == IS_NULL:
-        w.zero(to_, b.size)
-    else if t.isMore(of.t):
-        p      = w.past(to_, b.at[1])
+    if t.isMore(of.t):
+        p      = w.past(to_, w.lay(t).at[1])
         inner_ = w.lay(t.to())
 
         if inner_.one:
@@ -3872,13 +3796,12 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
         p      = at
         t      = v.t
 
-        while t.isMore(inner_.t) and inner_.t.kind != IS_NULL step t = t.to():
+        while t.isMore(inner_.t) step t = t.to():
             d.put(p, 1, 1)
 
             p += w.lay(t).at[1]
 
-        if inner_.t.kind != IS_NULL:
-            w.written(d, p, inner_)
+        w.written(d, p, inner_)
     else if x = is_.vWhole:
         if v.t.kind == IS_UNION:
             if v.of.size():
@@ -3931,9 +3854,6 @@ fn onTuple(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 fn parted(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = w.lay(v.t)
 
-    if v.of.size() < of.types.size():
-        w.zero(to_, of.size)
-
     for i in range(v.of.size()):
         w.into(v.of[i], w.past(to_, of.at[i]))
 
@@ -3942,9 +3862,6 @@ fn parted(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 
 fn onList(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     size = w.lay(v.t.to()).size
-
-    if v.of.size() < v.t.count:
-        w.zero(to_, w.lay(v.t).size)
 
     for i in range(v.of.size()):
         w.into(v.of[i], w.past(to_, i * size))
@@ -4761,40 +4678,39 @@ fn foreignWasm(
 
         return 0
 
-    if id == INT_FAM_RESIZE_RAW or id == INT_FAM_GROWN:
-        cnt = w.now.f.vals[args[2]]
+    // What is left is a Fam of another length: fam.resizeRaw, and fam.grown,
+    // which gives its head.
+    cnt = w.now.f.vals[args[2]]
 
-        if id == INT_FAM_RESIZE_RAW and cnt.op == OP_CONST and cnt.n == 0:
-            w.store(args[0], 0, IN_REF, w.null_(REF))
-
-            return 0
-
-        fam     = v.of[0].t.to()
-        h       = fam.of[0]
-        t       = fam.of[1]
-        tailOff = rounded(w.lay(h).size, w.lay(t).align)
-        size    = w.number(w.lay(t).size)
-        lib     = w.ofHook(INT_HOOK_GC_RESIZED_FAM, "gc.resizedFam")
-        given_  = Vec<u32>()
-
-        given_.pushBack(w.load(args[0], 0, IN_REF))
-        given_.pushBack(args[1])
-        given_.pushBack(args[2])
-        given_.pushBack(w.number(tailOff))
-        given_.pushBack(size)
-        given_.pushBack(w.famMapAt(h, t, tailOff))
-
-        made_ = w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id))
-
-        w.store(args[0], 0, IN_REF, made_)
-
-        // What is grown has a head, which is where it begins.
-        if id == INT_FAM_GROWN:
-            return w.kindred(made_, w.lay(v.t).kind())
+    if id == INT_FAM_RESIZE_RAW and cnt.op == OP_CONST and cnt.n == 0:
+        w.store(args[0], 0, IN_REF, w.null_(REF))
 
         return 0
 
-    throw v.at.error("the wasm has no % of the compiler's", of.fn_.name)
+    fam     = v.of[0].t.to()
+    h       = fam.of[0]
+    t       = fam.of[1]
+    tailOff = rounded(w.lay(h).size, w.lay(t).align)
+    size    = w.number(w.lay(t).size)
+    lib     = w.ofHook(INT_HOOK_GC_RESIZED_FAM, "gc.resizedFam")
+    given_  = Vec<u32>()
+
+    given_.pushBack(w.load(args[0], 0, IN_REF))
+    given_.pushBack(args[1])
+    given_.pushBack(args[2])
+    given_.pushBack(w.number(tailOff))
+    given_.pushBack(size)
+    given_.pushBack(w.famMapAt(h, t, tailOff))
+
+    made_ = w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id))
+
+    w.store(args[0], 0, IN_REF, made_)
+
+    // What is grown has a head, which is where it begins.
+    if id == INT_FAM_GROWN:
+        return w.kindred(made_, w.lay(v.t).kind())
+
+    return 0
 
 
 // ---- what is there before the wasm ------------------------------------------
@@ -9767,8 +9683,6 @@ enum:
     WASM_GET                  = 0x20
     WASM_SET                  = 0x21
     WASM_TEE                  = 0x22
-    WASM_GET_GLOBAL           = 0x23
-    WASM_SET_GLOBAL           = 0x24
     WASM_CONST                = 0x41
     WASM_CONST64              = 0x42
     WASM_CONST_F32            = 0x43
@@ -9900,9 +9814,6 @@ struct WasmWriter:
     loops:  Vec<u32> // the innermost loop of a block, by its first block, and 1
     outer:  Vec<u32> // and of a loop, the one it is in
     sizes:  Vec<u32> // how many blocks are over by each
-    frame:  u32
-    base:   u32
-    slots:  Vec<u32>
     // Of a value that is worked out where it is asked for, as no other is
     // written before that.
     late: Vec<bool>
@@ -10371,7 +10282,7 @@ fn arg(w: *mut WasmWriter, v: u32):
     else if op == OP_CODE:
         w.byte(WASM_CONST)
         w.b.signedLeb(u64(w.o.asks(u32(x.n))))
-    else if op == OP_SLOT or op == OP_DATA:
+    else if op == OP_DATA:
         w.at(v, 0)
     else if op == OP_AT:
         w.at(x.args[0], u32(x.n))
@@ -10399,17 +10310,10 @@ fn at(w: *mut WasmWriter, p: u32, count: u32):
 
         return
 
-    n = count
+    w.arg(p)
 
-    if x.op == OP_SLOT:
-        w.byte(WASM_GET, w.base)
-
-        n += w.slots[u32(x.n)]
-    else:
-        w.arg(p)
-
-    if n:
-        w.number(n)
+    if count:
+        w.number(count)
         w.byte(CODES[0].short_)
 
 
@@ -10421,11 +10325,6 @@ fn reached(w: *mut WasmWriter, p: u32, count: u32) -> u32:
         w.number(0)
 
         return w.o.places[u32(x.n)] + count
-
-    if x.op == OP_SLOT:
-        w.byte(WASM_GET, w.base)
-
-        return count + w.slots[u32(x.n)]
 
     w.arg(p)
 
@@ -11319,12 +11218,11 @@ fn block_(w: *mut WasmWriter, i: u32):
         for v in b.gives:
             w.arg(v)
 
-        w.leaves()
+        w.byte(WASM_RETURN)
     else if b.end == TAILS:
         for v in b.gives:
             w.arg(v)
 
-        w.restoreFrame()
         w.byte(WASM_RETURN_CALL)
         w.b.leb(w.o.which[b.test])
     else if b.end == TAILS_BY:
@@ -11332,7 +11230,6 @@ fn block_(w: *mut WasmWriter, i: u32):
             w.arg(v)
 
         w.arg(b.gives[0])
-        w.restoreFrame()
         w.byte(WASM_RETURN_CALL_INDIRECT)
         w.b.leb(b.test)
         w.b.leb(u32(0))
@@ -11340,21 +11237,6 @@ fn block_(w: *mut WasmWriter, i: u32):
         w.byte(WASM_STOP)
 
     w.released()
-
-
-fn restoreFrame(w: *mut WasmWriter):
-    if w.frame:
-        w.get(w.base)
-        w.number(w.frame)
-        w.coded(0, W32)
-        w.byte(WASM_SET_GLOBAL)
-        w.b.leb(u32(0))
-
-
-// The stack as it was, and back.
-fn leaves(w: *mut WasmWriter):
-    w.restoreFrame()
-    w.byte(WASM_RETURN)
 
 
 // Whether a way to a block is a br, and not the block itself.
@@ -11512,26 +11394,6 @@ fn written(o: *mut Wasm, f: *mut Func) throws:
 
     for i in range(g.order.size()):
         w.delays(i)
-
-    for s in f.slots:
-        w.frame = rounded(w.frame, s.align)
-
-        w.slots.pushBack(w.frame)
-
-        w.frame += s.size
-
-    w.frame = rounded(w.frame, 16)
-
-    if w.frame:
-        w.base = w.newLocal(WASM_I32)
-
-        w.byte(WASM_GET_GLOBAL)
-        w.b.leb(u32(0))
-        w.number(w.frame)
-        w.coded(1, W32)
-        w.tee(w.base)
-        w.byte(WASM_SET_GLOBAL)
-        w.b.leb(u32(0))
 
     w.shareLocals()
     w.tree(0)

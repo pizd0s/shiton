@@ -13,7 +13,9 @@ import run
 # takes and C does not say.
 HOST = """{
 "consts": {
-"LIMIT": ["i32", 100]
+"FAILED": [["*mut", "u8"], 4294967295],
+"LIMIT": ["i32", 100],
+"NOTHING": [["*mut", "u8"], 0]
 },
 "values": {
 },
@@ -33,11 +35,15 @@ HOST = """{
 "texts": ["[]", 4, ["*", "char"]]
 },
 "structs": {
-"Head": {"size": 16, "align": 8, "fields": [["id", "u32", 0, 16], ["flag", "u32", 16, 1], ["level", "i32", 17, 5], ["wide", "u64", 64, 40], ["far", "i64", 104, 20]]}
+"Either": {"size": 8, "align": 4, "fields": [["i", "i32", 0], ["p", ["*", "u8"], 0], ["f", "f32", 4]]},
+"Head": {"size": 16, "align": 8, "fields": [["id", "u32", 0, 16], ["flag", "u32", 16, 1], ["level", "i32", 17, 5], ["wide", "u64", 64, 40], ["far", "i64", 104, 20]]},
+"Reals": {"size": 24, "align": 8, "fields": [["x", "f64", 0], ["y", "f64", 8], ["s", "f32", 16]]}
 },
 "opaque": [
 ],
 "types": {
+"pauser": ["*mut", ["fn", [], "i32"]],
+"real": "f64"
 },
 "absent": {
 }
@@ -45,7 +51,66 @@ HOST = """{
 """
 
 PROGRAM = """
+const NONE = c.NOTHING
+
 var PAUSE = block unsafe break c.pause
+
+
+union Mixed:
+    n:      u32
+    either: c.Either
+    iov:    c.wasi_ciovec
+
+
+// Numbers that are no whole ones are C's, and are only given on; a struct of
+// C's that has two things in one place is a number to who collects.
+@unsafe
+fn given() -> bool:
+    const FAILED = c.FAILED
+
+    r = c.Reals()
+    x = c.real()
+    s = r.s
+
+    r.y = r.x
+    r.x = x
+    r.s = s
+
+    e = c.Either()
+
+    e.i = 7
+
+    one = Mixed:
+        either = e
+
+    held = &Mixed:
+        iov = c.wasi_ciovec()
+
+    more = Vec<*Mixed>()
+
+    for _ in range(2000):
+        more.pushBack(&Mixed())
+
+    match one:
+        n:
+            return false
+
+        got = either:
+            if got.i != 7:
+                return false
+
+        iov:
+            return false
+
+    match held:
+        n:
+            return false
+
+        either:
+            return false
+
+        got = iov:
+            return got.buf_len == 0 and NONE == null and FAILED != null and more.size() == 2000
 
 
 @unsafe
@@ -87,6 +152,15 @@ fn laterStill(done: *mut u32) -> i32:
     defer *done += 1
 
     tail f()
+
+
+@unsafe
+@cold
+fn laterBy(f: c.pauser) -> i32:
+    if by = f:
+        tail by()
+
+    return 1
 
 
 @unsafe
@@ -137,7 +211,7 @@ fn main(args: []Str) -> i32:
         f    = c.pause
         done = u32(0)
 
-        if f() or PAUSE() or later() or laterStill(&done) or known(1) or done != 1:
+        if f() or PAUSE() or later() or laterStill(&done) or laterBy(f) or known(1) or done != 1:
             return 7
 
         c.tally += 1
@@ -147,7 +221,7 @@ fn main(args: []Str) -> i32:
 
         bytes = [8]u8()
 
-        if c.fill(&bytes[0]):
+        if c.fill(&bytes[0]) or not given():
             return 9
 
         c.quit(0)
