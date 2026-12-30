@@ -8028,6 +8028,10 @@ fn isTagClearFn(f: *Func) -> bool:
 
     nm = f.name
 
+    // Nearly none is named so, which its first letters say.
+    if nm.size() < 9 or nm[0] != 'c' or nm[1] != 'T':
+        return false
+
     return (
         nm == "cTagClear"
         or nm == "cTagClearU16"
