@@ -90,9 +90,10 @@ type GC struct {
 	counts *allocCounts
 
 	// What a collection needs is kept for the next one: where it puts what
-	// lives, of all (space) and of what is new (spare), and where new things
-	// are, as parse finds it.
+	// lives, of all (space) and of what is new (spare), what it moved and is
+	// yet to look into (todo), and where new things are, as parse finds it.
 	space, spare []byte
+	todo         []uint32
 	begins       []uint64
 	inside       []uint32
 
@@ -754,6 +755,7 @@ func (g *GC) collectYoung(top uint32) {
 	m := collection{
 		g: g, from: mem, to: g.spare, own: mem,
 		least: g.young, top: top, base: g.young, next: g.young, starts: g.starts,
+		todo: g.todo[:0],
 	}
 	if g.tagsState != 0 && g.tagsAt != 0 {
 		m.oldTags = mem[g.tagsAt+keptHead : g.tagsAt+keptHead+g.tagsCap]
@@ -793,6 +795,7 @@ func (g *GC) collectYoung(top uint32) {
 		g.spare = nil
 	}
 	g.starts, g.young = m.starts, m.next
+	g.keeps(m.todo)
 	g.tops(g.young)
 }
 
@@ -823,9 +826,11 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 		}
 		m.to = g.space
 		m.base = g.low
+		m.todo = g.todo[:0]
 		m.settle(stack)
 		m.roots()
 		m.lives()
+		g.keeps(m.todo)
 		if !g.ensure(uint64(m.next)) {
 			g.fail("out of memory")
 		}
@@ -875,6 +880,14 @@ func (g *GC) collectAll(top uint32, _ uint64) {
 	// is dead meanwhile is only memory.
 	g.limit = uint32(min(uint64(m.next)+max(keptGrowth*uint64(m.next-g.low), keptLeast), math.MaxUint32))
 	g.tops(g.young)
+}
+
+// The list of what is to be looked into is kept for the next collection,
+// unless it came to be long: then it is as rare as what made it so.
+func (g *GC) keeps(todo []uint32) {
+	if g.todo = todo[:0]; cap(todo) > keptTodo<<4 {
+		g.todo = nil
+	}
 }
 
 // The top is elsewhere, after what lives.
@@ -1190,23 +1203,23 @@ func (m *collection) part(of, at, size, from, end uint32) {
 	}
 }
 
+// Looks into all that was moved, which moves what it has. What was moved last
+// is looked into first, and of what a thing has, the first: so a thing is
+// looked into while it is in the cache yet, not after all that was moved
+// before it, and what it has comes to be near it for the program too.
 func (m *collection) lives() {
-	at := m.base
-	if m.went != nil {
-		at = m.g.stacks[0].high
-	}
-	for at < m.next {
-		size := get32(m.to, at-m.base+4)
-		if of := get32(m.to, at-m.base); of != 0 {
-			if of == keptDynamic {
-				if m.newTags != nil {
-					m.scanDynamic(&m.to, m.base, at-m.base+keptHead, size, m.newTags, m.newTagsBase)
-				}
-			} else {
-				m.points(&m.to, of, at-m.base+keptHead, size)
-			}
+	for len(m.todo) > 0 {
+		at := m.todo[len(m.todo)-1]
+		m.todo = m.todo[:len(m.todo)-1]
+		from, size := len(m.todo), get32(m.to, at-m.base+4)
+		if of := get32(m.to, at-m.base); of != keptDynamic {
+			m.points(&m.to, of, at-m.base+keptHead, size)
+		} else if m.newTags != nil {
+			m.scanDynamic(&m.to, m.base, at-m.base+keptHead, size, m.newTags, m.newTagsBase)
 		}
-		at += uint32(keptSize(size))
+		for n, last := from, len(m.todo)-1; n < last; n, last = n+1, last-1 {
+			m.todo[n], m.todo[last] = m.todo[last], m.todo[n]
+		}
 	}
 }
 
@@ -1458,6 +1471,9 @@ func (m *collection) moved(at uint32) uint32 {
 		m.starts = covers(m.starts, to, to+size)
 	}
 	m.next += size
+	if of != 0 {
+		m.todo = append(m.todo, to)
+	}
 	return to
 }
 
