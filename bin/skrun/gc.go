@@ -42,6 +42,10 @@ const (
 	keptBlock  = 7
 	keptMarks  = 64 << 10
 	keptTodo   = 64 << 10
+	// The program is shown what is new a piece of this many bytes (1<<) at a
+	// time: with less, it asks the host too often, with more, more is gone
+	// over to find where a thing begins.
+	keptPiece = 14
 
 	keptTagged  = uint32(1 << 31)
 	keptFam     = uint32(1 << 30)
@@ -96,6 +100,17 @@ type GC struct {
 	todo         []uint32
 	begins       []uint64
 	inside       []uint32
+	seen         []uint32
+
+	// Where what is new really ends: the program is shown no more of it than
+	// to the end of a piece (as counted from where what is new begins), so
+	// that it asks the host for the thing that goes over there, and the host
+	// knows where a thing begins in each piece without going over the others.
+	// firsts has, for each piece, the thing its first byte is in or begins
+	// with, as long as what is new begins at firstsAt.
+	end      uint32
+	firsts   []uint32
+	firstsAt uint32
 
 	tagsState uint32
 	tagsAt    uint32
@@ -175,14 +190,43 @@ func (g *GC) passed() {
 }
 
 // Shows the program where its nursery is: from the top to the end, or to the
-// next byte that is counted.
+// next byte that is counted, or to where the piece that the top is in ends.
 func (g *GC) shows(top, end uint32) {
+	g.end = end
 	if c := g.counts; c != nil {
 		c.from, c.end = top, end
 		end = uint32(min(uint64(end), uint64(top)+c.left))
 	}
+	piece := (top - g.young) >> keptPiece
+	at := g.young + piece<<keptPiece
+	if at == top {
+		g.first(piece, top)
+	}
+	end = uint32(min(uint64(end), uint64(at)+1<<keptPiece))
 	g.put32(g.at+heapTop, top)
 	g.put32(g.at+heapEnd, end)
+}
+
+// The thing that the first byte of a piece of what is new is in, or begins
+// with: what was said of what was new before is of no use.
+func (g *GC) first(piece, at uint32) {
+	if g.firstsAt != g.young {
+		g.firstsAt, g.firsts = g.young, g.firsts[:0]
+	}
+	for uint32(len(g.firsts)) <= piece {
+		g.firsts = append(g.firsts, 0)
+	}
+	g.firsts[piece] = at
+}
+
+// A thing that the host put in what is new, from at to end: it is the first
+// of the pieces that begin with it or in it. (The piece that begins where it
+// ends has what comes next, as shows says when it is told the top.)
+func (g *GC) put(at, end uint32) {
+	piece := uint32((uint64(at-g.young) + 1<<keptPiece - 1) >> keptPiece)
+	for ; uint64(g.young)+uint64(piece)<<keptPiece < uint64(end); piece++ {
+		g.first(piece, at)
+	}
 }
 
 // Counts a thing that is made now, if a counted byte is of it, and gives it
@@ -208,6 +252,7 @@ func (g *GC) counted(size uint32, of uint32, need uint64) uint32 {
 	binary.LittleEndian.PutUint32(b, of)
 	binary.LittleEndian.PutUint32(b[4:], size)
 	clear(b[keptHead:])
+	g.put(at, at+uint32(need))
 	g.shows(at+uint32(need), c.end)
 	return at + keptHead
 }
@@ -510,6 +555,8 @@ func (g *GC) syncTags(top *uint32) {
 	*top = at + uint32(need)
 	if oldTop == g.young {
 		g.holds(oldTop, *top)
+	} else {
+		g.put(oldTop, *top)
 	}
 	g.tagsAt = at
 	g.tagsCap = wantCap
@@ -526,6 +573,16 @@ func (g *GC) gcNew(size, of uint32) uint32 {
 		if at := g.counted(size, of, need); at != 0 {
 			return at
 		}
+	}
+	if at := g.keptTop(); uint64(at)+need <= uint64(g.end) {
+		// Only the piece ended: there is room yet.
+		b := g.mem()[at : at+uint32(need)]
+		binary.LittleEndian.PutUint32(b, of)
+		binary.LittleEndian.PutUint32(b[4:], size)
+		clear(b[keptHead:])
+		g.put(at, at+uint32(need))
+		g.shows(at+uint32(need), g.end)
+		return at + keptHead
 	}
 	if !g.manual {
 		g.collect(need, false)
@@ -547,6 +604,8 @@ func (g *GC) gcNew(size, of uint32) uint32 {
 	clear(b[keptHead:])
 	if !g.manual && at == g.young && need > keptYoung/4 {
 		g.holds(at, uint32(end))
+	} else {
+		g.put(at, uint32(end))
 	}
 	g.nursery(uint32(end))
 	return at + keptHead
@@ -699,7 +758,7 @@ type collection struct {
 	next     uint32
 	frames   []uint32
 	starts   []uint32
-	parsed   bool // whether what is new is in the GC's begins and inside
+	seen     []uint32 // how far each piece of what is new is in the GC's begins and inside
 	stacks   []KeptStack
 	lasts    []uint32
 	went     []uint32
@@ -1406,13 +1465,15 @@ func (m *collection) thingOf(to uint32) uint32 {
 }
 
 // The new thing that has an address in it: the last of those that begin before
-// or there, which is seen without looking at any of them.
+// or there, which is seen without looking at any of them, once its piece was
+// gone over that far.
 func (m *collection) newOf(x uint32) uint32 {
 	g := m.g
-	if !m.parsed {
-		m.parse()
+	x -= g.young
+	if piece := x >> keptPiece; piece >= uint32(len(m.seen)) || m.seen[piece] <= x {
+		m.parse(piece, x)
 	}
-	x = (x - g.young) >> 3
+	x >>= 3
 	word := x >> 6
 	if set := g.begins[word] << (63 - x&63); set != 0 {
 		return g.young + 8*(x-uint32(bits.LeadingZeros64(set)))
@@ -1425,27 +1486,45 @@ func (m *collection) newOf(x uint32) uint32 {
 	return g.inside[word>>(keptPage-9)]
 }
 
-// Goes over what is new, for newOf: begins has a bit for each 8 bytes of it,
-// whether a thing begins there, and inside has, for each 1<<keptPage bytes
-// that no thing begins with, the one that goes on there.
-func (m *collection) parse() {
+// Goes over a piece of what is new as far as the thing that x is in, for
+// newOf: begins has a bit for each 8 bytes of it, whether a thing begins
+// there, and inside has, for each 1<<keptPage bytes that no thing begins
+// with, the one that goes on there. seen is where the next thing of the piece
+// begins: most pieces are not asked about at all, or not to their end.
+func (m *collection) parse(piece, x uint32) {
 	g := m.g
-	size := m.top - g.young
-	if words := int(size>>9 + 1); words > len(g.begins) {
-		g.begins = make([]uint64, words+words/4)
-		g.inside = make([]uint32, len(g.begins)>>(keptPage-9)+1)
-	} else {
-		clear(g.begins[:words])
+	if m.seen == nil {
+		size := m.top - g.young
+		if words := int(size>>9 + 1); words > len(g.begins) {
+			g.begins = make([]uint64, words+words/4)
+			g.inside = make([]uint32, len(g.begins)>>(keptPage-9)+1)
+		} else {
+			clear(g.begins[:words])
+		}
+		pieces := int(size>>keptPiece + 1)
+		if pieces > len(g.seen) {
+			g.seen = make([]uint32, pieces+pieces/4)
+		}
+		m.seen = g.seen[:pieces]
+		clear(m.seen)
 	}
-	for at := uint32(0); at < size; {
+	at := m.seen[piece]
+	if at == 0 && piece > 0 {
+		if g.firstsAt != g.young || piece >= uint32(len(g.firsts)) || g.firsts[piece] < g.young {
+			g.broken()
+		}
+		at = g.firsts[piece] - g.young
+	}
+	from, last := piece<<(keptPiece-keptPage), (uint64(piece)+1)<<keptPiece
+	for at <= x {
 		end := at + m.sizeAt(g.young+at)
 		g.begins[at>>9] |= 1 << (at >> 3 & 63)
-		for page := at>>keptPage + 1; page<<keptPage < end; page++ {
+		for page := max(at>>keptPage+1, from); uint64(page)<<keptPage < min(uint64(end), last); page++ {
 			g.inside[page] = g.young + at
 		}
 		at = end
 	}
-	m.parsed = true
+	m.seen[piece] = at
 }
 
 func (m *collection) moved(at uint32) uint32 {
