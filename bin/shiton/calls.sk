@@ -1448,6 +1448,7 @@ fn inlineIntCall(
         k.count = sub.count
 
         k.ahead.append(sub.ahead.all())
+        k.coversCalled(&body.steps[0])
 
         return res
 
@@ -1555,6 +1556,8 @@ fn inlineIntCall(
             kept.pushBack(act)
 
     acts = kept
+
+    k.coversCalled(&acts, label)
 
     if acts.size() == 1 if br = acts[0].is.doBreak if br.label == label:
         if v = br.value:

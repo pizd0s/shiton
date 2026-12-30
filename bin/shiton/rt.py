@@ -19,7 +19,14 @@ class Thrown_(Exception):
         self.why = why
 
 
+# What is done before a program is over, however it is: python.sk says it of
+# one whose statements are counted, which writes down those it came to.
+ending_ = []
+
+
 def ended_(status):
+    while ending_:
+        ending_.pop()()
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(status)

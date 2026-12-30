@@ -22,8 +22,13 @@ def touch(path):
     ]
 
 
+def made_dir(path):
+    return ["mkdir", "-p", path]
+
+
 CLANG = tool("clang")
 GO = tool("go")
+ROOT = Path(__file__).resolve().parent
 
 # The standard library, packed into libsk.a by `shiton ar`: each file says
 # which targets build it (`// sk:build`), so one .a serves all targets.
@@ -57,7 +62,7 @@ def shiton_by(name, compiler, output, *made, inputs=(), flags=SHITON_ALL, libs=(
     return command(
         name=name,
         inputs=[*srcs, *SHITON_EMBEDDED, *inputs],
-        outputs=[output],
+        outputs=[output, *([output + ".cover"] if "coverage" in flags else [])],
         deps=[*made, *libs],
         cmd=[
             *compiler, "cc", "--name", "shiton",
@@ -195,6 +200,81 @@ shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/a
 shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton, libs=[libsk])
 shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", shiton, flags=SHITON_SEEDS, libs=[libsk])
 
+# Coverage. A program made with --flag coverage counts the statements it comes
+# to: the compiler writes what they are to OUT.cover, and a run with
+# SK_COVERAGE=<dir> puts its hits in <dir> (bin/shiton/cover.sk,
+# lib/sk/cover.sk). The tests are of the compiler made so, shiton_cover, which
+# makes the same of everything as shiton does; each node of theirs has a
+# directory of hits of its own among its outputs, and the node coverage_report,
+# which the group coverage is, reads them all with the maps (dev/cover.py):
+#
+#   ./build coverage   ->   .build/coverage/{summary,missed,dead}.txt
+#
+# A test's .sk asks for flags of its own build in the comments before its first
+# line of code, `// sk:flags NAME...`; with coverage there, the program itself
+# is counted, and the library in it.
+shiton_cover_go = shiton_by(
+    "shiton_cover_go", [shiton.outputs[0]], "$(B)/bin/shiton/cover/shiton.go", shiton,
+    flags=[*SHITON_ALL, "coverage"], libs=[libsk],
+)
+shiton_cover = go_program("shiton_cover", shiton_cover_go, "$(B)/bin/shiton/cover/shiton")
+
+COVER_MAPS = [(shiton_cover_go, shiton_cover_go.outputs[1])]
+COVER_RUNS = []
+
+
+def sk_flags(src):
+    """The flags a .sk asks its build for: `// sk:flags NAME...` in the comments before its first line of code."""
+    flags = []
+
+    with open(src.replace("$(S)", str(ROOT)), encoding="utf-8") as lines:
+        for line in lines:
+            if line.strip() and not line.startswith("//"):
+                break
+
+            if line.startswith("// sk:flags "):
+                flags += line[len("// sk:flags "):].split()
+
+    return flags
+
+
+def counted(runs, **node):
+    """A node whose commands run with SK_COVERAGE=<runs>, a directory that is one of its outputs."""
+    made = command(**{
+        **node,
+        "outputs": [*node["outputs"], runs],
+        "cmd": [made_dir(runs), *node["cmd"]],
+        "env": {**node.get("env", {}), "SK_COVERAGE": runs},
+    })
+    COVER_RUNS.append((made, runs))
+
+    return made
+
+
+def sk_program(name, outputs, srcs, *, flags=None, inputs=(), deps=(), then=()):
+    """The programs of some .sk, each named by what it is made as, by the counted compiler."""
+    flags = sk_flags(srcs[-1]) if flags is None else flags
+    maps = [out + ".cover" for out in outputs] if "coverage" in flags else []
+    made = counted(
+        outputs[0] + ".cov",
+        name=name,
+        inputs=[*srcs, *inputs],
+        outputs=[*outputs, *maps, *(out for _, out in then)],
+        deps=[shiton_cover, libsk, *deps],
+        cmd=[
+            *(
+                [shiton_cover.outputs[0], "cc", *(arg for flag in flags for arg in ("--flag", flag)), "-o", out, libsk.outputs[0], *srcs]
+                for out in outputs
+            ),
+            *(cmd for cmd, _ in then),
+        ],
+        descr="SK",
+        color="cyan",
+    )
+    COVER_MAPS.extend((made, path) for path in maps)
+
+    return made
+
 # WASI + shiton_gc runner built on wazero.
 skrun_modules = command(
     name="skrun_modules",
@@ -219,32 +299,21 @@ skrun = command(
 # Runtime test program (WASI wasm + host Go).
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
 SK_RUN_SRCS = ["$(S)/tst/sk/common.sk", "$(S)/tst/sk/run.sk", "$(S)/tst/sk/shapes.sk"]
-sk_run = command(
-    name="sk_run",
-    inputs=[*SK_RUN_SRCS, SK_EMBEDDED],
-    outputs=["$(B)/tst/sk/run.wasm"],
-    deps=[shiton, libsk],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/sk/run.wasm", libsk.outputs[0], *SK_RUN_SRCS],
-    descr="SK",
-    color="cyan",
+sk_run = sk_program("sk_run", ["$(B)/tst/sk/run.wasm"], SK_RUN_SRCS, flags=sk_flags(SK_RUN_SRCS[1]), inputs=[SK_EMBEDDED])
+sk_run_go = go_program(
+    "sk_run_go",
+    sk_program("run_go", ["$(B)/tst/sk/run.go"], SK_RUN_SRCS, flags=sk_flags(SK_RUN_SRCS[1]), inputs=[SK_EMBEDDED]),
+    "$(B)/tst/sk/run_go",
 )
-sk_run_go = go_program("sk_run_go", command(
-    name="run_go",
-    inputs=[*SK_RUN_SRCS, SK_EMBEDDED],
-    outputs=["$(B)/tst/sk/run.go"],
-    deps=[shiton, libsk],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/sk/run.go", libsk.outputs[0], *SK_RUN_SRCS],
-    descr="SK",
-    color="cyan",
-), "$(B)/tst/sk/run_go")
 
 # C header extraction fixture (tst/sk/c/include/odd.h).
-sk_names = command(
+sk_names = counted(
+    "$(B)/tst/sk/names.cov",
     name="sk_names",
     inputs=[*build.glob("$(S)/tst/sk/sys/*.h"), "$(S)/tst/sk/c/include/odd.h"],
     outputs=["$(B)/tst/sk/names.json"],
-    deps=[shiton],
-    cmd=[shiton.outputs[0], "bind", CLANG, "$(B)/tst/sk/names.json", "$(S)/tst/sk/sys", "--of", "$(S)/tst/sk/c", "odd.h"],
+    deps=[shiton_cover],
+    cmd=[[shiton_cover.outputs[0], "bind", CLANG, "$(B)/tst/sk/names.json", "$(S)/tst/sk/sys", "--of", "$(S)/tst/sk/c", "odd.h"]],
     descr="HD",
     color="green",
 )
@@ -267,18 +336,14 @@ language_code = command(
     descr="MD",
     color="cyan",
 )
-language_wasm = command(
-    name="language_wasm",
-    inputs=[],
-    outputs=["$(B)/tst/language/language.wasm"],
-    deps=[shiton, libsk, language_code],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/language/language.wasm", libsk.outputs[0], language_code.outputs[0]],
-    descr="SK",
-    color="cyan",
+language_wasm = sk_program(
+    "language_wasm", ["$(B)/tst/language/language.wasm"], [language_code.outputs[0]],
+    flags=["coverage"], deps=[language_code],
 )
 
 # Test suites.
-test_sk = command(
+test_sk = counted(
+    "$(B)/tst/sk.cov",
     name="test_sk",
     inputs=[
         "$(S)/tst/test_sk.py",
@@ -288,11 +353,11 @@ test_sk = command(
         *SK_CORE,
     ],
     outputs=["$(B)/tst/sk.stamp"],
-    deps=[skrun, sk_run, shiton, sk_names, parse_json_scan, parse_toml_scan],
+    deps=[skrun, sk_run, shiton_cover, sk_names, parse_json_scan, parse_toml_scan],
     cmd=[
         [
             "python3", "$(S)/tst/test_sk.py",
-            skrun.outputs[0], sk_run.outputs[0], shiton.outputs[0],
+            skrun.outputs[0], sk_run.outputs[0], shiton_cover.outputs[0],
             "$(S)/bin/shiton/wasi.json", "$(S)/tst/sk/c/mock_c.json", sk_names.outputs[0],
             parse_json_scan.outputs[0], parse_toml_scan.outputs[0],
         ],
@@ -303,7 +368,8 @@ test_sk = command(
     color="green",
 )
 
-test_shiton = command(
+test_shiton = counted(
+    "$(B)/tst/shiton.cov",
     name="test_shiton",
     inputs=[
         "$(S)/tst/test_shiton.py",
@@ -317,13 +383,13 @@ test_shiton = command(
     ],
     outputs=["$(B)/tst/shiton.stamp"],
     deps=[
-        shiton_python, shiton_seed, shiton, shiton_go, shiton_again,
+        shiton_python, shiton_seed, shiton_cover, shiton_go, shiton_again,
         sk_run_go, sk_names, parse_json_scan, parse_toml_scan,
     ],
     cmd=[
         [
             "python3", "$(S)/tst/test_shiton.py",
-            shiton_python.outputs[0], shiton_seed.outputs[0], shiton.outputs[0],
+            shiton_python.outputs[0], shiton_seed.outputs[0], shiton_cover.outputs[0],
             shiton_go.outputs[0], shiton_again.outputs[0], sk_run_go.outputs[0],
             "$(S)/bin/shiton/wasi.json", "$(S)/tst/sk/c/mock_c.json", sk_names.outputs[0],
             parse_json_scan.outputs[0], parse_toml_scan.outputs[0],
@@ -335,13 +401,14 @@ test_shiton = command(
     color="green",
 )
 
-test_language = command(
+test_language = counted(
+    "$(B)/tst/language.cov",
     name="test_language",
     inputs=["$(S)/tst/test_language.py", LANGUAGE, "$(S)/dev/page.py", "$(S)/bin/shiton/wasi.json", *SK_CORE],
     outputs=["$(B)/tst/language.stamp"],
-    deps=[skrun, language_wasm, shiton],
+    deps=[skrun, language_wasm, shiton_cover],
     cmd=[
-        ["python3", "$(S)/tst/test_language.py", skrun.outputs[0], language_wasm.outputs[0], shiton.outputs[0]],
+        ["python3", "$(S)/tst/test_language.py", skrun.outputs[0], language_wasm.outputs[0], shiton_cover.outputs[0]],
         touch("$(B)/tst/language.stamp"),
     ],
     env={"PYTHONDONTWRITEBYTECODE": "1"},
@@ -351,26 +418,15 @@ test_language = command(
 
 # Parser test program (WASI wasm + host Go, using unified libsk.a).
 PARSE_RUN_SRCS = ["$(S)/tst/parse/run.sk"]
-parse_run = command(
-    name="parse_run",
-    inputs=[*PARSE_RUN_SRCS],
-    outputs=["$(B)/tst/parse/run.wasm"],
-    deps=[shiton, libsk],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/parse/run.wasm", libsk.outputs[0], *PARSE_RUN_SRCS],
-    descr="SK",
-    color="cyan",
+parse_run = sk_program("parse_run", ["$(B)/tst/parse/run.wasm"], PARSE_RUN_SRCS)
+parse_run_go = go_program(
+    "parse_run_go",
+    sk_program("parse_run_go_src", ["$(B)/tst/parse/run.go"], PARSE_RUN_SRCS),
+    "$(B)/tst/parse/run_go",
 )
-parse_run_go = go_program("parse_run_go", command(
-    name="parse_run_go_src",
-    inputs=[*PARSE_RUN_SRCS],
-    outputs=["$(B)/tst/parse/run.go"],
-    deps=[shiton, libsk],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/parse/run.go", libsk.outputs[0], *PARSE_RUN_SRCS],
-    descr="SK",
-    color="cyan",
-), "$(B)/tst/parse/run_go")
 
-test_parse = command(
+test_parse = counted(
+    "$(B)/tst/parse.cov",
     name="test_parse",
     inputs=[
         "$(S)/tst/test_parse.py",
@@ -384,14 +440,14 @@ test_parse = command(
     ],
     outputs=["$(B)/tst/parse.stamp"],
     deps=[
-        skrun, parse_run, parse_run_go, shiton, libsk,
+        skrun, parse_run, parse_run_go, shiton_cover, libsk,
         ragel, ragel_wasm, parse_json_seed, parse_json_scan, parse_toml_seed, parse_toml_scan,
     ],
     cmd=[
         [
             "python3", "$(S)/tst/test_parse.py",
             skrun.outputs[0], parse_run.outputs[0], parse_run_go.outputs[0],
-            shiton.outputs[0], libsk.outputs[0],
+            shiton_cover.outputs[0], libsk.outputs[0],
             ragel.outputs[0], ragel_wasm.outputs[0],
             parse_json_seed.outputs[0], parse_json_scan.outputs[0],
             parse_toml_seed.outputs[0], parse_toml_scan.outputs[0],
@@ -411,9 +467,11 @@ group("all", shiton, libsk, ragel, skrun, language_page)
 #     one test node (test_<case>). If a sibling <name>.py driver exists, it
 #     drives the test; otherwise the generic exit-0 driver tst/run.py is used.
 #     Targets default to (wasm, go, python) and honour line-1 `// sk:build ...`.
+#     The comments before its code may ask for flags of its build,
+#     `// sk:flags NAME...`: with coverage there, the program counts the
+#     statements it comes to.
 #   - Any standalone tst/test_*.py (excluding the 4 legacy suites above and any
 #     driver paired with a .sk file) gets one test node (test_<suite>).
-ROOT = Path(__file__).resolve().parent
 LEGACY_TST_DIRS = {"sk", "parse"}
 LEGACY_TST_SUITES = {"test_sk.py", "test_shiton.py", "test_language.py", "test_parse.py"}
 
@@ -464,48 +522,37 @@ for src in sk_test_files:
     disk_src = ROOT / "tst" / rel
     targets = sk_test_targets(disk_src)
 
-    build_cmds = []
-    build_inputs = [src]
+    build_inputs = []
     build_outputs = []
+    build_then = []
     driver_target_args = []
 
     if "wasm" in targets:
         wasm_out = f"$(B)/tst/{rel_stem}.wasm"
         build_outputs.append(wasm_out)
-        build_cmds.append([shiton.outputs[0], "cc", "-o", wasm_out, libsk.outputs[0], src])
         driver_target_args += ["--skrun", skrun.outputs[0], "--wasm", wasm_out]
     if "python" in targets:
         py_out = f"$(B)/tst/{rel_stem}.py"
         build_outputs.append(py_out)
-        build_cmds.append([shiton.outputs[0], "cc", "-o", py_out, libsk.outputs[0], src])
         driver_target_args += ["--py", py_out]
     if "go" in targets:
         go_src = f"$(B)/tst/{rel_stem}.go"
         go_bin = f"$(B)/tst/{rel_stem}_go"
         build_inputs.append("$(S)/dev/go.py")
-        build_outputs.extend([go_src, go_bin])
-        build_cmds.append([shiton.outputs[0], "cc", "-o", go_src, libsk.outputs[0], src])
-        build_cmds.append(["python3", "$(S)/dev/go.py", "build", GO, go_src, go_bin])
+        build_outputs.append(go_src)
+        build_then.append((["python3", "$(S)/dev/go.py", "build", GO, go_src, go_bin], go_bin))
         driver_target_args += ["--go", go_bin]
 
-    build_node = command(
-        name=f"build_{case_name}",
-        inputs=build_inputs,
-        outputs=build_outputs,
-        deps=[shiton, libsk],
-        cmd=build_cmds,
-        descr="SK",
-        color="cyan",
-    )
+    build_node = sk_program(f"build_{case_name}", build_outputs, [src], inputs=build_inputs, then=build_then)
 
     custom_driver_disk = ROOT / "tst" / f"{rel_stem}.py"
     if custom_driver_disk.is_file():
         driver = f"$(S)/tst/{rel_stem}.py"
         paired_drivers.add(driver)
         test_inputs = [driver, "$(S)/tst/run.py", src]
-        test_deps = [build_node, *([skrun] if "wasm" in targets else []), shiton, libsk, ragel]
+        test_deps = [build_node, *([skrun] if "wasm" in targets else []), shiton_cover, libsk, ragel]
         extra_driver_args = [
-            "--shiton", shiton.outputs[0],
+            "--shiton", shiton_cover.outputs[0],
             "--libsk", libsk.outputs[0],
             "--ragel", ragel.outputs[0],
             "--source", src,
@@ -517,7 +564,8 @@ for src in sk_test_files:
         extra_driver_args = []
 
     stamp = f"$(B)/tst/{rel_stem}.stamp"
-    test_node = command(
+    test_node = counted(
+        f"$(B)/tst/{rel_stem}.cov",
         name=f"test_{case_name}",
         inputs=test_inputs,
         outputs=[stamp],
@@ -538,7 +586,8 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
         continue
     suite_name = base[len("test_"):-len(".py")]
     stamp = f"$(B)/tst/{suite_name}.stamp"
-    discovered_tests.append(command(
+    discovered_tests.append(counted(
+        f"$(B)/tst/{suite_name}.cov",
         name=f"test_{suite_name}",
         inputs=[
             test_path,
@@ -547,11 +596,11 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
             "$(S)/tst/sk/c/mock_c.json",
         ],
         outputs=[stamp],
-        deps=[shiton, shiton_python, libsk, skrun, ragel, ragel_wasm],
+        deps=[shiton_cover, shiton_python, libsk, skrun, ragel, ragel_wasm],
         cmd=[
             [
                 "python3", test_path,
-                "--shiton", shiton.outputs[0],
+                "--shiton", shiton_cover.outputs[0],
                 "--shiton-py", shiton_python.outputs[0],
                 "--libsk", libsk.outputs[0],
                 "--skrun", skrun.outputs[0],
@@ -570,3 +619,28 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
     ))
 
 group("test", test_sk, test_shiton, test_language, test_parse, *discovered_tests)
+
+# What the tests come to, of the compiler and of the library: every node that
+# has a map or the hits of its runs is read. The compiler's own sources are a
+# program's, so what is in no program of them is dead; what is in none of the
+# library's has no test.
+coverage_report = command(
+    name="coverage_report",
+    inputs=["$(S)/dev/cover.py", *SK_CORE, *SHITON_SRCS],
+    outputs=["$(B)/coverage"],
+    deps=list(dict.fromkeys([
+        test_sk, test_shiton, test_language, test_parse, *discovered_tests,
+        *(node for node, _ in COVER_MAPS), *(node for node, _ in COVER_RUNS),
+    ])),
+    cmd=[
+        "python3", "$(S)/dev/cover.py",
+        "--source", "$(S)", "--archive", "libsk.a=lib/sk",
+        "--only", "lib/sk", "--only", "bin/shiton", "--binary", "bin/shiton",
+        "-o", "$(B)/coverage",
+        *(path for _, path in COVER_MAPS), *(path for _, path in COVER_RUNS),
+    ],
+    env={"PYTHONDONTWRITEBYTECODE": "1"},
+    descr="CV",
+    color="green",
+)
+group("coverage", coverage_report)

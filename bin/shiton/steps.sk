@@ -24,6 +24,8 @@ fn block_(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws -> bool:
         else if leaves:
             throw s.first.error("nothing comes here")
         else:
+            k.covers(s, to_)
+
             done = k.step_(s, s.at)
 
             to_.append(k.ahead.all())

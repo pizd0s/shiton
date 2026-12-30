@@ -45,7 +45,23 @@ func some__[T any](x T) maybe__[T] { return maybe__[T]{x, true} }
 // abort's.
 func stop__(text string) {
 	os.Stderr.WriteString("sk: " + text + "\n")
-	os.Exit(134)
+	end__(134)
+}
+
+// What is done before a program is over, however it is: go.sk says it of one
+// whose statements are counted, which writes down those it came to.
+var atEnd__ func()
+
+func ended__() {
+	if end := atEnd__; end != nil {
+		atEnd__ = nil
+		end()
+	}
+}
+
+func end__(status int) {
+	ended__()
+	os.Exit(status)
 }
 
 func over__() { stop__("a number does not fit") }
@@ -488,7 +504,7 @@ func wasiErrno__(err error) int32 {
 	return 29
 }
 
-func c__proc_exit(status int32) { os.Exit(int(status & 0xff)) }
+func c__proc_exit(status int32) { end__(int(status & 0xff)) }
 
 func c__fd_read(fd int32, iovs *c__wasi_iovec, iovs_len uint32, nread *uint32) int32 {
 	if iovs_len == 0 {
@@ -746,5 +762,7 @@ func run__(main func(args []string) int32) {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(400)
 	}
+	// Of a panic too, which goes on after it.
+	defer ended__()
 	c__proc_exit(main(os.Args))
 }

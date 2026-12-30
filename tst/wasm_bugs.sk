@@ -1,4 +1,5 @@
 // sk:build wasm or go
+// sk:flags coverage
 
 
 // Wasm codegen & escape analysis bug regressions (Group B Bugs #12, #13, #17,

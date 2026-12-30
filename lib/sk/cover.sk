@@ -1,0 +1,126 @@
+// sk:build coverage
+
+
+// Which statements of a program a run of it came to, for who asks what the
+// tests are of. The compiler, when --flag coverage is given, has each statement
+// say that it is come to: COVER_HITS[n] = 1, where n is the number the
+// statement has in OUT.cover, the file the compiler writes by what it makes.
+// It tells the library how many there are, COVER_COUNT, how many bytes that is
+// of bits, COVER_BYTES, and what the runs are named by, COVER_NAME.
+//
+// When a run is over, and SK_COVERAGE names a directory, its hits are put
+// after those of the runs before it, in the file COVER_NAME.hits there: a bit
+// for each statement, the first of a byte the least of it. They are one write,
+// which the write of no other run is in the middle of, so runs may be many at
+// once. Nothing of this file is counted.
+
+
+@intrinsic("cover.hits")
+var COVER_HITS = [COVER_COUNT]u8()
+
+
+// The same as bits, COVER_BYTES of them: what a run writes.
+var COVER_BITS = [COVER_BYTES]u8()
+
+// Where the hits go, when somebody asks; and whether they went.
+var COVER_FD    = i32(-1)
+var COVER_SAVED = bool()
+
+
+// Where the runs are written down: what SK_COVERAGE says, when it says.
+fn coverDir() -> ?Str:
+    when sk.wasm:
+        count   = u32()
+        bufSize = u32()
+        err     = block unsafe break c.environ_sizes_get(&count, &bufSize)
+
+        if err != 0 or not count or not bufSize:
+            return null
+
+        ptrs = Vec<u32>()
+        buf  = Buffer()
+
+        ptrs.resize(count)
+        buf.resize(bufSize)
+
+        err2 = block unsafe break c.environ_get(ptrs.at(0), buf.at(0))
+
+        if err2 != 0:
+            return null
+
+        base = block unsafe break cast<usize>(buf.at(0))
+
+        for i in range(count):
+            off = usize(ptrs[i] - u32(base))
+            end = off
+
+            while end < buf.size() and buf[end] != 0:
+                end += 1
+
+            entry = buf.part(off, end - off)
+
+            if entry.begins("SK_COVERAGE="):
+                return Str(entry.rest(12))
+
+        return null
+    else:
+        return getEnv("SK_COVERAGE")
+
+
+// The file of the runs, with its end where the next write is. A wasm has it
+// from its start, as its end may be where nothing is made (os_wasi.sk).
+fn coverOpened():
+    dir = coverDir() else:
+        return
+
+    if not dir.size():
+        return
+
+    path = Buffer()
+
+    path.append(dir.all())
+    path.pushBack('/')
+    path.append(COVER_NAME.all())
+    path.append(".hits".all())
+
+    flags = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
+
+    COVER_FD = openFile(Str(path.all()), flags, 0x1b6) else e:
+        wasiStderr("sk: coverage: ".all())
+        wasiStderr(path.all())
+        said(": ", e.what())
+
+        return
+
+
+// What is done before a program is over, once: the compiler says so wherever
+// one may be, and the library where it is left.
+@intrinsic("cover.saved")
+fn coverSaved():
+    if COVER_SAVED:
+        return
+
+    COVER_SAVED = true
+
+    when not sk.wasm:
+        coverOpened()
+
+    if COVER_FD < 0:
+        return
+
+    i = u32(0)
+
+    while i < COVER_COUNT step i += 1 if COVER_HITS[i] != 0:
+        COVER_BITS[i / 8] |= u8(1) << u8(i % 8)
+
+    all = COVER_BITS.all()
+
+    iov = c.wasi_ciovec:
+        buf     = all.items()
+        buf_len = all.size()
+
+    written = u32()
+
+    unsafe _ = c.fd_write(COVER_FD, &iov, 1, &written)
+
+    unsafe _ = c.fd_close(COVER_FD)

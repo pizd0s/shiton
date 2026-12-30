@@ -1,0 +1,324 @@
+// What of a program a run of it comes to. --flag coverage has the compiler say
+// before each statement that it is come to: a byte of the library's
+// @intrinsic("cover.hits") is 1 then, the one of the statement's number. The
+// library writes the bytes down when the program is over (lib/sk/cover.sk), and
+// what the numbers are of is written by what is made, as OUT.cover:
+//
+//     shiton coverage 1
+//     name NAME            the runs of the program are in NAME.hits
+//     count N              so many statements have a number
+//     file PATH            ARCHIVE/NAME when the file is of an archive
+//     fn LINE NAME         a function of the file, or a global
+//     at N LINE COLUMN IN  a statement of it, by where its line begins; IN is 1
+//                          when it is in what is made, 0 when it is not, and 2
+//                          when the compiler came to it itself, for a value it
+//                          is to know: no run is asked about that one
+//
+// A statement is what a body has one after another. A when is none, as a run
+// does nothing of it, and so the way of it that is not taken is not in what is
+// made. What a step says each time is none; and neither is anything of the file
+// that says what cover.hits is, which counts and is not counted.
+//
+// The names are of what is said, not of what is made of it: a function of
+// letters is one, of whichever types it is made.
+
+
+// A function, or a global whose value has statements.
+struct CoverFn:
+    file: u32
+    line: u32
+    name: Str
+
+
+// A statement: which function it is of, whether it is in what is made, and
+// whether the compiler came to it itself.
+struct CoverAt:
+    of:     u32
+    line:   u32
+    column: u32
+    made:   bool
+    known:  bool
+
+
+struct Cover:
+    files: Vec<Str>
+    fns:   Vec<CoverFn>
+    all:   Vec<CoverAt>
+    ids:   HashMap<*Token, u32>
+    // What begins a statement that is of no body: it has no number.
+    never: HashMap<*Token, bool>
+    // What the library names the runs by: the program, and what it is of.
+    name: Str
+
+
+// What counts, when the flags ask.
+var COVERING = ?*mut Cover()
+
+// A token is itself and no other that is written the same: this is of where it
+// is, for where a map asks.
+fn hash(t: *Token) -> u32 return hash(u64(t.line) << 32 | u64(t.column))
+
+
+// ---- what is said -----------------------------------------------------------
+
+
+// The statements of a file, each of a number from now on.
+fn counted(cv: *mut Cover, path: Str, items: []Item):
+    file = u32(cv.files.size())
+
+    cv.files.pushBack(path)
+
+    for item in items if g = item.is.global if id = g.said.intrinsic:
+        if id == "cover.hits":
+            return
+
+    for item in items:
+        before = cv.all.size()
+
+        cv.fns.pushBack(CoverFn(file, item.at.line, item.at.text))
+
+        if f = item.is.function:
+            if body = f.body:
+                _ = body.walk fn(s, _) return cv.seen(s)
+        else if g = item.is.global:
+            _ = walk(&g.value) fn(s, _) return cv.seen(s)
+
+        if cv.all.size() == before:
+            _ = cv.fns.pop()
+
+
+// A statement that is looked at, and what is in it after.
+fn seen(cv: *mut Cover, s: ?*Step) -> u32:
+    step_ = s else:
+        return GO
+
+    if of = step_.is.stepping for i in range(of.steps.size()):
+        cv.never[of.steps[i].first] = true
+
+    if of = step_.is.if_ if of.word == "when":
+        return GO
+
+    at = step_.first
+
+    // An else is of the statement before it, and begins where that does.
+    if cv.ids.has(at) or cv.never.has(at):
+        return GO
+
+    cv.ids[at] = u32(cv.all.size())
+
+    cv.all.pushBack(
+        CoverAt(u32(cv.fns.size() - 1), at.line, at.column, false, false)
+    )
+
+    return GO
+
+
+// So many bytes the library has: one at least, as an array of none is none.
+fn room(cv: *Cover) -> u32:
+    if not cv.all.size():
+        return 1
+
+    return u32(cv.all.size())
+
+
+// What the library is told, as a file of the program: how many statements there
+// are, how many bytes their bits are, and the name of the runs. The name is of
+// the program, of what is made of it and of what was counted, so the runs of
+// another are not taken for this one's.
+fn told(cv: *mut Cover, program: Str, made: Str, flags: []Str) -> Str:
+    h = u64(0xcbf2_9ce4_8422_2325)
+
+    text = fmtStr fn(o):
+        _ = o.out(program).out(made)
+
+        for flag in flags:
+            _ = o.outChar(' ').out(flag)
+
+        for path in cv.files:
+            _ = o.nl().out(path)
+
+        for i in range(cv.all.size()):
+            x = &cv.all[i]
+
+            _ = o.nl()
+                .out(x.of)
+                .outChar(' ')
+                .out(x.line)
+                .outChar(' ')
+                .out(x.column)
+
+    for b in text.all():
+        h = wrapMul(h ^ u64(b), 0x100_0000_01b3)
+
+    cv.name = fmtStr fn(o):
+        _ = o.out(program).outChar('-').outHex(h, 16)
+
+    return fmtStr fn(o):
+        _ = o.out("const COVER_COUNT = u32(")
+            .out(cv.room())
+            .out(")\nconst COVER_BYTES = u32(")
+            .out((cv.room() + 7) / 8)
+            .out(")\nconst COVER_NAME = \"")
+            .out(cv.name)
+            .out("\"\n")
+
+
+// ---- what is made -----------------------------------------------------------
+
+
+// Before a statement: that it is come to.
+fn covers(k: *mut Checker, s: *Step, to_: *mut Vec<Act>) throws:
+    cv = COVERING else:
+        return
+
+    id = cv.ids[s.first] else:
+        return
+
+    g = k.p.hookGlobal(INT_HOOK_COVER_HITS) else:
+        return
+
+    at  = s.first
+    all = asValue(kGlobal(g), k.p.knownGlobal(g), at)
+
+    all.place   = true
+    all.changes = true
+
+    place = k.indexed(all, constant(num(id), basic(IS_NUMBER), at), at, at)
+    one_  = k.given(constant(num(1), basic(IS_NUMBER), at), place.t, at)
+
+    to_.pushBack(asAct(DoAssign(place, one_), at))
+
+
+// The number of the statement that this says is come to, when it says that.
+fn hitOf(s: *DoAssign) -> ?u32:
+    if s.to.is.vIndex == null:
+        return null
+
+    g = s.to.of[0].is.vGlobal else:
+        return null
+
+    if g.intrinsic != INT_HOOK_COVER_HITS:
+        return null
+
+    n = s.to.of[1].known else:
+        return null
+
+    return u32(n.size)
+
+
+fn hitOf(act: *Act) -> ?u32:
+    if s = act.is.doAssign:
+        return hitOf(&s)
+
+    return null
+
+
+// What an output writes: when it is of a statement that is come to, the
+// statement is in what is made.
+fn covered(p: *Program, s: *DoAssign):
+    cv = COVERING else:
+        return
+
+    _ = p
+
+    if n = hitOf(s):
+        cv.all[n].made = true
+
+
+// The one statement of a function that is put where it is called: it is come
+// to with the statement that calls it. Where no function calls it, the compiler
+// is making a value it is to know, and comes to it itself.
+fn coversCalled(k: *mut Checker, s: *Step) throws:
+    cv = COVERING else:
+        return
+
+    if k.of != null:
+        k.covers(s, &k.ahead)
+    else if id = cv.ids[s.first]:
+        cv.all[id].known = true
+
+
+// What is left of a function put where it is called: when that is a value
+// alone but for what says its statements are come to, they are all come to
+// with the statement that calls it, and the value is left alone, to be known
+// as it is with nothing counted.
+fn coversCalled(k: *mut Checker, acts: *mut Vec<Act>, label: *Label):
+    cv = COVERING else:
+        return
+
+    hits = Vec<Act>()
+    rest = Vec<Act>()
+
+    for act in *acts:
+        if hitOf(&act) != null:
+            hits.pushBack(act)
+        else:
+            rest.pushBack(act)
+
+    if rest.size() > 1:
+        return
+
+    if rest.size() == 1:
+        br = rest[0].is.doBreak else:
+            return
+
+        if br.label != label:
+            return
+
+    if k.of != null:
+        k.ahead.append(hits.all())
+    else for hit in hits if id = hitOf(&hit):
+        cv.all[id].known = true
+
+    acts.clear()
+    acts.append(rest.all())
+
+
+// Whether a statement is in what is made, as the map has it.
+fn said(x: *CoverAt) -> Str:
+    if x.known:
+        return "2"
+
+    if x.made:
+        return "1"
+
+    return "0"
+
+
+// What the numbers are of, for who reads the runs.
+fn said(cv: *Cover) -> Str:
+    return fmtStr fn(o):
+        _ = o.out("shiton coverage 1\nname ")
+            .out(cv.name)
+            .out("\ncount ")
+            .out(cv.all.size())
+            .nl()
+
+        i = usize(0)
+
+        for file in range(cv.files.size()):
+            _     = o.out("file ").out(cv.files[file]).nl()
+            first = true
+            of    = u32(0)
+
+            while i < cv.all.size() and cv.fns[cv.all[i].of].file == file:
+                x = &cv.all[i]
+
+                if first or of != x.of:
+                    f = &cv.fns[x.of]
+                    _ = o.out("fn ").out(f.line).outChar(' ').out(f.name).nl()
+
+                first = false
+                of    = x.of
+
+                _ = o.out("at ")
+                    .out(i)
+                    .outChar(' ')
+                    .out(x.line)
+                    .outChar(' ')
+                    .out(x.column)
+                    .outChar(' ')
+                    .out(x.said())
+                    .nl()
+
+                i += 1

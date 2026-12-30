@@ -94,8 +94,16 @@ fn wasiInitPaths():
                 return
 
 
-fn leave(status: i32) -> Never unsafe c.proc_exit(status)
-fn abort() -> Never unsafe c.proc_exit(134)
+// The end of a program. One whose statements are counted writes down those it
+// came to first (cover.sk).
+fn leave(status: i32) -> Never:
+    when sk.coverage:
+        coverSaved()
+
+    unsafe c.proc_exit(status)
+
+
+fn abort() -> Never leave(134)
 
 
 fn wasiStderr(bytes: []u8):
@@ -293,6 +301,9 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
 fn started() -> []Str:
     when sk.wasm:
         unsafe moreRoom(0)
+
+        when sk.coverage:
+            coverOpened()
 
         argc    = u32()
         bufSize = u32()

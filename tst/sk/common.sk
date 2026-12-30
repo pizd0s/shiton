@@ -2274,7 +2274,13 @@ fn tailCalls():
 
     need(tailDirect(deep, 0) == u64(deep) * (u64(deep) + 1) / 2, 115)
     need(tailEven(deep, 0) == u64(deep / 2) * 3, 116)
-    need(tailWide(deep, 1, 2, 3, 4, 5, 6, 7) == 28, 117)
+
+    // What is given past the registers is no tail call for skrun's wazero,
+    // which keeps a frame for each: those of a program that counts what it
+    // comes to are too wide for so many.
+    wide = block when sk.coverage break deep / 4 else break deep
+
+    need(tailWide(wide, 1, 2, 3, 4, 5, 6, 7) == 28, 117)
     need(tailStep(deep, 0) == u64(deep / 2) * 4, 118)
 
     was = GONE

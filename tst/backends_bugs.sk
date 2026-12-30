@@ -1,3 +1,6 @@
+// sk:flags coverage
+
+
 // Python & Go backend bug regressions (Group C Bugs #19, #20a/b, #21, #22,
 // #23, #24, #25, #26a/b/c/d).
 

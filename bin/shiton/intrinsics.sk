@@ -119,6 +119,8 @@ enum:
     INT_HOOK_GC_RESIZED_FAM
     INT_HOOK_RT_STARTED
     INT_HOOK_RT_ENDED
+    INT_HOOK_COVER_HITS
+    INT_HOOK_COVER_SAVED
 
 
 // Target bitmasks for compiler-implemented intrinsics.
@@ -1144,6 +1146,9 @@ fn lookupHookFn(id: Str) -> u32:
     if id == "rt.ended":
         return INT_HOOK_RT_ENDED
 
+    if id == "cover.saved":
+        return INT_HOOK_COVER_SAVED
+
     return INT_NONE
 
 
@@ -1228,13 +1233,15 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
 
 
 fn registerHookGlobal(p: *mut Program, g: *mut Global_, id: Str) throws -> u32:
-    if id != "gc.heap":
+    key = block if id == "gc.heap":
+        break u32(INT_HOOK_GC_HEAP)
+    else if id == "cover.hits":
+        break u32(INT_HOOK_COVER_HITS)
+    else:
         throw g.at.error("no var intrinsic \"%\"", id)
 
-    key = u32(INT_HOOK_GC_HEAP)
-
     if p.intGlobal.has(key):
-        throw g.at.error("@intrinsic(\"gc.heap\") is already defined")
+        throw g.at.error("@intrinsic(\"%\") is already defined", id)
 
     p.intGlobal[key] = g
 
@@ -1361,6 +1368,9 @@ fn hookFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
     if got == INT_HOOK_RT_ENDED:
         return n == 1 and f.params[0] == int(I32) and res == v
+
+    if got == INT_HOOK_COVER_SAVED:
+        return n == 0 and res == v
 
     return false
 

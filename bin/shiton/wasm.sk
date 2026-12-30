@@ -5060,6 +5060,8 @@ fn do_(w: *mut Low, s: *DoNames) throws:
 
 
 fn do_(w: *mut Low, s: *DoAssign) throws:
+    w.p.covered(s)
+
     if x = s.to.is.vBits:
         v  = w.value(s.value)
         of = s.to.of[0]

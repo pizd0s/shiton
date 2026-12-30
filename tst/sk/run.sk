@@ -1,3 +1,6 @@
+// sk:flags coverage
+
+
 // What a program of .sk does when it runs, for tst/test_sk.py: 0 when all of it
 // comes out right. Its unions are in shapes.sk.
 

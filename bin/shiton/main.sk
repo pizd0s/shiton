@@ -17,6 +17,10 @@
 // --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
 // file, // sk:build NAME. The compiler raises go, python or wasm, by what it
 // makes; and wasi when no external C names are given.
+//
+// --flag coverage is the compiler's too: what is made says which of its
+// statements a run comes to, and cc writes OUT.cover by it, which says what
+// the statements are (cover.sk).
 
 
 const WASI_NAMES = embed("wasi.json")
@@ -64,6 +68,9 @@ fn parsed(o: *mut Options, path: Str) throws:
     items = p.file()
 
     if built:
+        if cv = COVERING:
+            cv.counted(path, items.all())
+
         o.items.append(items.all())
 
 
@@ -71,6 +78,9 @@ fn parsedArchive(o: *mut Options, ar: *LoadedArchive) throws:
     for e in ar.entries if e.kind == AR_SOURCE if isBuilt(e.name, e.data.all()):
         p     = Parser(e.name, e.data.all())
         items = p.file()
+
+        if cv = COVERING:
+            cv.counted(filled("%/%", [pathBase(ar.path), e.name]), items.all())
 
         o.items.append(items.all())
 
@@ -248,6 +258,9 @@ fn program(args: []Str, emit: bool) throws:
 
         throw e
 
+    if isRaised("coverage".all()):
+        COVERING = &Cover()
+
     seenAr = HashSet<Str>()
 
     for i in o.files:
@@ -278,6 +291,12 @@ fn program(args: []Str, emit: bool) throws:
     if not o.given:
         o.names.add(Str(WASI_NAMES))
 
+    if cv = COVERING:
+        o.counts(cv) else e:
+            saidOf("shiton", e)
+
+            throw e
+
     p = checked(&o.items, o.names, &o.assets) else e:
         saidOf("shiton", e)
 
@@ -300,6 +319,30 @@ fn program(args: []Str, emit: bool) throws:
         throw e
 
     writeAs(to_, made)
+
+    if cv = COVERING:
+        writeAs(filled("%.cover", to_.all()), cv.said())
+
+
+// What the library is told of a program whose statements are counted, as one
+// more file of it.
+fn counts(o: *mut Options, cv: *mut Cover) throws:
+    said_ = false
+
+    for item in o.items if g = item.is.global if id = g.said.intrinsic:
+        said_ = said_ or id == "cover.hits"
+
+    if not said_:
+        throw "coverage".wrongFlag(
+            "no file says what @intrinsic(\"cover.hits\") is: lib/sk does"
+        )
+
+    name = block if to_ = o.to break o.name.orElse(pathStem(to_)) else break ""
+    of   = block if to_ = o.to break pathExt(pathBase(to_)) else break ""
+    told = cv.told(name, of, o.flags.all())
+    p    = Parser("coverage", told.all())
+
+    o.items.append(p.file().all())
 
 
 // A program as the file of a name. Which outputs there are is for who made the

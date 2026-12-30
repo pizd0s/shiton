@@ -5298,6 +5298,8 @@ fn hasOuterBreak(v: *Value) -> bool:
 
 
 fn doAssign(y: *mut Py, s: *DoAssign) throws:
+    y.p.covered(s)
+
     place = s.to
 
     inPlace = (
@@ -6732,6 +6734,14 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     if init = p.initFn:
         y.reachInst(init)
 
+    // What is counted is written down however the program is over.
+    ends = ?*mut Instance()
+
+    if f = p.hookFn(INT_HOOK_COVER_SAVED) if f.instances.size():
+        ends = f.instances[0]
+
+        y.reachInst(f.instances[0])
+
     y.plan()
 
     mainPf = y.byInst[mainInst.id] else fatal("shiton: missing entry")
@@ -6770,6 +6780,11 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
         initPf = y.byInst[init.id] else fatal("shiton: missing init")
 
         bo.part([filled("%()", [initPf.name])])
+
+    if x = ends:
+        endPf = y.byInst[x.id] else fatal("shiton: missing end")
+
+        bo.part([filled("ending_.append(%)", [endPf.name])])
 
     bo.part(
         ["if __name__ == \"__main__\":", filled("    run_(%)", [mainPf.name])]

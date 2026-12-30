@@ -31,7 +31,8 @@ standalone output file (defaulting `--name` to the output basename):
 - **Python (`.py`)**: standalone Python source for bootstrapping.
 
 `-o OUT.ir` emits the Wasm IR as text for inspection. `--flag` raises a build
-flag queried by `when sk.NAME` and `// sk:build NAME`.
+flag queried by `when sk.NAME` and `// sk:build NAME`; `--flag coverage` counts
+the statements a run comes to (see Coverage).
 
 ## Self-Hosting Bootstrap
 
@@ -60,7 +61,7 @@ To refresh the bootstrap seed after language or compiler changes:
   `flags.sk`, `tree.sk`, `parse.sk`, `walk.sk`, `style.sk`, `types.sk`,
   `numbers.sk`, `names.sk`, `typed.sk`, `intrinsics.sk`, `program.sk`,
   `check.sk`, `calls.sk`, `steps.sk`, `errors.sk`, `out.sk`, `escape.sk`,
-  `wasm.sk`, `go.sk`, `python.sk`, `main.sk`), embedded WASI runtimes (`rt.go`,
+  `wasm.sk`, `go.sk`, `python.sk`, `cover.sk`, `main.sk`), embedded WASI runtimes (`rt.go`,
   `rt.py`), and embedded WASI ABI manifest (`wasi.json`).
 - `bin/ragel/` — Ragel-to-Shiton state machine compiler (depends only on
   `lib/sk`), supporting scanners (`|* ... *|`) and general FSMs with NFA→DFA
@@ -91,4 +92,29 @@ To refresh the bootstrap seed after language or compiler changes:
     ./build ragel         # build Ragel-to-Shiton compiler
     ./build skrun         # build wazero WASI+GC runner
     ./build language      # render LANGUAGE.md to HTML
-    ./build test          # run test_sk, test_shiton, test_language, and test_parse
+    ./build test          # run test_sk, test_shiton, test_language, test_parse, and tst/*
+    ./build coverage      # the tests, and what of the compiler and lib/sk they come to
+
+## Coverage
+
+`shiton cc --flag coverage` makes a program that counts the statements it comes
+to (`bin/shiton/cover.sk`, `lib/sk/cover.sk`): beside `OUT` the compiler writes
+`OUT.cover`, which says what the statements are and which of them are in what is
+made, and a run with `SK_COVERAGE=DIR` adds its hits to `DIR/NAME.hits` when it
+is over: by its return, by `fatal`, or by a check that stops it. Runs may be
+many at once.
+
+`dev/cover.py` reads the maps and the hits of any number of programs and says of
+every statement of the sources that it is covered, missed, or dead: of the
+compiler's own sources and in no program, so that nothing leads to it.
+
+The tests run the compiler made so (`shiton_cover`), and every test node keeps
+the hits of its runs. A test program asks for flags of its own build in the
+comments before its first line of code:
+
+    // sk:flags coverage
+
+With that the program itself is counted, and the library in it. `./build
+coverage` runs all the tests and writes `.build/coverage/summary.txt` (counts by
+file), `missed.txt` and `dead.txt` (`path:line:column`), `coverage.json` and
+`lcov.info`.

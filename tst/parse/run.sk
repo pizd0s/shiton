@@ -1,3 +1,6 @@
+// sk:flags coverage
+
+
 // Runtime tests for lib/parse (JSON & TOML SAX + DOM + edge cases).
 
 

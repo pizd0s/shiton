@@ -1680,6 +1680,8 @@ fn does(g: *mut Go, s: *DoNames) throws:
 
 // What a place is given is worked out first, and then which that is.
 fn does(g: *mut Go, s: *DoAssign) throws:
+    g.p.covered(s)
+
     place = s.to
     v     = g.go(s.value)
     to_   = g.piece(place)
@@ -2214,6 +2216,12 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
     if init = p.initFn:
         initName = g.function(init)
 
+    // What is counted is written down however the program is over.
+    endName = ?Str()
+
+    if f = p.hookFn(INT_HOOK_COVER_SAVED) if f.instances.size():
+        endName = g.function(f.instances[0])
+
     g.say("// ---- % ----", name)
     g.say("")
     g.say("func main() { run__(%) }", g.function(p.wayIn(name)))
@@ -2232,6 +2240,9 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
 
     if name_ = initName:
         g.inits.pushBack(filled("\t%()", [name_]))
+
+    if name_ = endName:
+        g.inits.pushBack(filled("\tatEnd__ = func() { %() }", [name_]))
 
     return fmtStr fn(o):
         _ = o.out(GO_RUNTIME).nl()

@@ -1,3 +1,6 @@
+// sk:flags coverage
+
+
 // Frontend error-lowering & recursive autoThrows tests (Bugs #1, #8).
 
 
