@@ -321,6 +321,15 @@ sk_run_go = go_program(
     "$(B)/tst/sk/run_go",
 )
 
+# What the Python target makes of tst/sk/run.sk, of all that the language has:
+# it is made, and it is Python. It is not run: a Vec and a slice of one are
+# another thing there (LANGUAGE.md, Go and Python), and the program says so.
+IS_PYTHON = ["python3", "-c", "import ast, sys; ast.parse(open(sys.argv[1]).read()); open(sys.argv[2], 'w').close()"]
+sk_run_py = sk_program(
+    "sk_run_py", ["$(B)/tst/sk/run.py"], SK_RUN_SRCS, flags=[], inputs=[SK_EMBEDDED],
+    then=[([*IS_PYTHON, "$(B)/tst/sk/run.py", "$(B)/tst/sk/run.py.ok"], "$(B)/tst/sk/run.py.ok")],
+)
+
 # C header extraction fixture (tst/sk/c/include/odd.h).
 sk_names = counted(
     "$(B)/tst/sk/names.cov",
@@ -354,6 +363,26 @@ language_code = command(
 language_wasm = sk_program(
     "language_wasm", ["$(B)/tst/language/language.wasm"], [language_code.outputs[0]],
     flags=["coverage"], deps=[language_code],
+)
+
+# The same as Go, which runs it, and as Python, which is seen to be Python.
+language_go = go_program(
+    "language_go",
+    sk_program("language_go_src", ["$(B)/tst/language/language.go"], [language_code.outputs[0]], flags=[], deps=[language_code]),
+    "$(B)/tst/language/language_go",
+)
+test_language_go = command(
+    name="test_language_go",
+    inputs=[],
+    outputs=["$(B)/tst/language_go.stamp"],
+    deps=[language_go],
+    cmd=[[language_go.outputs[0]], touch("$(B)/tst/language_go.stamp")],
+    descr="TS",
+    color="green",
+)
+language_py = sk_program(
+    "language_py", ["$(B)/tst/language/language.py"], [language_code.outputs[0]], flags=[], deps=[language_code],
+    then=[([*IS_PYTHON, "$(B)/tst/language/language.py", "$(B)/tst/language/language.py.ok"], "$(B)/tst/language/language.py.ok")],
 )
 
 # The compiler made other ways, each counted as shiton_cover is: what one of
@@ -779,7 +808,10 @@ for test_path in sorted(build.glob("$(S)/tst/test_*.py")):
         color="green",
     ))
 
-group("test", test_sk, test_shiton, test_alike, test_runs_go, test_language, test_parse, *SAME, *discovered_tests)
+group(
+    "test", test_sk, test_shiton, test_alike, test_runs_go, test_language, test_language_go, language_py, sk_run_py,
+    test_parse, *SAME, *discovered_tests,
+)
 
 # What the tests come to, of the compiler and of the library: every node that
 # has a map or the hits of its runs is read. The compiler's own sources are a
@@ -790,7 +822,8 @@ coverage_report = command(
     inputs=["$(S)/dev/cover.py", *SK_CORE, *SHITON_SRCS],
     outputs=["$(B)/coverage"],
     deps=list(dict.fromkeys([
-        test_sk, test_shiton, test_alike, test_runs_go, test_language, test_parse, *SAME, *discovered_tests,
+        test_sk, test_shiton, test_alike, test_runs_go, test_language, test_language_go, test_parse, *SAME,
+        *discovered_tests,
         *(node for node, _ in COVER_MAPS), *(node for node, _ in COVER_RUNS),
     ])),
     cmd=[

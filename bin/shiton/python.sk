@@ -306,9 +306,6 @@ fn isDouble(_: *Py, t: *Type) -> bool:
     return t.kind == IS_MAYBE and t.to().kind == IS_MAYBE
 
 
-fn isOfBytes(t: *Type) -> bool return t.kind == IS_POINTER and t.to().isByte()
-
-
 fn whatIs(y: *Py, t: *Type, of: Str) -> Str:
     return filled(block if y.isDouble(t) break "%[0]" else break "%", [of])
 

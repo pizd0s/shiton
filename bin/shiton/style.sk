@@ -679,9 +679,6 @@ fn isUnder(l: *Link) -> bool:
     return l.body != null or l.parts != null or l.args != null or l.arms != null
 
 
-fn last(all: *Links) -> *mut Link return all[all.size() - 1]
-
-
 fn link(all: *mut Links, o: *mut Pieces) -> *mut Link:
     l = &Link()
 

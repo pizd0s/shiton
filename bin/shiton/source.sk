@@ -61,10 +61,6 @@ fn error(at: *Token, what: Str, a: []u8, b: []u8) -> Wrong:
     return at.error(filled(what, a, b, b))
 
 
-fn error(at: *Token, what: Str, a: []u8, b: []u8, d: []u8) -> Wrong:
-    return at.error(filled(what, a, b, d))
-
-
 // Where a file begins, or a line of it.
 fn placeOf(path: Str, line: u32) -> *Token:
     return &Token:

@@ -3103,12 +3103,6 @@ fn const_(w: *mut Low, t: *Type, n: Num) throws -> u32:
 fn null_(w: *mut Low, kind: u32) -> u32 return w.now.f.const_(kind, 0)
 
 
-fn isZero(w: *Low, v: u32) -> bool:
-    x = w.now.f.vals[v]
-
-    return x.op == OP_CONST and x.n == 0
-
-
 // ---- places -----------------------------------------------------------------
 
 
