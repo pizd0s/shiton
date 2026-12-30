@@ -244,8 +244,15 @@ struct Val:
 
 // Where to go, and what to give there.
 struct Edge:
-    to:    *mut Basic
+    there: ?*mut Basic
     gives: Vec<u32>
+
+
+// Where a block goes: nowhere, to another, or to one of two. They are in the
+// block itself, and who has one of them has where that is.
+struct Ways:
+    of:    [2]Edge
+    count: u32
 
 
 enum:
@@ -266,7 +273,7 @@ struct Basic:
     end:    u32
     test:   u32
     gives:  Vec<u32>
-    to:     Vec<*mut Edge>
+    to:     Ways
     cold:   bool
 
 
@@ -652,27 +659,68 @@ fn past(f: *mut Func, p: u32, count: u32) -> u32:
     return f.pure(OP_AT, PTR, [p], u64(count))
 
 
-fn edge(to: *mut Basic, gives: []u32) -> *mut Edge:
-    e = &Edge:
-        to = to
+fn edge(to: *mut Basic, gives: []u32) -> Edge:
+    e = Edge:
+        there = to
 
     e.gives.append(gives)
 
     return e
 
 
+fn to(e: *Edge) -> *mut Basic:
+    return e.there else fatal("shiton: a way to nowhere")
+
+
+fn size(w: *Ways) -> usize return w.count
+
+
+fn indexAt(w: *Ways, i: usize) -> *Edge:
+    if i >= w.count:
+        outside(i, w.count)
+
+    return &w.of[i]
+
+
+fn indexAt(w: *mut Ways, i: usize) -> *mut Edge:
+    if i >= w.count:
+        outside(i, w.count)
+
+    return &w.of[i]
+
+
+fn each(w: *Ways) -> *Edge:
+    for i in range(w.count):
+        yield &w.of[i]
+
+
+fn each(w: *mut Ways) -> *mut Edge:
+    for i in range(w.count):
+        yield &w.of[i]
+
+
+// One more way: where it is.
+fn put(w: *mut Ways, e: Edge) -> *mut Edge:
+    at = &w.of[w.count]
+
+    w.count += 1
+    *at      = e
+
+    return at
+
+
 fn jumps(b: *mut Basic, to_: *mut Basic, gives: []u32):
     b.end = JUMPS
 
-    b.to.pushBack(edge(to_, gives))
+    _ = b.to.put(edge(to_, gives))
 
 
 fn branches(b: *mut Basic, test: u32, then: *mut Basic, other: *mut Basic):
     b.end  = BRANCHES
     b.test = test
 
-    b.to.pushBack(edge(then, []))
-    b.to.pushBack(edge(other, []))
+    _ = b.to.put(edge(then, []))
+    _ = b.to.put(edge(other, []))
 
 
 fn returns(b: *mut Basic, gives: []u32):
@@ -740,7 +788,55 @@ struct Graph:
     place: Vec<u32> // of a block, by its id: where it is in order, and 1
     over:  Vec<u32>
     deep:  Vec<u32>
-    from:  Vec<Vec<u32>> // those that go to it
+    from:  Vec<Few> // those that go to it
+
+
+// Some numbers, which are seldom more than two: so many are in it itself.
+struct Few:
+    count: u32
+    of:    [2]u32
+    more:  Vec<u32>
+
+
+fn size(x: *Few) -> usize return x.count
+
+
+fn indexAt(x: *Few, i: usize) -> *u32:
+    if i >= x.count:
+        outside(i, x.count)
+
+    if i < 2:
+        return &x.of[i]
+
+    return &x.more[i - 2]
+
+
+fn each(x: *Few) -> u32:
+    for i in range(x.count):
+        yield x[i]
+
+
+fn pushBack(x: *mut Few, n: u32):
+    if x.count < 2:
+        x.of[x.count] = n
+    else:
+        x.more.pushBack(n)
+
+    x.count += 1
+
+
+// One of them is no more: the first that is so.
+fn drop(x: *mut Few, n: u32):
+    was  = *x
+    left = true
+
+    *x = Few()
+
+    for y in was:
+        if left and y == n:
+            left = false
+        else:
+            x.pushBack(y)
 
 
 fn graph(f: *mut Func) -> *mut Graph:
@@ -752,7 +848,7 @@ fn graph(f: *mut Func) -> *mut Graph:
     g.from.resize(g.order.size())
 
     for i in range(g.order.size()) for e in g.order[i].to:
-        g.from[g.at(e.to)].pushBack(i)
+        g.from[g.at(e.to())].pushBack(i)
 
     g.overs()
 
@@ -777,9 +873,10 @@ fn at(g: *Graph, b: *Basic) -> u32 return g.place[b.id] - 1
 
 // Each block after those it goes to, and that turned around.
 fn ordered(g: *mut Graph):
-    seen = Vec<bool>()
+    seen  = Vec<bool>()
+    count = g.f.blocks.size()
 
-    seen.resize(g.f.blocks.size())
+    seen.resize(count)
 
     stack = Vec<*mut Basic>()
 
@@ -787,6 +884,7 @@ fn ordered(g: *mut Graph):
     gone = Vec<u32>()
     last = Vec<*mut Basic>()
 
+    last.reserve(count)
     stack.pushBack(g.f.blocks[0])
     gone.pushBack(0)
 
@@ -802,7 +900,7 @@ fn ordered(g: *mut Graph):
             gone.cut(i)
         else:
             // The first way is the last that is gone: it is next in the order.
-            next = b.to[b.to.size() - 1 - gone[i]].to
+            next = b.to[b.to.size() - 1 - gone[i]].to()
 
             gone[i] += 1
 
@@ -811,6 +909,8 @@ fn ordered(g: *mut Graph):
 
                 stack.pushBack(next)
                 gone.pushBack(0)
+
+    g.order.reserve(last.size())
 
     for i in range(last.size()):
         b = last[last.size() - 1 - i]
@@ -1387,7 +1487,7 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *Func, v: u32) throws:
 
 
 fn emitIr(o: *mut Fmt, f: *Func, e: *Edge) throws:
-    _ = o.outChar('b').out(e.to.id)
+    _ = o.outChar('b').out(e.to().id)
 
     if e.gives.size():
         _ = o.outChar('(').out(f.named(e.gives.all())).outChar(')')
@@ -1399,15 +1499,15 @@ fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
     if x.end == JUMPS:
         _ = o.out("jump ")
 
-        o.emitIr(f, x.to[0])
+        o.emitIr(f, &x.to[0])
     else if x.end == BRANCHES:
         _ = o.out("if ").out(f.named(x.test)).outChar(' ')
 
-        o.emitIr(f, x.to[0])
+        o.emitIr(f, &x.to[0])
 
         _ = o.out(" else ")
 
-        o.emitIr(f, x.to[1])
+        o.emitIr(f, &x.to[1])
     else if x.end == RETURNS:
         _ = o.out("return ").out(f.named(x.gives.all()))
     else if x.end == TAILS:
@@ -1677,7 +1777,7 @@ fn ends(c_: *Verifier, b: *Basic) throws:
     for e in b.to:
         want = Buffer()
 
-        for v in e.to.params:
+        for v in e.to().params:
             want.pushBack(c_.f.vals[v].kind)
 
         c_.kinds(e.gives.all(), want.all(), "a block")
@@ -6583,7 +6683,7 @@ struct Maker:
     zeros: Vec<Zeros>
     // By the place of a block in the order: the regs that are its params, and
     // what each reg is at its end.
-    given: Vec<Vec<u32>>
+    given: Vec<Few>
     now:   Vec<HashMap<u32, u32>>
     to:    Vec<?*mut Basic>
     done:  Vec<bool>
@@ -6679,7 +6779,7 @@ fn markCold(m: *Module, f: *Func, g: *Graph):
                 if not b.cold and b.to.size():
                     allCold = true
 
-                    for e in b.to if not e.to.cold:
+                    for e in b.to if not e.to().cold:
                         allCold = false
 
                     if allCold:
@@ -6736,18 +6836,19 @@ fn isMore(k: *Maker) -> bool:
         if i for p in b.params if not k.isGiven(p):
             return true
 
-        if b.end == BRANCHES if past(b.to[0]) == past(b.to[1]) or k.deadLoop(i):
-            return true
+        if b.end == BRANCHES:
+            if past(&b.to[0]) == past(&b.to[1]) or k.deadLoop(i):
+                return true
 
     return false
 
 
 // Where a way goes, past a block that does nothing.
 fn past(e: *Edge) -> *Basic:
-    b = e.to
+    b = e.to()
 
     if b.end == JUMPS and not b.does.size() and not b.params.size():
-        return b.to[0].to
+        return b.to[0].to()
 
     return b
 
@@ -6763,7 +6864,7 @@ fn waysTo(g: *Graph, i: u32) -> *Edge:
     for j in g.from[i] if j != was:
         was = j
 
-        for e in g.order[j].to if g.at(e.to) == i:
+        for e in g.order[j].to if g.at(e.to()) == i:
             yield e
 
 
@@ -6888,7 +6989,7 @@ fn asked(k: *mut Maker):
             k.takes(v)
 
         for e in b.to for n in range(e.gives.size()):
-            if k.isGiven(e.to.params[n]):
+            if k.isGiven(e.to().params[n]):
                 k.takes(e.gives[n])
 
     for v in range(1, f.vals.size()):
@@ -7008,8 +7109,8 @@ fn places(k: *mut Maker):
     if k.isMemory():
         return
 
-    puts_ = Vec<Vec<u32>>()
-    needs = Vec<Vec<u32>>()
+    puts_ = Vec<Few>()
+    needs = Vec<Few>()
 
     // By which block it was put last, and 1.
     last = Vec<u32>()
@@ -7045,14 +7146,13 @@ fn places(k: *mut Maker):
     putsIn = Vec<u32>()
     read   = Vec<u32>()
     is_    = Vec<u32>()
+    todo   = Vec<u32>()
 
     putsIn.resize(count)
     read.resize(count)
     is_.resize(count)
 
     for r in range(k.regs.size()) if needs[r].size():
-        todo = Vec<u32>()
-
         for i in puts_[r]:
             putsIn[i] = r + 1
 
@@ -7071,7 +7171,8 @@ fn places(k: *mut Maker):
 
                 todo.pushBack(j)
 
-        todo.append(puts_[r].all())
+        for i in puts_[r]:
+            todo.pushBack(i)
 
         while todo.size():
             i = todo[todo.size() - 1]
@@ -7101,8 +7202,8 @@ fn zeroed(k: *Maker, v: u32) -> u32:
 
 // Of each block, those that others come to as well, right after it or after
 // those it is over.
-fn edges(g: *Graph) -> Vec<Vec<u32>>:
-    out = Vec<Vec<u32>>()
+fn edges(g: *Graph) -> Vec<Few>:
+    out = Vec<Few>()
 
     out.resize(g.order.size())
 
@@ -7111,9 +7212,10 @@ fn edges(g: *Graph) -> Vec<Vec<u32>>:
             x = p
 
             while x != g.over[j] step x = g.over[x]:
-                its = &out[x]
+                its  = &out[x]
+                many = its.size()
 
-                if not its.size() or (*its)[its.size() - 1] != j:
+                if not many or (*its)[many - 1] != j:
                     its.pushBack(j)
 
     return out
@@ -7842,15 +7944,7 @@ fn all(k: *mut Maker) throws:
 
 // A way from a block to another is no more.
 fn cuts(k: *mut Maker, i: u32, j: u32):
-    from = &k.g.from[j]
-    n    = u32(0)
-
-    while (*from)[n] != i block _ n += 1
-
-    for x in range(n + 1, from.size()):
-        (*from)[x - 1] = (*from)[x]
-
-    from.cut(from.size() - 1)
+    k.g.from[j].drop(i)
 
     k.cut += 1
 
@@ -7874,7 +7968,7 @@ fn comes(k: *mut Maker, i: u32) -> bool:
         k.done[i] = true
 
         for e in k.g.order[i].to:
-            k.cuts(i, k.g.at(e.to))
+            k.cuts(i, k.g.at(e.to()))
 
         return false
 
@@ -7993,7 +8087,7 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
     k.b.end = b.end
 
     if b.end == JUMPS:
-        return k.jumps(b.to[0])
+        return k.jumps(&b.to[0])
 
     if b.end == BRANCHES:
         if exitEdge = k.deadLoop(k.at):
@@ -8006,13 +8100,13 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
         if is_ = k.tells(test):
             k.more += 1
 
-            return k.jumpsOnly(b, b.to[either(is_, 0, 1)])
+            return k.jumpsOnly(b, &b.to[either(is_, 0, 1)])
 
-        if not k.chooses(test, k.farther(b.to[0]), k.farther(b.to[1])):
+        if not k.chooses(test, k.farther(&b.to[0]), k.farther(&b.to[1])):
             k.b.test = test
 
-            k.goes(b.to[0], 1)
-            k.goes(b.to[1], 2)
+            k.goes(&b.to[0], 1)
+            k.goes(&b.to[1], 2)
     else if b.end == RETURNS:
         for v in b.gives:
             k.b.gives.pushBack(k.value(k.old, v))
@@ -8045,28 +8139,28 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
 
 // Goes one of two ways, whatever is so: the other is no more.
 fn jumpsOnly(k: *mut Maker, b: *Basic, e: *Edge) throws -> ?u32:
-    other = block if b.to[0] == e break b.to[1] else break b.to[0]
+    other = block if &b.to[0] == e break &b.to[1] else break &b.to[0]
 
     k.b.end = JUMPS
 
-    k.cuts(k.at, k.g.at(other.to))
+    k.cuts(k.at, k.g.at(other.to()))
 
     return k.jumps(e)
 
 
 // Goes to a block: on, when nobody else goes there.
 fn jumps(k: *mut Maker, e: *Edge) throws -> ?u32:
-    j = k.g.at(e.to)
+    j = k.g.at(e.to())
 
     if k.g.from[j].size() == 1 and not k.done[j]:
-        for n in range(e.gives.size()) if k.isGiven(e.to.params[n]):
-            k.old.map[e.to.params[n]] = k.value(k.old, e.gives[n])
+        for n in range(e.gives.size()) if k.isGiven(e.to().params[n]):
+            k.old.map[e.to().params[n]] = k.value(k.old, e.gives[n])
 
         for r in k.given[j]:
             k.now[j][r] = k.held(r, k.at)
 
         k.b.end        = OPEN
-        k.b.cold       = k.b.cold or e.to.cold
+        k.b.cold       = k.b.cold or e.to().cold
         k.g.over[j]    = k.at
         k.isOver[k.at] = true
 
@@ -8094,10 +8188,10 @@ fn deadLoop(k: *Maker, i: u32) -> ?*Edge:
         return null
 
     for stay in range(u32(2)) block next:
-        stayEdge  = b.to[stay]
-        exitEdge  = b.to[1 - stay]
-        bodyIdx   = k.g.at(stayEdge.to)
-        exitIdx   = k.g.at(exitEdge.to)
+        stayEdge  = &b.to[stay]
+        exitEdge  = &b.to[1 - stay]
+        bodyIdx   = k.g.at(stayEdge.to())
+        exitIdx   = k.g.at(exitEdge.to())
         latchEdge = stayEdge
 
         if exitIdx == i or exitIdx == bodyIdx:
@@ -8110,11 +8204,11 @@ fn deadLoop(k: *Maker, i: u32) -> ?*Edge:
                 k.g.from[bodyIdx].size() != 1
                 or body.does.size() != 0
                 or body.end != JUMPS
-                or k.g.at(body.to[0].to) != i
+                or k.g.at(body.to[0].to()) != i
             ):
                 break next
 
-            latchEdge = body.to[0]
+            latchEdge = &body.to[0]
 
         // Mark every value depending on the loop's block parameters.
         inLoop = Vec<bool>()
@@ -8273,8 +8367,8 @@ fn farther(k: *Maker, e: *Edge) -> *Edge:
     at = e
 
     for _ in irange(8):
-        i = k.g.at(at.to)
-        b = at.to
+        i = k.g.at(at.to())
+        b = at.to()
 
         if b.end != JUMPS or k.given[i].size():
             return at
@@ -8286,7 +8380,7 @@ fn farther(k: *Maker, e: *Edge) -> *Edge:
             return at
 
         // To no loop: what is read before it is to be on the way to it.
-        j = k.g.at(b.to[0].to)
+        j = k.g.at(b.to[0].to())
 
         if k.g.from[j].size() < 2 or j <= i:
             return at
@@ -8294,7 +8388,7 @@ fn farther(k: *Maker, e: *Edge) -> *Edge:
         for x in k.g.from[j] if x >= j:
             return at
 
-        at = b.to[0]
+        at = &b.to[0]
 
     return at
 
@@ -8305,13 +8399,13 @@ const FEW_MADE = 4 // so much may be made that is not asked for then
 // Two ways to one place, that only give it what is made of what there is: one
 // of each two, and no ways.
 fn chooses(k: *mut Maker, test: u32, a: *Edge, b: *Edge) throws -> bool:
-    if a.to != b.to:
+    if a.to() != b.to():
         return false
 
     cost = u32(0)
     many = u32(0)
 
-    for n in range(a.gives.size()) if k.isGiven(a.to.params[n]):
+    for n in range(a.gives.size()) if k.isGiven(a.to().params[n]):
         if k.sameAs(a.gives[n]) != k.sameAs(b.gives[n]):
             many += 1
             cost += k.costOf(a.gives[n], 6) + k.costOf(b.gives[n], 6)
@@ -8319,10 +8413,10 @@ fn chooses(k: *mut Maker, test: u32, a: *Edge, b: *Edge) throws -> bool:
     if cost > FEW_MADE or many > 2:
         return false
 
-    i   = k.g.at(a.to)
+    i   = k.g.at(a.to())
     out = edge(k.blockOf(i), [])
 
-    for n in range(a.gives.size()) if k.isGiven(a.to.params[n]):
+    for n in range(a.gives.size()) if k.isGiven(a.to().params[n]):
         p    = k.value(k.old, a.gives[n])
         q    = k.value(k.old, b.gives[n])
         kind = k.f.kindOf(p)
@@ -8336,7 +8430,7 @@ fn chooses(k: *mut Maker, test: u32, a: *Edge, b: *Edge) throws -> bool:
 
     // One way there, not by those two.
     for e in k.g.order[k.at].to:
-        k.cuts(k.at, k.g.at(e.to))
+        k.cuts(k.at, k.g.at(e.to()))
 
     k.g.from[i].pushBack(k.at)
     k.comesTo(i, out, 0)
@@ -8347,10 +8441,8 @@ fn chooses(k: *mut Maker, test: u32, a: *Edge, b: *Edge) throws -> bool:
 
 
 // A new way to a block, from the one that is written.
-fn comesTo(k: *mut Maker, i: u32, way: *mut Edge, when_: u32):
-    k.b.to.pushBack(way)
-
-    k.ways[i]  = way
+fn comesTo(k: *mut Maker, i: u32, way: Edge, when_: u32):
+    k.ways[i]  = k.b.to.put(way)
     k.whose[i] = k.b
     k.when_[i] = u8(when_)
 
@@ -8386,18 +8478,18 @@ fn goes(k: *mut Maker, to_: *Edge, when_: u32) throws:
         k.more     += 1
 
     if k.isEnd(e):
-        k.cuts(k.at, k.g.at(to_.to))
+        k.cuts(k.at, k.g.at(to_.to()))
 
         return
 
-    i   = k.g.at(e.to)
+    i   = k.g.at(e.to())
     out = edge(k.blockOf(i), [])
 
     if e != to_:
-        k.cuts(k.at, k.g.at(to_.to))
+        k.cuts(k.at, k.g.at(to_.to()))
         k.g.from[i].pushBack(k.at)
 
-    for n in range(e.gives.size()) if k.isGiven(e.to.params[n]):
+    for n in range(e.gives.size()) if k.isGiven(e.to().params[n]):
         out.gives.pushBack(k.brings(e.gives[n], DEEP))
 
     for r in k.given[i]:
@@ -8462,7 +8554,7 @@ fn lasts(k: *mut Maker):
             k.last[k.sameAs(v)] = i
 
         for e in b.to for n in range(e.gives.size()):
-            if k.isGiven(e.to.params[n]):
+            if k.isGiven(e.to().params[n]):
                 k.last[k.sameAs(e.gives[n])] = i
 
     // A value of no block is where what is made of it is. It is after all that
@@ -8513,13 +8605,13 @@ fn brings(k: *mut Maker, v: u32, deep: u32) throws -> u32:
 
 // Tells what the params of a block are on a way to it, if that can be made.
 fn tells(k: *mut Maker, e: *Edge) throws -> bool:
-    for n in range(e.gives.size()) if k.isGiven(e.to.params[n]):
+    for n in range(e.gives.size()) if k.isGiven(e.to().params[n]):
         v = k.brings(e.gives[n], DEEP)
 
         if not v:
             return false
 
-        k.told.pushBack(Told(e.to.params[n], v))
+        k.told.pushBack(Told(e.to().params[n], v))
 
     return true
 
@@ -8534,7 +8626,7 @@ fn passes(k: *mut Maker, e: *Edge) throws -> *Edge:
     k.told.cut(0)
 
     for _ in irange(8):
-        b = at.to
+        b = at.to()
         i = k.g.at(b)
 
         if (
@@ -8552,7 +8644,7 @@ fn passes(k: *mut Maker, e: *Edge) throws -> *Edge:
             most = max(most, j)
 
         if b.end == JUMPS:
-            at = b.to[0]
+            at = &b.to[0]
         else:
             test = k.brings(b.test, DEEP)
 
@@ -8562,7 +8654,7 @@ fn passes(k: *mut Maker, e: *Edge) throws -> *Edge:
             is_ = k.tells(test) else:
                 return far
 
-            at = b.to[either(is_, 0, 1)]
+            at = &b.to[either(is_, 0, 1)]
 
             if not k.mayPass(at, most):
                 return far
@@ -8576,7 +8668,7 @@ fn passes(k: *mut Maker, e: *Edge) throws -> *Edge:
 // the last of which, or of their loops, is known. Nothing there or after it is
 // to be of their params: all that is before it is come to by them alone.
 fn mayPass(k: *mut Maker, e: *Edge, most: u32) throws -> bool:
-    i = k.g.at(e.to)
+    i = k.g.at(e.to())
 
     if i <= most or not k.isWhole():
         return false
@@ -8591,7 +8683,7 @@ fn mayPass(k: *mut Maker, e: *Edge, most: u32) throws -> bool:
     for x in k.told if k.last[x.param] >= i:
         return false
 
-    for n in range(e.gives.size()) if k.isGiven(e.to.params[n]):
+    for n in range(e.gives.size()) if k.isGiven(e.to().params[n]):
         if not k.brings(e.gives[n], DEEP):
             return false
 
@@ -8602,12 +8694,12 @@ fn mayPass(k: *mut Maker, e: *Edge, most: u32) throws -> bool:
 // block does first is to check that something is less than 0, or to take
 // something from 0. It ends before the block then, which is not gone to.
 fn isEnd(k: *mut Maker, e: *Edge) throws -> bool:
-    x     = k.old.f.vals[k.firstOf(e.to)]
+    x     = k.old.f.vals[k.firstOf(e.to())]
     op    = u32(x.op)
     of    = u32(x.of)
     count = k.told.size()
 
-    if k.g.at(e.to) <= k.at or op != OP_BOUND and op != OP_LESS:
+    if k.g.at(e.to()) <= k.at or op != OP_BOUND and op != OP_LESS:
         return false
 
     a = u32(0)
@@ -8633,7 +8725,7 @@ fn isEnd(k: *mut Maker, e: *Edge) throws -> bool:
         k.b      = k.f.newBlock()
         k.b.cold = true
 
-        by.to.pushBack(edge(k.b, []))
+        _ = by.to.put(edge(k.b, []))
 
     k.site = k.sited(k.old, x.site)
 
@@ -8672,18 +8764,20 @@ fn value(k: *mut Maker, o: *mut Old, v: u32) throws -> u32:
         fatal("shiton: a value that is not made yet")
 
     n    = x.n
-    args = Vec<u32>()
+    args = [FEW]u32()
+    many = u32(x.count)
 
     if x.op == OP_MORE if all = o.gives[x.args[0]]:
         return all.of[u32(n)]
 
-    for y in o.f.argsOf(a):
-        args.pushBack(k.value(o, y))
+    // It is in no block, so it is of no more than are in it.
+    for i in range(many):
+        args[i] = k.value(o, x.args[i])
 
     if x.op == OP_SLOT:
         n = k.slotOf(o, u32(n))
 
-    got = k.f.less(u32(x.op), u32(x.kind), args.all(), n)
+    got = k.f.less(u32(x.op), u32(x.kind), args.all().part(0, many), n)
 
     o.map[a] = got
 
@@ -8748,7 +8842,6 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
     of   = u32(x.of)
     kind = u32(x.kind)
     own  = o == k.old
-    args = Vec<u32>()
 
     k.site = k.sited(o, x.site)
 
@@ -8794,8 +8887,20 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
 
         return
 
-    for a in o.f.argsOf(v):
-        args.pushBack(k.value(o, a))
+    few_ = [FEW]u32()
+    many = Vec<u32>()
+    of_  = o.f.argsOf(v)
+    args = few_.all()
+
+    if of_.size() > FEW:
+        many.resize(of_.size())
+
+        args = many.all()
+
+    args = args.part(0, of_.size())
+
+    for i in range(of_.size()):
+        args[i] = k.value(o, of_[i])
 
     if own and op == OP_STORE:
         w = k.whereOf(x.args[0], x.n)
@@ -8817,15 +8922,15 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
     if op == OP_CALL:
         to_ = k.m.funcs[u32(x.n)]
 
-        if k.isWithin(to_, args.all()):
-            k.within(o, v, args.all(), to_)
+        if k.isWithin(to_, args):
+            k.within(o, v, args, to_)
 
             return
 
         to_.calls += u32(not own)
 
         // A few bytes are read and written here.
-        if not to_.known and k.few(o, v, to_, args.all(), x.line):
+        if not to_.known and k.few(o, v, to_, args, x.line):
             return
     else if op == OP_THROUGH:
         // One that is known is called by its name.
@@ -8836,7 +8941,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
             form = k.m.shapes[u32(x.n)]
 
             if to_.shape.isAs(form):
-                rest_ = args.all().rest(1)
+                rest_ = args.rest(1)
 
                 k.more += 1
 
@@ -8852,10 +8957,10 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
                 return
 
     if DOES[op].how == CHECKS:
-        o.map[v] = k.checked(x, args.all())
+        o.map[v] = k.checked(x, args)
 
         if own:
-            k.learnt(op, of, args.all(), o.map[v])
+            k.learnt(op, of, args, o.map[v])
 
         return
 
@@ -8863,11 +8968,11 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
         p, at = k.f.passed(args[0], x.n)
 
         args[0]  = p
-        o.map[v] = k.puts(op, of, kind, args.all(), at, x.line)
+        o.map[v] = k.puts(op, of, kind, args, at, x.line)
 
         return
 
-    o.map[v] = k.puts(op, of, kind, args.all(), x.n, x.line)
+    o.map[v] = k.puts(op, of, kind, args, x.n, x.line)
 
 
 // A memcpy or a memset, or a strlen of what is known, with no call.
@@ -9506,8 +9611,7 @@ fn enters(k: *mut Maker, w: *mut Inside, i: u32) -> bool:
 fn goesOn(b: *mut Basic, cold: bool):
     b.end  = OPEN
     b.cold = b.cold or cold
-
-    b.to.cut(0)
+    b.to   = Ways()
 
 
 // Where one of those blocks goes.
@@ -9515,19 +9619,19 @@ fn leaves(k: *mut Maker, w: *mut Inside, was: *Basic) throws:
     k.b.end = was.end
 
     if was.end == JUMPS:
-        k.leads(w, was.to[0])
+        k.leads(w, &was.to[0])
     else if was.end == BRANCHES:
         test = k.value(w.old, was.test)
 
         if is_ = k.tells(test):
             k.b.end = JUMPS
 
-            k.leads(w, was.to[either(is_, 0, 1)])
+            k.leads(w, &was.to[either(is_, 0, 1)])
         else:
             k.b.test = test
 
-            k.leads(w, was.to[0])
-            k.leads(w, was.to[1])
+            k.leads(w, &was.to[0])
+            k.leads(w, &was.to[1])
     else if was.end == RETURNS:
         gives = Vec<u32>()
 
@@ -9585,15 +9689,13 @@ fn insideOf(k: *mut Maker, w: *mut Inside, was: *Basic) -> *mut Basic:
 
 // A new way to one of those blocks.
 fn leads(k: *mut Maker, w: *mut Inside, e: *Edge) throws:
-    i   = w.g.at(e.to)
-    way = edge(k.insideOf(w, e.to), [])
+    i   = w.g.at(e.to())
+    way = edge(k.insideOf(w, e.to()), [])
 
     for x in e.gives:
         way.gives.pushBack(k.value(w.old, x))
 
-    k.b.to.pushBack(way)
-
-    w.ways[i]   = way
+    w.ways[i]   = k.b.to.put(way)
     w.whose[i]  = k.b
     w.many[i]  += 1
 
@@ -9614,21 +9716,14 @@ fn returnsIn(k: *mut Maker, w: *mut Inside, gives: []u32):
     if not w.ends.size():
         after      = k.f.newBlock()
         after.cold = w.cold
+        by.end     = JUMPS
+        w.after    = after
 
-        first = edge(after, w.gives.all())
-
-        by.end  = JUMPS
-        w.after = after
-
-        by.to.pushBack(first)
-        w.ends.pushBack(first)
-
-    way = edge(after, gives)
+        w.ends.pushBack(by.to.put(edge(after, w.gives.all())))
 
     k.b.end = JUMPS
 
-    k.b.to.pushBack(way)
-    w.ends.pushBack(way)
+    w.ends.pushBack(k.b.to.put(edge(after, gives)))
 
 
 // What is after a function of more places it returns at than one is given what
@@ -10417,7 +10512,7 @@ fn flows(a: *mut Lives):
 
         for n in range(count) for e in g.order[count - 1 - n].to:
             i = count - 1 - n
-            j = g.at(e.to)
+            j = g.at(e.to())
 
             for w in range(words):
                 was = a.after[i * words + w]
@@ -10771,7 +10866,7 @@ fn chooseWrapAt(k: *mut Saver):
         ub = g.order[u]
 
         for e in ub.to:
-            v  = g.at(e.to)
+            v  = g.at(e.to())
             vb = g.order[v]
 
             if not g.isOver(at, v):
@@ -10900,7 +10995,7 @@ fn rewrites(k: *mut Saver):
                     k.wrapAt > 0
                     and b.end == JUMPS
                     and b.to.size() == 1
-                    and not k.g.isOver(k.wrapAt, k.g.at(b.to[0].to))
+                    and not k.g.isOver(k.wrapAt, k.g.at(b.to[0].to()))
                 )
             )
 
@@ -11040,7 +11135,6 @@ fn enters(k: *mut Saver):
     f       = k.f
     b       = k.g.order[k.wrapAt]
     noGives = Vec<u32>()
-    noTo    = Vec<*mut Edge>()
 
     on.cold  = b.cold
     on.does  = b.does
@@ -11050,7 +11144,7 @@ fn enters(k: *mut Saver):
     on.to    = b.to
     b.does   = pre.does
     b.gives  = noGives
-    b.to     = noTo
+    b.to     = Ways()
 
     for v in on.does:
         f.vals.at(v).place = on.id
@@ -11113,7 +11207,7 @@ fn isFresh(k: *Saver, v: u32) -> bool:
     here = k.g.at(k.b)
 
     // What is given by a block that is not rewritten yet may be of long ago.
-    for i in k.g.from[here] for e in k.g.order[i].to if e.to == k.b:
+    for i in k.g.from[here] for e in k.g.order[i].to if e.to() == k.b:
         if i >= here or not k.isNew(f.rootOf(e.gives[u32(x.n)])):
             return false
 
@@ -12715,7 +12809,7 @@ fn tree(w: *mut WasmWriter, i: u32):
     w.opens(&in_)
 
     if stays != NOWHERE:
-        w.goes(w.g.order[i].to[stays], i)
+        w.goes(&w.g.order[i].to[stays], i)
     else:
         w.block_(i)
 
@@ -12747,8 +12841,8 @@ fn whichStays(w: *mut WasmWriter, i: u32) -> u32:
     for v in w.p.of[i] if DOES[w.f.vals[v].op].how != PURE:
         return NOWHERE
 
-    first_ = w.isWithin(w.g.at(b.to[0].to), i)
-    second = w.isWithin(w.g.at(b.to[1].to), i)
+    first_ = w.isWithin(w.g.at(b.to[0].to()), i)
+    second = w.isWithin(w.g.at(b.to[1].to()), i)
 
     if first_ == second:
         return NOWHERE
@@ -12756,9 +12850,9 @@ fn whichStays(w: *mut WasmWriter, i: u32) -> u32:
     stays = either(first_, 0, 1)
 
     // The one that stays is another block, and the other is after the loop.
-    isNext = not w.isFar(b.to[stays], i)
+    isNext = not w.isFar(&b.to[stays], i)
 
-    if isNext and w.isFar(b.to[1 - stays], i):
+    if isNext and w.isFar(&b.to[1 - stays], i):
         return stays
 
     return NOWHERE
@@ -12769,7 +12863,7 @@ fn asksOut(w: *mut WasmWriter, i: u32, stays: u32):
     w.makes(i)
 
     b   = w.g.order[i]
-    out = b.to[1 - stays]
+    out = &b.to[1 - stays]
 
     if not out.gives.size():
         w.ask(b.test, stays == 0)
@@ -12798,7 +12892,7 @@ fn asksBack(w: *mut WasmWriter, i: u32, depth_: u32):
 
     w.ask(b.test, stays == 1)
     w.byte(WASM_BR_IF, depth_)
-    w.goes(b.to[1 - stays], i)
+    w.goes(&b.to[1 - stays], i)
 
     w.now = now
 
@@ -12852,7 +12946,7 @@ fn block_(w: *mut WasmWriter, i: u32):
     w.makes(i)
 
     if b.end == JUMPS:
-        w.goes(b.to[0], i)
+        w.goes(&b.to[0], i)
     else if b.end == BRANCHES:
         w.forks(b, i)
     else if b.end == RETURNS:
@@ -12899,14 +12993,14 @@ fn leaves(w: *mut WasmWriter):
 
 // Whether a way to a block is a br, and not the block itself.
 fn isFar(w: *WasmWriter, e: *Edge, from: u32) -> bool:
-    to_ = w.g.at(e.to)
+    to_ = w.g.at(e.to())
 
     return to_ <= from or w.merges[to_]
 
 
 // How many blocks of wasm are to be left on the way.
 fn depth(w: *WasmWriter, e: *Edge, from: u32) -> u32:
-    to_  = w.g.at(e.to)
+    to_  = w.g.at(e.to())
     back = to_ <= from
     n    = u32(0)
 
@@ -12924,24 +13018,24 @@ fn goes(w: *mut WasmWriter, e: *Edge, from: u32):
     count = e.gives.size()
 
     for i in range(count):
-        v = e.to.params[count - 1 - i]
+        v = e.to().params[count - 1 - i]
 
         w.set(w.localOf(v))
 
     if w.isFar(e, from):
-        to_ = w.g.at(e.to)
+        to_ = w.g.at(e.to())
 
         if to_ <= from and w.turned[to_]:
             w.asksBack(to_, w.depth(e, from))
         else:
             w.way = w.around.size() - w.depth(e, from)
     else:
-        w.tree(w.g.at(e.to))
+        w.tree(w.g.at(e.to()))
 
 
 fn forks(w: *mut WasmWriter, b: *Basic, i: u32):
-    then  = b.to[0]
-    other = b.to[1]
+    then  = &b.to[0]
+    other = &b.to[1]
 
     // What both ways are given is asked for twice: nothing is free before that.
     if then.gives.size() or other.gives.size():
@@ -12949,7 +13043,7 @@ fn forks(w: *mut WasmWriter, b: *Basic, i: u32):
 
     for j in irange(2):
         e        = block if j == 0 break then else break other
-        to_      = w.g.at(e.to)
+        to_      = w.g.at(e.to())
         isPlain_ = to_ > i or not w.turned[to_]
 
         if w.isFar(e, i) and not e.gives.size() and isPlain_:
@@ -13017,7 +13111,7 @@ fn sizeOf(w: *WasmWriter, e: *Edge, from: u32) -> u32:
     if w.isFar(e, from):
         return 0
 
-    return w.sizes[w.g.at(e.to)]
+    return w.sizes[w.g.at(e.to())]
 
 
 // ---- a function in the file -------------------------------------------------
