@@ -65,6 +65,13 @@ fn resizeRaw(f: *mut Fam<S, T>, had: usize, count: usize):
 
         return
 
+    _ = f.grownRaw(had, count)
+
+
+// The same for a count that is more than none, and the head of the block: it
+// has one then.
+@unsafe
+fn grownRaw(f: *mut Fam<S, T>, had: usize, count: usize) -> *mut S:
     next = &FamData<S, T>()
 
     if old = f.data:
@@ -78,3 +85,5 @@ fn resizeRaw(f: *mut Fam<S, T>, had: usize, count: usize):
     next.items.resize(count)
 
     f.data = next
+
+    return &next.head

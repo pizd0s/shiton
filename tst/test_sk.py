@@ -175,7 +175,7 @@ WRONG = {
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
     "fn g() -> Buffer:\n    b = Buffer()\n    return b\n\nfn f() -> usize:\n    return g().all().size()": None,
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: construct: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec_generic.sk:94:21",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: construct: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec_generic.sk:92:21",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
     "@unsafe\nfn f(n: *Node) -> usize:\n    return cast<usize>(n)": None,
@@ -891,7 +891,7 @@ WRONG = {
     # @nozero, @zero, unified construct(&x), runtime var init, tuple Make.
     "@nozero\nstruct Handle:\n    fd: i32\n\nfn f() -> Handle:\n    return Handle()": "6:12: Handle: there is no Handle of zeros, Handle is @nozero",
     "@nozero\nstruct Handle:\n    fd: i32\n\nstruct Holder:\n    h: Handle\n    n: u32\n\nfn f() -> Holder:\n    return Holder:\n        n = 1": "10:12: h is not said: there is no Handle of zeros, Handle is @nozero",
-    "@nozero\nstruct Handle:\n    fd: i32\n\nfn f(v: *mut Vec<Handle>):\n    v.resize(4)": "6:7: construct: there is no Handle of zeros, Handle is @nozero\n    in resize of T = Handle, vec_generic.sk:94:21",
+    "@nozero\nstruct Handle:\n    fd: i32\n\nfn f(v: *mut Vec<Handle>):\n    v.resize(4)": "6:7: construct: there is no Handle of zeros, Handle is @nozero\n    in resize of T = Handle, vec_generic.sk:92:21",
     "@nozero\nstruct Counter:\n    val: u32\n\nfn construct(me: *mut Counter) me.val = 1\n\nstruct Outer:\n    cnt: Counter\n\nfn f() -> Outer:\n    return Outer()": "11:12: Outer: there is no Outer of zeros, Counter is @nozero",
     "@nozero\nstruct Counter:\n    val: u32\n\nfn construct(me: *mut Counter) me.val = 1\n\nstruct Outer:\n    cnt: Counter\n\nfn construct(o: *mut Outer) construct(&o.cnt)\n\nfn f() -> u32:\n    o = Outer()\n    return o.cnt.val": None,
     "struct ZeroOnly:\n    n: u32\n\nfn construct(z: *mut ZeroOnly) z.n = 1": "4:4: construct(x: *mut ZeroOnly) needs @nozero or a non-zeroable field",

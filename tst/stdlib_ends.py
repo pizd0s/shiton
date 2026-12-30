@@ -37,7 +37,6 @@ CASES = [
     ("json-key", "parse: missing JSON object key", ALL),
     ("json-array", "parse: unbalanced JSON array", ALL),
     ("json-object", "parse: unbalanced JSON object", ALL),
-    ("or-fatal", "nothing where something is sure to be", ALL),
     ("fam-other", "fam: empty", NATIVE),
     ("fam-other-read", "fam: empty", NATIVE),
     ("copy-more", "sk: 4 of 2", BOUND),

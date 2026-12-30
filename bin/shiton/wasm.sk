@@ -4767,10 +4767,10 @@ fn foreignWasm(
 
         return 0
 
-    if id == INT_FAM_RESIZE_RAW:
+    if id == INT_FAM_RESIZE_RAW or id == INT_FAM_GROWN:
         cnt = w.now.f.vals[args[2]]
 
-        if cnt.op == OP_CONST and cnt.n == 0:
+        if id == INT_FAM_RESIZE_RAW and cnt.op == OP_CONST and cnt.n == 0:
             w.store(args[0], 0, IN_REF, w.null_(REF))
 
             return 0
@@ -4793,6 +4793,10 @@ fn foreignWasm(
         made_ = w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id))
 
         w.store(args[0], 0, IN_REF, made_)
+
+        // What is grown has a head, which is where it begins.
+        if id == INT_FAM_GROWN:
+            return w.kindred(made_, w.lay(v.t).kind())
 
         return 0
 

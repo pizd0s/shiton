@@ -26,6 +26,7 @@ enum:
     INT_FAM_HEAD
     INT_FAM_ITEMS
     INT_FAM_RESIZE_RAW
+    INT_FAM_GROWN
     INT_STR_FROM_BYTES
     INT_STR_SIZE
     INT_STR_ALL
@@ -240,6 +241,9 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id == "fam.resizeRaw":
         return intHit(INT_FAM_RESIZE_RAW, T_WASM)
+
+    if id == "fam.grown":
+        return intHit(INT_FAM_GROWN, T_WASM)
 
     if id == "str.fromBytes":
         return intHit(INT_STR_FROM_BYTES, T_GO | T_PYTHON)
@@ -592,6 +596,17 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and f.params[1] == u
             and f.params[2] == u
             and res == v
+        )
+
+    if got == INT_FAM_GROWN:
+        return (
+            n == 3
+            and p.isPtrToInt(f.params[0], INT_T_FAM, true)
+            and f.params[1] == u
+            and f.params[2] == u
+            and res.kind == IS_POINTER
+            and res.changes
+            and res.to() == f.params[0].to().of[0]
         )
 
     if got == INT_STR_FROM_BYTES:

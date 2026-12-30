@@ -539,8 +539,12 @@ fn evalForeign(
 
         return p
 
-    if id == INT_FAM_HEAD:
+    // The head of a block, and of one that is grown: what it is after.
+    if id == INT_FAM_HEAD or id == INT_FAM_GROWN:
         p = e.eval(g, args[0])
+
+        for i in range(1, args.size()):
+            _ = e.eval(g, args[i])
 
         if p == NODE_NONE:
             return NODE_NONE

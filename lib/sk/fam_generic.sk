@@ -32,3 +32,10 @@ fn items(f: *mut Fam<S, T>, h: *mut S, count: usize) -> []mut T
 @intrinsic("fam.resizeRaw")
 @unsafe
 fn resizeRaw(f: *mut Fam<S, T>, had: usize, count: usize)
+
+
+// The same for a count that is more than none, and the head of the block: it
+// has one then.
+@intrinsic("fam.grown")
+@unsafe
+fn grownRaw(f: *mut Fam<S, T>, had: usize, count: usize) -> *mut S

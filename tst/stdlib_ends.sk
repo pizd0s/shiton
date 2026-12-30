@@ -99,10 +99,6 @@ fn ended(which: Str, zero: usize):
         dom = JsonDomSink()
         _   = dom.onObjectEnd()
 
-    if which == "or-fatal":
-        none = ?u32()
-        _    = none.orFatal("nothing where something is sure to be")
-
     if which == "fam-other":
         f = Fam<Unit, u8>()
         g = Fam<Unit, u8>()

@@ -25,9 +25,11 @@ fn ctrlSlice(d: *HashSetData<T>) -> []u8:
         return d.ctrl.items(h, d.cap)
 
 
-// What is changed has room: it is asked for before.
 fn ctrlMut(d: *mut HashSetData<T>) -> []mut u8:
-    h = d.ctrl.head().orFatal("sk: a HashSet of no room is changed")
+    h = d.ctrl.head() else:
+        empty = []mut u8()
+
+        return empty
 
     unsafe:
         return d.ctrl.items(h, d.cap)
@@ -42,7 +44,10 @@ fn keysSlice(d: *HashSetData<T>) -> []T:
 
 
 fn keysMut(d: *mut HashSetData<T>) -> []mut T:
-    h = d.keys.head().orFatal("sk: a HashSet of no room is changed")
+    h = d.keys.head() else:
+        empty = []mut T()
+
+        return empty
 
     unsafe:
         return d.keys.items(h, d.cap)
@@ -87,18 +92,13 @@ fn has(s: *HashSet<T>, key: Q) -> bool return s.hasBy(key)
 fn rehash(d: *mut HashSetData<T>, cap: usize):
     newCtrl = Fam<Unit, u8>()
     newKeys = Fam<Unit, T>()
-
-    unsafe:
-        newCtrl.resizeRaw(0, cap)
-        newKeys.resizeRaw(0, cap)
-
-    hc   = newCtrl.head().orFatal("sk: a HashSet is given no room")
-    hk   = newKeys.head().orFatal("sk: a HashSet is given no room")
-    oldC = d.ctrlSlice()
-    oldK = d.keysSlice()
-    mask = cap - 1
-    ctrl = block unsafe break newCtrl.items(hc, cap)
-    dst  = block unsafe break newKeys.items(hk, cap)
+    hc      = block unsafe break newCtrl.grownRaw(0, cap)
+    hk      = block unsafe break newKeys.grownRaw(0, cap)
+    oldC    = d.ctrlSlice()
+    oldK    = d.keysSlice()
+    mask    = cap - 1
+    ctrl    = block unsafe break newCtrl.items(hc, cap)
+    dst     = block unsafe break newKeys.items(hk, cap)
 
     for i in range(oldC.size()) if oldC[i] >= 0x80:
         key = oldK[i]

@@ -134,6 +134,21 @@ fn testHashSet():
     need(countOf(&s) == 0 and not s.has(1), "an empty HashSet")
     need(not s.remove(1), "remove from an empty HashSet")
 
+    // What has no room has nothing of it to change.
+    when sk.wasm:
+        bare  = HashSetData<u32>()
+        bare2 = HashMapData<u32, u32>()
+
+        need(
+            bare.ctrlMut().size() == 0 and bare.keysMut().size() == 0,
+            "the room of a HashSet of none"
+        )
+
+        need(
+            bare2.ctrlMut().size() == 0 and bare2.slotsMut().size() == 0,
+            "the room of a HashMap of none"
+        )
+
     for i in range(u32(100)):
         s.add(i * 7)
 

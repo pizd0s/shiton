@@ -122,7 +122,7 @@ fn indexGet(v: JsonValue, index: usize) -> ?JsonValue return v.get(index)
 
 
 struct JsonDomSink:
-    root:  ?JsonValue
+    root:  JsonValue
     isObj: Vec<bool>
     arrs:  Vec<Vec<JsonValue>>
     objs:  Vec<Map<Str, JsonValue>>
@@ -214,8 +214,7 @@ fn parseJson(text: []u8) throws -> JsonValue:
 
     parseJson(text, JsonSink(&dom))
 
-    // A document of no value is no document, and the line above says so.
-    return dom.root.orFatal("parse: a JSON document of no value")
+    return dom.root
 
 
 fn parseJson(text: Str) throws -> JsonValue return parseJson(text.all())

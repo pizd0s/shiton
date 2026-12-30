@@ -21,9 +21,7 @@ fn construct(s: *mut Str, bytes: []u8):
         return
 
     unsafe:
-        s.data.resizeRaw(0, n)
-
-        h = s.data.head().orFatal("sk: a Str of bytes and no room")
+        h = s.data.grownRaw(0, n)
 
         h.count = n
 
