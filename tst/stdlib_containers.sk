@@ -1,0 +1,352 @@
+// sk:flags coverage
+
+
+// The library's vectors, sets and maps: what the other tests do not come to.
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+fn roomOf(v: *Vec<u32>) -> usize return v.room()
+fn sizeOf(v: *Vec<u32>) -> usize return v.all().size()
+
+
+// ---- Vec --------------------------------------------------------------------
+
+
+fn testVec():
+    v = Vec<u32>()
+
+    need(sizeOf(&v) == 0 and v.all().size() == 0, "all of an empty Vec")
+    need(v.pop() == null, "pop of an empty Vec")
+    v.fill(0, 7)
+    need(v.size() == 0, "fill of none to an empty Vec")
+    v.fill(3, 0)
+
+    need(
+        v.size() == 3 and v[0] == 0 and v[2] == 0,
+        "fill of zeros to an empty Vec"
+    )
+
+    need(roomOf(&v) >= 3, "room of a filled Vec")
+    v.fill(2, 5)
+    need(v.size() == 2 and v[0] == 5 and v[1] == 5, "fill of fewer")
+    v.fill(40, 9)
+
+    need(
+        v.size() == 40 and v[0] == 9 and v[39] == 9,
+        "fill of more than there is room for"
+    )
+
+    v.fill(0, 1)
+    need(v.size() == 0, "fill of none")
+
+    b = Vec<u8>()
+
+    b.fill(3, 0xff)
+    need(b.size() == 3 and b[2] == 0xff, "fill of bytes")
+
+    w = Vec<u16>()
+
+    w.fill(3, 0xffff)
+    w.fill(40, 0)
+    w.fill(41, 7)
+    need(w.size() == 41 and w[40] == 7, "fill of u16")
+
+    i = Vec<i32>()
+
+    i.fill(3, -1)
+    i.fill(40, 0)
+    i.fill(41, 7)
+    need(i.size() == 41 and i[40] == 7, "fill of i32")
+
+    q = Vec<u64>()
+
+    q.fill(3, 0xffff_ffff_ffff_ffff)
+    q.fill(40, 0)
+    q.fill(41, 7)
+    need(q.size() == 41 and q[40] == 7, "fill of u64")
+
+    l = Vec<i64>()
+
+    l.fill(3, -1)
+    l.fill(40, 0)
+    l.fill(41, 7)
+    need(l.size() == 41 and l[40] == 7, "fill of i64")
+
+    s = Vec<Str>()
+
+    s.fill(2, "ab")
+    s.fill(1, "c")
+    need(s.size() == 1 and s[0] == "c", "fill of strings")
+
+    out = Buffer()
+
+    need(out.next(0).size() == 0, "no room asked of an empty Buffer")
+
+    one = Vec<u32>([1])
+
+    need(
+        one.pop().orElse(0) == 1 and one.pop() == null,
+        "pop of a Vec that had one"
+    )
+
+    // What the Vecs are made with, by itself.
+    a = [4]u32()
+
+    fillSlice(a.all(), 7)
+    need(a[0] == 7 and a[3] == 7, "fillSlice")
+
+    // New room is made what its items begin as, and old room is let go of: what
+    // that leaves there is the target's own business.
+    zeroSlice(a.all())
+    clearSlice(a.all())
+    need(minRoom<u32>() > 0, "minRoom")
+
+    need(
+        not memSame("abc".all(), "ab".all())
+        and memSame("abc".all(), "abc".all()),
+        "memSame"
+    )
+
+    need(not memSame("abc".all(), "abd".all()), "memSame of the same size")
+
+
+// ---- HashSet ----------------------------------------------------------------
+
+
+fn countOf(s: *HashSet<u32>) -> usize return s.size()
+
+
+fn failing(n: u32) throws -> u32:
+    for i in range(n):
+        yield i
+
+    if n > 3:
+        throw "too many"
+
+
+fn testHashSet():
+    s = HashSet<u32>()
+
+    need(countOf(&s) == 0 and not s.has(1), "an empty HashSet")
+    need(not s.remove(1), "remove from an empty HashSet")
+
+    for i in range(u32(100)):
+        s.add(i * 7)
+
+    need(
+        s.size() == 100 and s.has(693) and not s.has(1),
+        "a HashSet of a hundred"
+    )
+
+    need(not s.remove(1), "remove of what is not in a HashSet")
+
+    // Taken away and put back many times, it is made again in the room it has.
+    for round in range(u32(40)) for i in range(u32(100)):
+        need(s.remove(i * 7 + round * 1000), "remove")
+        s.add(i * 7 + (round + 1) * 1000)
+
+    need(s.size() == 100 and s.has(40_693), "a HashSet after many removes")
+
+    names = HashSet<Str>()
+
+    names.add("one")
+    names.add("two")
+
+    need(
+        names.remove("one".all()) and not names.remove("one".all()),
+        "remove by the bytes of a Str"
+    )
+
+    got = HashSet<u32>(failing(3)) else:
+        fatal("a HashSet of an iterator that throws not")
+
+    need(got.size() == 3, "a HashSet of an iterator that may throw")
+
+    thrown = false
+
+    block made:
+        _ = HashSet<u32>(failing(4)) else:
+            thrown = true
+
+            break made
+
+    need(thrown, "a HashSet of an iterator that throws")
+
+    small = HashSet<u8>()
+    wide  = HashSet<u16>()
+    tiny  = HashSet<i8>()
+    short = HashSet<i16>()
+    whole = HashSet<i32>()
+    long_ = HashSet<i64>()
+    truth = HashSet<bool>()
+
+    small.add(1)
+    wide.add(2)
+    tiny.add(-3)
+    short.add(-4)
+    whole.add(-5)
+    long_.add(-6)
+    truth.add(true)
+
+    need(
+        small.has(1) and wide.has(2) and tiny.has(-3) and short.has(-4),
+        "HashSets of small numbers"
+    )
+
+    need(
+        whole.has(-5)
+        and long_.has(-6)
+        and truth.has(true)
+        and not truth.has(false),
+        "HashSets of numbers"
+    )
+
+    need(
+        hash(u8(1)) != hash(u8(2)) and hash(u16(1)) != hash(u16(2)),
+        "hash of a small number"
+    )
+
+    need(
+        hash(i8(1)) != hash(i8(2)) and hash(i16(1)) != hash(i16(2)),
+        "hash of a small number with a sign"
+    )
+
+    need(
+        hash(i32(1)) != hash(i32(2)) and hash(i64(1)) != hash(i64(2)),
+        "hash of a number with a sign"
+    )
+
+    need(hash(true) != hash(false), "hash of a truth")
+    s.clear()
+
+    need(
+        not s.has(1) and not s.remove(1) and s.size() == 0,
+        "a cleared HashSet"
+    )
+
+    h = HashMap<u32, u32>()
+
+    h[1] = 2
+
+    h.clear()
+
+    need(
+        not h.has(1) and not h.remove(1) and h.size() == 0,
+        "a cleared HashMap"
+    )
+
+
+// ---- Set --------------------------------------------------------------------
+
+
+fn testSet():
+    s = Set<u32>()
+
+    need(not s.remove(1), "remove from an empty Set")
+
+    for i in range(u32(40)):
+        s.add(i)
+
+    need(s.size() == 40 and s.has(39), "a Set that grew")
+
+    for i in range(u32(40)):
+        need(s.remove(i), "remove from a Set")
+
+    need(s.size() == 0 and not s.has(0), "a Set with all taken away")
+
+    names = Set<Str>()
+
+    names.add("one")
+
+    need(
+        names.remove("one".all()) and names.size() == 0,
+        "remove by the bytes of a Str"
+    )
+
+    got = Set<u32>(failing(3)) else:
+        fatal("a Set of an iterator that throws not")
+
+    need(got.size() == 3, "a Set of an iterator that may throw")
+
+    thrown = false
+
+    block made:
+        _ = Set<u32>(failing(4)) else:
+            thrown = true
+
+            break made
+
+    need(thrown, "a Set of an iterator that throws")
+
+
+// ---- Map and HashMap --------------------------------------------------------
+
+
+fn found(m: *Map<Str, u32>, key: Str) -> u32:
+    if at = m.find(key):
+        return *at
+
+    return 0
+
+
+fn foundBy(m: *Map<Str, u32>, key: []u8) -> u32:
+    if at = m.find(key):
+        return *at
+
+    return 0
+
+
+fn testMap():
+    m = Map<Str, u32>()
+
+    need(
+        found(&m, "one") == 0 and foundBy(&m, "one".all()) == 0,
+        "find in an empty Map"
+    )
+
+    need(not m.remove("one"), "remove from an empty Map")
+    m.put("one", 1)
+    m.put("two", 2)
+
+    need(
+        found(&m, "one") == 1 and foundBy(&m, "two".all()) == 2,
+        "find in a Map"
+    )
+
+    need(found(&m, "none") == 0, "find of what is not in a Map")
+
+    need(
+        m.get("one").orElse(0) == 1 and m.get("two".all()).orElse(0) == 2,
+        "get from a Map"
+    )
+
+    need(
+        m.remove("one") and m.remove("two") and m.size() == 0,
+        "a Map with all taken away"
+    )
+
+    h = HashMap<Str, u32>()
+
+    h.put("one", 1)
+    h.put("two", 2)
+
+    need(
+        h.get("one").orElse(0) == 1 and h.get("two".all()).orElse(0) == 2,
+        "get from a HashMap"
+    )
+
+    need(h.get("none") == null, "get of what is not in a HashMap")
+
+
+@entry
+fn main(_: []Str) -> i32:
+    testVec()
+    testHashSet()
+    testSet()
+    testMap()
+
+    return 0

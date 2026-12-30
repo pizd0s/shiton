@@ -1,0 +1,309 @@
+// sk:flags coverage
+
+
+// The library's strings, formatting, numbers and JSON: what the other tests do
+// not come to.
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+fn needStr(got: Str, want: Str):
+    if got != want:
+        fatal(got)
+
+
+// ---- fmt --------------------------------------------------------------------
+
+
+fn testFmt():
+    needStr(
+        fmtStr(
+            fn(f) _ = f.outHEX(u16(0xab))
+                .outChar(' ')
+                .outHex(i16(-1))
+                .outChar(' ')
+                .outHex(i64(-1))
+        ),
+        "AB ffff ffffffffffffffff"
+    )
+
+    needStr(
+        fmtStr(fn(f) _ = f.outBin(u8(5)).outChar(' ').outOct(u8(8), 4)),
+        "101 0010"
+    )
+
+    needStr(
+        fmtStr(
+            fn(f) _ = f.outDec(u8(7), 3).outDec(u16(7), 3).outDec(u64(7), 3)
+        ),
+        "007007007"
+    )
+
+    needStr(
+        fmtStr(fn(f) _ = f.out(u8(1)).out(u16(2)).out(i8(-3)).out(i16(-4))),
+        "12-3-4"
+    )
+
+    needStr(fmtStr(fn(f) _ = f.outDec(u32(5), 70)).strip("0"), "5")
+
+    b     = Buffer()
+    plain = Fmt(Writer(&b))
+
+    _ = plain.out("to a Writer") else fatal("out to a Writer")
+
+    plain.flush() else fatal("flush of a Writer")
+
+    needStr(Str(b.all()), "to a Writer")
+
+    held    = Buffer()
+    through = Fmt(BufferedWriter(&held))
+
+    _ = through.out("to a BufferedWriter") else fatal("out to a BufferedWriter")
+
+    through.flush() else fatal("flush of a BufferedWriter")
+
+    needStr(Str(held.all()), "to a BufferedWriter")
+
+
+// ---- strings ----------------------------------------------------------------
+
+
+fn testStr():
+    needStr("  ab  ".lstrip(), "ab  ")
+    needStr("  ab  ".rstrip(), "  ab")
+    needStr("xxabxx".lstrip("x"), "abxx")
+    needStr("xxabxx".rstrip("x"), "xxab")
+
+    head, tail_ = "key: value".all().splitOnce(": ")
+
+    need(
+        head == "key" and tail_.orElse("".all()) == "value",
+        "splitOnce of bytes by a Str"
+    )
+
+    needStr("abc".replace("", "x"), "abc")
+    needStr("abc".replace("abcd", "x"), "abc")
+
+    need(
+        "a.b.c".all().rfind(".".all()).orElse(0) == 3,
+        "rfind of one byte as bytes"
+    )
+
+    need("abc".after("x") == null, "after of what it does not begin with")
+    needStr("abc".after("a".all()).orElse(""), "bc")
+
+    need(
+        "abc".after("x".all()) == null,
+        "after of bytes it does not begin with"
+    )
+
+    needStr("abc".before("c".all()).orElse(""), "ab")
+
+    need(
+        "abc".before("x".all()) == null,
+        "before of bytes it does not end with"
+    )
+
+    count = usize(0)
+
+    for part_ in "a,b,c".split(','):
+        count += part_.size()
+
+    need(count == 3, "split of a Str by a byte")
+    needStr(toStr(i64(-42)), "-42")
+    needStr(toStr(i64(42)), "42")
+    need(*"abc".at(1) == 'b', "at of a Str")
+
+    z = cBytes("ab")
+
+    need(z.size() == 3 and z[2] == 0, "cBytes of a Str")
+
+    y = cBytes("ab".all())
+
+    need(y.size() == 3 and y[2] == 0, "cBytes of bytes")
+
+
+fn bad(bytes: []u8) -> bool:
+    cp, n = bytes.decodeUtf8()
+
+    return cp == 0xfffd and n == 1
+
+
+fn testUtf8():
+    need(bad([0xe0, 0x80, 0x80]), "an overlong sequence of three")
+    need(bad([0xed, 0xa0, 0x80]), "a surrogate")
+    need(bad([0xe1, 0x41, 0x80]), "a second byte that is not one, of three")
+    need(bad([0xf0, 0x80, 0x80, 0x80]), "an overlong sequence of four")
+    need(bad([0xf4, 0x90, 0x80, 0x80]), "more than there is of Unicode")
+
+    need(
+        bad([0xf1, 0x41, 0x80, 0x80]),
+        "a second byte that is not one, of four"
+    )
+
+    need(bad([0xf1, 0x80, 0x41, 0x80]), "a third byte that is not one")
+    need(bad([0xf1, 0x80]), "a sequence of four cut short")
+    need(bad([0xe1, 0x80]), "a sequence of three cut short")
+    need(bad([0xe1, 0x80, 0x41]), "a third byte that is not one, of three")
+    need(bad([0xc2]), "a sequence of two cut short")
+    need(bad([0xff]), "a byte that begins nothing")
+
+
+// ---- numbers ----------------------------------------------------------------
+
+
+fn testParse():
+    need(parseU64Base("FF".all(), 16).orElse(0) == 255, "capital digits")
+
+    need(
+        parseU64Base("+12".all(), 10).orElse(0) == 12,
+        "a plus before a number"
+    )
+
+    need(parseI64Dec("".all()) == null, "no digits")
+
+
+// ---- JSON -------------------------------------------------------------------
+
+
+fn jsonFails(text: Str) -> Str:
+    _ = parseJson(text) else e:
+        return e.what()
+
+    return ""
+
+
+fn testJsonValue():
+    needStr(jsonInt(-5).asNum().orElse(""), "-5")
+
+    need(
+        jsonString("x").asInt() == null and jsonString("x").asUint() == null,
+        "a string as a number"
+    )
+
+    need(
+        jsonNumber("-1").asUint() == null
+        and jsonNumber("7").asUint().orElse(0) == 7,
+        "a number as one without a sign"
+    )
+
+    need(
+        jsonNull().size() == 0
+        and jsonNull().get("a") == null
+        and jsonNull().get(0) == null,
+        "parts of what has none"
+    )
+
+    doc = parseJson("[1, {\"a\": 2}]") else fatal("a JSON document")
+
+    need(
+        doc.size() == 2 and doc[0].orElse(jsonNull()).asInt().orElse(0) == 1,
+        "an item of an array"
+    )
+
+    need(doc[2] == null, "an item past the end of an array")
+
+    inner = doc[1] else fatal("the second item")
+
+    need(
+        inner.size() == 1
+        and inner["a"].orElse(jsonNull()).asInt().orElse(0) == 2,
+        "a part of an object"
+    )
+
+    needStr(
+        fmtStr(fn(f) writeJsonString(f, "a\"\\\n\r\t".all())),
+        "\"a\\\"\\\\\\n\\r\\t\""
+    )
+
+    needStr(fmtStr(fn(f) writeJsonString(f, [8, 12, 1])), "\"\\b\\f\\u0001\"")
+
+
+fn testJsonErrors():
+    need(jsonFails("") != "", "an empty document")
+    need(jsonFails("[1 {}]") != "", "an object where none is to be")
+    need(jsonFails("[1 null]") != "", "a null where none is to be")
+
+    need(
+        jsonFails("\"\\ud800\\u0041\"") != "",
+        "a low surrogate that is not one"
+    )
+
+    need(jsonFails("\"\\ud800x\"") != "", "a high surrogate by itself")
+    need(jsonFails("\"\\udc00\"") != "", "a low surrogate by itself")
+
+    deep = Buffer()
+
+    for _ in range(600):
+        deep.pushBack('[')
+
+    need(jsonFails(Str(deep.all())) != "", "arrays too deep")
+    deep.cut(0)
+
+    for _ in range(600):
+        deep.append("{\"a\":".all())
+
+    need(jsonFails(Str(deep.all())) != "", "objects too deep")
+
+
+// A sink that has enough after so many events.
+struct Stopper:
+    left: u32
+
+
+fn more(s: *mut Stopper) -> bool:
+    if not s.left:
+        return false
+
+    s.left -= 1
+
+    return true
+
+
+fn onNull(s: *mut Stopper) -> bool return s.more()
+fn onBool(s: *mut Stopper, _: bool) -> bool return s.more()
+fn onNumber(s: *mut Stopper, _: []u8) -> bool return s.more()
+fn onString(s: *mut Stopper, _: []u8) -> bool return s.more()
+fn onKey(s: *mut Stopper, _: []u8) -> bool return s.more()
+fn onArrayBegin(s: *mut Stopper) -> bool return s.more()
+fn onArrayEnd(s: *mut Stopper) -> bool return s.more()
+fn onObjectBegin(s: *mut Stopper) -> bool return s.more()
+fn onObjectEnd(s: *mut Stopper) -> bool return s.more()
+
+
+// How many events a document is, by a sink that stops at each of them in turn.
+fn events(text: Str) -> u32:
+    for n in range(u32(100)):
+        s = Stopper(n)
+
+        block done:
+            parseJson(text, JsonSink(&s)) else:
+                break done
+
+            return n
+
+    return 100
+
+
+fn testJsonSink():
+    need(
+        events("[null, true, 1, \"s\", \"e\\n\", {\"k\": [], \"e\\n\": {}}]")
+        == 15,
+        "the events of a document"
+    )
+
+
+@entry
+fn main(_: []Str) -> i32:
+    testFmt()
+    testStr()
+    testUtf8()
+    testParse()
+    testJsonValue()
+    testJsonErrors()
+    testJsonSink()
+
+    return 0

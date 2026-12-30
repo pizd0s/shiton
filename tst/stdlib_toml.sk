@@ -1,0 +1,265 @@
+// sk:flags coverage
+
+
+// The library's TOML: the documents and the mistakes the other tests have none
+// of.
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+fn tomlFails(text: Str) -> Str:
+    _ = parseToml(text.all()) else e:
+        return e.what()
+
+    return ""
+
+
+fn has(text: Str, part_: Str) -> bool return text.contains(part_)
+
+
+// ---- documents --------------------------------------------------------------
+
+
+fn testKinds():
+    src = "".join(
+        [
+            "\"quoted key\" = \"esc: \\b\\f\\n\\r\\t\\\\ \\u0041\"\n",
+            "'literal key' = 1\n",
+            "1234 = \"a key of digits\"\n",
+            "a.b = 1.5\n",
+            "f1 = nan\nf2 = +inf\nf3 = -inf\nf4 = inf\n",
+            "d1 = 1979-05-27T07:32:00Z\n",
+            "d2 = 1979-05-27T07:32:00-07:00\n",
+            "d3 = 1979-05-27T07:32:00\n",
+            "d4 = 1979-05-27\n",
+            "t1 = 07:32:00\n",
+            "flag = true\n",
+            "hex = 0xff\noct = 0o17\nbin = 0b101\n",
+            "arr = [1,\n  2]\n",
+            "inl = {x = 1, y = [1, 2]}\n",
+            "[tbl]\nk = \"v\"\n",
+            "[[many]]\nn = 1\n",
+            "[[many]]\nn = 2\n",
+            "[many.sub]\nz = 1\n"
+        ]
+    )
+
+    doc = parseToml(src.all()) else e:
+        fatal(e.what())
+
+    need(
+        doc.isTable() and not doc.isArray() and not doc.isScalar(),
+        "the root is a table"
+    )
+
+    need(doc.size() > 10 and doc.get(0) == null, "the parts of a table")
+
+    quoted = doc["quoted key"] else fatal("a quoted key")
+
+    need(
+        quoted.asStr().orElse("") == "esc: \b\f\n\r\t\\ A",
+        "the escapes of a string"
+    )
+
+    need(
+        quoted.isScalar() and quoted.size() == 0 and quoted.get("x") == null,
+        "a scalar has no parts"
+    )
+
+    need(
+        doc["literal key"] != null and doc["1234"] != null,
+        "keys in quotes and of digits"
+    )
+
+    arr = doc["arr"] else fatal("an array")
+
+    need(
+        arr.isArray() and arr.size() == 2 and arr[1] != null and arr[2] == null,
+        "the items of an array"
+    )
+
+    for name in ["d1", "d2", "d3", "d4", "t1"]:
+        v = doc[name] else fatal("a date")
+
+        need(v.asDatetime() != null, "a date or a time")
+
+    need(doc["hex"].orElse(arr).asInt().orElse(0) == 255, "a number of base 16")
+    need(doc["oct"].orElse(arr).asInt().orElse(0) == 15, "a number of base 8")
+    need(doc["bin"].orElse(arr).asInt().orElse(0) == 5, "a number of base 2")
+    need(parseTomlInt("0xzz".all()) == null, "digits that are none of base 16")
+
+    need(
+        parseTomlInt("0xffffffffffffffff".all()) == null,
+        "a number of base 16 too great"
+    )
+
+    said = formatTomlTestJson(doc)
+
+    need(
+        has(said, "\"type\":\"datetime\"")
+        and has(said, "\"type\":\"datetime-local\""),
+        "dates and times, said"
+    )
+
+    need(
+        has(said, "\"type\":\"date-local\"")
+        and has(said, "\"type\":\"time-local\""),
+        "local dates and times, said"
+    )
+
+    need(
+        has(said, "\"value\":\"nan\"")
+        and has(said, "\"value\":\"inf\"")
+        and has(said, "\"value\":\"-inf\""),
+        "what is no number, said"
+    )
+
+    need(
+        has(said, "\"type\":\"bool\"")
+        and has(said, "\"type\":\"integer\"")
+        and has(said, "\"type\":\"float\""),
+        "scalars, said"
+    )
+
+    need(has(said, "\"many\":[{") and has(said, "\"arr\":[{"), "arrays, said")
+
+    for kind in [
+        TOML_STRING,
+        TOML_INT,
+        TOML_FLOAT,
+        TOML_BOOL,
+        TOML_DATETIME,
+        TOML_DATETIME_LOCAL,
+        TOML_DATE_LOCAL,
+        TOML_TIME_LOCAL
+    ]:
+        need(tomlTypeName(u8(kind)).size() > 0, "the name of a kind")
+
+    empty = parseToml("".all()) else fatal("an empty document")
+
+    need(empty.size() == 0, "an empty document")
+
+    cut = parseToml("a = 1".all()) else fatal("a document with no end of line")
+
+    need(cut.size() == 1, "a document with no end of line")
+
+
+// ---- mistakes ---------------------------------------------------------------
+
+
+fn testMistakes():
+    for src in [
+        "a = {x = 1,\n y = 2}\n",
+        "a = \n",
+        "a = {{\n",
+        "a == 1\n",
+        "a = 1,\n",
+        "a = .5\n",
+        "a = 1 2 3 !\n",
+        "a$b = 1\n",
+        "a = 1 \"x\"\n",
+        "a = \"\\ud800\"\n",
+        " = 1\n",
+        "[]\n",
+        "d = 2024-13-01\n",
+        "d = 2024-00-10\n",
+        "d = 2024-01-00\n",
+        "a = 1\n[a.b]\n",
+        "a = [1]\n[a.b]\n",
+        "a = 1\n[[a]]\n",
+        "[a]\n[a]\n",
+        "[[a]]\n[a]\n",
+        "[a]\nb = 1\n[a.b.c]\n",
+        "[a.b]\n[a]\nb.c = 1\n",
+        "a = {b = 1}\na.c = 2\n",
+        "a.b = 1\na.b.c = 2\n",
+        "a = 1\na = 2\n",
+        "[[a.b]]\n[a]\nb = 1\n",
+        "a = [{b = 1}]\n[a.b]\n",
+        "a = ]\n",
+        "a = }\n",
+        "\"a\\q\" = 1\n",
+        "\"a\\ud800\" = 1\n",
+        "a = 0x\n"
+    ]:
+        need(tomlFails(src) != "", src)
+
+    deep = Buffer()
+
+    deep.append("a = ".all())
+
+    for _ in range(600):
+        deep.pushBack('[')
+
+    need(tomlFails(Str(deep.all())) != "", "arrays too deep")
+    deep.cut(0)
+    deep.append("a = ".all())
+
+    for _ in range(600):
+        deep.append("{a = ".all())
+
+    need(tomlFails(Str(deep.all())) != "", "tables too deep")
+    deep.cut(0)
+    deep.pushBack('a')
+
+    for _ in range(600):
+        deep.append(".a".all())
+
+    deep.append(" = 1\n".all())
+    need(tomlFails(Str(deep.all())) != "", "a key of too many parts")
+
+
+// A sink that has enough after so many events.
+struct Stopper:
+    left: u32
+
+
+fn more(s: *mut Stopper) -> bool:
+    if not s.left:
+        return false
+
+    s.left -= 1
+
+    return true
+
+
+fn onTable(s: *mut Stopper, _: []Str, _: bool) -> bool return s.more()
+fn onKey(s: *mut Stopper, _: []Str) -> bool return s.more()
+fn onScalar(s: *mut Stopper, _: u8, _: []u8) -> bool return s.more()
+fn onArrayBegin(s: *mut Stopper) -> bool return s.more()
+fn onArrayEnd(s: *mut Stopper) -> bool return s.more()
+fn onInlineBegin(s: *mut Stopper) -> bool return s.more()
+fn onInlineEnd(s: *mut Stopper) -> bool return s.more()
+
+
+// How many events a document is, by a sink that stops at each of them in turn.
+fn events(text: Str) -> u32:
+    for n in range(u32(100)):
+        s = Stopper(n)
+
+        block done:
+            parseToml(text, TomlSink(&s)) else:
+                break done
+
+            return n
+
+    return 100
+
+
+fn testSink():
+    need(
+        events("a = \"s\"\nb = [1, {c = 2}]\n[t]\n[[u]]\n") > 10,
+        "the events of a document"
+    )
+
+
+@entry
+fn main(_: []Str) -> i32:
+    testKinds()
+    testMistakes()
+    testSink()
+
+    return 0
