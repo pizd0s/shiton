@@ -3005,7 +3005,9 @@ fn rooted(w: *mut Low) throws:
 
 
 // The way into a program: the library asks the kernel what main is given, and
-// gives it what main gives.
+// gives it what main gives. The heap begins before anything is called: a
+// function that came in before would go out to where the stack was then, which
+// is nowhere.
 fn starts(w: *mut Low, of: *mut Instance) throws:
     out = w.m.func(w.unique("_start"))
 
@@ -3014,6 +3016,8 @@ fn starts(w: *mut Low, of: *mut Instance) throws:
     out.shape.gives.clear()
 
     w.now = made(out, null)
+
+    w.op(OP_CALL, 0, NOTHING, [w.now.f.const_(W32, 0)], u64(w.m.room))
 
     if init = w.p.initFn:
         w.op(OP_CALL, 0, NOTHING, [], u64(w.function(init).id))
