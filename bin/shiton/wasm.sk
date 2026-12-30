@@ -897,6 +897,17 @@ struct Placed:
 
 
 fn placed(g: *mut Graph) throws -> *mut Placed:
+    p = sunk(g)
+
+    for i in range(g.order.size()):
+        p.line(i)
+
+    return p
+
+
+// Only where each value of no block is made (free): the order of what a block
+// does, with these between, is for who writes it.
+fn sunk(g: *mut Graph) throws -> *mut Placed:
     f = g.f
 
     p = &Placed:
@@ -933,9 +944,6 @@ fn placed(g: *mut Graph) throws -> *mut Placed:
             p.asked(e.gives.all(), i)
 
     p.sinks()
-
-    for i in range(g.order.size()):
-        p.line(i)
 
     return p
 
@@ -10878,7 +10886,7 @@ fn costOf(m: *Module, f: *Func, g: *mut Graph) throws -> u32:
     if all > most_:
         return all
 
-    p = placed(g)
+    p = sunk(g)
 
     for i in range(g.order.size()) if not isSeldom(g.order[i]):
         for v in p.free[i]:
