@@ -16,8 +16,9 @@
 //
 // A statement is what a body has one after another. A when is none, as a run
 // does nothing of it, and so the way of it that is not taken is not in what is
-// made. What a step says each time is none; and neither is anything of the file
-// that says what cover.hits is, which counts and is not counted.
+// made; an assert is none, as it is the compiler that is asked. What a step
+// says each time is none; and neither is anything of the file that says what
+// cover.hits is, which counts and is not counted.
 //
 // The names are of what is said, not of what is made of it: a function of
 // letters is one, of whichever types it is made.
@@ -97,6 +98,11 @@ fn seen(cv: *mut Cover, s: ?*Step) -> u32:
 
     if of = step_.is.if_ if of.word == "when":
         return GO
+
+    // An assert is the compiler's alone: a run does nothing of it either.
+    if of = step_.is.say_ if call = of.value.unwrapped().is.call:
+        if call.name == "assert":
+            return GO
 
     at = step_.first
 

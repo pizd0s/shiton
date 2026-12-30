@@ -47,9 +47,6 @@ fn wasiInitPaths():
             if ok:
                 s = name.all()
 
-                while s.size() and s[s.size() - 1] == 0:
-                    s = s.part(0, s.size() - 1)
-
                 if s == "." and WASI_CWD_FD < 0:
                     WASI_CWD_FD = fd
                 else if (s == "/" or not s.size()) and WASI_ROOT_FD < 0:
@@ -94,13 +91,17 @@ fn wasiInitPaths():
                 return
 
 
-// The end of a program. One whose statements are counted writes down those it
-// came to first (cover.sk).
-fn leave(status: i32) -> Never:
-    when sk.coverage:
-        coverSaved()
+// The end of a program.
+fn leave(status: i32) -> Never unsafe c.proc_exit(left(status))
 
-    unsafe c.proc_exit(status)
+
+// What a program is left with. One whose statements are counted writes down
+// those it came to (cover.sk): after all of this is counted, and so the last
+// thing here.
+fn left(status: i32) -> i32:
+    when sk.coverage defer coverSaved()
+
+    return status
 
 
 fn abort() -> Never leave(134)
@@ -229,7 +230,7 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
     joined = Buffer()
 
     if s[0] == '/':
-        dirfd = block if WASI_ROOT_FD >= 0 break WASI_ROOT_FD else break i32(3)
+        dirfd = WASI_ROOT_FD
 
         while rel.size() and rel[0] == '/':
             rel = rel.rest(1)
@@ -297,8 +298,12 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
     return fd
 
 
+// What a wasm is started with: the heap begins, and these are the words it was
+// called by. What is no wasm has them from what makes it, and none from here.
 @intrinsic("rt.started")
 fn started() -> []Str:
+    out = Vec<Str>()
+
     when sk.wasm:
         unsafe moreRoom(0)
 
@@ -329,8 +334,6 @@ fn started() -> []Str:
             for i in range(argc):
                 ptrs[i] -= u32(base)
 
-        out = Vec<Str>()
-
         for i in range(argc):
             off = usize(ptrs[i])
             end = off
@@ -340,6 +343,4 @@ fn started() -> []Str:
 
             out.pushBack(Str(buf.part(off, end - off)))
 
-        return out.all()
-    else:
-        return []
+    return out.all()

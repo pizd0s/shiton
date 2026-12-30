@@ -50,7 +50,7 @@ fn room(v: *Vec<T>) -> usize:
 fn growTo(v: *mut Vec<T>, had: usize, room_: usize) -> *mut VecHead:
     unsafe v.data.resizeRaw(had, room_)
 
-    h = v.data.head() else fatal("out of memory")
+    h = v.data.head().orFatal("sk: a Vec of room and no head")
 
     h.cap = room_
 

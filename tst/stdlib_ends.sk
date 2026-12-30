@@ -1,0 +1,121 @@
+// sk:flags coverage
+
+
+// The ways a program is over that are no return of its main: what the library
+// says then, and with what the program is left. stdlib_ends.py runs each by its
+// name.
+
+
+// zero is 0, and the compiler is not to know.
+fn ended(which: Str, zero: usize):
+    if which == "fatal":
+        fatal("the end")
+
+    if which == "fatal-number":
+        fatal("the end at", 7)
+
+    if which == "fatal-minus":
+        fatal("the end at", -7)
+
+    if which == "range-step" for _ in range(zero, zero + 10, zero):
+        fatal("a range of no step has something")
+
+    if which == "cut-none":
+        v = Vec<u32>()
+
+        v.cut(zero + 1)
+
+    if which == "cut-more":
+        v = Vec<u32>([1, 2])
+
+        v.cut(zero + 3)
+
+    if which == "commit-none":
+        b = Buffer()
+
+        b.commit(zero + 1)
+
+    if which == "commit-more":
+        b = Buffer()
+
+        b.pushBack('a')
+        b.commit(zero + 100_000)
+
+    if which == "part":
+        _ = "abc".all().part(zero + 2, 5)
+
+    if which == "part-mut":
+        room = [4]u8()
+        _    = room.all().part(zero + 2, 5)
+
+    if which == "part-array":
+        room = [4]u8()
+        _    = room.part(zero + 2, 5)
+
+    if which == "rest":
+        _ = "abc".all().rest(zero + 4)
+
+    if which == "rest-mut":
+        room = [4]u8()
+        _    = room.all().rest(zero + 5)
+
+    if which == "times":
+        wide = u64(zero + 1) << 40
+        _    = wide * wide
+
+    if which == "times-signed":
+        wide = i64(zero + 1) << 40
+        _    = wide * wide
+
+    if which == "result":
+        r = resultOk<u32, Str>(1)
+        _ = r.error()
+
+    if which == "error":
+        e = errorOk(u32(1))
+        _ = e.error()
+
+    if which == "fmt":
+        _ = fmtStr(fn(_) throw "no")
+
+    if which == "json-key":
+        dom = JsonDomSink()
+        _   = dom.onObjectBegin()
+        _   = dom.onNull()
+
+    if which == "json-array":
+        dom = JsonDomSink()
+        _   = dom.onArrayEnd()
+
+    if which == "json-object":
+        dom = JsonDomSink()
+        _   = dom.onObjectEnd()
+
+    if which == "or-fatal":
+        none = ?u32()
+        _    = none.orFatal("nothing where something is sure to be")
+
+    if which == "fam-other":
+        f = Fam<Unit, u8>()
+        g = Fam<Unit, u8>()
+
+        unsafe f.resizeRaw(0, zero + 8)
+
+        h = f.head() else fatal("the head of some room")
+
+        _ = block unsafe break g.items(h, zero)
+
+    if which == "memory-resize":
+        v = Vec<u64>()
+
+        v.resize(zero + 1 << 30)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    if args.size() != 2:
+        fatal("stdlib_ends NAME: a way a program is over")
+
+    ended(args[1], args.size() >> 20)
+
+    return 0

@@ -1082,8 +1082,17 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 fn checkCompilerFn(p: *mut Program, f: *Fn, id: Str) throws -> u32:
     got, targets = lookupCompilerFn(id)
 
-    if got == INT_NONE or (targets & targetBit()) == 0:
+    if got == INT_NONE:
         throw f.at.error("the compiler makes no @intrinsic(\"%\")", id)
+
+    if (targets & targetBit()) == 0:
+        // A check with no target makes nothing, and what it is not said to
+        // make is a wasm's: one of the others will do there, as it is. Its
+        // types are those of what makes it, and so there is no more to ask.
+        if isRaised("wasm".all()) or targetBit() != T_WASM:
+            throw f.at.error("the compiler makes no @intrinsic(\"%\")", id)
+
+        return got
 
     if not p.compilerFnFits(f, got):
         throw f.at.error("@intrinsic(\"%\") does not match %", [id, said(f)])

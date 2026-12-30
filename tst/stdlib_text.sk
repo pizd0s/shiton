@@ -235,6 +235,16 @@ fn testJsonErrors():
     need(jsonFails("\"\\ud800x\"") != "", "a high surrogate by itself")
     need(jsonFails("\"\\udc00\"") != "", "a low surrogate by itself")
 
+    need(
+        jsonFails("[\n") != "" and jsonFails("\n\n") != "",
+        "a document that ends after a line"
+    )
+
+    need(
+        jsonFails("[1,\n\n") != "" and jsonFails("{\"a\"\n:\n") != "",
+        "a document that ends in the middle"
+    )
+
     deep = Buffer()
 
     for _ in range(600):

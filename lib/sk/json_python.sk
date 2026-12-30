@@ -1,4 +1,4 @@
-// sk:build python
+// sk:build not wasm and not go
 
 
 // Native Python json.loads-backed JSON parser (via @intrinsic("json.parse")).

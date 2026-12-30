@@ -183,9 +183,18 @@ fn testMistakes():
         "a = }\n",
         "\"a\\q\" = 1\n",
         "\"a\\ud800\" = 1\n",
-        "a = 0x\n"
+        "a = 0x\n",
+        "1e+5 = 1\n"
     ]:
         need(tomlFails(src) != "", src)
+
+    dotted = parseToml("1.5 = 3\n".all()) else:
+        fatal("a key that is a number with a dot")
+
+    need(
+        dotted["1"].orElse(dotted)["5"] != null,
+        "a key that is a number with a dot"
+    )
 
     deep = Buffer()
 
@@ -210,6 +219,40 @@ fn testMistakes():
 
     deep.append(" = 1\n".all())
     need(tomlFails(Str(deep.all())) != "", "a key of too many parts")
+    deep.cut(0)
+    deep.append("\"a\"".all())
+
+    for _ in range(600):
+        deep.append(".\"a\"".all())
+
+    deep.append(" = 1\n".all())
+    need(tomlFails(Str(deep.all())) != "", "a key of too many parts in quotes")
+    need(tomlTypeName(99) == "string", "the name of a kind there is none of")
+
+
+// What builds the tree of a document is told what the document has, in turn:
+// told what has no place, it says so.
+fn testBuilder():
+    root = &TomlBuildTable()
+
+    dom = TomlDomSink:
+        root    = root
+        current = root
+
+    need(
+        not dom.onArrayEnd() and not dom.onInlineEnd(),
+        "an end with no beginning"
+    )
+
+    need(
+        dom.onArrayBegin() and not dom.onInlineEnd(),
+        "the end of a table, in an array"
+    )
+
+    need(
+        dom.onInlineBegin() and not dom.onArrayEnd(),
+        "the end of an array, in a table"
+    )
 
 
 // A sink that has enough after so many events.
@@ -260,6 +303,7 @@ fn testSink():
 fn main(_: []Str) -> i32:
     testKinds()
     testMistakes()
+    testBuilder()
     testSink()
 
     return 0

@@ -1,4 +1,4 @@
-// sk:build go or python
+// sk:build not wasm
 
 
 // Host OS primitives (process execution and filesystem) for Go and Python

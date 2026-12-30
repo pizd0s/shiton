@@ -23,7 +23,7 @@ fn construct(s: *mut Str, bytes: []u8):
     unsafe:
         s.data.resizeRaw(0, n)
 
-        h = s.data.head() else fatal("out of memory")
+        h = s.data.head().orFatal("sk: a Str of bytes and no room")
 
         h.count = n
 

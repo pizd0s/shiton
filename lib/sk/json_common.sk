@@ -214,8 +214,8 @@ fn parseJson(text: []u8) throws -> JsonValue:
 
     parseJson(text, JsonSink(&dom))
 
-    return dom.root else:
-        throw ParseError(1, 1, "empty JSON document")
+    // A document of no value is no document, and the line above says so.
+    return dom.root.orFatal("parse: a JSON document of no value")
 
 
 fn parseJson(text: Str) throws -> JsonValue return parseJson(text.all())

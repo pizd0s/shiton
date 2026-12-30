@@ -1,4 +1,4 @@
-// sk:build python
+// sk:build not wasm and not go
 
 
 // Native Python tomllib.loads-backed TOML parser (via

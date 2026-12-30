@@ -211,6 +211,17 @@ fn onNumber(p: *mut JsonParser, raw: []u8) -> bool:
     return true
 
 
+// The number four digits of base 16 are: the scanner lets no others be after
+// \u.
+fn hex4(digits: []u8) -> u32:
+    n = u32(0)
+
+    for ch in digits:
+        n = n << 4 | parseHexDigit(ch).orElse(0)
+
+    return n
+
+
 fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
     inner = raw.part(1, raw.size() - 2)
 
@@ -231,19 +242,7 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
             esc = inner[at]
 
             if esc == 'u':
-                h0 = parseHexDigit(inner[at + 1]) else:
-                    return p.fail("invalid Unicode escape")
-
-                h1 = parseHexDigit(inner[at + 2]) else:
-                    return p.fail("invalid Unicode escape")
-
-                h2 = parseHexDigit(inner[at + 3]) else:
-                    return p.fail("invalid Unicode escape")
-
-                h3 = parseHexDigit(inner[at + 4]) else:
-                    return p.fail("invalid Unicode escape")
-
-                cp = (h0 << 12) | (h1 << 8) | (h2 << 4) | h3
+                cp = hex4(inner.part(at + 1, 4))
 
                 at += 5
 
@@ -256,19 +255,7 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
                     ):
                         return p.fail("unpaired high surrogate escape")
 
-                    l0 = parseHexDigit(inner[at + 2]) else:
-                        return p.fail("invalid low surrogate escape")
-
-                    l1 = parseHexDigit(inner[at + 3]) else:
-                        return p.fail("invalid low surrogate escape")
-
-                    l2 = parseHexDigit(inner[at + 4]) else:
-                        return p.fail("invalid low surrogate escape")
-
-                    l3 = parseHexDigit(inner[at + 5]) else:
-                        return p.fail("invalid low surrogate escape")
-
-                    lo = (l0 << 12) | (l1 << 8) | (l2 << 4) | l3
+                    lo = hex4(inner.part(at + 2, 4))
 
                     if lo < 0xdc00 or lo > 0xdfff:
                         return p.fail("invalid low surrogate escape")
@@ -278,8 +265,9 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
                 else if cp >= 0xdc00 and cp <= 0xdfff:
                     return p.fail("unpaired low surrogate escape")
 
-                if not pushUtf8(&p.scratch, cp):
-                    return p.fail("invalid Unicode escape")
+                // No surrogate is left, and four digits are no more than there
+                // is of Unicode.
+                _ = pushUtf8(&p.scratch, cp)
             else:
                 out = esc
 

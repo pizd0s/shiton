@@ -170,6 +170,13 @@ fn orElse(x: ?T, make: fn() -> T) -> T:
         return make()
 
 
+// What there is, where something is sure to be: with nothing there the program
+// itself is wrong, and it is over, saying why.
+@inline
+fn orFatal(x: ?T, why: Str) -> T:
+    return x else fatal(why)
+
+
 fn abs(x: T) -> T if x < 0 return -x else return x
 
 

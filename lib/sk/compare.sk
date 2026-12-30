@@ -114,13 +114,9 @@ fn same(_: Null, b: ?T) -> bool:
 fn same(_: T, _: Null) -> bool:
     assert(false, "cannot compare non-optional with null")
 
-    return false
-
 
 fn same(_: Null, _: T) -> bool:
     assert(false, "cannot compare non-optional with null")
-
-    return false
 
 
 // ---- compile-time Int <-> integer -------------------------------------------

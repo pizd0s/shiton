@@ -167,8 +167,7 @@ fn freezeToml(b: TomlBuild) -> TomlValue:
         return TomlValue:
             items = out
 
-    t = b.tbl else fatal("parse: empty TOML builder node")
-
+    t   = b.tbl.orFatal("parse: empty TOML builder node")
     out = Map<Str, TomlValue>()
 
     for k, v in t.fields:
@@ -219,12 +218,8 @@ fn onTable(s: *mut TomlDomSink, path: []Str, isArray: bool) -> bool:
 
             last = a.items[a.items.size() - 1]
 
-            t = last.tbl else:
-                s.errMsg = "cannot traverse non-table in table header"
-
-                return false
-
-            at = t
+            // An array of tables has tables.
+            at = last.tbl.orFatal("parse: a TOML array of tables has another")
         else if t = next_.tbl:
             if t.inlineClosed:
                 s.errMsg = "cannot traverse non-table in table header"
@@ -359,8 +354,8 @@ fn place(s: *mut TomlDomSink, node: TomlBuild) -> bool:
 
         return true
 
-    t = top.target.tbl else:
-        return false
+    // What is no array is a table.
+    t = top.target.tbl.orFatal("parse: a TOML frame of nothing")
 
     return s.attach(t, top.path.all(), node)
 

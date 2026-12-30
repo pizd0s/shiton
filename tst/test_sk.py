@@ -727,7 +727,7 @@ WRONG = {
     "fn f(n: u64) -> u32:\n    return n": "2:12: this is a u64, and a u32 is needed: say u32(...)",
     "fn f(n: u32, m: i32) -> i32:\n    return n + m": "2:14: a u32 and an i32: neither has every value of the other. Say which it is, u32(...)",
     "fn least(a: T, b: T) -> T:\n    if a < b return a else return b\n\nfn f(n: u8) -> u8:\n    return least(n, 300)": "5:21: 300 is no u8, by least(a: T, b: T) -> T",
-    "fn f(n: u8) -> bool:\n    return n == 300": "2:14: 300 is no u8\n    in same, compare.sk:129:47",
+    "fn f(n: u8) -> bool:\n    return n == 300": "2:14: 300 is no u8\n    in same, compare.sk:125:47",
     "fn f(n: u32) -> i32:\n    return -n": "2:12: a u32 has no sign",
     "fn f(n: i32) -> i32:\n    return ~n + -1": None,
     "fn f(n: u32) -> u8:\n    return (block if n break 1 else break 300)": "2:43: 300 is no u8",

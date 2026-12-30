@@ -1,0 +1,101 @@
+// sk:build go or python
+// sk:flags coverage
+
+
+// What a host does for a program that is not a wasm: other programs, the
+// directories, the variables. stdlib_host.py runs it.
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+// ---- the host ---------------------------------------------------------------
+
+
+fn notRun(program: Str) -> Str:
+    _ = runProcess([program], "".all()) else e:
+        return e.what()
+
+    return ""
+
+
+fn notMade(path: Str) -> Str:
+    mkdirAll(path) else e:
+        return e.what()
+
+    return ""
+
+
+fn notNamed(path: Str) -> Str:
+    _ = readDir(path) else e:
+        return e.what()
+
+    return ""
+
+
+fn notThere(path: Str) -> Str:
+    _ = absPath(path) else e:
+        return e.what()
+
+    return ""
+
+
+fn notKept(prefix: Str) -> Str:
+    _ = tempDir(prefix) else e:
+        return e.what()
+
+    return ""
+
+
+fn notGone(path: Str) -> Str:
+    removeAll(path) else e:
+        return e.what()
+
+    return ""
+
+
+fn testHost():
+    need(
+        notRun("/there/is/no/such/program") != "",
+        "a program there is none of"
+    )
+
+    need(notMade("/dev/null/under") != "", "a directory under what is none")
+
+    need(
+        notNamed("/there/is/no/such/directory") != "",
+        "the names of a directory there is none of"
+    )
+
+    names = readDir("/dev") else fatal("the names of /dev")
+
+    need(names.all().has("null"), "null among the names of /dev")
+
+    need(
+        getEnv("SK_THERE_IS_NO_SUCH_VARIABLE") == null,
+        "a variable there is none of"
+    )
+
+    need(
+        notKept("/there/is/no/such/directory/in") != "",
+        "a directory for a while, where there is none"
+    )
+
+    // What the system keeps of the program itself is not for it to take away.
+    need(notGone("/proc/self/status") != "", "what is not to be taken away")
+
+
+// With "nowhere" the program is where there is no directory any more:
+// stdlib_host.py takes it away first. Nothing is anywhere from there.
+@entry
+fn main(args: []Str) -> i32:
+    if args.size() == 2 and args[1] == "nowhere":
+        need(notThere("some") != "", "a place from nowhere")
+
+        return 0
+
+    testHost()
+
+    return 0

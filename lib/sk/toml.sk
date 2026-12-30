@@ -259,20 +259,18 @@ fn onPunct(p: *mut TomlParser, punct: u8, begin: usize, end: usize) -> bool:
 
         return p.fail("unexpected ','")
 
-    if punct == TOML_P_DOT:
-        if p.mode == TOML_M_KEY_DOT:
-            p.mode = TOML_M_KEY
+    // What is left is TOML_P_DOT.
+    if p.mode == TOML_M_KEY_DOT:
+        p.mode = TOML_M_KEY
 
-            return true
+        return true
 
-        if p.mode == TOML_M_HEADER_DOT:
-            p.mode = TOML_M_HEADER_KEY
+    if p.mode == TOML_M_HEADER_DOT:
+        p.mode = TOML_M_HEADER_KEY
 
-            return true
+        return true
 
-        return p.fail("unexpected '.'")
-
-    return p.fail("unexpected token")
+    return p.fail("unexpected '.'")
 
 
 fn pushKeySeg(p: *mut TomlParser, seg: []u8) -> bool:
@@ -418,11 +416,9 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
                 digits = block if kind == 'u' break usize(4) else break usize(8)
                 val    = u32(0)
 
+                // The scanner lets no others be after \u and \U.
                 for i in range(usize(1), digits + 1):
-                    d = parseHexDigit(src[at + i]) else:
-                        return p.fail("invalid Unicode escape")
-
-                    val = val * 16 + d
+                    val = val * 16 + parseHexDigit(src[at + i]).orElse(0)
 
                 if not pushUtf8(dst, val):
                     return p.fail("escape is not a Unicode scalar value")
@@ -461,9 +457,6 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
 
 
 fn emitKey(p: *mut TomlParser) -> bool:
-    if not p.keySegs.size():
-        return p.fail("empty key")
-
     keep = p.sink.onKey(p.keySegs.all())
 
     p.keySegs.cut(0)
@@ -475,9 +468,6 @@ fn emitKey(p: *mut TomlParser) -> bool:
 
 
 fn emitTable(p: *mut TomlParser) -> bool:
-    if not p.keySegs.size():
-        return p.fail("empty table name")
-
     keep = p.sink.onTable(p.keySegs.all(), p.headerArray)
 
     p.keySegs.cut(0)
@@ -554,10 +544,9 @@ fn classifyScalar(text: []u8) -> u8:
 const TOML_MONTH_DAYS = [u8(31), 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 
+// Whether the month has the day: the scanner lets through no month but 01 to
+// 12, and no day but 01 to 31.
 fn validCalendarDate(text: []u8) -> bool:
-    if not isTomlDatePrefix(text):
-        return false
-
     year = (
         u32(text[0] - '0') * 1000
         + u32(text[1] - '0') * 100
@@ -567,10 +556,6 @@ fn validCalendarDate(text: []u8) -> bool:
 
     month = u32(text[5] - '0') * 10 + u32(text[6] - '0')
     day   = u32(text[8] - '0') * 10 + u32(text[9] - '0')
-
-    if month < 1 or month > 12 or day < 1:
-        return false
-
     limit = u32(TOML_MONTH_DAYS[month - 1])
     leap  = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 

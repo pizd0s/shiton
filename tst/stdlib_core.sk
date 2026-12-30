@@ -1,0 +1,434 @@
+// sk:flags coverage
+
+
+// What the library is before anything else: numbers of two widths side by side,
+// readers and writers, the collector, the clocks and files.
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+// ---- numbers of two widths --------------------------------------------------
+
+
+// All of them are 3: a number of one width is the same as that of another, and
+// neither is before the other.
+fn testWidths(
+    p8: u8,
+    p16: u16,
+    p32: u32,
+    p64: u64,
+    s8: i8,
+    s16: i16,
+    s32: i32,
+    s64: i64
+):
+    need(p8 == 3, "u8 is the same as Int")
+    need(3 == p8, "Int is the same as u8")
+    need(p16 == 3, "u16 is the same as Int")
+    need(3 == p16, "Int is the same as u16")
+    need(p32 == 3, "u32 is the same as Int")
+    need(3 == p32, "Int is the same as u32")
+    need(p64 == 3, "u64 is the same as Int")
+    need(3 == p64, "Int is the same as u64")
+    need(s8 == 3, "i8 is the same as Int")
+    need(3 == s8, "Int is the same as i8")
+    need(s16 == 3, "i16 is the same as Int")
+    need(3 == s16, "Int is the same as i16")
+    need(s32 == 3, "i32 is the same as Int")
+    need(3 == s32, "Int is the same as i32")
+    need(s64 == 3, "i64 is the same as Int")
+    need(3 == s64, "Int is the same as i64")
+    need(p8 == p16, "u8 is the same as u16")
+    need(p16 == p8, "u16 is the same as u8")
+    need(p8 == p32, "u8 is the same as u32")
+    need(p32 == p8, "u32 is the same as u8")
+    need(p8 == p64, "u8 is the same as u64")
+    need(p64 == p8, "u64 is the same as u8")
+    need(p16 == p32, "u16 is the same as u32")
+    need(p32 == p16, "u32 is the same as u16")
+    need(p16 == p64, "u16 is the same as u64")
+    need(p64 == p16, "u64 is the same as u16")
+    need(p32 == p64, "u32 is the same as u64")
+    need(p64 == p32, "u64 is the same as u32")
+    need(s8 == s16, "i8 is the same as i16")
+    need(s16 == s8, "i16 is the same as i8")
+    need(s8 == s32, "i8 is the same as i32")
+    need(s32 == s8, "i32 is the same as i8")
+    need(s8 == s64, "i8 is the same as i64")
+    need(s64 == s8, "i64 is the same as i8")
+    need(s16 == s32, "i16 is the same as i32")
+    need(s32 == s16, "i32 is the same as i16")
+    need(s16 == s64, "i16 is the same as i64")
+    need(s64 == s16, "i64 is the same as i16")
+    need(s32 == s64, "i32 is the same as i64")
+    need(s64 == s32, "i64 is the same as i32")
+    need(p8 == s16, "u8 is the same as i16")
+    need(s16 == p8, "i16 is the same as u8")
+    need(p8 == s32, "u8 is the same as i32")
+    need(s32 == p8, "i32 is the same as u8")
+    need(p8 == s64, "u8 is the same as i64")
+    need(s64 == p8, "i64 is the same as u8")
+    need(p16 == s32, "u16 is the same as i32")
+    need(s32 == p16, "i32 is the same as u16")
+    need(p16 == s64, "u16 is the same as i64")
+    need(s64 == p16, "i64 is the same as u16")
+    need(p32 == s64, "u32 is the same as i64")
+    need(s64 == p32, "i64 is the same as u32")
+    need(p8 <= 3, "u8 is not after Int")
+    need(3 <= p8, "Int is not after u8")
+    need(p16 <= 3, "u16 is not after Int")
+    need(3 <= p16, "Int is not after u16")
+    need(p32 <= 3, "u32 is not after Int")
+    need(3 <= p32, "Int is not after u32")
+    need(p64 <= 3, "u64 is not after Int")
+    need(3 <= p64, "Int is not after u64")
+    need(s8 <= 3, "i8 is not after Int")
+    need(3 <= s8, "Int is not after i8")
+    need(s16 <= 3, "i16 is not after Int")
+    need(3 <= s16, "Int is not after i16")
+    need(s32 <= 3, "i32 is not after Int")
+    need(3 <= s32, "Int is not after i32")
+    need(s64 <= 3, "i64 is not after Int")
+    need(3 <= s64, "Int is not after i64")
+    need(p8 <= p16, "u8 is not after u16")
+    need(p16 <= p8, "u16 is not after u8")
+    need(p8 <= p32, "u8 is not after u32")
+    need(p32 <= p8, "u32 is not after u8")
+    need(p8 <= p64, "u8 is not after u64")
+    need(p64 <= p8, "u64 is not after u8")
+    need(p16 <= p32, "u16 is not after u32")
+    need(p32 <= p16, "u32 is not after u16")
+    need(p16 <= p64, "u16 is not after u64")
+    need(p64 <= p16, "u64 is not after u16")
+    need(p32 <= p64, "u32 is not after u64")
+    need(p64 <= p32, "u64 is not after u32")
+    need(s8 <= s16, "i8 is not after i16")
+    need(s16 <= s8, "i16 is not after i8")
+    need(s8 <= s32, "i8 is not after i32")
+    need(s32 <= s8, "i32 is not after i8")
+    need(s8 <= s64, "i8 is not after i64")
+    need(s64 <= s8, "i64 is not after i8")
+    need(s16 <= s32, "i16 is not after i32")
+    need(s32 <= s16, "i32 is not after i16")
+    need(s16 <= s64, "i16 is not after i64")
+    need(s64 <= s16, "i64 is not after i16")
+    need(s32 <= s64, "i32 is not after i64")
+    need(s64 <= s32, "i64 is not after i32")
+    need(p8 <= s16, "u8 is not after i16")
+    need(s16 <= p8, "i16 is not after u8")
+    need(p8 <= s32, "u8 is not after i32")
+    need(s32 <= p8, "i32 is not after u8")
+    need(p8 <= s64, "u8 is not after i64")
+    need(s64 <= p8, "i64 is not after u8")
+    need(p16 <= s32, "u16 is not after i32")
+    need(s32 <= p16, "i32 is not after u16")
+    need(p16 <= s64, "u16 is not after i64")
+    need(s64 <= p16, "i64 is not after u16")
+    need(p32 <= s64, "u32 is not after i64")
+    need(s64 <= p32, "i64 is not after u32")
+
+
+// zero is 0, and the compiler is not to know: what is times what is then for
+// the run to say.
+fn testTimes(zero: i64):
+    one = zero + 1
+
+    need(
+        -one * (zero + 5) == -5 and (zero + 3) * (zero + 4) == 12,
+        "numbers of 64 bits, times each other"
+    )
+
+    need(
+        zero * (zero + 9) == 0 and (zero - 3) * (zero - 4) == 12,
+        "numbers of 64 bits and none, times each other"
+    )
+
+    need(
+        (one << 40) * (one << 20) == one << 60,
+        "great numbers of 64 bits, times each other"
+    )
+
+    wide = wrap<u64>(one)
+
+    need(
+        (wide << 40) * (wide << 20) == wide << 60,
+        "great numbers of 64 bits and no sign, times each other"
+    )
+
+
+// ---- readers and writers ----------------------------------------------------
+
+
+// A writer that takes so many bytes at a time.
+struct Slow:
+    got:  Buffer
+    most: usize
+
+
+fn write(s: *mut Slow, data: []u8) -> usize:
+    n = min(data.size(), s.most)
+
+    s.got.append(data.part(0, n))
+
+    return n
+
+
+fn wrote(w: *mut BufWriter, text: Str) -> usize:
+    n = w.write(text.all()) else fatal("a write through a BufWriter")
+
+    return n
+
+
+fn through(f: *mut Fmt) throws:
+    _ = f.out("jklmn").out("opqrstu").out("v")
+
+    // Numbers ask for room and say how much of it they took: 5 after 3 is all
+    // the 8 there are, and 5 after 5 is more.
+    _ = f.out("abc").out(u32(12345)).out(u32(67890)).out(u32(13579))
+
+    f.flush()
+
+
+fn testIo():
+    slow = Slow(Buffer(), 3)
+    bw   = BufWriter(Writer(&slow), 8)
+
+    need(bw.wrote("") == 0, "a write of nothing")
+    need(bw.wrote("abc") == 3, "a write of a little")
+    need(bw.wrote("defghi") == 6, "a write over the edge")
+    need(bw.wrote("0123456789") == 10, "a write of much")
+
+    f = Fmt(BufferedWriter(&bw))
+
+    f.through() else fatal("out through a BufWriter")
+
+    need(
+        Str(slow.got.all())
+        == "abcdefghi0123456789jklmnopqrstuvabc123456789013579",
+        "all that went through a BufWriter"
+    )
+
+    stuck = Slow(Buffer(), 0)
+    why   = ""
+
+    writeAll(Writer(&stuck), "x".all()) else e:
+        why = e.words()
+
+    need(why == "I/O error", "a writer that takes nothing")
+
+    data = Buffer()
+
+    for i in range(usize(40000)):
+        data.pushBack(u8(i % 251))
+
+    wide = Slow(Buffer(), 5000)
+    src  = BytesReader(data.all())
+
+    n = copy(Writer(&wide), Reader(&src)) else fatal("copy to a plain Writer")
+
+    need(n == 40000 and wide.got.all() == data.all(), "copy to a plain Writer")
+
+    back = BytesReader(data.all())
+
+    all_ = readAll(Reader(&back)) else fatal("readAll")
+
+    need(all_.all() == data.all(), "readAll")
+
+
+// ---- files ------------------------------------------------------------------
+
+
+// Why a file is not read, or "" when it is.
+fn notRead(path: Str) -> Str:
+    _ = readFile(path) else e:
+        return e.what()
+
+    return ""
+
+
+// Why nothing is written to a file, or "" when it is.
+fn notWritten(f: *mut File) -> Str:
+    _ = f.write("abc".all()) else e:
+        return e.what()
+
+    return ""
+
+
+fn testFiles():
+    need(notRead("") == "No such file or directory", "a file of no name")
+
+    writeFile(
+        "stdlib_core.tmp",
+        "by a name that is not from the root".all()
+    ) else e:
+        fatal(e.what())
+
+    got = readFile("stdlib_core.tmp") else e:
+        fatal(e.what())
+
+    need(
+        Str(got.all()) == "by a name that is not from the root",
+        "a file by a name that is not from the root"
+    )
+
+    fd = openFile("/dev/null", c.O_RDWR, 0) else fatal("/dev/null for both")
+
+    both = File(fd)
+    room = [4]u8()
+
+    n0 = both.read(room.part(0, 0)) else fatal("a read of nothing")
+
+    n1 = both.read(room.all()) else fatal("a read of /dev/null")
+
+    n2 = both.write("".all()) else fatal("a write of nothing")
+
+    n3 = both.write("abc".all()) else fatal("a write to /dev/null")
+
+    need(
+        n0 == 0 and n1 == 0 and n2 == 0 and n3 == 3,
+        "reads and writes of /dev/null"
+    )
+
+    both.close()
+
+    need(
+        notWritten(&both) == "Bad file descriptor",
+        "a write to a File that is closed"
+    )
+
+    e = sysE()
+
+    _ = e.out("") else fatal("out to sysE")
+
+    e.flush() else fatal("flush of sysE")
+
+
+// ---- errors -----------------------------------------------------------------
+
+
+fn testErrors():
+    for code in [
+        c.EACCES,
+        c.EAGAIN,
+        c.EBADF,
+        c.EEXIST,
+        c.EFAULT,
+        c.EINTR,
+        c.EINVAL,
+        c.EIO,
+        c.EISDIR,
+        c.ENAMETOOLONG,
+        c.ENOENT,
+        c.ENOMEM,
+        c.ENOTDIR,
+        c.EPERM,
+        c.ERANGE
+    ]:
+        need(
+            Errno(code).what() != "I/O error" or code == c.EIO,
+            "the words of an Errno"
+        )
+
+    need(
+        Errno(9999).what() == "I/O error",
+        "the words of an Errno there is none of"
+    )
+
+    need(not isAgain(), "isAgain")
+
+
+// ---- room with a head -------------------------------------------------------
+
+
+// zero is 0, and the compiler is not to know.
+fn testFam(zero: usize):
+    f = Fam<Unit, u8>()
+
+    need(f.head() == null, "the head of no room")
+
+    unsafe f.resizeRaw(0, zero + 8)
+
+    h = f.head() else fatal("the head of some room")
+
+    all_  = block unsafe break f.items(h, 8)
+    some_ = block unsafe break f.items(h, 4)
+
+    need(all_.size() == 8 and some_.size() == 4, "the items of some room")
+
+    all_[3] = 7
+
+    again = block unsafe break f.items(h, 8)
+
+    need(again[3] == 7, "the same room, by two names")
+    need(looked(&f) == 4, "the items of some room that is not changed")
+
+    unsafe f.resizeRaw(8, zero)
+
+    need(f.head() == null, "the head of room that is given back")
+
+
+// How many items there are in the half of some room that is not changed.
+fn looked(f: *Fam<Unit, u8>) -> usize:
+    h = f.head() else fatal("the head of some room that is not changed")
+
+    unsafe:
+        return f.items(h, 4).size()
+
+
+// ---- the collector and the clocks -------------------------------------------
+
+
+// So deep, and something kept at each depth: the room for what is kept is
+// asked for more than once.
+fn deep(n: u32) -> u32:
+    here = toStr(n)
+
+    if not n:
+        return 0
+
+    return deep(n - 1) + u32(here.size())
+
+
+fn testGc():
+    gcManual(true)
+
+    kept = Vec<Str>()
+
+    for i in range(u32(100)):
+        kept.pushBack(toStr(i))
+
+    gcManual(false)
+    gcCollect()
+    gcCollectAll()
+    gcCollectIf(0)
+    gcCollectIf(usize(1) << 30)
+
+    need(
+        kept.size() == 100 and kept[99] == "99",
+        "what is kept through a collection"
+    )
+
+    need(deep(20_000) > 20_000, "what is kept through a deep call")
+
+
+fn testClocks():
+    was = uptime()
+
+    need(now() > 0 and uptime() >= was, "the clocks")
+
+
+@entry
+fn main(args: []Str) -> i32:
+    testWidths(3, 3, 3, 3, 3, 3, 3, 3)
+    testTimes(i64(args.size() >> 20))
+    testIo()
+    testFiles()
+    testErrors()
+    testFam(args.size() >> 20)
+    testGc()
+    testClocks()
+
+    return 0

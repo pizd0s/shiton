@@ -30,11 +30,9 @@ fn ctrlSlice(d: *HashMapData<K, V>) -> []u8:
         return d.ctrl.items(h, d.cap)
 
 
+// What is changed has room: it is asked for before.
 fn ctrlMut(d: *mut HashMapData<K, V>) -> []mut u8:
-    h = d.ctrl.head() else:
-        empty = []mut u8()
-
-        return empty
+    h = d.ctrl.head().orFatal("sk: a HashMap of no room is changed")
 
     unsafe:
         return d.ctrl.items(h, d.cap)
@@ -49,10 +47,7 @@ fn slotsSlice(d: *HashMapData<K, V>) -> []HashSlot<K, V>:
 
 
 fn slotsMut(d: *mut HashMapData<K, V>) -> []mut HashSlot<K, V>:
-    h = d.slots.head() else:
-        empty = []mut HashSlot<K, V>()
-
-        return empty
+    h = d.slots.head().orFatal("sk: a HashMap of no room is changed")
 
     unsafe:
         return d.slots.items(h, d.cap)
@@ -125,12 +120,8 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
         newCtrl.resizeRaw(0, cap)
         newSlots.resizeRaw(0, cap)
 
-    hc = newCtrl.head() else:
-        return
-
-    hs = newSlots.head() else:
-        return
-
+    hc   = newCtrl.head().orFatal("sk: a HashMap is given no room")
+    hs   = newSlots.head().orFatal("sk: a HashMap is given no room")
     oldC = d.ctrlSlice()
     oldS = d.slotsSlice()
     mask = cap - 1
