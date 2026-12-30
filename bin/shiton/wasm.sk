@@ -1991,11 +1991,14 @@ struct Leaf:
 
 
 struct Lay:
-    t:     *Type
-    size:  u32
-    align: u32
-    one:   bool // whether it is a number or a pointer itself
-    of:    u32  // and which
+    t: *Type
+    // Where the pointers in it are, once that is asked.
+    isAsked: bool
+    points_: ?*Points
+    size:    u32
+    align:   u32
+    one:     bool // whether it is a number or a pointer itself
+    of:      u32  // and which
     // Of a union: how its tag is stored, where its payload starts, total tag
     // count, and (when variant 0 is an inlined union sharing the tag byte) the
     // number of tags owned by variant 0.
@@ -2635,14 +2638,21 @@ fn room(w: *mut Low, t: *Type, name: Str) throws -> u32:
 
 // Where pointers are in one of a type, for who moves what they are to.
 fn pointsOf(w: *mut Low, t: *Type) throws -> ?*Points:
+    lay = w.lay(t)
+
+    if lay.isAsked:
+        return lay.points_
+
     all = &Points()
 
     w.points(t, 0, all)
 
-    if not all.of.size() and not all.tags.size():
-        return null
+    lay.isAsked = true
 
-    return all
+    if all.of.size() or all.tags.size():
+        lay.points_ = all
+
+    return lay.points_
 
 
 fn fillUnionTable(
@@ -10901,9 +10911,11 @@ fn isOften(k: *Saver) -> bool:
 fn finds(k: *mut Saver):
     count = k.g.order.size()
     f     = k.f
+    asks  = &Needed()
 
-    // of a pointer, the blocks it is needed in
-    asks = Map<u32, *mut Pointers>()
+    asks.first.resize(f.vals.size())
+    asks.last.resize(f.vals.size())
+
     ends = Vec<Vec<u32>>() // of a block, the pointers needed after it
 
     for i in range(count):
@@ -10911,26 +10923,31 @@ fn finds(k: *mut Saver):
         b = k.g.order[i]
 
         for v in b.does for a in f.argsOf(v):
-            k.asksOf(&asks, a, i)
+            k.asksOf(asks, a, i)
 
         if b.end == BRANCHES:
-            k.asksOf(&asks, b.test, i)
+            k.asksOf(asks, b.test, i)
 
         for v in b.gives:
-            k.asksOf(&asks, v, i)
+            k.asksOf(asks, v, i)
 
         for e in b.to for v in e.gives:
-            k.asksOf(&asks, v, i)
+            k.asksOf(asks, v, i)
 
     seen = Vec<u32>()
 
     seen.resize(count)
 
-    for p, who in asks if p:
-        home = k.homeOf(p)
-        todo = Vec<u32>()
+    todo = Vec<u32>()
 
-        todo.append(who.of.all())
+    for p in asks.of if p:
+        home = k.homeOf(p)
+        at   = asks.first[p]
+
+        todo.cut(0)
+
+        while at step at = asks.next[at - 1]:
+            todo.pushBack(asks.in_[at - 1])
 
         n = u32(0)
 
@@ -11210,17 +11227,32 @@ fn homeOf(k: *Saver, p: u32) -> u32:
     return k.g.at(k.f.blocks[x.place])
 
 
-fn asksOf(k: *mut Saver, asks: *mut Map<u32, *mut Pointers>, v: u32, i: u32):
+// Who asks for pointers: those that somebody does, and of each the blocks it is
+// needed in, the first and the last of a chain, and 1.
+struct Needed:
+    of:    Vec<u32>
+    first: Vec<u32>
+    last:  Vec<u32>
+    in_:   Vec<u32>
+    next:  Vec<u32>
+
+
+fn asksOf(k: *mut Saver, asks: *mut Needed, v: u32, i: u32):
     for p in k.pointersOf(v).of:
-        if all = asks[p]:
-            if all.of[all.of.size() - 1] != i:
-                all.of.pushBack(i)
-        else:
-            all_ = &Pointers()
+        was = asks.last[p]
 
-            all_.of.pushBack(i)
+        if not was or asks.in_[was - 1] != i:
+            asks.in_.pushBack(i)
+            asks.next.pushBack(0)
 
-            asks[p] = all_
+            asks.last[p] = asks.in_.size()
+
+            if was:
+                asks.next[was - 1] = asks.in_.size()
+            else:
+                asks.first[p] = asks.in_.size()
+
+                asks.of.pushBack(p)
 
 
 const NOT_YET = u8(0)

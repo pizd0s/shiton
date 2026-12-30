@@ -455,6 +455,24 @@ fn unary(p: *mut Parser, gives: bool) throws -> Expr:
     return p.postfix(p.primary())
 
 
+// The type a value is made of here, when it is one, and with args.
+fn madeOf(p: *mut Parser, isTuple: bool) -> ?Shape:
+    of = ?Shape()
+
+    right = p.tried fn():
+        of = p.shape()
+
+        if sh = of if isTuple and sh.is.tupleOf == null:
+            return false
+
+        return p.sees("(")
+
+    if right:
+        return of
+
+    return null
+
+
 fn primary(p: *mut Parser) throws -> Expr:
     at = p.now()
 
@@ -480,17 +498,7 @@ fn primary(p: *mut Parser) throws -> Expr:
         return asExpr(SizeOf(of), at)
 
     if p.sees("("):
-        of = ?Shape()
-
-        right = p.tried fn():
-            of = p.shape()
-
-            if sh = of:
-                return sh.is.tupleOf != null and p.sees("(")
-
-            return false
-
-        if shape = of if right:
+        if shape = p.madeOf(true):
             return asExpr(&Make(shape, p.args()), at)
 
         p.need("(")
@@ -519,14 +527,7 @@ fn primary(p: *mut Parser) throws -> Expr:
         return asExpr(several, at)
 
     if p.sees("["):
-        of = ?Shape()
-
-        right = p.tried fn():
-            of = p.shape()
-
-            return p.sees("(")
-
-        if shape = of if right:
+        if shape = p.madeOf(false):
             return asExpr(&Make(shape, p.args()), at)
 
         p.need("[")
@@ -612,11 +613,15 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
         at = p.now()
 
         if p.takes("."):
-            name  = p.member()
-            types = Vec<Shape>()
+            name = p.member()
 
-            if p.explicit(&types) or p.sees("("):
-                left = p.called(left, name.text, types, name)
+            if p.sees("<") or p.sees("("):
+                types = Vec<Shape>()
+
+                if p.explicit(&types) or p.sees("("):
+                    left = p.called(left, name.text, types, name)
+                else:
+                    left = asExpr(&Field(left, name.text), name)
             else:
                 left = asExpr(&Field(left, name.text), name)
         else if p.takes("["):
@@ -626,6 +631,9 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
 
             left = asExpr(&Index(left, index), at)
         else if name = left.is.name:
+            if not p.sees("<") and not p.sees("("):
+                return left
+
             types = Vec<Shape>()
 
             if not p.explicit(&types) and not p.sees("("):
@@ -650,9 +658,10 @@ fn called(
 
 // The types a call says, f<T>(...): whether it says some.
 fn explicit(p: *mut Parser, types: *mut Vec<Shape>) -> bool:
-    if not p.sees("<"):
-        return false
+    return p.sees("<") and p.listed(types)
 
+
+fn listed(p: *mut Parser, types: *mut Vec<Shape>) -> bool:
     return p.tried fn():
         p.need("<")
 
