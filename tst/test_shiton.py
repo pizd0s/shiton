@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 import test_sk  # noqa: E402
 
-PARTS = min(16, os.cpu_count() or 1)
+PARTS = os.cpu_count() or 1
 # What a line is of: strings, which stay as they are, and a comment after it.
 WORDS = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|//.*|[ ]|[^ "\'/]+|/')
 WORD = re.compile(r"[A-Za-z_]\w*|\d+|->|[-+*/%&|^<>=!]=?|[^\s\w]")
@@ -749,11 +749,14 @@ def main():
     parse_scans = (json_scan, toml_scan)
     all_ = list(programs(compiled, parse_scans))
 
-    with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
+    # Each part waits for programs of its own, so they go side by side: alike is one program of Python's for more than a minute, and fewer for half of one.
+    with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool, ThreadPoolExecutor(PARTS) as side:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths, parse_scans), *alike(of_python, compiled, parse_scans), *fewer(compiled, seed, parse_scans), *archives(compiled, of_python, seed, paths, parse_scans), *binds(compiled, of_python), *host_ops(compiled, parse_scans)]
-        failed += [said for case, end in zip(test_sk.RUNS.values(), test_sk.here(test_sk.RUNS, run)) if (said := test_sk.unlike(*case, *end))]
-        texts, wrong = styles([sys.executable, "-B", of_python], compiled)
+        parts = [side.submit(*part) for part in ((itself, before, after), (of_c,), (made, compiled, paths, parse_scans), (alike, of_python, compiled, parse_scans), (fewer, compiled, seed, parse_scans), (archives, compiled, of_python, seed, paths, parse_scans), (binds, compiled, of_python), (host_ops, compiled, parse_scans))]
+        ran, styled = side.submit(test_sk.here, test_sk.RUNS, run), side.submit(styles, [sys.executable, "-B", of_python], compiled)
+        failed = [said for part in parts for said in part.result()]
+        failed += [said for case, end in zip(test_sk.RUNS.values(), ran.result()) if (said := test_sk.unlike(*case, *end))]
+        texts, wrong = styled.result()
         failed += [*wrong, *(text for text in ends if text)]
 
     print("\n".join(failed[:400]), end="\n" * bool(failed))
