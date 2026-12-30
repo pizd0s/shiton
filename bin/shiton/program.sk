@@ -366,12 +366,17 @@ struct Probe:
 
 
 struct Program:
-    names:       *mut NamesOfC
-    assets:      *HashMap<Str, Str>
-    records:     Map<Str, *mut Record>
-    aliases:     Map<Str, *mut Aliased>
-    globals:     Map<Str, *mut Global_>
-    functions:   Map<Str, *mut Fns>
+    names:     *mut NamesOfC
+    assets:    *HashMap<Str, Str>
+    records:   Map<Str, *mut Record>
+    aliases:   Map<Str, *mut Aliased>
+    globals:   Map<Str, *mut Global_>
+    functions: Map<Str, *mut Fns>
+    // Which of the constructs are of the records of a name, and which are of
+    // any type: of so many of them, as more are made.
+    makers:      HashMap<Str, Vec<u32>>
+    makersOfAll: Vec<u32>
+    madeKnown:   u32
     errVariants: Vec<ErrorVariant>
     // By the functions of a name and the type of a first argument.
     firsts: HashMap<u64, *mut Firsts>
@@ -2201,19 +2206,45 @@ fn constructOverloads(
 
         closed = p.isClosed(compound(kind_, name, []), at)
 
-    of  = &Fns()
-    all = p.constructFns()
+    of = &Fns()
 
-    for f in all.of:
-        selfT = f.params[0].to()
-
-        if selfT.kind == IS_LETTER:
-            of.of.pushBack(f)
-        else if name = recName if selfT.name == name:
-            if f.maker != MAKER_FIELDS or not closed:
-                of.of.pushBack(f)
+    for f in p.makersOf(recName) if f.maker != MAKER_FIELDS or not closed:
+        of.of.pushBack(f)
 
     return of
+
+
+// The constructs of the records of a name and of any type, in the order they
+// are known.
+fn makersOf(p: *mut Program, recName: ?Str) -> *mut Fn:
+    all = p.constructFns()
+    own = Vec<u32>()
+
+    while p.madeKnown < all.of.size() step p.madeKnown += 1:
+        selfT = all.of[p.madeKnown].params[0].to()
+
+        if selfT.kind == IS_LETTER:
+            p.makersOfAll.pushBack(p.madeKnown)
+        else if selfT.name.size():
+            its = p.makers[selfT.name].orElse(Vec<u32>())
+
+            its.pushBack(p.madeKnown)
+
+            p.makers[selfT.name] = its
+
+    if name = recName:
+        own = p.makers[name].orElse(own)
+
+    i = usize(0)
+
+    for n in p.makersOfAll:
+        while i < own.size() and own[i] < n step i += 1:
+            yield all.of[own[i]]
+
+        yield all.of[n]
+
+    while i < own.size() step i += 1:
+        yield all.of[own[i]]
 
 
 // Fills the body of a synthesized auto constructor instance when called

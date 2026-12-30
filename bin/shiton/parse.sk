@@ -77,7 +77,7 @@ struct Around:
 
 
 struct Parser:
-    tokens:   Vec<*Token>
+    tokens:   Vec<Token>
     comments: Vec<Comment>
     i:        usize
     // How many brackets a function said in them is in: no line ends there.
@@ -108,11 +108,11 @@ fn takeOver(p: *mut Parser, l: *mut Lexer):
 // ---- tokens -----------------------------------------------------------------
 
 
-fn now(p: *Parser) -> *Token return p.tokens[p.i]
+fn now(p: *Parser) -> *Token return &p.tokens[p.i]
 
 
 fn ahead(p: *Parser, count: usize) -> *Token:
-    return p.tokens[min(p.i + count, p.tokens.size() - 1)]
+    return &p.tokens[min(p.i + count, p.tokens.size() - 1)]
 
 
 fn says(t: *Token, what: Str) -> bool:
@@ -241,7 +241,7 @@ fn member(p: *mut Parser) throws -> *Token:
 
     p.i += 1
 
-    return p.tokens[p.i - 1]
+    return &p.tokens[p.i - 1]
 
 
 // c.NAME, one of C's.
@@ -1247,7 +1247,7 @@ fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
 
 // What a for goes through: what is given one after another.
 fn through(p: *mut Parser, body: *Body) throws -> Step:
-    at    = p.tokens[p.i - 1]
+    at    = &p.tokens[p.i - 1]
     names = Vec<*Token>()
 
     names.pushBack(p.name())
@@ -1264,7 +1264,7 @@ fn through(p: *mut Parser, body: *Body) throws -> Step:
 
 // What an if asks, and the name of what is there then.
 fn tested(p: *mut Parser, body: *Body) throws -> Step:
-    at   = p.tokens[p.i - 1]
+    at   = &p.tokens[p.i - 1]
     name = ?*Token()
 
     if p.now().kind == IDENT and p.ahead(1).says("="):
