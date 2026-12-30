@@ -734,11 +734,6 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
 
         if t.kind == IS_POINTER:
             y.markMut(t.to())
-    else if is_.vCompare:
-        t = v.of[0].t.there()
-
-        if t.kind == IS_POINTER:
-            y.markMut(t.to())
     else if is_.vCallOfC:
         for a in v.of:
             t = a.t.there()
@@ -1050,21 +1045,34 @@ fn sameSignature(y: *Py, a: *Instance, b: *Instance) -> bool:
     return true
 
 
+// A part of a key: what it is of, and the numbers that say how.
+fn part(o: *mut Buffer, of: Str, how: []u32):
+    o.append(of)
+
+    for n in how:
+        o.append(n)
+        o.pushBack(':')
+
+    o.pushBack(';')
+
+
+// A number as a part of a key: whether it has a sign, and its bits.
+fn number(o: *mut Buffer, of: Str, t: *Type):
+    o.part(of, [u32(t.isSigned()), u32(t.count)])
+
+
 // Collects call-site signature key for checking if two generic instances call
 // the same method names / free functions.
 fn callsKey(y: *Py, all: []Act) -> ?Str:
     b = Buffer()
-    o = Fmt(&b)
 
-    ok = y.callsKey(all, &o) else fatal("shiton: callsKey failed")
-
-    if not ok:
+    if not y.callsKey(all, &b):
         return null
 
     return Str(b.all())
 
 
-fn callsKey(y: *Py, all: []Act, o: *mut Fmt) throws -> bool:
+fn callsKey(y: *Py, all: []Act, o: *mut Buffer) -> bool:
     for i in range(all.size()):
         is_ = &all[i].is
 
@@ -1112,9 +1120,6 @@ fn callsKey(y: *Py, all: []Act, o: *mut Fmt) throws -> bool:
             if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doLocal:
-            if s.value == null:
-                return false
-
             if v = s.value if not y.valCallsKey(v, o):
                 return false
         else if s = is_.doNames:
@@ -1130,20 +1135,15 @@ fn callsKey(y: *Py, all: []Act, o: *mut Fmt) throws -> bool:
                 )
             )
 
-            _ = o.out("A:")
-                .out(u32(inPlace))
-                .out(u32(y.isOwnRecord(s.to.t)))
-                .out(y.depth(s.to.t))
-                .outChar(';')
+            o.part(
+                "A:",
+                [u32(inPlace), u32(y.isOwnRecord(s.to.t)), y.depth(s.to.t)]
+            )
 
             if not y.valCallsKey(s.to, o) or not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doChange:
-            _ = o.out("CH:")
-                .out(u32(s.to.t.isSigned()))
-                .outChar(':')
-                .out(s.to.t.count)
-                .outChar(';')
+            o.number("CH:", s.to.t)
 
             if not y.valCallsKey(s.to, o) or not y.valCallsKey(s.value, o):
                 return false
@@ -1160,15 +1160,33 @@ fn callsKey(y: *Py, all: []Act, o: *mut Fmt) throws -> bool:
     return true
 
 
-fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
+// What makes a thing, as a part of a key: no, when Python has not named it
+// yet.
+fn makerKey(y: *Py, x: *Instance, o: *mut Buffer) -> bool:
+    f = y.byInst[x.id] else:
+        return false
+
+    o.append("C:")
+
+    if cls = f.owner:
+        o.append(cls.name)
+        o.pushBack('.')
+
+    o.append(f.name)
+    o.pushBack(';')
+
+    return true
+
+
+fn valCallsKey(y: *Py, v: *Value, o: *mut Buffer) -> bool:
     if y.isDouble(v.t):
         return false
 
     if v.place:
-        _ = o.out("K:").out(y.copyKind(v.t)).outChar(';')
+        o.part("K:", [y.copyKind(v.t)])
 
     if v.t.kind == IS_MAYBE:
-        _ = o.out(block if y.isTruthyMaybe(v.t) break "MT;" else break "MN;")
+        o.append(block if y.isTruthyMaybe(v.t) break "MT;" else break "MN;")
 
     is_ = &v.is
 
@@ -1177,7 +1195,7 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
 
     if x = is_.vCall:
         if nullIdx = v.isNullSameCall():
-            _ = o.out("NS:").out(nullIdx).outChar(';')
+            o.part("NS:", [u32(nullIdx)])
 
             return y.valCallsKey(v.of[nullIdx], o)
 
@@ -1203,93 +1221,55 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Fmt) throws -> bool:
             ):
                 return false
 
-            _ = o.out("B:").out(id).outChar(';')
+            o.part("B:", [id])
 
             if (
                 id == INT_MATH_WRAP_ADD
                 or id == INT_MATH_WRAP_SUB
                 or id == INT_MATH_WRAP_MUL
             ):
-                _ = o.out("W:")
-                    .out(u32(v.t.isSigned()))
-                    .outChar(':')
-                    .out(v.t.count)
-                    .outChar(';')
+                o.number("W:", v.t)
             else if id == INT_EQ:
                 et = v.of[0].t.there()
 
-                _ = o.out("EQ:")
-                    .out(u32(et.kind == IS_POINTER and y.isThing(et.to())))
-                    .outChar(';')
+                o.part(
+                    "EQ:",
+                    [u32(et.kind == IS_POINTER and y.isThing(et.to()))]
+                )
         else if f = y.byInst[x.id]:
-            _ = o.out(block if f.owner != null break "M:" else break "F:")
-                .out(f.name)
-                .outChar(';')
+            o.append(block if f.owner != null break "M:" else break "F:")
+            o.append(f.name)
+            o.pushBack(';')
         else:
             return false
     else if op = is_.vBinary:
         if op == "/" or op == "%" or op == "<<":
-            _ = o.out("OP:")
-                .out(op)
-                .outChar(':')
-                .out(u32(v.t.isSigned()))
-                .outChar(':')
-                .out(v.t.count)
-                .outChar(';')
+            o.append("OP:")
+            o.append(op)
+            o.number(":", v.t)
     else if is_.vFlip:
-        _ = o.out("FL:")
-            .out(u32(v.t.isSigned()))
-            .outChar(':')
-            .out(v.t.count)
-            .outChar(';')
+        o.number("FL:", v.t)
     else if is_.vWrap:
-        _ = o.out("WR:")
-            .out(u32(v.of[0].t == boolean()))
-            .outChar(':')
-            .out(u32(v.t.isSigned()))
-            .outChar(':')
-            .out(v.t.count)
-            .outChar(';')
+        o.part("WR:", [u32(v.of[0].t == boolean())])
+        o.number("", v.t)
     else if is_.vTo:
-        _ = o.out("TO:").out(u32(v.of[0].t == boolean())).outChar(';')
+        o.part("TO:", [u32(v.of[0].t == boolean())])
     else if is_.vDeref:
-        _ = o.out("DR:").out(u32(y.isThing(v.t))).outChar(';')
+        o.part("DR:", [u32(y.isThing(v.t))])
     else if is_.vAddress:
-        _ = o.out("AD:").out(u32(y.isThing(v.of[0].t))).outChar(';')
-    else if is_.vCompare:
-        ct = v.of[0].t.there()
-
-        _ = o.out("CM:")
-            .out(u32(ct.kind == IS_POINTER and y.isThing(ct.to())))
-            .outChar(':')
-            .out(u32(ct.kind == IS_FLOAT))
-            .outChar(';')
-    else if is_.vList:
-        _ = o.out("LS:").out(u32(v.t.to().isByte())).outChar(';')
-    else if is_.vTruth:
-        _ = o.out("TR:").out(u32(v.of[0].t.kind == IS_MAYBE)).outChar(';')
-    else if is_.vAs:
-        _ = o.out("AS:").out(u32(v.of[0].t == nothing())).outChar(';')
+        o.part("AD:", [u32(y.isThing(v.of[0].t))])
     else if x = is_.vConstruct:
-        if f = y.byInst[x.id]:
-            _ = o.out("C:")
-
-            if cls = f.owner:
-                _ = o.out(cls.name).outChar('.')
-
-            _ = o.out(f.name).outChar(';')
-        else:
+        if not y.makerKey(x, o):
             return false
     else if x = is_.vNewConstruct:
-        if f = y.byInst[x.id]:
-            _ = o.out("C:")
-
-            if cls = f.owner:
-                _ = o.out(cls.name).outChar('.')
-
-            _ = o.out(f.name).outChar(';')
-        else:
+        if not y.makerKey(x, o):
             return false
+    else if is_.vList:
+        o.part("LS:", [u32(v.t.to().isByte())])
+    else if is_.vTruth:
+        o.part("TR:", [u32(v.of[0].t.kind == IS_MAYBE)])
+    else if is_.vAs:
+        o.part("AS:", [u32(v.of[0].t == nothing())])
     else if x = is_.vLambda:
         if not y.callsKey(x.body.all(), o):
             return false
@@ -2760,8 +2740,8 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> Str:
     if inner.is.vNot:
         return y.py(inner.of[0])
 
-    // `not (a < b)` -> `a >= b`: what is compared is no float, which C alone
-    // has and nobody compares.
+    // `not (a < b)` -> `a >= b`: what is compared is two numbers, or what a
+    // compare() gave and 0.
     if op = inner.is.vCompare:
         return y.onCompare(invertCmpOp(op), inner)
 
@@ -2986,22 +2966,6 @@ fn extractEq(y: *Py, v: *mut Value, wantEq: bool) -> ?EqPair:
     is_ = &v.is
 
     if wantEq:
-        if op = is_.vCompare if op == "==":
-            a = v.of[0]
-            b = v.of[1]
-            t = a.t.there()
-
-            if (
-                a.is.vNull == null
-                and b.is.vNull == null
-                and not (t.kind == IS_POINTER and y.isThing(t.to()))
-                and isIdleEqLhs(a)
-                and isIdleEqRhs(b)
-            ):
-                return EqPair(a, b)
-
-            return null
-
         if x = is_.vCall if x.fn_.foreign:
             id = x.fn_.intrinsic
 
@@ -3025,22 +2989,6 @@ fn extractEq(y: *Py, v: *mut Value, wantEq: bool) -> ?EqPair:
 
                 if isIdleEqLhs(a) and isIdleEqRhs(b):
                     return EqPair(a, b)
-
-        return null
-
-    if op = is_.vCompare if op == "!=":
-        a = v.of[0]
-        b = v.of[1]
-        t = a.t.there()
-
-        if (
-            a.is.vNull == null
-            and b.is.vNull == null
-            and not (t.kind == IS_POINTER and y.isThing(t.to()))
-            and isIdleEqLhs(a)
-            and isIdleEqRhs(b)
-        ):
-            return EqPair(a, b)
 
         return null
 
