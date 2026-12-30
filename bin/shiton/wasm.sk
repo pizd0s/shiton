@@ -601,7 +601,9 @@ fn given_(f: *Func, v: *Val) -> []u32:
 
 fn kindOf(f: *Func, v: u32) -> u32 return u32(f.vals[v].kind)
 
+
 // The args of a value.
+@inline
 fn argsOf(f: *Func, v: u32) -> []u32 return f.given_(f.vals.at(v))
 
 
