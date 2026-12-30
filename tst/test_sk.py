@@ -910,6 +910,46 @@ WRONG = {
     "fn f() throws -> Str:\n    b = Buffer()\n    Fmt(&b)\n        .out(\"alpha\")\n        .out(\n            block if true break \"-\" else break \"+\"\n        )\n        .out(\"beta\")\n        .flush() else e:\n        throw e\n    return Str(b.all())": None,
 }
 
+# An interface that has another in it twice has it once, when that is of the
+# same type both times, whatever kind of type; and it is said to have its method
+# twice when it is not. The same through two interfaces that are of a type each.
+SRC = "interface Src<T>:\n    fn get(s: *Src<T>) -> T\n\nconst N = usize(4)\nconst M = usize(1)\n\n"
+TWICE = "interface Twice:\n    Src<%s>\n    Src<%s>"
+THROUGH = "interface Left<T>:\n    Src<%s>\n\ninterface Right<T>:\n    Src<%s>\n\ninterface Both:\n    Left<u32>\n    Right<u32>"
+ONCE = [
+    "?u32", "*u32", "*mut u32", "[]u8", "[]mut u8", "[4]u8", "(u8, bool)", "fn(u8) -> bool", "fn(u8) throws", "fn()",
+    "Vec<u8>", "[N]u8", "[(N + 1) * 2]u8", "[N & ~M]u8",
+]
+UNLIKE = [
+    ("?u32", "*u32"), ("*u32", "?u32"), ("*u32", "*mut u32"), ("[]u8", "*u8"), ("[]u8", "[]mut u8"), ("[4]u8", "[]u8"),
+    ("(u8, u8)", "[4]u8"), ("(u8, u8)", "(u8, u8, u8)"), ("(u8, u8)", "(u8, u16)"),
+    ("fn(u8)", "(u8, u8)"), ("fn(u8)", "fn(u8) throws"), ("fn(u8)", "fn(u16)"), ("fn(u8)", "fn(u8) -> u8"),
+    ("fn(u8) -> u8", "fn(u8)"), ("fn(u8) -> u8", "fn(u8) -> u16"),
+    ("u8", "?u8"), ("Vec<u8>", "Vec<u16>"), ("Vec<u8>", "Map<u8, u8>"),
+    # What an array is of so many of is the same when it is said the same; a call is never that.
+    ("[4]u8", "[N]u8"), ("[N]u8", "[4]u8"), ("[N]u8", "[M]u8"), ("[(N + 1) * 2]u8", "[N * 2]u8"), ("[N & ~M]u8", "[N & M]u8"),
+    ("[N & ~M]u8", "[N & -M]u8"), ("[N + 1]u8", "[4]u8"), ("[N + 1]u8", "[N - 1]u8"), ("[usize(4)]u8", "[usize(4)]u8"),
+]
+WIDE = "I, X, Y, Z, U, V, W, A, B, C, D, E, F, G, H, J, K, L, M, N, O, P, Q, R, S, T"
+
+WRONG.update({SRC + TWICE % (of, of): None for of in ONCE})
+WRONG.update({SRC + TWICE % pair: "9:5: method get is declared twice in interface Twice" for pair in UNLIKE})
+WRONG.update({
+    SRC + THROUGH % (of, of): None
+    for of in ("?T", "*T", "[]T", "[3]T", "(T, bool)", "fn(T) -> T", "fn(T) throws", "Vec<T>", "Src<T>", "T")
+})
+WRONG.update({
+    "interface Odd:\n    ?u32": "2:5: interface Odd embeds only interfaces",
+    "interface Odd:\n    u32": "2:5: interface Odd embeds only interfaces, not u32",
+    SRC + "interface Odd:\n    Src<u8, u8>": "8:5: Src is of 1 types, not of 2",
+    "interface Odd:\n    fn m()": "2:8: first parameter of m in interface Odd is Odd, *Odd or *mut Odd",
+    "interface Odd:\n    fn m(o: *Odd)\n\ninterface Odd:\n    fn n(o: *Odd)": "4:11: Odd is there already",
+    # What a method is given has a name for who is given it, whatever it is called there.
+    "interface Named:\n    fn m(_: *Named, a: u32, a: u32, _: u32) -> u32\n\nstruct Impl:\n    n: u32\n\nfn m(s: *Impl, a: u32, b: u32, d: u32) -> u32 return s.n + a + b + d\n\nfn f() -> u32:\n    s = Impl(1)\n    d = Named(&s)\n    return d.m(1, 2, 3)": None,
+    # An interface of all the letters there are for what is put behind one.
+    "interface Wide<%s>:\n    fn m(w: *Wide<%s>) -> u32\n\nfn f() -> u32:\n    return true" % (WIDE, WIDE): "5:12: this is a bool, and a u32 is needed",
+})
+
 # What a file has, and what the style makes of it.
 STYLE = [
     ("""struct T:

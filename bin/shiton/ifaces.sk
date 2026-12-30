@@ -13,7 +13,7 @@ struct IfaceMethodInfo:
     name:       Str
     at:         *Token
     recMut:     bool
-    params:     Vec<Shape>
+    params:     Vec<?Shape>
     paramNames: Vec<?*Token>
     result:     ?Shape
     throws_:    bool
@@ -23,7 +23,7 @@ struct IfaceMethodInfo:
 
 
 struct IfaceEmbedInfo:
-    targetName: Str
+    target:     *mut IfaceInfo
     targetArgs: Vec<Shape>
     path:       Vec<Str>
     fieldName:  Str
@@ -62,40 +62,27 @@ fn pickImplLetter(used: []Str) -> Str:
     return "Impl_"
 
 
+// Whether two expressions are said the same: two of one kind are looked into,
+// and any other two are not.
 fn exprSame(a: *Expr, b: *Expr) -> bool:
-    if la = a.is.literal:
-        if lb = b.is.literal:
-            return la.text == lb.text
+    if la = a.is.literal if lb = b.is.literal:
+        return la.text == lb.text
 
-        return false
+    if na = a.is.name if nb = b.is.name:
+        return na.name == nb.name
 
-    if na = a.is.name:
-        if nb = b.is.name:
-            return na.name == nb.name
+    if wa = a.is.within if wb = b.is.within:
+        return exprSame(&wa.of, &wb.of)
 
-        return false
+    if ua = a.is.unary if ub = b.is.unary:
+        return ua.op == ub.op and exprSame(&ua.of, &ub.of)
 
-    if wa = a.is.within:
-        if wb = b.is.within:
-            return exprSame(&wa.of, &wb.of)
-
-        return false
-
-    if ua = a.is.unary:
-        if ub = b.is.unary:
-            return ua.op == ub.op and exprSame(&ua.of, &ub.of)
-
-        return false
-
-    if ba = a.is.binary:
-        if bb = b.is.binary:
-            return (
-                ba.op == bb.op
-                and exprSame(&ba.left, &bb.left)
-                and exprSame(&ba.right, &bb.right)
-            )
-
-        return false
+    if ba = a.is.binary if bb = b.is.binary:
+        return (
+            ba.op == bb.op
+            and exprSame(&ba.left, &bb.left)
+            and exprSame(&ba.right, &bb.right)
+        )
 
     return false
 
@@ -118,89 +105,53 @@ fn ptrShape(changes: bool, to_: Shape, at: *Token) -> Shape:
     return asShape(&PointerTo(changes, to_), at)
 
 
+// Whether two types are said the same: two of one kind are looked into, and
+// any other two are not.
 fn shapeSame(a: *Shape, b: *Shape) -> bool:
-    if ma = a.is.maybeOf:
-        if mb = b.is.maybeOf:
-            return shapeSame(&ma.of, &mb.of)
+    if ma = a.is.maybeOf if mb = b.is.maybeOf:
+        return shapeSame(&ma.of, &mb.of)
 
-        return false
+    if pa = a.is.pointerTo if pb = b.is.pointerTo:
+        return pa.changes == pb.changes and shapeSame(&pa.of, &pb.of)
 
-    if pa = a.is.pointerTo:
-        if pb = b.is.pointerTo:
-            return pa.changes == pb.changes and shapeSame(&pa.of, &pb.of)
+    if sa = a.is.sliceOf if sb = b.is.sliceOf:
+        return sa.changes == sb.changes and shapeSame(&sa.of, &sb.of)
 
-        return false
+    if aa = a.is.arrayOf if ab = b.is.arrayOf:
+        return exprSame(&aa.count, &ab.count) and shapeSame(&aa.of, &ab.of)
 
-    if sa = a.is.sliceOf:
-        if sb = b.is.sliceOf:
-            return sa.changes == sb.changes and shapeSame(&sa.of, &sb.of)
+    if ta = a.is.tupleOf if tb = b.is.tupleOf:
+        return shapesSame(ta.items.all(), tb.items.all())
 
-        return false
+    if fa = a.is.fnOf if fb = b.is.fnOf:
+        ha = fa.head
+        hb = fb.head
 
-    if aa = a.is.arrayOf:
-        if ab = b.is.arrayOf:
-            return exprSame(&aa.count, &ab.count) and shapeSame(&aa.of, &ab.of)
-
-        return false
-
-    if ta = a.is.tupleOf:
-        if tb = b.is.tupleOf:
-            if ta.items.size() != tb.items.size():
-                return false
-
-            for i in range(ta.items.size()):
-                if not shapeSame(&ta.items[i], &tb.items[i]):
-                    return false
-
-            return true
-
-        return false
-
-    if fa = a.is.fnOf:
-        if fb = b.is.fnOf:
-            ha = fa.head
-            hb = fb.head
-
-            if ha.throws_ != hb.throws_ or ha.params.size() != hb.params.size():
-                return false
-
-            for i in range(ha.params.size()):
-                p1 = ha.params[i].of
-                p2 = hb.params[i].of
-
-                if p1 == null or p2 == null:
-                    if p1 != null or p2 != null:
-                        return false
-                else if s1 = p1 if s2 = p2 if not shapeSame(&s1, &s2):
-                    return false
-
-            r1 = ha.result
-            r2 = hb.result
-
-            if r1 == null or r2 == null:
-                return r1 == null and r2 == null
-
-            if s1 = r1 if s2 = r2:
-                return shapeSame(&s1, &s2)
-
+        if ha.throws_ != hb.throws_ or ha.params.size() != hb.params.size():
             return false
 
-        return false
-
-    if na = a.is.named:
-        if nb = b.is.named:
-            if na.name != nb.name or na.args.size() != nb.args.size():
+        for i in range(ha.params.size()):
+            if not maybeSame(ha.params[i].of, hb.params[i].of):
                 return false
 
-            for i in range(na.args.size()):
-                if not shapeSame(&na.args[i], &nb.args[i]):
-                    return false
+        return maybeSame(ha.result, hb.result)
 
-            return true
-
-        return false
+    if na = a.is.named if nb = b.is.named:
+        return na.name == nb.name and shapesSame(na.args.all(), nb.args.all())
 
     return false
+
+
+// The same of a type that may be none, as the result of a function: two of
+// none are the same.
+fn maybeSame(a: ?Shape, b: ?Shape) -> bool:
+    x = a else:
+        return b == null
+
+    y = b else:
+        return false
+
+    return shapeSame(&x, &y)
 
 
 fn shapesSame(a: []Shape, b: []Shape) -> bool:
@@ -248,33 +199,40 @@ fn shapeSubst(s: *Shape, params: []Str, args: []Shape) -> Shape:
         ps = Vec<Param>()
 
         for i in range(h.params.size()):
-            of = ?Shape()
+            ps.pushBack(
+                Param(
+                    h.params[i].name,
+                    maybeSubst(h.params[i].of, params, args)
+                )
+            )
 
-            if sh = h.params[i].of:
-                of = shapeSubst(&sh, params, args)
-
-            ps.pushBack(Param(h.params[i].name, of))
-
-        res = ?Shape()
-
-        if r = h.result:
-            res = shapeSubst(&r, params, args)
-
-        return asShape(FnOf(&Head(ps, h.throws_, res)), s.at)
+        return asShape(
+            FnOf(&Head(ps, h.throws_, maybeSubst(h.result, params, args))),
+            s.at
+        )
 
     if x = s.is.named:
-        if not x.args.size() for i in range(params.size()):
-            if x.name == params[i]:
-                return args[i]
+        if x.args.size():
+            xs = Vec<Shape>()
 
-        xs = Vec<Shape>()
+            for i in range(x.args.size()):
+                xs.pushBack(shapeSubst(&x.args[i], params, args))
 
-        for i in range(x.args.size()):
-            xs.pushBack(shapeSubst(&x.args[i], params, args))
+            return asShape(&Named(x.name, xs), s.at)
 
-        return asShape(&Named(x.name, xs), s.at)
+        for i in range(params.size()) if x.name == params[i]:
+            return args[i]
 
+    // A name that is none of the letters.
     return *s
+
+
+// The same of a type that may be none.
+fn maybeSubst(s: ?Shape, params: []Str, args: []Shape) -> ?Shape:
+    x = s else:
+        return null
+
+    return shapeSubst(&x, params, args)
 
 
 fn ifaceSelfArgs(types: []Str, at: *Token) -> Vec<Shape>:
@@ -366,17 +324,14 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
         dArgs = Vec<Shape>()
 
         dArgs.append(embNamed.args.all())
-
-        info.directEmbeds.pushBack(
-            IfaceEmbedInfo(sub.name, dArgs, dPath, fname)
-        )
+        info.directEmbeds.pushBack(IfaceEmbedInfo(sub, dArgs, dPath, fname))
 
         // Record direct and transitive embed paths (deduplicating diamonds).
         hasDirect = false
 
         for prev in info.allEmbeds:
             if (
-                prev.targetName == sub.name
+                prev.target.name == sub.name
                 and shapesSame(prev.targetArgs.all(), embNamed.args.all())
             ):
                 hasDirect = true
@@ -387,10 +342,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
             eArgs.append(embNamed.args.all())
             ePath.pushBack(fname)
-
-            info.allEmbeds.pushBack(
-                IfaceEmbedInfo(sub.name, eArgs, ePath, fname)
-            )
+            info.allEmbeds.pushBack(IfaceEmbedInfo(sub, eArgs, ePath, fname))
 
         for te in sub.allEmbeds:
             tArgs = Vec<Shape>()
@@ -408,7 +360,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
             for prev in info.allEmbeds:
                 if (
-                    prev.targetName == te.targetName
+                    prev.target.name == te.target.name
                     and shapesSame(prev.targetArgs.all(), tArgs.all())
                 ):
                     hasTrans = true
@@ -420,7 +372,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                 tPath.append(te.path.all())
 
                 info.allEmbeds.pushBack(
-                    IfaceEmbedInfo(te.targetName, tArgs, tPath, fname)
+                    IfaceEmbedInfo(te.target, tArgs, tPath, fname)
                 )
 
         // Inherit slots from sub, deduplicating identical diamond origins.
@@ -451,12 +403,12 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                     )
 
             if not dupSame:
-                sParams = Vec<Shape>()
+                sParams = Vec<?Shape>()
 
                 for j in range(sl.params.size()):
                     sParams.pushBack(
-                        shapeSubst(
-                            &sl.params[j],
+                        maybeSubst(
+                            sl.params[j],
                             sub.ast.types.all(),
                             embNamed.args.all()
                         )
@@ -466,14 +418,11 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
                 sNames.append(sl.paramNames.all())
 
-                sRes = ?Shape()
-
-                if r = sl.result:
-                    sRes = shapeSubst(
-                        &r,
-                        sub.ast.types.all(),
-                        embNamed.args.all()
-                    )
+                sRes = maybeSubst(
+                    sl.result,
+                    sub.ast.types.all(),
+                    embNamed.args.all()
+                )
 
                 sPath = Vec<Str>()
 
@@ -504,13 +453,16 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
                 [m.name.text, info.name]
             )
 
-        if not m.head.params.size():
+        first = ?Shape()
+
+        if m.head.params.size():
+            first = m.head.params[0].of
+
+        sh0 = first else:
             throw m.name.error(
                 "first parameter of % in interface % is %, *% or *mut %",
                 [m.name.text, info.name, info.name, info.name, info.name]
             )
-
-        sh0 = m.head.params[0].of else fatal("shiton: untyped iface param")
 
         recMut = false
         recTo  = sh0
@@ -528,15 +480,13 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
         if recMut:
             info.isMut = true
 
-        sParams = Vec<Shape>()
+        sParams = Vec<?Shape>()
         sNames  = Vec<?*Token>()
 
         sNames.pushBack(m.head.params[0].name)
 
         for i in range(1, m.head.params.size()):
-            shi = m.head.params[i].of else fatal("shiton: untyped iface param")
-
-            sParams.pushBack(shi)
+            sParams.pushBack(m.head.params[i].of)
             sNames.pushBack(m.head.params[i].name)
 
         oArgs     = ifaceSelfArgs(info.ast.types.all(), m.name)
@@ -558,7 +508,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
         info.ownMethods.pushBack(mi)
 
         oArgs2     = ifaceSelfArgs(info.ast.types.all(), m.name)
-        sParams2   = Vec<Shape>()
+        sParams2   = Vec<?Shape>()
         sNames2    = Vec<?*Token>()
         emptyPath2 = Vec<Str>()
 
@@ -584,7 +534,6 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
 
 fn buildVTableExpr(
-    infos: *Map<Str, *mut IfaceInfo>,
     info: *IfaceInfo,
     typeArgs: []Shape,
     implLetter: Str,
@@ -594,10 +543,7 @@ fn buildVTableExpr(
     parts   = &Parts()
 
     for i in range(info.directEmbeds.size()):
-        emb = &info.directEmbeds[i]
-
-        sub = (*infos)[emb.targetName] else fatal("shiton: missing sub iface")
-
+        emb     = &info.directEmbeds[i]
         subArgs = Vec<Shape>()
 
         for j in range(emb.targetArgs.size()):
@@ -605,7 +551,7 @@ fn buildVTableExpr(
                 shapeSubst(&emb.targetArgs[j], info.ast.types.all(), typeArgs)
             )
 
-        subExpr = buildVTableExpr(infos, sub, subArgs.all(), implLetter, at)
+        subExpr = buildVTableExpr(emb.target, subArgs.all(), implLetter, at)
 
         parts.of.pushBack(Part(at, emb.fieldName, null, subExpr))
 
@@ -621,17 +567,13 @@ fn buildVTableExpr(
         callArgs = &Args()
 
         for j in range(m.params.size()):
-            pt = shapeSubst(&m.params[j], info.ast.types.all(), typeArgs)
+            pt = maybeSubst(m.params[j], info.ast.types.all(), typeArgs)
             pn = filled("a%_", [said(num(j))])
 
             lParams.pushBack(Param(atNamed(mat, pn), pt))
             callArgs.of.pushBack(asExpr(Name(pn), mat))
 
-        lRes = ?Shape()
-
-        if r = m.result:
-            lRes = shapeSubst(&r, info.ast.types.all(), typeArgs)
-
+        lRes  = maybeSubst(m.result, info.ast.types.all(), typeArgs)
         lHead = &Head(lParams, m.throws_, lRes)
         lBody = &Body()
 
@@ -664,18 +606,10 @@ fn buildVTableExpr(
 
         parts.of.pushBack(Part(mat, m.name, null, lam))
 
-    if not parts.of.size():
-        parts.of.pushBack(Part(at, "tag_", null, asExpr(Literal("0"), at)))
-
     return asExpr(Whole(vtShape, parts), at)
 
 
-fn emitIfaceItems(
-    infos: *Map<Str, *mut IfaceInfo>,
-    info: *IfaceInfo,
-    takenLetters: []Str,
-    out: *mut Vec<Item>
-):
+fn emitIfaceItems(info: *IfaceInfo, takenLetters: []Str, out: *mut Vec<Item>):
     at      = info.at
     first   = info.first
     objName = ifaceObjName(info.name)
@@ -700,7 +634,7 @@ fn emitIfaceItems(
 
     for emb in info.directEmbeds:
         subVt = namedShape(
-            ifaceVtName(emb.targetName),
+            ifaceVtName(emb.target.name),
             emb.targetArgs.all(),
             at
         )
@@ -720,9 +654,6 @@ fn emitIfaceItems(
         fnSh = asShape(FnOf(&Head(fnParams, m.throws_, m.result)), m.at)
 
         vtFields.pushBack(Slot(atNamed(m.at, m.name), fnSh))
-
-    if not vtFields.size():
-        vtFields.pushBack(Slot(atNamed(at, "tag_"), simpleShape("u8", at)))
 
     vtStruct = &Struct(vtTypes, vtFields, false, false, Said())
 
@@ -754,13 +685,11 @@ fn emitIfaceItems(
     for sl in info.slots:
         sat = sl.at
 
-        p0Name = block if tok = sl.paramNames[0]:
-            if tok.text == "_":
-                break "self_"
+        // What it is of is self_, when the method has no other name for it.
+        p0Name = "self_"
 
-            break tok.text
-        else:
-            break "self_"
+        if tok = sl.paramNames[0] if tok.text != "_":
+            p0Name = tok.text
 
         wParams = Vec<Param>()
 
@@ -879,7 +808,7 @@ fn emitIfaceItems(
 
     cHead  = &Head(cParams, false, null)
     cBody  = &Body()
-    vtExpr = buildVTableExpr(infos, info, selfArgs.all(), implLetter, at)
+    vtExpr = buildVTableExpr(info, selfArgs.all(), implLetter, at)
 
     cBody.steps.pushBack(asStep(&Const(atNamed(at, "tbl_"), vtExpr), at, at))
 
@@ -921,13 +850,12 @@ fn emitIfaceItems(
     // 6. Zero-cost narrowing constructors for every embedded interface:
     //    @inline fn construct(self_: *mut Sub<...>, src_: Name<T...>)
     for emb in info.allEmbeds:
-        sub = (*infos)[emb.targetName] else fatal("shiton: missing sub iface")
-
-        targetSh = namedShape(emb.targetName, emb.targetArgs.all(), at)
+        sub      = emb.target
+        targetSh = namedShape(sub.name, emb.targetArgs.all(), at)
 
         targetObj = ptrShape(
             sub.isMut,
-            simpleShape(ifaceObjName(emb.targetName), at),
+            simpleShape(ifaceObjName(sub.name), at),
             at
         )
 
@@ -1036,13 +964,16 @@ fn desugarIfaces(items: *Vec<Item>) throws -> Vec<Item>:
             if item.at.text.all().size() == 1:
                 takenLetters.pushBack(item.at.text)
 
+    // The interfaces are in order as their items are.
+    next = usize(0)
+
     for i in range(items.size()):
         item = &(*items)[i]
 
         if item.is.iface != null:
-            info = infos[item.at.text] else fatal("shiton: missing iface info")
+            emitIfaceItems(order[next], takenLetters.all(), &out)
 
-            emitIfaceItems(&infos, info, takenLetters.all(), &out)
+            next += 1
         else:
             out.pushBack(*item)
 

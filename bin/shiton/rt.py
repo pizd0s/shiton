@@ -122,7 +122,7 @@ class Struct_:
     _vals = {}
     _keys = ()
     _const = {}
-    _make = ()
+    _news = ()
 
     def __init_subclass__(cls):
         const, make = {}, []
@@ -133,7 +133,7 @@ class Struct_:
                 const[k] = v
         cls._keys = tuple(cls._f)
         cls._const = const
-        cls._make = tuple(make)
+        cls._news = tuple(make)
 
     def __init__(self, /, *args, **kw):
         d = self.__dict__
@@ -143,7 +143,7 @@ class Struct_:
                 d[k] = v
         if kw:
             d.update(kw)
-        for k, fn in self._make:
+        for k, fn in self._news:
             if k not in d:
                 d[k] = fn()
 
