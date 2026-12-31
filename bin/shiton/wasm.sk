@@ -4451,14 +4451,6 @@ fn inC(w: *mut Low, t: *Type) throws -> u32:
 fn sizeInC(w: *mut Low, t: *Type) throws -> u32 return STORED[w.inC(t)].size
 
 
-fn onRaise(_: *mut Low, _: *mut Value, _: u32) throws -> u32:
-    fatal("shiton: a call that throws, in the wasm")
-
-
-fn onCaught(_: *mut Low, _: *mut Value, _: u32) throws -> u32:
-    fatal("shiton: a call that throws, in the wasm")
-
-
 // ---- what is made -----------------------------------------------------------
 
 

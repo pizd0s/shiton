@@ -111,7 +111,11 @@ struct Value:
     changes: bool
     escapes: bool
     root:    ?*mut Var
+    // A call that throws, when what it is in takes the error: a last call, a
+    // for, the local an else asks.
     throws_: bool
+    // A call that throws, when its error goes on, out of the function it is in.
+    raises: bool
 
 
 fn asValue(is_: Kind, t: *Type, at: *Token) -> *mut Value:
@@ -163,6 +167,7 @@ fn copied(v: *Value) -> *mut Value:
         escapes = v.escapes
         root    = v.root
         throws_ = v.throws_
+        raises  = v.raises
 
     made.of.append(v.of.all())
 
@@ -567,17 +572,7 @@ fn pendingOf(v: *Value) -> ?*mut Instance:
     if v.t.kind != IS_PENDING:
         return null
 
-    if v.is.vRaise != null:
-        return v.of[0].callOf()
-
     return v.callOf()
-
-
-fn patchPending(v: *mut Value, t: *Type):
-    v.t = t
-
-    if v.is.vRaise != null:
-        v.of[0].t = t
 
 
 // Checks an instance once, on demand: one of a function that is written here,
@@ -629,14 +624,16 @@ fn patchFrame(p: *mut Program, w: *mut Waiting) throws -> bool:
 
     for r in w.first.returns if v = r.value if of = pendingOf(v):
         if of.state == INST_DONE:
-            patchPending(v, of.result)
+            v.t = of.result
+
             p.sound(of.result, v.at)
         else:
             still = true
 
     for tl in w.first.tails if of = pendingOf(tl.value):
         if of.state == INST_DONE:
-            patchPending(tl.value, of.result)
+            tl.value.t = of.result
+
             p.sound(of.result, tl.value.at)
         else:
             still = true
@@ -650,7 +647,8 @@ fn patchCalls(p: *mut Program) throws:
 
         for call in p.pending:
             if call.target.state == INST_DONE:
-                patchPending(call.value, call.target.result)
+                call.value.t = call.target.result
+
                 p.sound(call.target.result, call.value.at)
             else:
                 kept.pushBack(call)
@@ -684,14 +682,7 @@ fn patchCalls(p: *mut Program) throws:
 
                     throw pt.unsaid()
 
-                inner = pt.value.copied()
-
-                inner.throws_    = true
-                pt.value.is      = kRaise()
-                pt.value.throws_ = false
-
-                pt.value.of.clear()
-                pt.value.of.pushBack(inner)
+                pt.value.raises = true
 
         p.pendingThrows = keptT
 

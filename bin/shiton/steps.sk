@@ -1445,8 +1445,8 @@ fn indexFits(
     return fit
 
 
-// Finalizes a chosen indexPut/indexGet call: checks yield, wraps throws in
-// kRaise, and records any pending call.
+// Finalizes a chosen indexPut/indexGet call: checks yield, lets what it throws
+// go on, and records any pending call.
 fn finishIndexCall(
     k: *mut Checker,
     got: *mut Value,
@@ -1457,9 +1457,7 @@ fn finishIndexCall(
         throw at.error("an %() of an index yields nothing", opName)
 
     if got.throws_:
-        k.passes(got)
-
-        got = asValue(kRaise(), got.t, at).with(got)
+        k.goesOn(got)
 
     if of = pendingOf(got):
         k.p.pending.pushBack(PendingCall(got, of))
@@ -1903,7 +1901,7 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
         not v.is.vCall
         and v.is.vCallOfC == null
         and not v.is.vThrough
-        and not v.is.vRaise
+        and not v.raises
         and not inlinedCall
     ):
         throw at.error("this says nothing by itself")
@@ -1977,18 +1975,15 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
     return done(asAct(made, at))
 
 
-// What an else asks, in a place: what a call that throws gives is an Error.
+// What an else asks, in a place: what a call that throws gives is an Error,
+// which the local of it is.
 fn aside(
     k: *mut Checker,
     v: *mut Value,
     ahead: *mut Vec<Act>
 ) throws -> *mut Value:
     of = block if v.throws_:
-        t = k.p.errorOf(v.t)
-
-        k.p.sound(t, v.at)
-
-        break asValue(kCaught(), t, v.at).with(v)
+        break v
     else if v.is.vLocal:
         return v
     else if v.place:
@@ -1996,10 +1991,17 @@ fn aside(
     else:
         break k.concrete(v)
 
+    t = of.t
+
+    if v.throws_:
+        t = k.p.errorOf(v.t)
+
+        k.p.sound(t, v.at)
+
     k.count += 1
 
     name = filled("asked__%", said(num(k.count)).all())
-    x    = variable(name, of.t, v.at, k.depth())
+    x    = variable(name, t, v.at, k.depth())
 
     x.number = k.count
 

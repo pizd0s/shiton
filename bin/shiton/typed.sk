@@ -53,8 +53,6 @@ union Kind:
     vLater:    *mut VLater
     // What a call that throws comes to: its error goes on, or this is an Error
     // of it, for who asks that. errors.sk leaves neither.
-    vRaise:        Unit
-    vCaught:       Unit
     vAs:           Unit
     vWiden:        Unit
     vWrap:         Unit
@@ -152,16 +150,6 @@ fn kLambda(of: *mut Frame) -> Kind:
 fn kLater(call: *mut Value, of: *mut Instance) -> Kind:
     return Kind:
         vLater = &VLater(call, of)
-
-
-fn kRaise() -> Kind:
-    return Kind:
-        vRaise = Unit()
-
-
-fn kCaught() -> Kind:
-    return Kind:
-        vCaught = Unit()
 
 
 fn kAs() -> Kind:
@@ -368,12 +356,6 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
         y = vLater:
             return o.onLater(y, v)
 
-        vRaise:
-            return o.onRaise(v)
-
-        vCaught:
-            return o.onCaught(v)
-
         vAs:
             return o.onAs(v)
 
@@ -511,12 +493,6 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
 
         y = vLater:
             return o.onLater(y, v, to)
-
-        vRaise:
-            return o.onRaise(v, to)
-
-        vCaught:
-            return o.onCaught(v, to)
 
         vAs:
             return o.onAs(v, to)

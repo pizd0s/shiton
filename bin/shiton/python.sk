@@ -451,7 +451,7 @@ fn isNullSameCall(v: *Value) -> ?usize:
 
 
 // The throws-else pair from steps.sk:
-//   DoLocal(asked, vCaught(call))
+//   DoLocal(asked, call), of a call that throws
 //   DoOtherwise(value(asked), body, then, cold=true)
 struct ThrowsPair:
     asked: *mut Var
@@ -465,9 +465,9 @@ fn throwsPair(all: []Act, i: usize) -> ?ThrowsPair:
     if i + 1 >= all.size():
         return null
 
-    if loc = all[i].is.doLocal if v = loc.value if v.is.vCaught:
+    if loc = all[i].is.doLocal if v = loc.value if v.throws_:
         if other = all[i + 1].is.doOtherwise:
-            return ThrowsPair(loc.named, v.of[0], other)
+            return ThrowsPair(loc.named, v, other)
 
     return null
 
@@ -1734,9 +1734,6 @@ fn simpleLambdaBody(x: *Frame) -> ?*mut Value:
 fn hasSteps(v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.vCaught:
-        return true
-
     if x = is_.vLambda:
         return x.simpleLambdaBody() == null
 
@@ -2125,7 +2122,7 @@ fn precOf(y: *Py, v: *Value) -> u32:
         else:
             return u32(50)
 
-    if is_.vWiden or is_.vTo or is_.vRaise:
+    if is_.vWiden or is_.vTo:
         return y.precOf(v.of[0])
 
     if is_.vAs:
@@ -3957,13 +3954,6 @@ fn mapKey(y: *Py, key: Str, v: *Value, t: *Type) -> Str:
         return filled("bytes(%)", [key])
 
     return key
-
-
-fn onRaise(y: *mut Py, v: *mut Value) throws -> Str return y.py(v.of[0])
-
-
-fn onCaught(_: *mut Py, _: *mut Value) throws -> Str:
-    fatal("shiton: a caught value left behind")
 
 
 // ---- nested functions / closures / iterators --------------------------------

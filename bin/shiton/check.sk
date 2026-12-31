@@ -418,9 +418,7 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
         )
 
     if v.throws_ and by != TAKEN and by != TAKEN_PENDING:
-        k.passes(v)
-
-        return asValue(kRaise(), v.t, v.at).with(v)
+        k.goesOn(v)
 
     return v
 
@@ -448,6 +446,14 @@ fn isYielding(v: *Value) -> bool:
 // who is given it.
 fn later(v: *mut Value, of: *mut Instance) -> *mut Value:
     return asValue(kLater(v, of), iterOf(v.t, v.throws_), v.at)
+
+
+// A call that throws with nothing around it that takes the error: it goes on.
+fn goesOn(k: *mut Checker, v: *mut Value) throws:
+    k.passes(v)
+
+    v.throws_ = false
+    v.raises  = true
 
 
 // An error of a call passed on, by a function that throws.

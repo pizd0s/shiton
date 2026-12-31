@@ -318,6 +318,7 @@ fn raised(
 
     tried.t       = e.p.errorOf(tried.t)
     tried.throws_ = false
+    tried.raises  = false
 
     of_ = e.local("tried", tried.t, s.at)
 
@@ -381,19 +382,18 @@ fn constructs(of_: *mut Instance, x: *mut Value, v: *mut Value) -> *mut Value:
     return made
 
 
-// A call that throws, as the Error it gives.
-fn caught(e: *mut Errors, v: *mut Value) throws -> *mut Value:
-    of_ = v.of[0]
+// A call that throws, as the Error it gives, which is of this type.
+fn caught(e: *mut Errors, v: *mut Value, t: *Type) throws -> *mut Value:
+    if v.is.vConstruct != null or v.is.vNewConstruct != null:
+        return e.raised(v, t, begun(v.at), false)
 
-    if of_.is.vConstruct != null or of_.is.vNewConstruct != null:
-        return e.raised(of_, v.t, begun(v.at), false)
+    e.parts(v)
 
-    e.parts(of_)
+    v.t       = t
+    v.throws_ = false
+    v.raises  = false
 
-    of_.t       = v.t
-    of_.throws_ = false
-
-    return of_
+    return v
 
 
 // ---- values -----------------------------------------------------------------
@@ -402,11 +402,8 @@ fn caught(e: *mut Errors, v: *mut Value) throws -> *mut Value:
 fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
     is_ = &v.is
 
-    if is_.vRaise:
-        return e.raised(v.of[0], null, begun(v.at), false)
-
-    if is_.vCaught:
-        return e.caught(v)
+    if v.raises:
+        return e.raised(v, null, begun(v.at), false)
 
     if x = is_.vLater:
         e.parts(x.call)
@@ -593,8 +590,8 @@ fn step_(
 
     s.value = block if not more:
         break e.value(v)
-    else if v.is.vRaise != null and v.of[0].isPlain() and v.t == w.says:
-        break e.caught(asValue(kCaught(), w.gives, v.at).with(v.of[0]))
+    else if v.raises and v.isPlain() and v.t == w.says:
+        break e.caught(v, w.gives)
     else:
         break e.right(w.gives, e.value(v), at)
 
@@ -634,8 +631,12 @@ fn step_(
     at: *Token,
     to_: *mut Vec<Act>
 ) throws:
+    // What an else asks is the Error of a call that throws: the local is one.
     if v = s.value:
-        s.value = e.value(v)
+        s.value = block if v.throws_:
+            break e.caught(v, s.named.t)
+        else:
+            break e.value(v)
 
     to_.pushBack(asAct(*s, at))
 
@@ -680,9 +681,9 @@ fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
     v    = s.value
     none = v.t == nothing() or v.t.kind == IS_NEVER
 
-    if none and v.is.vRaise != null:
+    if none and v.raises:
         of_  = begun(at)
-        _    = e.raised(v.of[0], null, of_, true)
+        _    = e.raised(v, null, of_, true)
         made = &DoBlock("_", null, of_.of)
 
         to_.pushBack(asAct(made, at))

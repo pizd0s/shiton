@@ -643,14 +643,6 @@ fn onGlobal(g: *mut Go, x: *mut Global_, _: *mut Value) throws -> Str:
     return name
 
 
-fn onRaise(_: *mut Go, _: *mut Value) throws -> Str:
-    fatal("shiton: a call that throws, in Go")
-
-
-fn onCaught(_: *mut Go, _: *mut Value) throws -> Str:
-    fatal("shiton: a call that throws, in Go")
-
-
 // A ?T is a T that is there, or none.
 fn onAs(g: *mut Go, v: *mut Value) throws -> Str:
     s  = v.of[0].t
