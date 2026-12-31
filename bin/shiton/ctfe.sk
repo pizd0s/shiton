@@ -461,6 +461,13 @@ fn zeroCtVal(m: *mut CtMachine, t: *Type) -> ?CtVal:
                 ctMaybe = &CtMaybe(t, false, ctUnitVal())
 
     if t.kind == IS_ARRAY:
+        if m.steps > 100000 or t.count > 65536 or t.count > 100000 - m.steps:
+            m.aborted = true
+
+            return null
+
+        m.steps += t.count
+
         items = Vec<CtVal>()
 
         elem0 = m.zeroCtVal(t.to()) else:
@@ -1707,6 +1714,13 @@ fn evalIntrinsicCall(
 
             return ctUnitVal()
 
+        if m.steps > 100000 or count > 65536 or count > 100000 - m.steps:
+            m.aborted = true
+
+            return null
+
+        m.steps += count
+
         headT = oldFam.t.of[0]
         elemT = oldFam.t.of[1]
 
@@ -2141,6 +2155,11 @@ fn evalIntrinsicCall(
             return ctUnitVal()
 
         if id == INT_VEC_PUSH_BACK:
+            if cv.items.size() >= 65536:
+                m.aborted = true
+
+                return null
+
             cv.items.pushBack(copyCt(args[1]))
 
             if not m.writePtr(&vPtr, vv):
@@ -2178,6 +2197,15 @@ fn evalIntrinsicCall(
             else if n < cv.items.size():
                 cv.items.cut(n)
             else if n > cv.items.size():
+                grow = n - cv.items.size()
+
+                if m.steps > 100000 or n > 65536 or grow > 100000 - m.steps:
+                    m.aborted = true
+
+                    return null
+
+                m.steps += grow
+
                 z = m.zeroCtVal(elemT) else:
                     m.aborted = true
 
@@ -3755,7 +3783,7 @@ fn reatConst(v: *Value, at: *Token) -> *mut Value:
 fn isObviouslyImpureVal(v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.vCallOfC != null or is_.vPlaceOfC != null:
+    if is_.vCallOfC != null or is_.vPlaceOfC != null or is_.vCast != null:
         return true
 
     if g = is_.vGlobal if not g.fixed and g.intrinsic != INT_HOOK_COVER_HITS:

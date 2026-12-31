@@ -6934,7 +6934,7 @@ class Value(Struct_):
 
     def isObviouslyImpureVal(self):
         is_ = self.is_
-        if is_.tag == 'vCallOfC' or is_.tag == 'vPlaceOfC':
+        if is_.tag == 'vCallOfC' or is_.tag == 'vPlaceOfC' or is_.tag == 'vCast':
             return True
         if (g := is_.get('vGlobal')) and not g.fixed and g.intrinsic != 143:
             return True
@@ -11723,6 +11723,10 @@ class CtMachine(Struct_):
         if t.kind == 7:
             return CtKind('ctMaybe', CtMaybe(t=t, has=False, val=CtVal(CtKind('ctUnit', ())))).ctVal()
         if t.kind == 8:
+            if self.steps > 100000 or t.count > 65536 or t.count > 100000 - self.steps:
+                self.aborted = True
+                return None
+            self.steps += t.count
             items = []
             if not (elem0 := self.zeroCtVal(t.to())):
                 return None
@@ -12762,6 +12766,10 @@ class CtMachine(Struct_):
                 if not self.writePtr(fPtr, emptyFam):
                     return None
                 return CtVal(CtKind('ctUnit', ()))
+            if self.steps > 100000 or count > 65536 or count > 100000 - self.steps:
+                self.aborted = True
+                return None
+            self.steps += count
             headT = oldFam.t.of[0]
             elemT = oldFam.t.of[1]
             newHead = self.slots[oldFam.headSlot].copy().copyCt() if not oldFam.empty else self.zeroCtVal(headT)
@@ -13011,6 +13019,9 @@ class CtMachine(Struct_):
                     return None
                 return CtVal(CtKind('ctUnit', ()))
             if id_ == 62:
+                if len(cv.items) >= 65536:
+                    self.aborted = True
+                    return None
                 cv.items.append(args[1].copy().copyCt())
                 if not self.writePtr(vPtr, vv.copy()):
                     return None
@@ -13034,6 +13045,11 @@ class CtMachine(Struct_):
                 elif n < len(cv.items):
                     del cv.items[n:]
                 elif n > len(cv.items):
+                    grow = n - len(cv.items)
+                    if self.steps > 100000 or n > 65536 or grow > 100000 - self.steps:
+                        self.aborted = True
+                        return None
+                    self.steps += grow
                     if not (z := self.zeroCtVal(elemT)):
                         self.aborted = True
                         return None

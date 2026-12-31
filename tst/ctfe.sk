@@ -99,6 +99,29 @@ enum:
 fn readThroughPtr(p: *u32, runtimeZero: u32) -> u32 return *p + runtimeZero
 
 
+@cold
+fn runtimeLargeBuffer(n: u32) -> usize:
+    much = Buffer()
+
+    much.resize(n)
+
+    return much.size()
+
+
+@cold
+fn runtimeCastAddr() -> usize:
+    much = Buffer()
+
+    much.resize(u32(64) << 20)
+
+    when sk.wasm:
+        at = block unsafe break cast<usize>(&much[much.size() - 64])
+
+        return at
+    else:
+        return much.size()
+
+
 @entry
 fn main(args: []Str) -> i32:
     rz = u32(args.size() >> i32(20))
@@ -135,5 +158,14 @@ fn main(args: []Str) -> i32:
 
     if p0 != u32(0x52b0_0001) or p2 != u32(0x52b0_2222):
         return i32(6)
+
+    // Large allocations and pointer-address casts must bail out of CTFE
+    // immediately instead of exhausting compiler memory/time.
+    if rz > 10:
+        if runtimeLargeBuffer(u32(64) << 20) == 0 or runtimeCastAddr() == 0:
+            return i32(7)
+
+    if runtimeLargeBuffer(u32(200_000)) != 200_000:
+        return i32(8)
 
     return i32(0)
