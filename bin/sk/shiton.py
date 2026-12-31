@@ -292,6 +292,21 @@ def remove_(m, k):
     return False
 
 
+class Iter_:
+    __slots__ = ("make", "args")
+
+    def __init__(self, make, *args):
+        self.make, self.args = make, args
+
+    def __iter__(self):
+        return self.make(*self.args)
+
+    def __call__(self, put):
+        for x in self:
+            if put(x):
+                return
+
+
 class c__wasi_ciovec(Struct_):
     _f = {"buf": None, "buf_len": 0}
 
@@ -589,7 +604,7 @@ class Token(Struct_):
         return self.error(filled([what], [of]))
 
     def error_3(self, what, a):
-        return self.error(filled_3(what, a, a, a))
+        return self.error(filled_3(what, a, a))
 
     def says(self, what):
         return self.kind in (1, 5) and self.text == what
@@ -607,14 +622,10 @@ class Token(Struct_):
             return b'the end of a line'
         if self.kind == 8:
             return b'a deeper line'
-        if self.kind == 9:
-            return b'the end of a block'
-        if self.kind == 11:
-            return b'the end'
         return quoted(self.text)
 
     def error_4(self, what, a, b):
-        return self.error(filled_3(what, a, b, b))
+        return self.error(filled_3(what, a, b))
 
     def isBodyHeader(self):
         if self.kind != 1 or not self.word:
@@ -832,7 +843,7 @@ class Token(Struct_):
         return Steps(at=self, label=newLabel(True, None))
 
     def no(self, what, of):
-        return self.error(filled_2(b'the Go has no %', filled_5(what, [of])))
+        return self.error(filled_2(b'the Go has no %', filled_4(what, [of])))
 
 
 class Err(Union_):
@@ -841,15 +852,21 @@ class Err(Union_):
 
     @classmethod
     def make(cls, x_):
-        return Err('wrong', x_)
+        self = cls()
+        self.set(Err('wrong', x_))
+        return self
 
     @classmethod
     def make_2(cls, x_):
-        return Err('code', x_)
+        self = cls()
+        self.set(Err('code', x_))
+        return self
 
     @classmethod
     def make_3(cls, x_):
-        return Err('parse', x_)
+        self = cls()
+        self.set(Err('parse', x_))
+        return self
 
     def what(self):
         return self.visit(What())
@@ -1075,11 +1092,11 @@ class BufferedWriter(Struct_):
 
     @classmethod
     def make(cls, val_):
-        return cls(tbl_=G.c2041__tbl_, obj_=val_)
+        return cls(tbl_=G.c2043__tbl_, obj_=val_)
 
     @classmethod
     def make_2(cls, val_):
-        return cls(tbl_=G.c2011__tbl_, obj_=val_)
+        return cls(tbl_=G.c2013__tbl_, obj_=val_)
 
     def next_(self, need):
         return self.tbl_.next_(self.obj_, need)
@@ -1165,11 +1182,11 @@ class Writer(Struct_):
 
     @classmethod
     def make_2(cls, val_):
-        return cls(tbl_=G.c2016__tbl_, obj_=val_)
+        return cls(tbl_=G.c2018__tbl_, obj_=val_)
 
     @classmethod
     def make_3(cls, val_):
-        return cls(tbl_=G.c2003__tbl_, obj_=val_)
+        return cls(tbl_=G.c2005__tbl_, obj_=val_)
 
     def writeAll(self, bytes_):
         left = bytes_
@@ -1225,7 +1242,7 @@ class Reader(Struct_):
 
     @classmethod
     def make(cls, val_):
-        return cls(tbl_=G.c1999__tbl_, obj_=val_)
+        return cls(tbl_=G.c2001__tbl_, obj_=val_)
 
     def readAll(self):
         got = Buf_()
@@ -1318,7 +1335,7 @@ class Type(Struct_):
         return self.kind in (0, 12)
 
     def article(self):
-        if self.kind < 12 or self.kind == 17:
+        if self.kind < 12 or self.kind == 18:
             return filled_2(b'a %', self.said())
         return self.said()
 
@@ -1368,6 +1385,18 @@ class Type(Struct_):
     def pointer(self, changes):
         return one(6, self, changes)
 
+    def typing(self):
+        return Typing('known', self)
+
+    def slice_(self, changes):
+        return compound(4, G.MUT_SPAN_NAME if changes else G.SPAN_NAME, [self])
+
+    def function(self, takes, throws_):
+        t = Type(kind=10, name=b'', throws_=throws_)
+        t.of.append(self)
+        t.of.extend(takes)
+        return t.theOne()
+
     def replaced(self, l):
         if self.kind == 11:
             _got_5 = l.indexGet(self.name)
@@ -1388,15 +1417,6 @@ class Type(Struct_):
             if x.isOpen():
                 return True
         return False
-
-    def slice_(self, changes):
-        return compound(4, G.MUT_SPAN_NAME if changes else G.SPAN_NAME, [self])
-
-    def function(self, takes, throws_):
-        t = Type(kind=10, name=b'', throws_=throws_)
-        t.of.append(self)
-        t.of.extend(takes)
-        return t.theOne()
 
     def relaxed(self, of, l, wrapMaybe):
         if wrapMaybe and of.kind == 7 and self.kind != 7:
@@ -1563,12 +1583,13 @@ class Form(Struct_):
     def same(self, b):
         s = self.of
         t = b.of
-        if s.kind != t.kind or s.changes != t.changes or s.throws_ != t.throws_ or s.count != t.count or len(s.of) != len(t.of) or s.name != t.name:
-            return False
-        for i in range(len(s.of)):
-            if s.of[i] is not t.of[i]:
-                return False
-        return True
+        _t_6 = s.kind == t.kind and s.changes == t.changes and s.throws_ == t.throws_ and s.count == t.count and len(s.of) == len(t.of) and s.name == t.name
+        if _t_6:
+            def _fn_7():
+                for i in range(len(s.of)):
+                    yield s.of[i] is t.of[i]
+            _t_6 = all_(Iter_(_fn_7))
+        return _t_6
 
 
 class Options(Struct_):
@@ -1581,7 +1602,8 @@ class Options(Struct_):
         'files': list,
         'items': list,
         'name': None,
-        'to': None
+        'to': None,
+        'llvm': False
     }
     _vals = {'flags': 0, 'files': 0, 'items': 0}
 
@@ -1600,9 +1622,9 @@ class Options(Struct_):
                 i += 1
                 try:
                     of = readFile(args[i])
-                except Thrown_ as _err_6:
-                    e = _err_6.why
-                    saidOf(args[i], e)
+                except Thrown_ as _err_8:
+                    e = _err_8.why.copy()
+                    saidOf(args[i], e.copy())
                     raise Thrown_(e)
                 self.names.add(bytes(of))
                 self.given = True
@@ -1611,6 +1633,8 @@ class Options(Struct_):
                     raise Thrown_(Err.make(placeOf(b'shiton', 0).error(b'--name needs a value')))
                 i += 1
                 self.name = args[i]
+            elif same(arg, b'--llvm'):
+                self.llvm = True
             elif same(arg, b'-o'):
                 if i + 1 >= len(args):
                     raise Thrown_(Err.make(placeOf(b'shiton', 0).error(b'-o needs a value')))
@@ -1664,7 +1688,7 @@ class Options(Struct_):
                 p = Parser.make_2(e.name, e.data)
                 items = p.file()
                 if cv := G.COVERING:
-                    cv.counted(filled_5(b'%/%', [pathBase(ar.path), e.name]), items)
+                    cv.counted(filled_4(b'%/%', [pathBase(ar.path), e.name]), items)
                 self.items.extend(items)
 
     def parsed(self, path):
@@ -1697,9 +1721,9 @@ class Options(Struct_):
             of = b''
         told = cv.told(name, of, self.flags)
         p = Parser.make_2(b'coverage', told)
-        _t_7 = self.items
+        _t_9 = self.items
         tmp__13 = p.file()
-        _t_7.extend(tmp__13)
+        _t_9.extend(tmp__13)
 
 
 class NamesOfC(Struct_):
@@ -1740,20 +1764,21 @@ class NamesOfC(Struct_):
             return made
         of = e.json()
         fields = of.copy().must(b'fields').mustArr()
+        rooms = []
         for field in fields:
-            if self.room(field.mustArr()[1].copy()) is None:
+            if not (room := self.room(field.mustArr()[1].copy())):
                 return made
+            rooms.append(room)
         size = of.copy().must(b'size').count()
         end = 0
         most = 1
         bitStart = []
         bitEnd = []
-        for field in fields:
-            fa = field.mustArr()
-            if not (room := self.room(fa[1].copy())):
-                return made
+        for i in range(len(fields)):
+            fa = fields[i].copy().mustArr()
+            room = rooms[i]
             fname = fa[0].copy().mustStr()
-            made.fields.append(Column(nowhere(fname), None, fa[1].copy().typeOfC()))
+            made.fields.append(Column(nowhere(fname), fa[1].copy().typeOfC().typing()))
             some = len(fa) == 4
             at_ = fa[2].copy().count()
             layout.at.append(at_)
@@ -1772,14 +1797,14 @@ class NamesOfC(Struct_):
             end = end + room.size if fits else size + 1
         for i in range(len(bitStart)):
             if bitEnd[i] > bitStart[i]:
-                _out_8 = False
+                _out_10 = False
                 while True:
                     for j in range(len(bitStart)):
                         if i != j and bitStart[i] < bitEnd[j] and bitStart[j] < bitEnd[i]:
                             layout.overlaps.append(fields[i].copy().mustArr()[0].copy().mustStr())
-                            _out_8 = True
+                            _out_10 = True
                             break
-                    if _out_8:
+                    if _out_10:
                         break
                     break
         layout.size = size
@@ -1837,10 +1862,17 @@ class NamesOfC(Struct_):
 
     def value(self, name, at):
         got_ = self.find(name, 0, 4, at)
-        _got_9 = got_
-        if _got_9 is None:
+        _got_11 = got_
+        if _got_11 is None:
             return self.none(name, at)
-        return _got_9
+        return _got_11
+
+    def called(self, name, at):
+        got_ = self.find(name, 0, 1, at)
+        _got_12 = got_
+        if _got_12 is None:
+            return self.none(name, at)
+        return _got_12
 
 
 class Entry(Struct_):
@@ -1869,10 +1901,10 @@ class JsonValue(Union_):
     _vals = {'items': 0}
 
     def must(self, key):
-        _got_10 = self.indexGet(key)
-        if _got_10 is None:
+        _got_13 = self.indexGet(key)
+        if _got_13 is None:
             fatal(key)
-        return _got_10
+        return _got_13
 
     def indexGet(self, key):
         return get(self, key)
@@ -1890,10 +1922,10 @@ class JsonValue(Union_):
                 return nothing()
             if s in (b'f32', b'f64'):
                 return named(1, s)
-            _got_11 = G.PLAIN.get(s)
-            if _got_11 is None:
+            _got_14 = G.PLAIN.get(s)
+            if _got_14 is None:
                 fatal(b"shiton: a type of C's nobody knows")
-            return _got_11
+            return _got_14
         arr = self.mustArr()
         kind = arr[0].copy().mustStr()
         of = arr[1].copy()
@@ -1912,10 +1944,10 @@ class JsonValue(Union_):
         return to_.pointer(kind == b'*mut').maybe()
 
     def mustStr(self):
-        _got_12 = self.get('str')
-        if _got_12 is None:
+        _got_15 = self.get('str')
+        if _got_15 is None:
             fatal(b'shiton: expected JSON string')
-        return _got_12
+        return _got_15
 
     def countOf(self):
         if self.tag == 'num':
@@ -1923,16 +1955,16 @@ class JsonValue(Union_):
         return 0
 
     def count(self):
-        _got_13 = number(self.mustNum())
-        if _got_13 is None:
+        _got_16 = number(self.mustNum())
+        if _got_16 is None:
             fatal(b'shiton: a size that is no number')
-        return _got_13
+        return _got_16
 
     def mustNum(self):
-        _got_14 = self.get('num')
-        if _got_14 is None:
+        _got_17 = self.get('num')
+        if _got_17 is None:
             fatal(b'shiton: expected JSON number')
-        return _got_14
+        return _got_17
 
     def isCallable(self, name, at):
         if self.copy().has(b'twice'):
@@ -1988,7 +2020,7 @@ class Function(Struct_):
         'types': list,
         'head': None,
         'body': None,
-        'foreign': False,
+        'foreign': None,
         'said': lambda: Said()
     }
     _vals = {'types': 0, 'said': 0}
@@ -2080,6 +2112,9 @@ class Shape(Struct_):
         blockBody.steps.append(Unsafe(unsafeBody).asStep(at, at))
         return Giving(at.atNamed(b'block'), b'', None, blockBody).asExpr(at)
 
+    def typing(self):
+        return Typing('said', self)
+
 
 class ShapeIs(Union_):
     _tag0 = 'maybeOf'
@@ -2159,37 +2194,38 @@ class Expr(Struct_):
     def inner(self, look):
         if x := self.is_.get('binary'):
             return x.inner(look)
-        if x := self.is_.get('unary'):
+        elif x := self.is_.get('unary'):
             return x.inner(look)
-        if x := self.is_.get('within'):
+        elif x := self.is_.get('within'):
             return x.inner(look)
-        if x := self.is_.get('several'):
+        elif x := self.is_.get('several'):
             return x.inner(look)
-        if x := self.is_.get('listed'):
+        elif x := self.is_.get('listed'):
             return x.inner(look)
-        if x := self.is_.get('gather'):
+        elif x := self.is_.get('gather'):
             return x.inner(look)
-        if x := self.is_.get('field'):
+        elif x := self.is_.get('field'):
             return x.inner(look)
-        if x := self.is_.get('index'):
+        elif x := self.is_.get('index'):
             return x.inner(look)
-        if x := self.is_.get('call'):
+        elif x := self.is_.get('call'):
             return x.inner(look)
-        if x := self.is_.get('lambda'):
+        elif x := self.is_.get('lambda'):
             return x.inner(look)
-        if x := self.is_.get('sizeOf'):
+        elif x := self.is_.get('sizeOf'):
             return x.inner(look)
-        if x := self.is_.get('whole'):
+        elif x := self.is_.get('whole'):
             return x.inner(look)
-        if x := self.is_.get('name'):
+        elif x := self.is_.get('name'):
             return x.inner(look)
-        if x := self.is_.get('literal'):
+        elif x := self.is_.get('literal'):
             return x.inner(look)
-        if x := self.is_.get('giving'):
+        elif x := self.is_.get('giving'):
             return x.inner(look)
-        if x := self.is_.get('make'):
+        elif x := self.is_.get('make'):
             return x.inner(look)
-        fatal(b'sk: an Expr of none')
+        while True:
+            pass
 
     def exprSame(self, b):
         if (la := self.is_.get('literal')) and (lb := b.is_.get('literal')):
@@ -2212,6 +2248,9 @@ class Expr(Struct_):
 
     def mentions(self, name):
         return self.walk(lambda s, e: isMention(s, e, name))
+
+    def asGiven(self):
+        return Given('said', self)
 
     def rootOf(self):
         if field := self.is_.get('field'):
@@ -2245,7 +2284,7 @@ class ExprIs(Union_):
 
 
 class Binary(Struct_):
-    _f = {'op': b'', 'left': Expr, 'right': Expr}
+    _f = {'op': b'', 'binds': 0, 'left': Expr, 'right': Expr}
     _vals = {'left': 0, 'right': 0}
 
     def asExpr(self, at):
@@ -2326,63 +2365,45 @@ class Step(Struct_):
     def inner(self, look):
         if x := self.is_.get('if_'):
             return x.inner(look)
-        if x := self.is_.get('for_'):
+        elif x := self.is_.get('for_'):
             return x.inner(look)
-        if x := self.is_.get('loop_'):
+        elif x := self.is_.get('loop_'):
             return x.inner(look)
-        if x := self.is_.get('stepping'):
+        elif x := self.is_.get('stepping'):
             return x.inner(look)
-        if x := self.is_.get('block_'):
+        elif x := self.is_.get('block_'):
             return x.inner(look)
-        if x := self.is_.get('defer_'):
+        elif x := self.is_.get('defer_'):
             return x.inner(look)
-        if x := self.is_.get('unsafe_'):
+        elif x := self.is_.get('unsafe_'):
             return x.inner(look)
-        if x := self.is_.get('break_'):
+        elif x := self.is_.get('break_'):
             return x.inner(look)
-        if x := self.is_.get('yield_'):
+        elif x := self.is_.get('yield_'):
             return x.inner(look)
-        if x := self.is_.get('return_'):
+        elif x := self.is_.get('return_'):
             return x.inner(look)
-        if x := self.is_.get('tail_'):
+        elif x := self.is_.get('tail_'):
             return x.inner(look)
-        if x := self.is_.get('throw_'):
+        elif x := self.is_.get('throw_'):
             return x.inner(look)
-        if x := self.is_.get('const_'):
+        elif x := self.is_.get('const_'):
             return x.inner(look)
-        if x := self.is_.get('names_'):
+        elif x := self.is_.get('names_'):
             return x.inner(look)
-        if x := self.is_.get('assign_'):
+        elif x := self.is_.get('assign_'):
             return x.inner(look)
-        if x := self.is_.get('say_'):
+        elif x := self.is_.get('say_'):
             return x.inner(look)
-        if x := self.is_.get('otherwise_'):
+        elif x := self.is_.get('otherwise_'):
             return x.inner(look)
-        if x := self.is_.get('match_'):
+        elif x := self.is_.get('match_'):
             return x.inner(look)
-        fatal(b'sk: a Step of none')
+        while True:
+            pass
 
     def mentions(self, name):
         return self.walk(lambda s, e: isMention(s, e, name))
-
-    def valueOf(self):
-        if return_ := self.is_.get('return_'):
-            return None if return_.value is None else return_.value.copy()
-        if break_ := self.is_.get('break_'):
-            return None if break_.value is None else break_.value.copy()
-        if yield_ := self.is_.get('yield_'):
-            return yield_.value.copy()
-        if throw_ := self.is_.get('throw_'):
-            return throw_.value.copy()
-        if cs := self.is_.get('const_'):
-            return cs.value.copy()
-        if names := self.is_.get('names_'):
-            return names.value.copy()
-        if assign := self.is_.get('assign_'):
-            return assign.value.copy()
-        if say := self.is_.get('say_'):
-            return say.value.copy()
-        return None
 
     def nameIn(self):
         if names := self.is_.get('names_'):
@@ -2395,7 +2416,7 @@ class Step(Struct_):
         if (of := self.is_.get('if_')) and of.word == b'when':
             if not (other := of.otherwise):
                 return True
-            return len(other.steps) == 1 and other.steps[0].isWhenOpen()
+            return len(other.body.steps) == 1 and other.body.steps[0].isWhenOpen()
         return False
 
 
@@ -2410,7 +2431,6 @@ class If(Struct_):
         'name': None,
         'test': Expr,
         'body': None,
-        'other': None,
         'otherwise': None
     }
     _vals = {'test': 0}
@@ -2422,7 +2442,7 @@ class If(Struct_):
         if self.test.walk(look) or self.body.walk(look):
             return True
         if other := self.otherwise:
-            return other.walk(look)
+            return other.body.walk(look)
         return False
 
 
@@ -2436,51 +2456,48 @@ class Body(Struct_):
                 return True
         return False
 
-    def canDirectInline(self, f, args):
+    def direct(self, f, args):
         if len(self.steps) != 1:
-            return False
+            return None
         if not (ret := self.steps[0].is_.get('return_')):
-            return False
+            return None
         if not (expr := None if ret.value is None else ret.value.copy()):
-            return False
+            return None
         counts = []
-        for _u_15 in range(len(f.params)):
+        for _u_18 in range(len(f.params)):
             counts.append(0)
         last = -1
-        _t_18 = expr
-        def _fn_16(s, e):
+        _t_22 = expr
+        def _fn_19(_u_20, e):
             nonlocal last
-            if s is not None:
-                return 2
-            if not (of := e):
-                return 0
-            if of.is_.tag == 'giving' or of.is_.tag == 'lambda' or of.is_.tag == 'gather':
-                return 2
-            if (u := of.is_.get('unary')) and u.op == b'&':
-                return 2
-            if (b := of.is_.get('binary')) and b.op in (b'and', b'or'):
-                return 2
-            if nm := of.is_.get('name'):
-                for i in range(len(f.names)):
-                    if (tok := f.names[i]) and tok.text == nm.name:
-                        _p_17 = Item_(counts, i)
-                        _p_17.v += 1
-                        if args[i].known is None:
-                            if i < last:
-                                return 2
-                            last = i
+            if of := e:
+                if of.is_.tag == 'giving' or of.is_.tag == 'lambda' or of.is_.tag == 'gather':
+                    return 2
+                if (u := of.is_.get('unary')) and u.op == b'&':
+                    return 2
+                if (b := of.is_.get('binary')) and b.op in (b'and', b'or'):
+                    return 2
+                if nm := of.is_.get('name'):
+                    for i in range(len(f.names)):
+                        if (tok := f.names[i]) and tok.text == nm.name:
+                            _p_21 = Item_(counts, i)
+                            _p_21.v += 1
+                            if args[i].known() is None:
+                                if i < last:
+                                    return 2
+                                last = i
             return 0
-        bad = _t_18.walk(_fn_16)
+        bad = _t_22.walk(_fn_19)
         if bad:
-            return False
+            return None
         for i in range(len(f.params)):
-            if args[i].known is None and counts[i] != 1:
-                return False
-        return True
+            if args[i].known() is None and counts[i] != 1:
+                return None
+        return expr.copy()
 
     def paramIsMutated(self, name):
-        _t_20 = self
-        def _fn_19(s, e):
+        _t_24 = self
+        def _fn_23(s, e):
             if (st := s) and (a := st.is_.get('assign_')) and (root := a.to.rootOf()) is not None and root == name:
                 return 2
             if of := e:
@@ -2489,12 +2506,12 @@ class Body(Struct_):
                 if (call_ := of.is_.get('call')) and (on := None if call_.on is None else call_.on.copy()) and (root := on.rootOf()) is not None and root == name:
                     return 2
             return 0
-        return _t_20.walk(_fn_19)
+        return _t_24.walk(_fn_23)
 
     def yielding(self):
         found = None
-        _t_22 = self
-        def _fn_21(s, e):
+        _t_26 = self
+        def _fn_25(s, e):
             nonlocal found
             if (step_ := s) and step_.is_.tag == 'yield_':
                 found = step_.at
@@ -2502,8 +2519,12 @@ class Body(Struct_):
             if (of := e) and (of.is_.tag == 'lambda' or of.is_.tag == 'gather'):
                 return 1
             return 0
-        _t_22.walk(_fn_21)
+        _t_26.walk(_fn_25)
         return found
+
+
+class Else(Struct_):
+    _f = {'word': None, 'body': None}
 
 
 class For(Struct_):
@@ -2672,8 +2693,8 @@ class Say(Struct_):
 
 
 class Otherwise(Struct_):
-    _f = {'of': Step, 'error': None, 'body': None}
-    _vals = {'of': 0}
+    _f = {'of': Step, 'value': Expr, 'error': None, 'body': None}
+    _vals = {'of': 0, 'value': 0}
 
     def asStep(self, at, first):
         return Step(at, first, StepIs('otherwise_', self))
@@ -2749,9 +2770,6 @@ class Lambda(Struct_):
     def inner(self, look):
         return self.body.walk(look)
 
-    def kUntyped(self):
-        return Kind('vUntyped', self)
-
 
 class SizeOf(Struct_):
     _f = {'of': Shape}
@@ -2760,7 +2778,7 @@ class SizeOf(Struct_):
     def asExpr(self, at):
         return Expr(at, ExprIs('sizeOf', self))
 
-    def inner(self, _u_23):
+    def inner(self, _u_27):
         return False
 
 
@@ -2797,7 +2815,7 @@ class Name(Struct_):
     def asExpr(self, at):
         return Expr(at, ExprIs('name', self))
 
-    def inner(self, _u_24):
+    def inner(self, _u_28):
         return False
 
 
@@ -2807,7 +2825,7 @@ class Literal(Struct_):
     def asExpr(self, at):
         return Expr(at, ExprIs('literal', self))
 
-    def inner(self, _u_25):
+    def inner(self, _u_29):
         return False
 
 
@@ -2895,7 +2913,7 @@ class Struct(Struct_):
     _f = {
         'types': list,
         'fields': list,
-        'foreign': False,
+        'foreign': None,
         'isUnion': False,
         'said': Said
     }
@@ -2980,9 +2998,9 @@ class Cover(Struct_):
             self.fns.append(CoverFn(file, item.at.line, item.at.text))
             if f := item.is_.get('function'):
                 if body := f.body:
-                    body.walk(lambda s, _u_26: self.seen(s))
+                    body.walk(lambda s, _u_30: self.seen(s))
             elif g := item.is_.get('global'):
-                g.value.walk(lambda s, _u_27: self.seen(s))
+                g.value.walk(lambda s, _u_31: self.seen(s))
             if len(self.all_) == before:
                 pop_(self.fns)
 
@@ -3005,7 +3023,7 @@ class Cover(Struct_):
 
     def told(self, program, made, flags):
         h = 14695981039346656037
-        def _fn_28(o):
+        def _fn_32(o):
             o.out(program).out(made)
             for flag in flags:
                 o.outChar(32).out(flag)
@@ -3014,7 +3032,7 @@ class Cover(Struct_):
             for i in range(len(self.all_)):
                 x = self.all_[i]
                 o.nl().out_2(x.of).outChar(32).out_2(x.line).outChar(32).out_2(x.column)
-        text = fmtStr(_fn_28)
+        text = fmtStr(_fn_32)
         for b in text:
             h = ((h ^ b) * 1099511628211) & 18446744073709551615
         self.name = fmtStr(lambda o: o.out(program).outChar(45).outHex(h, 16))
@@ -3026,7 +3044,7 @@ class Cover(Struct_):
         return len(self.all_)
 
     def said(self):
-        def _fn_29(o):
+        def _fn_33(o):
             o.out(b'shiton coverage 1\nname ').out(self.name).out(b'\ncount ').out_2(len(self.all_)).nl()
             i = 0
             for file in range(len(self.files)):
@@ -3042,7 +3060,7 @@ class Cover(Struct_):
                     of = x.of
                     o.out(b'at ').out_2(i).outChar(32).out_2(x.line).outChar(32).out_2(x.column).outChar(32).out(x.said()).nl()
                     i += 1
-        return fmtStr(_fn_29)
+        return fmtStr(_fn_33)
 
 
 class CoverFn(Struct_):
@@ -3235,7 +3253,8 @@ class Parser(Struct_):
                 return left
             self.i += 2 if shifts else 1
             word = b'>>' if shifts else op.text
-            left = Binary(op=word, left=left, right=self.expression_2(binds + 1, gives)).asExpr(op)
+            right = self.expression_2(binds + 1, gives)
+            left = Binary(op=word, binds=binds, left=left, right=right).asExpr(op)
             if binds == 4 and self.now().binds == 4:
                 raise Thrown_(Err.make(self.now().error(b'a comparison of a comparison: say which with and')))
 
@@ -3306,7 +3325,7 @@ class Parser(Struct_):
         if self.sees(b'c'):
             name = self.ofC()
             while self.takes(b'.'):
-                name = filled_4(b'%.%', name, self.member().text)
+                name = filled_3(b'%.%', name, self.member().text)
             return Named(name=name, args=args).asShape(at)
         name = self.name()
         if self.takes(b'<'):
@@ -3439,12 +3458,13 @@ class Parser(Struct_):
         if self.takes(b'break'):
             return self.leaving(at)
         if self.takes(b'yield'):
-            return self.otherwise(Yield(self.apart(at)).asStep(at, at), True)
+            of = self.apart(at)
+            return self.otherwise(Yield(of.copy()).asStep(at, at), of)
         if self.takes(b'return'):
             of = None
             if not self.over():
                 of = self.apart(at)
-            return self.otherwise(Return(None if of is None else of.copy()).asStep(at, at), of is not None)
+            return self.otherwise(Return(None if of is None else of.copy()).asStep(at, at), of)
         if self.takes(b'tail'):
             of = self.expression()
             self.ends()
@@ -3452,7 +3472,8 @@ class Parser(Struct_):
                 raise Thrown_(Err.make(at.error(b'tail is of a call')))
             return Tail(of).asStep(at, at)
         if self.takes(b'throw'):
-            return self.otherwise(Throw(self.apart(at)).asStep(at, at), True)
+            of = self.apart(at)
+            return self.otherwise(Throw(of.copy()).asStep(at, at), of)
         if self.takes(b'const'):
             name = self.name()
             if self.takes(b':'):
@@ -3468,10 +3489,10 @@ class Parser(Struct_):
             return self.names(left, at)
         op = self.now()
         if self.ended() or not op.isAssign():
-            return self.otherwise(Say(left).asStep(at, at), True)
+            return self.otherwise(Say(left.copy()).asStep(at, at), left.copy())
         self.i += 1
         of = self.value() if op.text == b'=' else self.expression_2(1, True)
-        return self.otherwise(Assign(op=op.text, to=left, value=of).asStep(op, at), True)
+        return self.otherwise(Assign(op=op.text, to=left, value=of.copy()).asStep(op, at), of)
 
     def condition(self, at, chained):
         body = Body()
@@ -3487,8 +3508,7 @@ class Parser(Struct_):
             raise Thrown_(Err.make(other.error_2(b'an else after headers in a row: of which? Give the if a %', b'block of its own')))
         self.i += 1
         if if_ := head_.is_.get('if_'):
-            if_.other = other
-            if_.otherwise = self.under(True, True)
+            if_.otherwise = Else(other, self.under(True, True))
         return head_
 
     def tested(self, body):
@@ -3499,7 +3519,7 @@ class Parser(Struct_):
             self.need(b'=')
             if at.says(b'when'):
                 raise Thrown_(Err.make(at.error(b'a when names nothing: what it asks the compiler knows')))
-        return If(word=at.text, name=name, test=self.expression(), body=body, other=None, otherwise=None).asStep(at, at)
+        return If(word=at.text, name=name, test=self.expression(), body=body, otherwise=None).asStep(at, at)
 
     def matching(self, at):
         made = Match(of=self.expression(), arms=[])
@@ -3562,7 +3582,8 @@ class Parser(Struct_):
             return Break(name, None).asStep(at, at)
         if self.over():
             raise Thrown_(Err.make(at.error(b'this break gives no value, and its block is one')))
-        return self.otherwise(Break(name, self.apart(at)).asStep(at, at), True)
+        of = self.apart(at)
+        return self.otherwise(Break(name, of.copy()).asStep(at, at), of)
 
     def around(self, name):
         i = len(self.blocks)
@@ -3599,12 +3620,12 @@ class Parser(Struct_):
         addr = self.takes(b'&')
         shapeAt = self.now()
         of = None
-        _t_31 = self
-        def _fn_30():
+        _t_35 = self
+        def _fn_34():
             nonlocal of
             of = self.shape()
             return self.sees(b':') and self.fields()
-        right = _t_31.tried(_fn_30)
+        right = _t_35.tried(_fn_34)
         if (shape := None if of is None else of.copy()) and right:
             self.need(b':')
             self.begins()
@@ -3631,16 +3652,16 @@ class Parser(Struct_):
         i = 3
         deep = 0
         if self.ahead(i).says(b'['):
-            _out_32 = False
+            _out_36 = False
             while True:
                 while self.ahead(i).kind != 10:
                     deep += 1 if self.ahead(i).says(b'[') else 0
                     deep -= 1 if self.ahead(i).says(b']') else 0
                     if deep == 0:
-                        _out_32 = True
+                        _out_36 = True
                         break
                     i += 1
-                if _out_32:
+                if _out_36:
                     break
                 break
         return self.ahead(i + 1).says(b'=')
@@ -3692,24 +3713,24 @@ class Parser(Struct_):
             if name := call.is_.get('name'):
                 args = Args()
                 made = Call(on=None, name=name.name, types=types.copy(), args=args).asExpr(call.at)
-                _gives_33 = args
+                _gives_37 = args
                 break
             elif field := call.is_.get('field'):
                 args = Args()
                 on = field.of.copy()
                 made = Call(on=on, name=field.name, types=types, args=args).asExpr(call.at)
-                _gives_33 = args
+                _gives_37 = args
                 break
             elif other := call.is_.get('call'):
-                _gives_33 = other.args
+                _gives_37 = other.args
                 break
             elif u := call.is_.get('unary'):
                 if u.op == b'&' and (other := u.of.is_.get('call')):
-                    _gives_33 = other.args
+                    _gives_37 = other.args
                     break
                 return call
             return call
-        args = _gives_33
+        args = _gives_37
         was = len(args.of)
         if chains:
             args.of.append(self.value())
@@ -3724,7 +3745,10 @@ class Parser(Struct_):
         return made
 
     def otherwise(self, of, says):
-        if not says or self.ended() or self.inIf or not self.takes(b'else'):
+        if not (value := says):
+            self.end()
+            return of
+        if self.ended() or self.inIf or not self.takes(b'else'):
             self.end()
             return of
         error = None
@@ -3732,7 +3756,7 @@ class Parser(Struct_):
         if self.now().kind == 1 and not self.now().word and (then.says(b':') or then.kind == 1 and then.binds == 0):
             error = self.name()
         body = self.under(True, False)
-        return Otherwise(of=of.copy(), error=error, body=body).asStep(of.first, of.first)
+        return Otherwise(of=of.copy(), value=value, error=error, body=body).asStep(of.first, of.first)
 
     def names(self, left, at):
         all_ = []
@@ -3745,7 +3769,8 @@ class Parser(Struct_):
                 raise Thrown_(Err.make(e.at.error(b'a value of several is given to names')))
             names.append(e.at)
         self.need(b'=')
-        return self.otherwise(Names(names=names, value=self.value()).asStep(at, at), True)
+        of = self.value()
+        return self.otherwise(Names(names=names, value=of.copy()).asStep(at, at), of)
 
     def primary(self):
         at = self.now()
@@ -3759,14 +3784,13 @@ class Parser(Struct_):
             return SizeOf(of).asExpr(at)
         if self.sees(b'('):
             of = None
-            _t_35 = self
-            def _fn_34():
+            _t_39 = self
+            def _fn_38():
                 nonlocal of
-                of = self.shape()
-                if sh := None if of is None else of.copy():
-                    return sh.is_.tag == 'tupleOf' and self.sees(b'(')
-                return False
-            right = _t_35.tried(_fn_34)
+                sh = self.shape()
+                of = sh.copy()
+                return sh.is_.tag == 'tupleOf' and self.sees(b'(')
+            right = _t_39.tried(_fn_38)
             if (shape := None if of is None else of.copy()) and right:
                 return Make(of=shape, args=self.args()).asExpr(at)
             self.need(b'(')
@@ -3785,12 +3809,12 @@ class Parser(Struct_):
             return several.asExpr(at)
         if self.sees(b'['):
             of = None
-            _t_37 = self
-            def _fn_36():
+            _t_41 = self
+            def _fn_40():
                 nonlocal of
                 of = self.shape()
                 return self.sees(b'(')
-            right = _t_37.tried(_fn_36)
+            right = _t_41.tried(_fn_40)
             if (shape := None if of is None else of.copy()) and right:
                 return Make(of=shape, args=self.args()).asExpr(at)
             self.need(b'[')
@@ -3821,8 +3845,8 @@ class Parser(Struct_):
             if self.sees(b'for'):
                 if len(args.of) > 1:
                     raise Thrown_(Err.make(self.now().error_2(b'what a for gives is in brackets of its own when it %', b'is not all that is given: f(a, (x for x in y))')))
-                _t_38 = self.gathered(args.of[0].copy())
-                args.of[0].set(_t_38)
+                _t_42 = self.gathered(args.of[0].copy())
+                args.of[0].set(_t_42)
                 self.need(b')')
                 return args
             if not self.sees(b')'):
@@ -3894,13 +3918,13 @@ class Parser(Struct_):
     def explicit(self, types):
         if not self.sees(b'<'):
             return False
-        _t_40 = self
-        def _fn_39():
+        _t_44 = self
+        def _fn_43():
             self.need(b'<')
             all_ = self.shapes()
             swap_(types, all_)
             return self.sees(b'(') or self.sees(b':') or self.sees(b'fn')
-        return _t_40.tried(_fn_39)
+        return _t_44.tried(_fn_43)
 
     def called(self, on, name, types, at):
         args = self.args() if self.sees(b'(') else Args()
@@ -3924,8 +3948,10 @@ class Parser(Struct_):
                 raise Thrown_(Err.make(at.error_3(b'@% is of a struct', word)))
             if noted.errorName is not None:
                 raise Thrown_(Err.make(at.error(b'@error is of a struct, union or type')))
-            foreign = noted.intrinsic is not None and (self.now().kind == 10 or self.now().kind == 11)
-            if foreign:
+            foreign = None
+            if self.now().kind == 10 or self.now().kind == 11:
+                foreign = noted.intrinsic
+            if foreign is not None:
                 if (word := noted.copy().fnAttr()) is not None:
                     raise Thrown_(Err.make(at.error_3(b'@% is of a function that is written here', word)))
             elif noted.entry and noted.intrinsic is not None:
@@ -3935,7 +3961,7 @@ class Parser(Struct_):
             if noted.cold and noted.inline:
                 raise Thrown_(Err.make(at.error_2(b'@cold keeps a function out of who calls it, and %', b'@inline puts it there')))
             body = None
-            if foreign:
+            if foreign is not None:
                 self.ends()
             else:
                 body = self.under(True, True)
@@ -4061,7 +4087,7 @@ class Parser(Struct_):
         types = []
         if not self.takes(b'<'):
             return types
-        _out_41 = False
+        _out_45 = False
         while True:
             while True:
                 name = self.name()
@@ -4070,9 +4096,9 @@ class Parser(Struct_):
                     raise Thrown_(Err.make(name.error(b'a type that something is of is one capital letter')))
                 types.append(name.text)
                 if not self.takes(b','):
-                    _out_41 = True
+                    _out_45 = True
                     break
-            if _out_41:
+            if _out_45:
                 break
             break
         self.need(b'>')
@@ -4082,8 +4108,10 @@ class Parser(Struct_):
         name = self.name()
         types = self.letters()
         fields = []
-        foreign = not isUnion and noted.intrinsic is not None and not self.sees(b':')
-        if foreign:
+        foreign = None
+        if not isUnion and not self.sees(b':'):
+            foreign = noted.intrinsic
+        if foreign is not None:
             if noted.opaque:
                 raise Thrown_(Err.make(at.error(b'@opaque is of a struct that is written here')))
             if noted.nozero:
@@ -4110,7 +4138,7 @@ class Parser(Struct_):
         made = Struct(types=types, fields=fields.copy(), foreign=foreign, isUnion=isUnion, said=noted)
         return made.asItem(name, first)
 
-    def iface_(self, first, _u_42, noted):
+    def iface_(self, first, _u_46, noted):
         name = self.name()
         types = self.letters()
         embeds = []
@@ -4177,25 +4205,23 @@ class Program(Struct_):
         self.free(at)
         if of := item.is_.get('struct_'):
             intId = 0
-            if of.foreign:
-                if (id_ := of.said.intrinsic) is None:
-                    fatal(b'shiton: intrinsic struct without id')
+            if (id_ := of.foreign) is not None:
                 intId = at.checkCompilerStruct(id_, len(of.types))
-            record = Record(name=at.text, at=at, foreign=of.foreign, isUnion=of.isUnion, opaque=of.said.opaque or of.foreign, zero=of.said.zero, nozero=of.said.nozero, intrinsic=intId, errorName=of.said.errorName, errorAt=of.said.errorAt)
+            record = Record(name=at.text, at=at, foreign=of.foreign is not None, isUnion=of.isUnion, opaque=of.said.opaque or of.foreign is not None, zero=of.said.zero, nozero=of.said.nozero, intrinsic=intId, errorName=of.said.errorName, errorAt=of.said.errorAt)
             record.types.extend(of.types)
             for i in range(len(of.fields)):
                 field = of.fields[i]
-                record.fields.append(Column(field.name, field.of.copy(), None))
-            if of.foreign and intId in (1, 3, 4):
-                if intId in self.intRecord:
-                    id_ = orElse(of.said.intrinsic, b'')
-                    raise Thrown_(Err.make(at.error_2(b'@intrinsic("%") is already defined', id_)))
-                self.intRecord[intId] = record
-                if intId == 3:
-                    G.SPAN_NAME = record.name
-                elif intId == 4:
-                    G.MUT_SPAN_NAME = record.name
-            elif not of.foreign and (hook := of.said.intrinsic) is not None:
+                record.fields.append(Column(field.name, field.of.copy().typing()))
+            if (id_ := of.foreign) is not None:
+                if intId in (1, 3, 4):
+                    if intId in self.intRecord:
+                        raise Thrown_(Err.make(at.error_2(b'@intrinsic("%") is already defined', id_)))
+                    self.intRecord[intId] = record
+                    if intId == 3:
+                        G.SPAN_NAME = record.name
+                    elif intId == 4:
+                        G.MUT_SPAN_NAME = record.name
+            elif (hook := of.said.intrinsic) is not None:
                 record.intrinsic = self.registerHookStruct(record, hook)
             self.records[at.text] = record
         if of := item.is_.get('alias'):
@@ -4283,11 +4309,11 @@ class Program(Struct_):
             if value := None if member.value is None else member.value.copy():
                 got = self.nobody().value(value)
                 while True:
-                    if (n := got.known) and got.t.isNumeric():
-                        _gives_43 = n
+                    if (n := got.known()) and got.t.isNumeric():
+                        _gives_47 = n
                         break
                     raise Thrown_(Err.make(value.at.error(b'a member of an enum is a number the compiler knows')))
-                after = _gives_43
+                after = _gives_47
             g = Global_(name=member.name.text, at=member.name, fixed=True, t=basic(12), value=after.constant(basic(12), member.name))
             self.globals_[g.name] = g
             after = orElse_3(after.plus(num_2(1)), num_2(0))
@@ -4359,11 +4385,12 @@ class Program(Struct_):
         self.addAutoConstruct(copy__)
 
     def typeOf(self, field, letters):
-        if t := field.of:
+        if shape := field.of.get('said'):
+            return self.typeOf_2(shape, letters)
+        elif t := field.of.get('known'):
             return t.replaced(letters)
-        if not (shape := None if field.said is None else field.said.copy()):
-            fatal(b'shiton: a field of no type')
-        return self.typeOf_2(shape, letters)
+        while True:
+            pass
 
     def typeOf_2(self, s, letters):
         return self.typeOf_3(s, s.at, letters, None)
@@ -4371,30 +4398,31 @@ class Program(Struct_):
     def typeOf_3(self, s, at, letters, auto):
         if x := s.is_.get('maybeOf'):
             return self.typeOf_4(x, at, letters, auto)
-        if x := s.is_.get('pointerTo'):
+        elif x := s.is_.get('pointerTo'):
             return self.typeOf_6(x, at, letters, auto)
-        if x := s.is_.get('sliceOf'):
+        elif x := s.is_.get('sliceOf'):
             return self.typeOf_7(x, at, letters, auto)
-        if x := s.is_.get('arrayOf'):
+        elif x := s.is_.get('arrayOf'):
             return self.typeOf_8(x, at, letters, auto)
-        if x := s.is_.get('tupleOf'):
+        elif x := s.is_.get('tupleOf'):
             return self.typeOf_9(x, at, letters, auto)
-        if x := s.is_.get('fnOf'):
+        elif x := s.is_.get('fnOf'):
             return self.typeOf_10(x, at, letters, auto)
-        if x := s.is_.get('named'):
+        elif x := s.is_.get('named'):
             return self.typeOf_11(x, at, letters, auto)
-        fatal(b'sk: a Shape of none')
+        while True:
+            pass
 
     def typeOf_4(self, s, at, letters, auto):
         of = self.typeOf_5(s.of, letters, auto)
-        if of.kind == 17:
+        if of.kind == 18:
             raise Thrown_(Err.make(at.error(b'a ? is of what may be there: nothing is a Never')))
         return of.maybe()
 
     def typeOf_5(self, s, letters, auto):
         return self.typeOf_3(s, s.at, letters, auto)
 
-    def typeOf_6(self, s, _u_44, letters, auto):
+    def typeOf_6(self, s, _u_48, letters, auto):
         return self.typeOf_5(s.of, letters, auto).pointer(s.changes)
 
     def typeOf_7(self, s, at, letters, auto):
@@ -4408,12 +4436,7 @@ class Program(Struct_):
                 hook = b'mutSpan' if changes else b'span'
                 raise Thrown_(Err.make(at.error_2(b'a slice needs @intrinsic("%")', hook)))
             name = record.name
-            if record.isUnion or len(record.types) != 1:
-                raise Thrown_(Err.make(record.at.error_5(b'% is struct %<T>', [name, name])))
-            if record.foreign:
-                if len(record.fields) > 0:
-                    raise Thrown_(Err.make(record.at.error_2(b'intrinsic % has no fields', name)))
-            else:
+            if not record.foreign:
                 letter = record.types[0]
                 made = compound(4, name, [named(11, letter)])
                 fields = self.fieldsOf(made)
@@ -4437,8 +4460,8 @@ class Program(Struct_):
         self.fielded[t] = made
         try:
             found = self.buildFields(t, record, letters)
-        except Thrown_ as _err_45:
-            e = _err_45.why
+        except Thrown_ as _err_49:
+            e = _err_49.why.copy()
             remove_(self.fielded, t)
             raise Thrown_(e)
         self.fielded[t] = found
@@ -4460,17 +4483,17 @@ class Program(Struct_):
     def typeOf_8(self, s, at, letters, auto):
         of = self.typeOf_5(s.of, letters, auto)
         count = self.nobody().value(s.count)
-        if (n := count.known) and count.t.isNumeric() and not n.below and n.size != 0 and n.size < 2147483648:
+        if (n := count.known()) and count.t.isNumeric() and not n.below and n.size != 0 and n.size < 2147483648:
             return of.array(n.size & 4294967295)
         raise Thrown_(Err.make(at.error(b'an array is of a number the compiler knows')))
 
-    def typeOf_9(self, s, _u_46, letters, auto):
+    def typeOf_9(self, s, _u_50, letters, auto):
         of = []
         for x in s.items:
             of.append(self.typeOf_5(x, letters, auto))
         return compound(9, b'', of)
 
-    def typeOf_10(self, s, _u_47, letters, auto):
+    def typeOf_10(self, s, _u_51, letters, auto):
         if shape := None if s.head.result is None else s.head.result.copy():
             result = self.typeOf_5(shape, letters, auto)
         else:
@@ -4606,13 +4629,13 @@ class Program(Struct_):
             if t.kind == 10:
                 self.sound_2(t.of[0], at, True)
                 for i in range(1, len(t.of)):
-                    if t.of[i].kind == 17:
+                    if t.of[i].kind == 18:
                         raise Thrown_(Err.make(at.error(b'nothing is a Never')))
                     self.sound_2(t.of[i], at, False)
                 return
             inner = t.kind == 6
             for of in t.of:
-                if of.kind == 17:
+                if of.kind == 18:
                     raise Thrown_(Err.make(at.error(b'nothing is a Never')))
                 self.sound_2(of, at, inner)
             return
@@ -4622,7 +4645,7 @@ class Program(Struct_):
             self.within.extend(around)
         if self.record(t.name).foreign and not t.isSlice() and t.of:
             for of in t.of:
-                if of.kind == 17:
+                if of.kind == 18:
                     raise Thrown_(Err.make(at.error(b'nothing is a Never')))
                 if (layout := self.layout(of)) and layout.opaque:
                     raise Thrown_(Err.make(at.error_2(b'C does not say what is in a %: it is only behind a pointer', of.said())))
@@ -4630,7 +4653,7 @@ class Program(Struct_):
         self.within.append(t)
         fields = self.fieldsOf(t)
         for of in fields.types:
-            if of.kind == 17:
+            if of.kind == 18:
                 raise Thrown_(Err.make(at.error(b'nothing is a Never')))
             self.sound(of, at)
         swap_(around, self.within)
@@ -4639,6 +4662,9 @@ class Program(Struct_):
         if t.kind != 4:
             return None
         return self.record(t.name).layout
+
+    def coverHits(self):
+        return self.hookGlobal(111)
 
     def hookGlobal(self, id_):
         return self.intGlobal.get(id_)
@@ -4654,9 +4680,9 @@ class Program(Struct_):
             if value := None if g.given is None else g.given.copy():
                 checker.enter()
                 got = checker.value_3(value, g.t)
-                if g.t is None and got.t.kind == 15:
-                    got = checker.functionOf(got)
-                if g.t is None and (got.t.kind == 14 or not g.fixed and got.t.kind == 12 or got.is_.tag == 'vUntyped'):
+                if g.t is None and (name := got.fnName()) is not None:
+                    got = checker.functionOf(got, name)
+                if g.t is None and (got.t.kind == 14 or not g.fixed and got.t.kind == 12 or got.t.kind == 16):
                     got = checker.concrete(got)
                 t = orElse_2(g.t, got.t)
                 v = checker.given(got, t, value.at)
@@ -4713,7 +4739,7 @@ class Program(Struct_):
             if n := f.names[i]:
                 vName = n.text
             else:
-                vName = filled_5(b'p_%', [num_1(i).said()])
+                vName = filled_4(b'p_%', [num_1(i).said()])
             vr = variable(vName, made.params[i], at, 0)
             vr.param = True
             made.vars_.append(vr)
@@ -4737,20 +4763,19 @@ class Program(Struct_):
             raise Thrown_(Err.make(at.error_2(b'% calls itself: say its return type, -> T', x.fn_.name)))
 
     def ensure(self, x):
-        if x.state != 0:
-            return
+        if x.state == 0 and (of := x.fn_.of) and (body := of.body):
+            self.checks(x, body)
+
+    def checks(self, x, body):
         if (pr := self.probe) and x.id_ <= pr.count:
             pr.ensured.append(x)
         x.state = 1
         try:
-            w = self.runBody(x)
-        except Thrown_ as _err_48:
-            e = _err_48.why
+            waiting = self.runBody(x, body)
+        except Thrown_ as _err_52:
+            e = _err_52.why.copy()
             x.resetInstance()
             raise Thrown_(x.blamed(e))
-        if not (waiting := w):
-            x.state = 3
-            return
         if x.fn_.inferred and self.patchFrame(waiting):
             x.state = 2
             x.waiting = waiting
@@ -4758,14 +4783,14 @@ class Program(Struct_):
         else:
             try:
                 waiting.finishOne()
-            except Thrown_ as _err_49:
-                e = _err_49.why
+            except Thrown_ as _err_53:
+                e = _err_53.why.copy()
                 x.resetInstance()
                 raise Thrown_(x.blamed(e))
         self.drainWaiting()
         self.patchCalls()
 
-    def runBody(self, x):
+    def runBody(self, x, body):
         f = x.fn_
         k = Checker(p=self, of=x, letters=x.letters)
         want = None
@@ -4778,10 +4803,6 @@ class Program(Struct_):
         k.frames.append(first)
         scope = Scope()
         k.scopes.append(scope)
-        if not (of := f.of):
-            return None
-        if not (body := of.body):
-            return None
         constructs = f.name == b'construct'
         for i in range(len(x.params)):
             if name := f.names[i]:
@@ -4790,8 +4811,8 @@ class Program(Struct_):
                 var_ = k.declared(name, t)
                 var_.param = True
                 var_.fixed = constructs and i == 0
-        if constructs:
-            k.wholeOf(x.params[0].to(), body)
+        if constructs and (made := f.names[0]):
+            k.wholeOf(f, made.text, x.params[0].to(), body)
         if not f.inferred:
             self.sound(x.result, f.at)
         x.vars_.extend(scope.of)
@@ -4799,8 +4820,6 @@ class Program(Struct_):
         return Waiting(x=x, k=k, first=first, leaves=leaves, cur=None)
 
     def lacks(self, t):
-        if t.kind == 17:
-            return b'Never has none'
         if t.kind in (6, 10):
             return filled_2(b'% is one', t.said())
         if t.kind in (8, 9):
@@ -4809,17 +4828,12 @@ class Program(Struct_):
                     return why
         if not t.isRecord():
             return None
-        _got_50 = get_double_(self.zeros, t)
-        if _got_50 is not None:
-            known_ = _got_50[0]
+        _got_54 = get_double_(self.zeros, t)
+        if _got_54 is not None:
+            known_ = _got_54[0]
             return known_
         self.zeros[t] = None
-        try:
-            why = self.lacksRecord(t)
-        except Thrown_ as _err_51:
-            e = _err_51.why
-            remove_(self.zeros, t)
-            raise Thrown_(e)
+        why = self.lacksRecord(t)
         self.zeros[t] = why
         if pr := self.probe:
             pr.zeroKeys.append(t)
@@ -4828,9 +4842,9 @@ class Program(Struct_):
     def lacksRecord(self, t):
         rec = self.record(t.name)
         if rec.nozero:
-            return filled_5(b'% is @nozero', [t.name])
+            return filled_4(b'% is @nozero', [t.name])
         if rec.foreign and not rec.zero:
-            return filled_5(b'% is not @zero', [t.name])
+            return filled_4(b'% is not @zero', [t.name])
         fields = self.fieldsOf(t)
         count = min(len(fields.names), 1) if t.kind == 5 else len(fields.names)
         for i in range(count):
@@ -4838,7 +4852,7 @@ class Program(Struct_):
             if (why := self.lacks(of)) is not None:
                 if of.isRecord():
                     return why
-                return filled_5(b'%.% is %', [t.name, fields.names[i], of.said()])
+                return filled_4(b'%.% is %', [t.name, fields.names[i], of.said()])
         return None
 
     def patchFrame(self, w):
@@ -4846,14 +4860,14 @@ class Program(Struct_):
         for r in w.first.returns:
             if (v := r.value) and (of := v.pendingOf()):
                 if of.state == 3:
-                    v.patchPending(of.result)
+                    v.t = of.result
                     self.sound(of.result, v.at)
                 else:
                     still = True
         for tl in w.first.tails:
             if of := tl.value.pendingOf():
                 if of.state == 3:
-                    tl.value.patchPending(of.result)
+                    tl.value.t = of.result
                     self.sound(of.result, tl.value.at)
                 else:
                     still = True
@@ -4914,27 +4928,17 @@ class Program(Struct_):
                 seeded = True
         if seeded:
             propagateReady(ready)
-        moreThrew = True
-        while moreThrew:
-            moreThrew = False
-            for pt in self.pendingThrows:
-                if not pt.taken and pt.frame.autoThrows and not pt.frame.threw:
-                    tThrew = pt.target.throws_
-                    if tw := pt.target.waiting:
-                        tThrew = tThrew or tw.first.threw
-                    if tThrew:
-                        pt.frame.threw = True
-                        moreThrew = True
+        types = []
         for w in ready:
             if not (t := w.cur):
                 raise Thrown_(w.x.blamed(Err.make(w.x.fn_.at.error_2(b'% calls itself: say its return type, -> T', w.x.fn_.name))))
             if t.kind == 13:
                 raise Thrown_(w.x.blamed(Err.make(w.x.fn_.at.error(b'which type is null of here? Say it: -> ?T'))))
-            if t.kind == 12:
-                w.cur = int_(2)
-        for w in ready:
-            if not (t := w.cur):
-                fatal(b'shiton: ready type')
+            types.append(int_(2) if t.kind == 12 else t)
+        for i in range(len(ready)):
+            w = ready[i]
+            t = types[i]
+            w.cur = t
             w.x.result = t
             w.x.state = 3
             w.x.waiting = None
@@ -4944,8 +4948,8 @@ class Program(Struct_):
             self.patchFrame(w)
             try:
                 w.finishOne()
-            except Thrown_ as _err_52:
-                e = _err_52.why
+            except Thrown_ as _err_55:
+                e = _err_55.why.copy()
                 raise Thrown_(w.x.blamed(e))
 
     def patchCalls(self):
@@ -4953,7 +4957,7 @@ class Program(Struct_):
             kept = []
             for call in self.pending:
                 if call.target.state == 3:
-                    call.value.patchPending(call.target.result)
+                    call.value.t = call.target.result
                     self.sound(call.target.result, call.value.at)
                 else:
                     kept.append(call)
@@ -4961,25 +4965,18 @@ class Program(Struct_):
         if self.pendingThrows:
             keptT = []
             for pt in self.pendingThrows:
-                if pt.target.state == 3:
-                    if pt.target.throws_:
-                        if pt.taken:
-                            pt.value.throws_ = True
-                        else:
-                            if pt.frame.autoThrows:
-                                pt.frame.threw = True
-                            elif not pt.frame.throws_:
-                                if pt.deferred:
-                                    raise Thrown_(Err.make(pt.value.at.error_7([b'% throws, and a defer does not: an ', b'else takes the error'], pt.value.callee())))
-                                raise Thrown_(Err.make(pt.value.at.error_8([b'% throws, and % does not say so: an else ', b'takes the error'], [pt.value.callee(), pt.frame.name])))
-                            inner = pt.value.copied()
-                            inner.throws_ = True
-                            pt.value.is_.set(kRaise())
-                            pt.value.throws_ = False
-                            pt.value.of.clear()
-                            pt.value.of.append(inner)
-                else:
+                if pt.target.state != 3:
                     keptT.append(pt)
+                elif pt.taken:
+                    if pt.target.throws_ and not pt.frame.throws_:
+                        raise Thrown_(Err.make(pt.unsaid()))
+                    pt.value.throws_ = pt.target.throws_
+                elif pt.target.throws_:
+                    if not pt.frame.throws_:
+                        if pt.deferred:
+                            raise Thrown_(Err.make(pt.value.at.error_7([b'% throws, and a defer does not: an else ', b'takes the error'], pt.value.callee())))
+                        raise Thrown_(Err.make(pt.unsaid()))
+                    pt.value.raises = True
             set_(self.pendingThrows, keptT.copy())
 
     def thrownType(self):
@@ -4991,7 +4988,7 @@ class Program(Struct_):
         return self.intFn.get(id_)
 
     def errorOf(self, says_):
-        t = nothing() if says_.kind == 17 else says_
+        t = nothing() if says_.kind == 18 else says_
         if rec := self.hookRecord(92):
             kind = 5 if rec.isUnion else 4
             return compound(kind, rec.name, [t])
@@ -5003,9 +5000,7 @@ class Program(Struct_):
     def defaultCtor(self, t, at):
         if not t.isRecord():
             return None
-        if not (fns := self.functions.get(b'construct')):
-            return None
-        for f in fns.of:
+        for f in self.constructFns().of:
             if len(f.params) == 1 and f.maker == 0 and not f.throws_ and not f.unsafe_ and not f.foreign and f.params[0].to().name == t.name:
                 letters = Letters()
                 if t.unified(f.params[0].to(), letters):
@@ -5041,9 +5036,7 @@ class Program(Struct_):
         return t
 
     def typeIntrinsic(self, t):
-        if not t.isRecord():
-            return 0
-        if rec := self.records.get(t.name):
+        if t.isRecord() and (rec := self.records.get(t.name)):
             return rec.intrinsic
         return 0
 
@@ -5100,7 +5093,7 @@ class Program(Struct_):
         letters = asLetters(of.types)
         auto = []
         auto.extend(of.types)
-        f = Fn(name=name, at=at, of=of, result=nothing(), throws_=head.throws_, autoThrows=of.said.autoThrows, maker=4 if of.said.auto_ else 0, foreign=of.foreign, unsafe_=of.said.unsafe_, inferred=head.result is None and not of.foreign)
+        f = Fn(name=name, at=at, of=of, result=nothing(), throws_=head.throws_, autoThrows=of.said.autoThrows, maker=4 if of.said.auto_ else 0, foreign=of.foreign is not None, unsafe_=of.said.unsafe_, inferred=head.result is None and of.foreign is None)
         for param in head.params:
             f.names.append(param.name)
             if shape := None if param.of is None else param.of.copy():
@@ -5113,9 +5106,7 @@ class Program(Struct_):
         else:
             gives = None
         f.yields = gives is not None
-        if f.foreign:
-            if (id_ := of.said.intrinsic) is None:
-                fatal(b'shiton: intrinsic fn without id')
+        if (id_ := of.foreign) is not None:
             f.intrinsic = self.checkCompilerFn(f, id_)
         elif (hook := of.said.intrinsic) is not None:
             f.intrinsic = self.registerHookFn(f, hook)
@@ -5132,17 +5123,17 @@ class Program(Struct_):
             if len(f.letters) > 0 or len(f.params) != 1 or f.params[0] is not strArg or not f.inferred and f.result is not int_(2) or f.throws_ or f.yields:
                 raise Thrown_(Err.make(at.error(b'@entry is fn(args: []Str) -> i32')))
             self.entry = f
-        if (yields := gives) and not f.inferred and (f.result is nothing() or f.result is basic(17)):
+        if (yields := gives) and not f.inferred and (f.result is nothing() or f.result is basic(18)):
             raise Thrown_(Err.make(yields.error_5(b'% says what it yields: fn %(...) -> T', [name, name])))
         if name == b'construct':
             while True:
                 if f.params and f.params[0].kind == 6:
                     to_ = f.params[0]
-                    _gives_53 = to_.changes and to_.to().isRecord() and f.result is nothing() and gives is None
+                    _gives_56 = to_.changes and to_.to().isRecord() and f.result is nothing() and gives is None
                     break
-                _gives_53 = False
+                _gives_56 = False
                 break
-            right = _gives_53
+            right = _gives_56
             if not right:
                 raise Thrown_(Err.make(at.error_9([b'construct makes what is behind its first parameter: fn ', b'construct(x: *mut T, ...), and gives nothing'])))
         for each in f.names:
@@ -5174,6 +5165,9 @@ class Program(Struct_):
         b = boolean()
         v = nothing()
         if f.throws_ and got not in (37, 64):
+            return False
+        makes = got in (19, 24, 36, 37, 63, 64)
+        if makes != (f.name == b'construct'):
             return False
         if got == 10:
             return n == 2 and f.params[0].isPtrTo(True) and f.params[1] is f.params[0] and f.params[0].to().kind == 11 and res is v
@@ -5333,9 +5327,7 @@ class Program(Struct_):
             return n == 2 and self.isTypeInt(f.params[0], 1) and self.isPtrToInt(f.params[1], 1, True) and res is b
         if got == 89:
             return n == 2 and self.isTypeInt(f.params[0], 1) and self.isPtrToInt(f.params[1], 5, True) and self.isTypeInt(f.params[1].to().of[0], 1) and res is int_(2)
-        if got in (85, 87):
-            return n == 1 and self.isTypeInt(f.params[0], 1) and res is int_(2)
-        return False
+        return n == 1 and self.isTypeInt(f.params[0], 1) and res is int_(2)
 
     def isPtrToInt(self, t, want, mutOnly):
         return t.isPtrTo(mutOnly) and self.typeIntrinsic(t.to()) == want
@@ -5376,9 +5368,9 @@ class Program(Struct_):
         if f.letters:
             return False
         if got in (95, 96, 97):
-            return n == 0 and res is basic(17)
+            return n == 0 and res is basic(18)
         if got == 98:
-            return n == 2 and f.params[0] is u and f.params[1] is u and res is basic(17)
+            return n == 2 and f.params[0] is u and f.params[1] is u and res is basic(18)
         if got == 99:
             return n == 3 and f.params[0] is u and f.params[1] is u and f.params[2] is u and res is v
         if got == 100:
@@ -5399,9 +5391,11 @@ class Program(Struct_):
             return n == 0 and res.isSlice() and not res.sliceMut() and self.isTypeInt(res.to(), 1)
         if got == 110:
             return n == 1 and f.params[0] is int_(2) and res is v
-        if got == 112:
-            return n == 0 and res is v
-        return False
+        if got == 113:
+            return n == 2 and self.isTypeInt(f.params[0], 1) and f.params[1] is f.params[0] and res is boolean()
+        if got == 114:
+            return n == 2 and f.params[0].isImmutBytes() and f.params[1].isImmutBytes() and res is boolean()
+        return n == 0 and res is v
 
     def synthesizeErr(self, items):
         found = []
@@ -5420,23 +5414,20 @@ class Program(Struct_):
                     boxed = rec.intrinsic != 1
                     fieldT = srcT.pointer(False) if boxed else srcT
                     found.append(ErrorVariant(ename, eat, srcT, fieldT, boxed))
-            elif item.is_.tag == 'alias':
-                if not (alias := self.aliases.get(item.at.text)):
-                    fatal(b'shiton: missing alias')
-                if (ename := alias.errorName) is not None:
-                    eat = orElse_2(alias.errorAt, alias.at)
-                    if alias.types:
-                        raise Thrown_(Err.make(eat.error(b'@error is not of a generic type')))
-                    eat.atNamed(ename).isNamed()
-                    none = []
-                    srcT = self.aliased(alias, none, eat)
-                    if srcT is nothing() or srcT.kind == 17:
-                        raise Thrown_(Err.make(eat.error_2(b'@error is not of %', srcT.said())))
-                    if (errRec := self.hookRecord(91)) and srcT.kind == 5 and srcT.name == errRec.name:
-                        raise Thrown_(Err.make(eat.error(b'@error is not of @intrinsic("err")')))
-                    boxed = srcT.isRecord() and self.typeIntrinsic(srcT) != 1
-                    fieldT = srcT.pointer(False) if boxed else srcT
-                    found.append(ErrorVariant(ename, eat, srcT, fieldT, boxed))
+            elif item.is_.tag == 'alias' and (alias := self.aliases.get(item.at.text)) and (ename := alias.errorName) is not None:
+                eat = orElse_2(alias.errorAt, alias.at)
+                if alias.types:
+                    raise Thrown_(Err.make(eat.error(b'@error is not of a generic type')))
+                eat.atNamed(ename).isNamed()
+                none = []
+                srcT = self.aliased(alias, none, eat)
+                if srcT is nothing() or srcT.kind == 18:
+                    raise Thrown_(Err.make(eat.error_2(b'@error is not of %', srcT.said())))
+                if (errRec := self.hookRecord(91)) and srcT.kind == 5 and srcT.name == errRec.name:
+                    raise Thrown_(Err.make(eat.error(b'@error is not of @intrinsic("err")')))
+                boxed = srcT.isRecord() and self.typeIntrinsic(srcT) != 1
+                fieldT = srcT.pointer(False) if boxed else srcT
+                found.append(ErrorVariant(ename, eat, srcT, fieldT, boxed))
         if not (errRec := self.hookRecord(91)):
             if found:
                 raise Thrown_(Err.make(found[0].at.error(b'@error requires @intrinsic("err") union Err')))
@@ -5455,11 +5446,11 @@ class Program(Struct_):
             cur = found[i].copy()
             j = i
             while j > 0 and lessStr(cur.name, found[j - 1].name):
-                _t_54 = found[j - 1].copy()
-                found[j].set(_t_54)
+                _t_57 = found[j - 1].copy()
+                found[j].set(_t_57)
                 j -= 1
-            _t_55 = cur.copy()
-            found[j].set(_t_55)
+            _t_58 = cur.copy()
+            found[j].set(_t_58)
         first = 0
         has0 = False
         for i in range(len(found)):
@@ -5470,14 +5461,14 @@ class Program(Struct_):
             lead = found[first].copy()
             j = first
             while j > 0:
-                _t_56 = found[j - 1].copy()
-                found[j].set(_t_56)
+                _t_59 = found[j - 1].copy()
+                found[j].set(_t_59)
                 j -= 1
-            _t_57 = lead
-            found[0].set(_t_57)
+            _t_60 = lead
+            found[0].set(_t_60)
         set_(self.errVariants, found.copy())
         for v in self.errVariants:
-            errRec.fields.append(Column(v.at.atNamed(v.name), None, v.fieldT))
+            errRec.fields.append(Column(v.at.atNamed(v.name), v.fieldT.typing()))
         self.emitErrFns(errRec)
 
     def emitErrFns(self, errRec):
@@ -5518,7 +5509,7 @@ class Program(Struct_):
                     raise Thrown_(Err.make(f.at.error_2(b'construct(x: *mut %) needs @nozero or a non-zeroable field', selfT.said())))
 
     def mayLack(self, t, seen):
-        if t.kind in (11, 17, 6, 10):
+        if t.kind in (11, 18, 6, 10):
             return True
         if t.kind in (8, 9):
             for x in t.of:
@@ -5541,17 +5532,13 @@ class Program(Struct_):
 
     def synthesizeConstructs(self):
         fns = self.constructFns()
-        tNames = []
-        tNames.append(b'T')
-        tLetters = asLetters(tNames)
-        if not (tType := tLetters.indexGet(b'T')):
-            fatal(b'shiton: missing T letter')
+        tType = named(11, b'T')
         zero = Fn(name=b'construct', at=nowhere(b'construct'), result=nothing(), maker=2)
         zero.letters.append(b'T')
         zero.names.append(None)
         zero.params.append(tType.pointer(True))
         fns.of.append(zero)
-        for _u_58, record in list(self.records.items()):
+        for _u_61, record in list(self.records.items()):
             self.addRecordConstructs(record)
 
     def makeInitFn(self):
@@ -5571,8 +5558,6 @@ class Program(Struct_):
             if instance.state == 0:
                 self.ensure(instance)
             self.checked += 1
-        if self.waiting or self.pending:
-            fatal(b'shiton: pending left')
 
     def checkConst(self, body):
         k = Checker(p=self, letters=Letters())
@@ -5599,13 +5584,16 @@ class Program(Struct_):
                 i += 1
             self.checkAll()
 
-    def madeAs(self, name, to_):
+    def madeAs(self, name, to_, llvm):
+        if llvm and not isRaised(b'wasm'):
+            raise Thrown_(Err.make(placeOf(to_, 0).error(b'--llvm makes a .wasm or .ll')))
         if isRaised(b'go'):
             return self.asGo(name)
         raise Thrown_(Err.make(placeOf(to_, 0).error(b'this compiler has no such output')))
 
     def asGo(self, name):
-        g = Go(p=self)
+        way = self.wayIn(name)
+        g = Go(p=self, at=way.fn_.at)
         words_2(g.words, G.GO_WORDS)
         for line in split(G.GO_RUNTIME, 10):
             if (of := after(line, b'func c__')) is not None:
@@ -5620,7 +5608,7 @@ class Program(Struct_):
             endName = g.function(f.instances[0])
         g.say(b'// ---- % ----', name)
         g.say_2(b'')
-        g.say(b'func main() { run__(%) }', g.function(self.wayIn(name)))
+        g.say(b'func main() { run__(%) }', g.function(way))
         i = 0
         while i < len(g.todo):
             of = g.todo[i]
@@ -5631,10 +5619,10 @@ class Program(Struct_):
                 g.structOf(t, of.name)
             i += 1
         if (name_ := initName) is not None:
-            g.inits.append(filled_5(b'\t%()', [name_]))
+            g.inits.append(filled_4(b'\t%()', [name_]))
         if (name_ := endName) is not None:
-            g.inits.append(filled_5(b'\tatEnd__ = func() { %() }', [name_]))
-        def _fn_59(o):
+            g.inits.append(filled_4(b'\tatEnd__ = func() { %() }', [name_]))
+        def _fn_62(o):
             o.out_5(G.GO_RUNTIME).nl()
             for line in g.lines:
                 o.out(line).nl()
@@ -5646,7 +5634,7 @@ class Program(Struct_):
                 for line in g.inits:
                     o.out(line).nl()
                 o.outChar(125).nl()
-        return fmtStr(_fn_59)
+        return fmtStr(_fn_62)
 
     def wayIn(self, name):
         if (f := self.entry) and f.instances:
@@ -5703,7 +5691,13 @@ class Record(Struct_):
 
 
 class Column(Struct_):
-    _f = {'name': None, 'said': None, 'of': None}
+    _f = {'name': None, 'of': lambda: Typing()}
+    _vals = {'of': 0}
+
+
+class Typing(Union_):
+    _tag0 = 'said'
+    _val0 = staticmethod(lambda: Shape())
     _vals = {'said': 0}
 
 
@@ -5771,12 +5765,12 @@ class Value(Struct_):
         't': None,
         'at': None,
         'of': list,
-        'known': None,
         'place': False,
         'changes': False,
         'escapes': False,
         'root': None,
-        'throws_': False
+        'throws_': False,
+        'raises': False
     }
     _vals = {'is_': 0, 'of': 0}
 
@@ -5785,16 +5779,18 @@ class Value(Struct_):
         if self.t is boolean():
             return self
         if self.t.isNumeric() or self.t.kind == 7:
-            made = kTruth().asValue(boolean(), self.at).with_(self)
-            if n := self.known:
-                made.known = num(not n.isZero())
-            return made
+            if n := self.known():
+                return num(not n.isZero()).constant(boolean(), self.at)
+            return kTruth().asValue(boolean(), self.at).with_(self)
         raise Thrown_(Err.make(self.at.error_2(b'a condition is a bool, a number or what may be none, not %', self.t.article())))
 
     def some(self):
-        if self.t.kind == 17:
+        if self.t.kind == 18:
             raise Thrown_(Err.make(self.at.error(b'this gives nothing')))
         return self
+
+    def known(self):
+        return self.is_.get('vConst')
 
     def with_(self, part):
         self.of.append(part)
@@ -5823,10 +5819,8 @@ class Value(Struct_):
                 array_.address(self.at)
                 s = array_.t.to().slice_(of.sliceMut())
                 return kSlice().asValue(s, self.at).with_(array_)
-            if t.kind == 8 and self.canMaterialize():
-                mat.v = 3 if of.sliceMut() else 2
-                return kSlice().asValue(t.to().slice_(of.sliceMut()), self.at).with_(self)
-            return None
+            mat.v = 3 if of.sliceMut() else 2
+            return kSlice().asValue(t.to().slice_(of.sliceMut()), self.at).with_(self)
         if t.kind == 6 and of.kind not in (6, 7):
             return self.behind(self.at)
         return self
@@ -5846,7 +5840,7 @@ class Value(Struct_):
         t = self.t
         if t.kind in (3, 7) or t.kind >= 11:
             return False
-        return self.is_.tag != 'vBits' and self.is_.tag != 'vVariant' and self.is_.tag != 'vUntyped' and self.is_.tag != 'vMade'
+        return self.is_.tag != 'vBits' and self.is_.tag != 'vVariant'
 
     def behind(self, at):
         if self.t.kind == 7:
@@ -5858,11 +5852,16 @@ class Value(Struct_):
         made.changes = self.t.changes
         return made
 
+    def untyped(self):
+        if frame := self.is_.get('vLambda'):
+            return frame.tree
+        return None
+
     def as_(self, t):
         return kAs().asValue(t, self.at).with_(self)
 
     def copied(self):
-        made = Value(is_=self.is_.copy(), t=self.t, at=self.at, known=self.known, place=self.place, changes=self.changes, escapes=self.escapes, root=self.root, throws_=self.throws_)
+        made = Value(is_=self.is_.copy(), t=self.t, at=self.at, place=self.place, changes=self.changes, escapes=self.escapes, root=self.root, throws_=self.throws_, raises=self.raises)
         made.of.extend(self.of)
         return made
 
@@ -5873,13 +5872,13 @@ class Value(Struct_):
         for n in all_.of:
             if not t.holds(n):
                 return False
-        if self.is_.tag == 'vBinary' and not self.known:
+        if self.is_.tag == 'vBinary' and not self.known():
             return self.of[0].suits(t) and self.of[1].suits(t)
         return True
 
     def numbers(self):
         all_ = Vec_()
-        if n := self.known:
+        if n := self.known():
             all_.of.append(n)
             return all_
         if (of := self.is_.get('vBinary')) is not None:
@@ -5895,43 +5894,39 @@ class Value(Struct_):
         return all_
 
     def ways(self):
-        if (of := self.is_.get('vBlock')) and (label := of.label):
-            for x in label.gives:
+        if of := self.is_.get('vBlock'):
+            for x in of.label.gives:
                 if value := x.value:
                     yield value
 
     def numbered(self, t):
-        if n := self.known:
+        if n := self.known():
             return n.constant(t, self.at)
         made = self.copied()
         made.t = t
         for i in range(len(made.of)):
             if made.of[i].t.kind == 12:
                 made.of[i] = made.of[i].numbered(t)
-        if (of := made.is_.get('vBlock')) and (label := of.label):
-            for x in label.gives:
+        if of := made.is_.get('vBlock'):
+            for x in of.label.gives:
                 if (val := x.value) and val.t.kind == 12:
                     x.value = val.numbered(t)
         return made
 
-    def pendingOf(self):
-        if self.t.kind != 18:
-            return None
-        if of := self.callOf():
-            return of
-        if self.is_.tag == 'vRaise' and (of := self.of[0].callOf()):
-            return of
+    def fnName(self):
+        if self.t.kind == 15:
+            return self.t.name
         return None
+
+    def pendingOf(self):
+        if self.t.kind != 19:
+            return None
+        return self.callOf()
 
     def callOf(self):
         if call := self.is_.get('vCall'):
             return call
         return None
-
-    def patchPending(self, t):
-        self.t = t
-        if self.is_.tag == 'vRaise':
-            self.of[0].t = t
 
     def goes(self, t):
         s = self.t
@@ -5961,8 +5956,6 @@ class Value(Struct_):
             return of.fn_.name
         if (of := self.is_.get('vThrough')) is not None:
             return of
-        if of := self.is_.get('vCallOfC'):
-            return of.name
         if of := self.is_.get('vLocal'):
             return of.name
         return b'this'
@@ -5972,7 +5965,7 @@ class Value(Struct_):
 
     def isConstant(self):
         is_ = self.is_
-        if self.known is not None or is_.tag == 'vUnit' or is_.tag == 'vNull' or is_.tag == 'vText' or is_.tag == 'vEmbed' or is_.tag == 'vFunction' or is_.tag == 'vOfC':
+        if self.known() is not None or is_.tag == 'vUnit' or is_.tag == 'vNull' or is_.tag == 'vText' or is_.tag == 'vEmbed' or is_.tag == 'vFunction' or is_.tag == 'vOfC':
             return True
         if is_.tag != 'vWhole' and is_.tag != 'vList' and is_.tag != 'vMake' and is_.tag != 'vTuple' and is_.tag != 'vAs' and is_.tag != 'vCast':
             return False
@@ -5986,11 +5979,10 @@ class Value(Struct_):
             return of.fn_.yields
         return False
 
-    def callee_(self):
-        _got_60 = self.callOf()
-        if _got_60 is None:
-            fatal(b'shiton: a call of no function')
-        return _got_60
+    def calleeSaid(self):
+        if of := self.callOf():
+            return of.fn_.said()
+        return self.callee()
 
     def stepTarget(self):
         if x := self.is_.get('vLocal'):
@@ -6021,37 +6013,31 @@ class Value(Struct_):
             raise Thrown_(Err.make(at.error_2(b'this is of numbers, not of %', self.t.article())))
         return self
 
+    def asGiven(self):
+        return Given('got', self)
+
     def items(self, at):
         t = self.t.to().pointer(self.changes)
         self.address(at)
         return kItems().asValue(t, at).with_(self)
 
-    def later(self):
-        return self.kLater().asValue(self.t.iterOf(self.throws_), self.at)
+    def later(self, of):
+        return self.kLater(of).asValue(self.t.iterOf(self.throws_), self.at)
 
-    def kLater(self):
-        return Kind('vLater', self)
+    def kLater(self, of):
+        return Kind('vLater', VLater(call=self, of=of))
 
     def isFixed(self):
         is_ = self.is_
         if of := is_.get('vBlock'):
-            if (label := of.label) and label.last:
-                return False
-            return True
-        return self.known is not None or is_.tag == 'vUnit' or is_.tag == 'vNull' or is_.tag == 'vText' or is_.tag == 'vEmbed' or is_.tag == 'vFunction' or is_.tag == 'vSize' or is_.tag == 'vGot'
+            return not of.label.last
+        return self.known() is not None or is_.tag == 'vUnit' or is_.tag == 'vNull' or is_.tag == 'vText' or is_.tag == 'vEmbed' or is_.tag == 'vFunction' or is_.tag == 'vSize' or is_.tag == 'vGot'
+
+    def again(self, x):
+        return self.is_.copy().asValue(self.t, x.at).with_(x)
 
     def isPlain(self):
         return self.is_.tag == 'vCall' or self.is_.tag == 'vThrough'
-
-    def hasTailVal(self):
-        if self.is_.tag == 'vLambda':
-            return False
-        if (blk := self.is_.get('vBlock')) and hasTail(blk.body):
-            return True
-        for arg in self.of:
-            if arg.hasTailVal():
-                return True
-        return False
 
     def hasFunction(self):
         if self.is_.tag == 'vFunction':
@@ -6064,7 +6050,7 @@ class Value(Struct_):
     def isQuiet(self):
         is_ = self.is_
         if is_.tag == 'vCall' or is_.tag == 'vCallOfC' or is_.tag == 'vThrough' or is_.tag == 'vConstruct' or is_.tag == 'vNewConstruct' or is_.tag == 'vBlock' or is_.tag == 'vLater':
-            return self.known is not None
+            return self.known() is not None
         for x in self.of:
             if not x.isQuiet():
                 return False
@@ -6124,14 +6110,74 @@ class Value(Struct_):
         for arg in self.of:
             arg.scanYieldVal(sc)
 
+    def hasTailVal(self):
+        if self.is_.tag == 'vLambda':
+            return False
+        if (blk := self.is_.get('vBlock')) and hasTail(blk.body):
+            return True
+        for arg in self.of:
+            if arg.hasTailVal():
+                return True
+        return False
+
 
 class Kind(Union_):
     _tag0 = 'vConst'
-    _val0 = staticmethod(lambda: ())
-    _vals = {'vOfC': 0, 'vPlaceOfC': 0, 'vMade': 0, 'vCallOfC': 0}
+    _val0 = staticmethod(lambda: Num())
+    _vals = {'vOfC': 0, 'vPlaceOfC': 0, 'vCallOfC': 0}
 
     def asValue(self, t, at):
         return Value(is_=self, t=t, at=at)
+
+
+class Num(Struct_):
+    _f = {'below': False, 'size': 0}
+
+    def said(self):
+        return fmtStr(lambda f: f.out_6(self))
+
+    def isZero(self):
+        return self.size == 0
+
+    def constant(self, t, at):
+        return self.kConst().asValue(t, at)
+
+    def kConst(self):
+        return Kind('vConst', self)
+
+    def plus(self, b):
+        if self.below == b.below:
+            size = (self.size + b.size) & 18446744073709551615
+            if size < self.size:
+                return None
+            return signed(self.below, size)
+        if self.size >= b.size:
+            return signed(self.below, self.size - b.size)
+        return signed(b.below, b.size - self.size)
+
+    def minus(self):
+        return signed(not self.below, self.size)
+
+    def times(self, b):
+        size = (self.size * b.size) & 18446744073709551615
+        if self.size != 0 and size // self.size != b.size:
+            return None
+        return signed(self.below != b.below, size)
+
+    def bitsOf(self):
+        if self.below:
+            return (0 - self.size) & 18446744073709551615
+        return self.size
+
+    def isLess(self, b):
+        if self.below != b.below:
+            return self.below
+        if self.below:
+            return b.size < self.size
+        return self.size < b.size
+
+    def same(self, b):
+        return self.below == b.below and self.size == b.size
 
 
 class Instance(Struct_):
@@ -6169,7 +6215,7 @@ class Instance(Struct_):
         if (at := self.at) and (error := e.get('wrong')) and self.letters.names:
             far = error.at.path == self.fn_.at.path and error.at.path != at.path
             by = error.at if far else at
-            def _fn_61(o):
+            def _fn_63(o):
                 o.out(error.text).out(b'\n    in ').out(self.fn_.name).out(b' of ')
                 for i in range(len(self.letters.names)):
                     if i != 0:
@@ -6178,9 +6224,12 @@ class Instance(Struct_):
                     if t := self.letters.types[i]:
                         o.out_8(t)
                 o.out(b', ').out(by.path).outChar(58).out_2(by.line).outChar(58).out_2(by.column)
-            msg = fmtStr(_fn_61)
+            msg = fmtStr(_fn_63)
             return Err.make((at if far else error.at).error(msg))
         return e
+
+    def throwsLater(self):
+        return self.fn_.autoThrows and self.state != 3
 
     def kConstruct(self):
         return Kind('vConstruct', self)
@@ -6238,7 +6287,7 @@ class Fn(Struct_):
         return self.maker in (1, 2, 3)
 
     def said(self):
-        def _fn_62(o):
+        def _fn_64(o):
             o.out(self.name).outChar(40)
             for i in range(len(self.params)):
                 if i != 0:
@@ -6249,7 +6298,7 @@ class Fn(Struct_):
             o.out(b') throws' if self.throws_ else b')')
             if self.result is not nothing():
                 o.out(b' -> ').out_8(self.result)
-        return fmtStr(_fn_62)
+        return fmtStr(_fn_64)
 
     def hasIntParam(self):
         for t in self.params:
@@ -6265,12 +6314,13 @@ class Fn(Struct_):
         return 2
 
     def blamedInline(self, at, e):
-        if not (error := e.get('wrong')):
-            return e
-        far = error.at.path == self.at.path and error.at.path != at.path
-        by = error.at if far else at
-        msg = fmtStr(lambda o: o.out(error.text).out(b'\n    in ').out(self.name).out(b', ').out(by.path).outChar(58).out_2(by.line).outChar(58).out_2(by.column))
-        return Err.make((at if far else error.at).error(msg))
+        got = e.copy()
+        if error := e.get('wrong'):
+            far = error.at.path == self.at.path and error.at.path != at.path
+            by = error.at if far else at
+            msg = fmtStr(lambda o: o.out(error.text).out(b'\n    in ').out(self.name).out(b', ').out(by.path).outChar(58).out_2(by.line).outChar(58).out_2(by.column))
+            got = Err.make((at if far else error.at).error(msg))
+        return got
 
 
 class Letters(Struct_):
@@ -6360,7 +6410,7 @@ class Act(Struct_):
 
 class Do(Union_):
     _tag0 = 'doIf'
-    _vals = {'doTail': 0, 'doThrow': 0, 'doLocal': 0, 'doAssign': 0, 'doChange': 0, 'doSay': 0}
+    _vals = {'doTail': 0, 'doLocal': 0, 'doAssign': 0, 'doChange': 0, 'doSay': 0}
 
 
 class DoIf(Struct_):
@@ -6402,20 +6452,6 @@ class DoBlock(Struct_):
     def asAct(self, at):
         return Act(at, Do('doBlock', self))
 
-    def kBlock(self):
-        return Kind('vBlock', self)
-
-    def allButLast(self):
-        return part_(self.body, 0, len(self.body) - 1)
-
-    def lastOf(self):
-        if not (left := self.body[len(self.body) - 1].is_.get('doBreak')):
-            fatal(b'shiton: a block whose last step does not leave it')
-        _got_63 = left.value
-        if _got_63 is None:
-            fatal(b'shiton: a block that is left with nothing')
-        return _got_63
-
 
 class Label(Struct_):
     _f = {
@@ -6425,9 +6461,8 @@ class Label(Struct_):
         'passed': False,
         'gives': list,
         'want': None,
-        'called': None,
-        'into': None,
-        't': None
+        'called': b'',
+        'into': None
     }
     _vals = {'gives': 0}
 
@@ -6455,7 +6490,7 @@ class DoYield(Struct_):
 
 
 class DoReturn(Struct_):
-    _f = {'value': None}
+    _f = {'value': None, 'thrown': False}
 
     def asAct(self, at):
         return Act(at, Do('doReturn', self))
@@ -6466,13 +6501,6 @@ class DoTail(Struct_):
 
     def asAct(self, at):
         return Act(at, Do('doTail', self))
-
-
-class DoThrow(Struct_):
-    _f = {'value': None}
-
-    def asAct(self, at):
-        return Act(at, Do('doThrow', self))
 
 
 class DoLocal(Struct_):
@@ -6503,7 +6531,7 @@ class DoAssign(Struct_):
             return None
         if g.intrinsic != 111:
             return None
-        if not (n := self.to.of[1].known):
+        if not (n := self.to.of[1].known()):
             return None
         return n.size
 
@@ -6528,12 +6556,20 @@ class DoOtherwise(Struct_):
         'body': list,
         'then': None,
         'got': None,
+        'told': None,
         'cold': False
     }
     _vals = {'body': 0, 'then': 0}
 
     def asAct(self, at):
         return Act(at, Do('doOtherwise', self))
+
+
+class VGot(Struct_):
+    _f = {'text': b'', 'home': 0, 'node': 0}
+
+    def kGot(self):
+        return Kind('vGot', self)
 
 
 class Waiting(Struct_):
@@ -6585,76 +6621,76 @@ class Checker(Struct_):
         mayPend = by in (3, 4)
         if v.pendingOf() is not None and (not mayPend or v.isYielding()):
             self.resolved(v)
-        if v.isYielding():
+        if (of := v.callOf()) and of.fn_.yields:
             if by == 2:
                 return v
-            return v.later()
-        if (of := v.callOf()) and of.fn_.autoThrows and of.state != 3:
+            return v.later(of)
+        if (of := v.callOf()) and of.throwsLater():
             self.p.pendingThrows.append(PendingThrow(v, of, self.frame(), by in (1, 4), self.frame().deferred))
         if v.throws_ and by not in (1, 4):
-            self.passes(v)
-            return kRaise().asValue(v.t, v.at).with_(v)
+            self.goesOn(v)
         return v
 
     def valued_Expr(self, e, at, want):
         if x := e.is_.get('binary'):
             return self.valued_Binary(x, at, want)
-        if x := e.is_.get('unary'):
+        elif x := e.is_.get('unary'):
             return self.valued_Unary(x, at, want)
-        if x := e.is_.get('within'):
+        elif x := e.is_.get('within'):
             return self.valued_Within(x, at, want)
-        if x := e.is_.get('several'):
+        elif x := e.is_.get('several'):
             return self.valued_Several(x, at, want)
-        if x := e.is_.get('listed'):
+        elif x := e.is_.get('listed'):
             return self.valued_Listed(x, at, want)
-        if x := e.is_.get('gather'):
+        elif x := e.is_.get('gather'):
             return self.valued_Gather(x, at, want)
-        if x := e.is_.get('field'):
+        elif x := e.is_.get('field'):
             return self.valued_Field(x, at, want)
-        if x := e.is_.get('index'):
+        elif x := e.is_.get('index'):
             return self.valued_Index(x, at, want)
-        if x := e.is_.get('call'):
+        elif x := e.is_.get('call'):
             return self.valued_Call(x, at, want)
-        if x := e.is_.get('lambda'):
+        elif x := e.is_.get('lambda'):
             return self.valued_Lambda(x, at, want)
-        if x := e.is_.get('sizeOf'):
+        elif x := e.is_.get('sizeOf'):
             return self.valued_SizeOf(x, at, want)
-        if x := e.is_.get('whole'):
+        elif x := e.is_.get('whole'):
             return self.valued_Whole(x, at, want)
-        if x := e.is_.get('name'):
+        elif x := e.is_.get('name'):
             return self.valued_Name(x, at, want)
-        if x := e.is_.get('literal'):
+        elif x := e.is_.get('literal'):
             return self.valued_Literal(x, at, want)
-        if x := e.is_.get('giving'):
+        elif x := e.is_.get('giving'):
             return self.valued_Giving(x, at, want)
-        if x := e.is_.get('make'):
+        elif x := e.is_.get('make'):
             return self.valued_Make(x, at, want)
-        fatal(b'sk: an Expr of none')
+        while True:
+            pass
 
-    def valued_Binary(self, e, at, _u_64):
+    def valued_Binary(self, e, at, _u_65):
         op = e.op
         if op in (b'and', b'or'):
             a = self.value(e.left).truth()
             b = self.value(e.right).truth()
-            if (x := a.known) and (y := b.known):
+            if (x := a.known()) and (y := b.known()):
                 right = not x.isZero() and not y.isZero() if op == b'and' else not x.isZero() or not y.isZero()
                 return num(right).constant(boolean(), at)
             return kLogic(op).asValue(boolean(), at).with_(a).with_(b)
         a = self.value(e.left).some()
         b = self.value(e.right).some()
-        if bindsOf(op) == 4:
+        if e.binds == 4:
             return self.comparison(op, a, b, at)
         if a.t is boolean() and b.t is boolean() and op in (b'&', b'|', b'^'):
-            if (x := a.known) and (y := b.known):
+            if (x := a.known()) and (y := b.known()):
                 return folded(op, x, y, at, None).constant(boolean(), at)
             return kBinary(op).asValue(boolean(), at).with_(a).with_(b)
         if op in (b'<<', b'>>'):
             return self.shift(op, a.numeric(at), b.numeric(at), at)
         two = self.peers(a, b, at)
-        if (x := two.a.known) and (y := two.b.known):
+        if (x := two.a.known()) and (y := two.b.known()):
             return at.worked(two.a.t, folded(op, x, y, at, two.a.t.typeKnown()))
         if op in (b'/', b'%'):
-            if (y := two.b.known) and y.isZero():
+            if (y := two.b.known()) and y.isZero():
                 raise Thrown_(Err.make(at.error(b'a division by 0')))
             two = self.peers(self.settled(two.a), self.settled(two.b), at)
         return kBinary(op).asValue(two.a.t, at).with_(two.a).with_(two.b)
@@ -6671,10 +6707,9 @@ class Checker(Struct_):
                 raise Thrown_(Err.make(at.error_5(b'same() for % gives a %, and a bool is needed', [op, res.t.said()])))
             if op == b'==':
                 return res
-            made = kNot().asValue(boolean(), at).with_(res)
-            if n := res.known:
-                made.known = num(n.isZero())
-            return made
+            if n := res.known():
+                return num(n.isZero()).constant(boolean(), at)
+            return kNot().asValue(boolean(), at).with_(res)
         res = self.chosen(b'compare', at, [a, b], None, [])
         self.resolved(res)
         if res.isYielding():
@@ -6683,7 +6718,7 @@ class Checker(Struct_):
             raise Thrown_(Err.make(at.error_2(b'a compare() of % cannot throw', op)))
         if res.t is not int_(2):
             raise Thrown_(Err.make(at.error_5(b'compare() for % gives a %, and an i32 is needed', [op, res.t.said()])))
-        if x := res.known:
+        if x := res.known():
             return num(isRight(op, x, num_2(0))).constant(boolean(), at)
         return kCompare(op).asValue(boolean(), at).with_(res).with_(num_2(0).constant(int_(2), at))
 
@@ -6713,15 +6748,15 @@ class Checker(Struct_):
             selfT = one_.values[0].t.to()
             self.p.sound(selfT, at)
             self.p.zeroed(selfT, at, name)
-        if f.hasIntParam() and not f.foreign:
-            return self.inlineIntCall(f, one_, at)
+        if f.hasIntParam() and (of := f.of) and (body := of.body):
+            return self.inlineIntCall(f, body, one_, at)
         if f.intrinsic == 77:
-            if (x := one_.values[0].known) and (y := one_.values[1].known):
+            if (x := one_.values[0].known()) and (y := one_.values[1].known()):
                 return num(x.same(y)).constant(boolean(), at)
             if f.params[0].kind == 12:
                 return self.chosen(b'same', at, [self.concrete(one_.values[0]), self.concrete(one_.values[1])], None, [])
         if f.intrinsic == 78:
-            if (x := one_.values[0].known) and (y := one_.values[1].known):
+            if (x := one_.values[0].known()) and (y := one_.values[1].known()):
                 if x.isLess(y):
                     res = signed(True, 1)
                 elif y.isLess(x):
@@ -6739,10 +6774,10 @@ class Checker(Struct_):
                 result = instance.result
                 self.p.sound(result, at)
             else:
-                result = basic(18)
+                result = basic(19)
         else:
             self.p.sound(result, at)
-        if f.intrinsic in (74, 75, 76) and (x := one_.values[0].known) and (y := one_.values[1].known):
+        if f.intrinsic in (74, 75, 76) and (x := one_.values[0].known()) and (y := one_.values[1].known()):
             if f.intrinsic == 74:
                 op = b'+'
             elif f.intrinsic == 75:
@@ -6782,22 +6817,9 @@ class Checker(Struct_):
             if least_:
                 best = one_
                 count += 1
-        if count != 1:
-            self.unchosen(name, at, all_, on is not None, len(types) != 0, fit, fns)
-        if not (got := best):
-            fatal(b'shiton: no function was chosen')
-        if got.f.unsafe_:
-            who = got.f.name if name == b'index' else name
-            self.needUnsafe(filled_2(b'@unsafe %', who), at)
-        self.inferred(got.f, got.values, got.letters)
-        if got.materialize != 0:
-            got.values[0] = self.materialized(got.values[0].of[0], got.materialize)
-        given_ = []
-        for i in range(len(got.values)):
-            v = got.values[i]
-            t = got.f.params[i].replaced(got.letters)
-            given_.append(self.given_2(v, t, v.at, got.f.maker == 1))
-        return Choice(f=got.f, letters=got.letters, values=given_, materialize=0, recvRank=0, convRank=0)
+        if count == 1 and (got := best):
+            return self.chose(got, name, at)
+        self.unchosen(name, at, all_, on is not None, len(types) != 0, fit, fns)
 
     def fitting(self, fns, args, types, allowOn, to_):
         for f in fns.of:
@@ -6814,10 +6836,10 @@ class Checker(Struct_):
         recvRank = 0
         if on:
             first_ = args[0].received(f.params[0], mat)
-            _got_65 = first_
-            if _got_65 is None:
+            _got_66 = first_
+            if _got_66 is None:
                 return None
-            values[0] = _got_65
+            values[0] = _got_66
             if mat.v != 0:
                 recvRank = 2
             elif values[0] is not args[0]:
@@ -6831,7 +6853,7 @@ class Checker(Struct_):
             names.append(f.letters[i])
         for i in range(len(values)):
             of = f.params[i]
-            if (of.kind == 6 or of.isSlice()) and values[i].is_.tag != 'vMade':
+            if (of.kind == 6 or of.isSlice()) and values[i].t.kind != 17:
                 for name in of.lettersOf():
                     names.append(name)
         widen = f.maker == 1
@@ -6845,7 +6867,7 @@ class Checker(Struct_):
             if not letters.has(name):
                 said_ = False
                 for i in range(len(values)):
-                    if values[i].is_.tag == 'vUntyped':
+                    if values[i].t.kind == 16:
                         said_ = said_ or f.params[i].says(name)
                 if not said_:
                     return None
@@ -6874,19 +6896,17 @@ class Checker(Struct_):
 
     def matches(self, v, of, letters, said_, widen):
         t = v.t
-        if made := v.is_.get('vMade'):
-            if x := made.of:
-                return x.unified(of.to(), letters)
+        if t.kind == 17:
+            if t.of:
+                return t.to().unified(of.to(), letters)
             return True
-        if e := v.is_.get('vUntyped'):
+        if e := v.untyped():
             return self.takes(v, e, of, letters)
-        if (lam := v.is_.get('vLambda')) and lam.gather and (item := t.iterated()) and item.kind == 12:
+        if (lam := v.is_.get('vLambda')) and (puts := lam.puts) and (item := t.iterated()) and item.kind == 12:
             if t.throws_ != of.throws_:
                 return False
             if not (to_ := of.iterated()):
                 return False
-            if not (puts := lam.puts):
-                fatal(b'shiton: a for that gives nothing')
             return self.matches(puts.value, to_, letters, None, widen)
         if of.kind == 7 and t.kind in (12, 14):
             return self.matches(v, of.to(), letters, None, widen)
@@ -6926,7 +6946,7 @@ class Checker(Struct_):
                 if not self.matches(item, of.to(), letters, None, widen):
                     return False
             return True
-        if (named_ := v.is_.get('vNamed')) is not None:
+        if (named_ := v.fnName()) is not None:
             return self.isNamedSo(named_, of.there(), letters, v.at)
         if widen:
             to_ = of.replaced(letters).there()
@@ -6981,18 +7001,16 @@ class Checker(Struct_):
         s = v.t
         if s is t:
             return v.some()
-        if v.is_.tag == 'vMade':
+        if s.kind == 17:
             return v
         if t.kind == 7 and t.maybes() > s.maybes() and s.kind not in (13, 15):
             got_ = self.fitted(v, t.to(), widen)
             if not (got := got_):
                 return None
             return got.as_(t)
-        if (of := v.is_.get('vLambda')) and of.gather and (item := t.iterated()):
+        if (of := v.is_.get('vLambda')) and (puts := of.puts) and (item := t.iterated()):
             if s.throws_ != t.throws_:
                 return None
-            if not (puts := of.puts):
-                fatal(b'shiton: a for that gives nothing')
             got_ = self.fitted(puts.value, item, widen)
             if not (got := got_):
                 return None
@@ -7010,28 +7028,25 @@ class Checker(Struct_):
             return None
         if s.kind == 14:
             return self.listFitted(v, t, widen)
-        if of := v.is_.get('vUntyped'):
-            to_ = t.there()
-            if to_.isFnOfC():
+        if of := v.untyped():
+            if t.isFnOfC():
                 raise Thrown_(Err.make(v.at.error(b'C is given a function of a name')))
-            if to_.isOpen() or not self.takes(v, of, to_, Letters()):
+            if t.isOpen() or not self.takes(v, of, t, Letters()):
                 return None
-            got = self.lambda_(v, of, to_.takes(), to_.to(), to_.throws_)
-            if got.is_.tag == 'vLambda' and t is not to_:
-                return got.as_(t)
+            got = self.lambda_(v, of, t.takes(), t.to(), t.throws_)
             made = got.copied()
             made.t = t
             return made
-        if (of := v.is_.get('vNamed')) is not None:
+        if (of := v.fnName()) is not None:
             return self.nameFitted(v, of, t)
-        if v.is_.tag == 'vOfC' and s.count == 0 and s.to().function(s.takes(), False) is t.there():
+        if v.is_.tag == 'vOfC' and s.count == 0 and s.to().function(s.takes(), False) is t:
             made = v.copied()
             made.t = t
             return made
         if s.kind == 0 and t.kind == 0:
             if not widen or not s.widens(t):
                 return None
-            if n := v.known:
+            if n := v.known():
                 return n.constant(t, v.at)
             return kWiden().asValue(t, v.at).with_(v)
         if s.kind == 8 and v.place:
@@ -7123,12 +7138,11 @@ class Checker(Struct_):
             raise Thrown_(Err.make(at.error_2(b'% is the name of a block around this', name)))
         if given_.kind in (13, 14):
             raise Thrown_(Err.make(at.error_5(b'which type is % of? Say it, % = T(...)', [name, name])))
-        if given_.kind == 17:
+        if given_.kind == 18:
             raise Thrown_(Err.make(at.error_2(b'this gives nothing to name %', name)))
-        t = int_(2) if given_.kind == 12 else given_
-        self.p.sound(t, at)
+        self.p.sound(given_, at)
         self.count += 1
-        made = variable(name, t, at, self.depth())
+        made = variable(name, given_, at, self.depth())
         made.number = self.count
         self.scopes[len(self.scopes) - 1].of.append(made)
         return made
@@ -7173,8 +7187,8 @@ class Checker(Struct_):
 
     def pass__Step(self, step_, to_):
         unread = []
-        _t_67 = step_
-        def _fn_66(s, e):
+        _t_68 = step_
+        def _fn_67(s, e):
             if (of := e) and (name := of.is_.get('name')) and (x := self.find(name.name)):
                 if not x.read:
                     unread.append(x)
@@ -7182,33 +7196,26 @@ class Checker(Struct_):
             if (of := s) and (left := of.is_.get('break_')) and (label := self.labelOf(left.name)):
                 label.passed = True
             return 0
-        _t_67.walk(_fn_66)
+        _t_68.walk(_fn_67)
         at = step_.at
         for x in unread:
             if not x.param and x.global_ is None:
                 to_.append(DoSay(x.kLocal().asValue(x.t, at)).asAct(at))
 
     def covers(self, s, to_):
-        if not (cv := G.COVERING):
-            return
-        if (id_ := cv.ids.get(s.first)) is None:
-            return
-        if not (g := self.p.hookGlobal(111)):
-            return
-        at = s.first
-        all_ = g.kGlobal().asValue(self.p.knownGlobal(g), at)
-        all_.place = True
-        all_.changes = True
-        place = self.indexed(all_, num_1(id_).constant(basic(12), at), at, at)
-        one_ = self.given(num_2(1).constant(basic(12), at), place.t, at)
-        to_.append(DoAssign(place, one_).asAct(at))
+        if (cv := G.COVERING) and (id_ := cv.ids.get(s.first)) is not None and (g := self.p.coverHits()):
+            at = s.first
+            all_ = g.kGlobal().asValue(self.p.knownGlobal(g), at)
+            all_.place = True
+            all_.changes = True
+            place = self.indexed(all_, num_1(id_).constant(basic(12), at), at, at)
+            one_ = self.given(num_2(1).constant(basic(12), at), place.t, at)
+            to_.append(DoAssign(place, one_).asAct(at))
 
     def value_3(self, e, want):
         return self.value_2(e, want, 0)
 
-    def functionOf(self, v):
-        if (name := v.is_.get('vNamed')) is None:
-            return v
+    def functionOf(self, v, name):
         fns = orElse_2(self.p.functions.get(name), Fns())
         for f in fns.of:
             if f.yields:
@@ -7225,16 +7232,10 @@ class Checker(Struct_):
             self.p.ensureResolved(inst, v.at)
         return self.given(v, f.result.function(f.params, f.throws_), v.at)
 
-    def wholeOf(self, t, body):
-        if not (x := self.of):
-            return
+    def wholeOf(self, f, name, t, body):
         maybeLacks = self.p.lacks(t)
         if (lacks_ := maybeLacks) is None:
             return
-        f = x.fn_
-        if not (first := f.names[0]):
-            return
-        name = first.text
         fields = self.p.fieldsOf(t)
         left = []
         if t.kind == 5:
@@ -7304,7 +7305,7 @@ class Checker(Struct_):
             t = at.agreedValues(values, b'this function yields', b'which type is null of here? Say it: -> ?T', b'-> T', False)
             if t.kind == 12:
                 t = int_(2)
-            if t is nothing() or t is basic(17):
+            if t is nothing() or t is basic(18):
                 raise Thrown_(Err.make(at.error_5(b'% says what it yields: fn %(...) -> T', [frame.name, frame.name])))
             for y in frame.yields:
                 y.value = self.given(y.value, t, y.value.at)
@@ -7312,7 +7313,7 @@ class Checker(Struct_):
             return t
         if not frame.returns and not frame.tails:
             if frame.autoThrows and frame.bare is None:
-                return basic(17)
+                return basic(18)
             return nothing()
         values = []
         for r in frame.returns:
@@ -7340,26 +7341,26 @@ class Checker(Struct_):
     def given_2(self, v, t, at, widen):
         v.some()
         got_ = self.fitted(v, t, widen)
-        _got_68 = got_
-        if _got_68 is None:
+        _got_69 = got_
+        if _got_69 is None:
             raise Thrown_(Err.make(at.error(self.misfit(v, t))))
-        return _got_68
+        return _got_69
 
     def misfit(self, v, t):
         s = v.t
         if s.kind == 12 and t.kind == 0:
-            return filled_5(b'% is no %', [v.numbers().leastOut(t).said(), t.said()])
+            return filled_4(b'% is no %', [v.numbers().leastOut(t).said(), t.said()])
         if s.kind == 0 and t.kind == 0:
-            return filled_5(b'this is a %, and a % is needed: say %(...)', [s.said(), t.said(), t.said()])
+            return filled_4(b'this is a %, and a % is needed: say %(...)', [s.said(), t.said(), t.said()])
         if s.kind == 7 and t is s.to():
             return filled([b'this is a %, which may be none, and a % is needed: if x = ', b'..., or an else'], [s.said(), t.said()])
-        if of := v.is_.get('vUntyped'):
-            return filled_5(b'this is %, and a % is needed', [self.saidOf(of), t.said()])
-        if (of := v.is_.get('vNamed')) is not None and t.there().kind == 10 and (fns := self.p.functions.get(of)):
+        if of := v.untyped():
+            return filled_4(b'this is %, and a % is needed', [self.saidOf(of), t.said()])
+        if (of := v.fnName()) is not None and t.there().kind == 10 and (fns := self.p.functions.get(of)):
             for f in fns.of:
                 if f.unsafe_:
                     return filled_2(b'% is @unsafe: wrap it in a fn(...) with unsafe', of)
-        return filled_5(b'this is %, and a % is needed', [s.article(), t.said()])
+        return filled_4(b'this is %, and a % is needed', [s.article(), t.said()])
 
     def saidOf(self, of):
         b = Buf_()
@@ -7382,7 +7383,7 @@ class Checker(Struct_):
             return self.given(v, int_(2), v.at)
         if (item := v.t.iterated()) and item.kind == 12:
             return self.given(v, int_(2).iterOf(v.t.throws_), v.at)
-        if of := v.is_.get('vUntyped'):
+        if of := v.untyped():
             return self.unplaced(v, of)
         if v.t.kind == 14:
             return self.listConcrete(v)
@@ -7431,26 +7432,25 @@ class Checker(Struct_):
                 return self.given(v, t.array(len(v.of)), v.at)
         if count == 0:
             raise Thrown_(Err.make(v.at.error(b'which type is this list of?')))
-        def _fn_69(f):
+        def _fn_70(f):
             for i in range(len(types)):
                 if i != 0:
                     f.out(b' and ')
                 f.out(types[i].article())
-        parts = fmtStr(_fn_69)
+        parts = fmtStr(_fn_70)
         raise Thrown_(Err.make(v.at.error_2(b'this list has %: of which type is it?', parts)))
 
     def leave(self):
-        if not (scope := pop_(self.scopes)):
-            return
-        for x in scope.of:
-            if not x.read and not x.param:
-                raise Thrown_(Err.make(x.at.error_2(b'% is never read', x.name)))
+        if scope := pop_(self.scopes):
+            for x in scope.of:
+                if not x.read and not x.param:
+                    raise Thrown_(Err.make(x.at.error_2(b'% is never read', x.name)))
 
     def indexed(self, v, index, indexAt, at):
         t = v.t
         if t.kind == 8:
             i = self.given(index, int_(6), indexAt)
-            if (n := i.known) and compare_3(n.size, t.count) >= 0:
+            if (n := i.known()) and compare_3(n.size, t.count) >= 0:
                 raise Thrown_(Err.make(indexAt.error_5(b'% of %', [n.said(), num_1(t.count).said()])))
             made = kIndex().asValue(t.to(), at).with_(v).with_(i)
             made.place = v.place
@@ -7471,7 +7471,7 @@ class Checker(Struct_):
         if gets := self.p.functions.get(b'indexGet'):
             fns.of.extend(gets.of)
         if not fns.of:
-            raise Thrown_(Err.make(at.error_2(b'a % has no index', t.said())))
+            raise Thrown_(Err.make(at.error_2(b'% has no index', t.article())))
         got = self.chosenFrom(b'index', at, fns, [index], v, [])
         self.resolved(got)
         if (by := got.callOf()) and by.fn_.name == b'indexAt':
@@ -7489,41 +7489,42 @@ class Checker(Struct_):
     def step__Step(self, s, at):
         if x := s.is_.get('if_'):
             return self.step__If(x, at)
-        if x := s.is_.get('for_'):
+        elif x := s.is_.get('for_'):
             return self.step__For(x, at)
-        if x := s.is_.get('loop_'):
+        elif x := s.is_.get('loop_'):
             return self.step__Loop(x, at)
-        if x := s.is_.get('stepping'):
+        elif x := s.is_.get('stepping'):
             return self.step__Stepping(x, at)
-        if x := s.is_.get('block_'):
+        elif x := s.is_.get('block_'):
             return self.step__Block(x, at)
-        if x := s.is_.get('defer_'):
+        elif x := s.is_.get('defer_'):
             return self.step__Deferred(x, at)
-        if x := s.is_.get('unsafe_'):
+        elif x := s.is_.get('unsafe_'):
             return self.step__Unsafe(x, at)
-        if x := s.is_.get('break_'):
+        elif x := s.is_.get('break_'):
             return self.step__Break(x, at)
-        if x := s.is_.get('yield_'):
+        elif x := s.is_.get('yield_'):
             return self.step__Yield(x, at)
-        if x := s.is_.get('return_'):
+        elif x := s.is_.get('return_'):
             return self.step__Return(x, at)
-        if x := s.is_.get('tail_'):
+        elif x := s.is_.get('tail_'):
             return self.step__Tail(x, at)
-        if x := s.is_.get('throw_'):
+        elif x := s.is_.get('throw_'):
             return self.step__Throw(x, at)
-        if x := s.is_.get('const_'):
+        elif x := s.is_.get('const_'):
             return self.step__Const(x, at)
-        if x := s.is_.get('names_'):
+        elif x := s.is_.get('names_'):
             return self.step__Names(x, at)
-        if x := s.is_.get('assign_'):
+        elif x := s.is_.get('assign_'):
             return self.step__Assign(x, at)
-        if x := s.is_.get('say_'):
+        elif x := s.is_.get('say_'):
             return self.step__Say(x, at)
-        if x := s.is_.get('otherwise_'):
+        elif x := s.is_.get('otherwise_'):
             return self.step__Otherwise(x, at)
-        if x := s.is_.get('match_'):
+        elif x := s.is_.get('match_'):
             return self.step__Match(x, at)
-        fatal(b'sk: a Step of none')
+        while True:
+            pass
 
     def step__If(self, s, at):
         if s.word == b'when':
@@ -7538,7 +7539,7 @@ class Checker(Struct_):
                 got = self.chosen(b'value', s.test.at, [], self.concrete(v), [])
                 self.resolved(got)
                 if got.t.kind != 7 or got.throws_ or got.isYielding():
-                    raise Thrown_(Err.make(s.test.at.error_5(b'an if asks for a ?T, and this is a %: %', [got.t.said(), got.callee_().fn_.said()])))
+                    raise Thrown_(Err.make(s.test.at.error_5(b'an if asks for a ?T, and this is a %: %', [got.t.said(), got.calleeSaid()])))
                 v = got
             test = v
             x = self.fresh(name, v.t.to())
@@ -7547,8 +7548,8 @@ class Checker(Struct_):
         else:
             test = test.truth()
             leaves = self.block_(s.body, then)
-        if body := s.otherwise:
-            others = self.block_(body, other)
+        if else_ := s.otherwise:
+            others = self.block_(else_.body, other)
         else:
             others = False
         made = DoIf(named=named_, test=test, then=then.copy(), other=other.copy())
@@ -7564,9 +7565,9 @@ class Checker(Struct_):
             leaves = False
         if other := s.otherwise:
             if right:
-                self.pass__Body(other, body)
+                self.pass__Body(other.body, body)
             else:
-                leaves = self.block_(other, body)
+                leaves = self.block_(other.body, body)
         made = DoBlock(name=b'_', label=None, body=body.copy())
         return Done(made.asAct(at), leaves)
 
@@ -7589,7 +7590,7 @@ class Checker(Struct_):
                 is_ = self.typeSaid(of.left, who) is self.typeSaid(of.right, who)
                 return is_ == (of.op == b'==')
         v = self.value(e).truth()
-        if not (n := v.known):
+        if not (n := v.known()):
             raise Thrown_(Err.make(e.at.error_7([b'% asks what the compiler knows: a flag, sk.wasm, a const, ', b"the size of a number's type, or which type one is"], who)))
         return not n.isZero()
 
@@ -7641,11 +7642,7 @@ class Checker(Struct_):
             of = self.chosen(b'each', first, [], of, [])
             self.resolved(of)
             if not of.isYielding() and of.t.iterated() is None:
-                if by := of.callOf():
-                    what = by.fn_.said()
-                else:
-                    what = b''
-                raise Thrown_(Err.make(first.error_2(b'% yields nothing', what)))
+                raise Thrown_(Err.make(first.error_2(b'% yields nothing', of.calleeSaid())))
         if of.throws_ or of.t.iterated() is not None and of.t.throws_:
             self.passes(of)
         item = orElse_2(of.t.iterated(), of.t)
@@ -7776,17 +7773,17 @@ class Checker(Struct_):
         return Done(DoBreak(label=label, value=None).asAct(at), True)
 
     def left(self, s, at):
-        _got_70 = self.labelOf(s.name)
-        if _got_70 is None:
+        _got_71 = self.labelOf(s.name)
+        if _got_71 is None:
             raise Thrown_(Err.make(at.error_2(b'no block % is around this', s.name)))
-        return _got_70
+        return _got_71
 
     def give(self, label, of, at):
         v = of.some()
         if t := label.want:
             v = self.given(v, t, v.at)
-        elif v.t.kind == 15:
-            v = self.functionOf(v)
+        elif (name := v.fnName()) is not None:
+            v = self.functionOf(v, name)
         elif v.t.kind not in (12, 13):
             v = self.concrete(v)
         made = DoBreak(label=label, value=v)
@@ -7817,8 +7814,8 @@ class Checker(Struct_):
             v = self.given(of, t, of.at)
             return DoYield(value=v, stop=None).asAct(at).done()
         v = of.some()
-        if v.t.kind == 15:
-            v = self.functionOf(v)
+        if (name := v.fnName()) is not None:
+            v = self.functionOf(v, name)
         elif v.t.kind not in (12, 13):
             v = self.concrete(v)
         made = DoYield(value=v, stop=None)
@@ -7839,7 +7836,7 @@ class Checker(Struct_):
             if lbl := frame.inlineTo:
                 lbl.used = True
                 return Done(DoBreak(label=lbl, value=None).asAct(at), True)
-            return Done(DoReturn(value=None).asAct(at), True)
+            return Done(DoReturn(value=None, thrown=False).asAct(at), True)
         self.gives(at)
         by = 3 if frame.result is None and frame.named and frame.inlineTo is None else 0
         return self.returns(self.value_2(e, frame.result, by), at)
@@ -7853,7 +7850,7 @@ class Checker(Struct_):
         frame = self.frame()
         if self.isYielding():
             raise Thrown_(Err.make(at.error_2(b'% yields what it gives: its return has no value', frame.name)))
-        if (t := frame.result) and t.kind == 17:
+        if (t := frame.result) and t.kind == 18:
             raise Thrown_(Err.make(at.error_2(b'% gives nothing', frame.name)))
 
     def returns(self, v, at):
@@ -7864,8 +7861,8 @@ class Checker(Struct_):
                 got = self.given(v, t, v.at)
             else:
                 g = v.some()
-                if g.t.kind == 15:
-                    g = self.functionOf(g)
+                if (name := g.fnName()) is not None:
+                    g = self.functionOf(g, name)
                 elif g.t.kind not in (12, 13):
                     g = self.concrete(g)
                 got = g
@@ -7874,23 +7871,23 @@ class Checker(Struct_):
             return Done(br.asAct(at), True)
         if t := frame.result:
             got = self.given(v, t, v.at)
-            return Done(DoReturn(value=got).asAct(at), True)
+            return Done(DoReturn(value=got, thrown=False).asAct(at), True)
         if frame.autoThrows:
-            if v.t.kind == 17:
+            if v.t.kind == 18:
                 return Done(DoSay(v).asAct(at), True)
             if v.t is nothing():
                 if not frame.bare:
                     frame.bare = at
                 steps = []
                 steps.append(DoSay(v).asAct(at))
-                steps.append(DoReturn(value=None).asAct(at))
+                steps.append(DoReturn(value=None, thrown=False).asAct(at))
                 return Done(DoBlock(name=b'_', label=None, body=steps).asAct(at), True)
         got = v.some()
-        if got.t.kind == 15:
-            got = self.functionOf(got)
-        elif got.t.kind not in (12, 13, 18):
+        if (name := got.fnName()) is not None:
+            got = self.functionOf(got, name)
+        elif got.t.kind not in (12, 13, 19):
             got = self.concrete(got)
-        made = DoReturn(value=got)
+        made = DoReturn(value=got, thrown=False)
         frame.returns.append(made)
         return Done(made.asAct(at), True)
 
@@ -7900,23 +7897,23 @@ class Checker(Struct_):
             raise Thrown_(Err.make(at.error(b'a defer has no tail call')))
         if frame.constBlock:
             raise Thrown_(Err.make(at.error(b'a const block has no tail call')))
-        if frame.gather:
-            raise Thrown_(Err.make(at.error(b'what a for gives yields: no call is the last')))
         if frame.inlineTo is not None:
             raise Thrown_(Err.make(at.error(b'a function with an Int parameter has no tail call')))
-        if frame.named:
-            if not (x := self.of):
-                fatal(b'shiton: a tail of nobody')
-            if x.fn_.yields:
-                raise Thrown_(Err.make(at.error_2(b'% yields: no call is the last', x.fn_.name)))
+        if self.isYielding():
+            raise Thrown_(Err.make(at.error_2(b'% yields: no call is the last', frame.name)))
         by = 4 if frame.result is None and frame.named else 1
         v = self.value_2(s.value, None, by)
         if v.is_.tag != 'vCall' and v.is_.tag != 'vThrough':
             raise Thrown_(Err.make(at.error(b'tail is of a call')))
-        if frame.throws_ and not v.throws_:
-            raise Thrown_(Err.make(at.error_2(b'% throws, and what it calls last does not', frame.name)))
-        if v.throws_ and not frame.throws_:
-            self.passes(v)
+        if of := v.callOf():
+            later_ = of.throwsLater()
+        else:
+            later_ = False
+        if not later_:
+            if frame.throws_ and not v.throws_:
+                raise Thrown_(Err.make(at.error_2(b'% throws, and what it calls last does not', frame.name)))
+            if v.throws_ and not frame.throws_:
+                self.passes(v)
         if t := frame.result:
             if v.t is not t:
                 raise Thrown_(Err.make(at.error_5(b'a tail call gives what % does, a %: this is a %', [frame.name, t.said(), v.t.said()])))
@@ -7933,7 +7930,7 @@ class Checker(Struct_):
         if not self.flies():
             raise Thrown_(Err.make(at.error_2(b'% does not say it throws', self.frame().name)))
         v = self.toThrown(of, self.p.thrownType(), of.at)
-        return Done(DoThrow(v).asAct(at), True)
+        return Done(DoReturn(value=v, thrown=True).asAct(at), True)
 
     def toThrown(self, of, want, at):
         if got := self.fitted(of, want, True):
@@ -7945,7 +7942,7 @@ class Checker(Struct_):
                 if f.maker == 0 and not f.throws_:
                     fns.of.append(f)
             if fns.of:
-                given_ = [kMade(want).asValue(want.pointer(True), at), of.some()]
+                given_ = [kUnit().asValue(made(want), at), of.some()]
                 one_ = self.choice(want.name, at, fns, given_, None, [])
                 got = self.p.instance(one_.f, one_.letters, at).kConstruct().asValue(want, at)
                 got.of.extend(rest_(one_.values, 1))
@@ -7962,16 +7959,17 @@ class Checker(Struct_):
         if self.labelOf(name):
             raise Thrown_(Err.make(s.name.error_2(b'% is the name of a block around this', name)))
         v = self.value(s.value).some()
-        if v.t.kind == 14 or v.is_.tag == 'vUntyped':
+        if v.t.kind in (14, 16):
             v = self.concrete(v)
         if not v.isConstant():
             raise Thrown_(Err.make(s.value.at.error(b"a const's value is one the compiler knows")))
         t = v.t
         if t.kind in (13, 14, 15):
             raise Thrown_(Err.make(s.name.error_5(b'which type is % of? Say it, const % = T(...)', [name, name])))
-        self.p.sound(t, s.name)
+        if t.kind != 12:
+            self.p.sound(t, s.name)
         self.p.count += 1
-        gname = filled_5(b'c%__%', [num_1(self.p.count).said(), name])
+        gname = filled_4(b'c%__%', [num_1(self.p.count).said(), name])
         g = Global_(name=gname, at=s.name, fixed=True, t=t, value=v)
         self.p.globals_[gname] = g
         if pr := self.p.probe:
@@ -8008,19 +8006,22 @@ class Checker(Struct_):
         if s.op == b'=' and (name := s.to.is_.get('name')):
             if self.isNew(name.name):
                 v = self.value(e).some()
-                v = self.functionOf(v) if v.t.kind == 15 else self.concrete(v)
+                if (named_ := v.fnName()) is not None:
+                    v = self.functionOf(v, named_)
+                else:
+                    v = self.concrete(v)
                 return self.new_(s.to.at, v.t, v).done()
             if name.name == b'_':
                 v = self.concrete(self.value(e).some())
                 return self.new_(s.to.at, v.t, v).done()
         if s.op == b'=':
-            return self.assign(s.to, e, None, at)
-        return self.compound(s.to, s.op, e, None, at)
+            return self.assign(s.to, e.asGiven(), at)
+        return self.compound(s.to, s.op, e.asGiven(), at)
 
     def isNew(self, name):
         return name != b'_' and not name.startswith(b'c.') and self.find(name) is None and name not in self.p.globals_
 
-    def assign(self, to_, rhs, given_, at):
+    def assign(self, to_, given_, at):
         if idx := to_.unwrapped().is_.get('index'):
             name = to_.rootOf()
             if (of := name) is not None:
@@ -8043,15 +8044,16 @@ class Checker(Struct_):
                         raise Thrown_(Err.make(to_.at.error_9([b'an indexAt() of an index gives a pointer: it ', b'yields nothing and throws nothing'])))
                     placeExpr = gotAt.behind(to_.at)
                     while True:
-                        if g := given_:
-                            _gives_71 = g
+                        if g := given_.get('got'):
+                            _gives_72 = g
                             break
-                        elif e := rhs:
-                            _gives_71 = self.value_3(e, placeExpr.t).some()
+                        elif e := given_.get('said'):
+                            _gives_72 = self.value_3(e, placeExpr.t).some()
                             break
-                        fatal(b'shiton: an assign of nothing')
+                        while True:
+                            pass
                         break
-                    val = _gives_71
+                    val = _gives_72
                     putFit = self.indexFits(b'indexPut', [v, i, val])
                     if putFit:
                         both = []
@@ -8059,57 +8061,67 @@ class Checker(Struct_):
                         both.extend(putFit)
                         self.unchosen(b'index', at, [v, i, val], True, False, both, Fns())
                     place = self.checkPlace(placeExpr, name, x, was, to_.at)
-                    if e := rhs:
-                        valAt = e.at
-                    else:
-                        valAt = at
+                    while True:
+                        if given_.tag == 'got':
+                            _gives_73 = at
+                            break
+                        elif e := given_.get('said'):
+                            _gives_73 = e.at
+                            break
+                        while True:
+                            pass
+                        break
+                    valAt = _gives_73
                     return DoAssign(place, self.given(val, place.t, valAt)).asAct(at).done()
                 while True:
-                    if g := given_:
-                        _gives_72 = g
+                    if g := given_.get('got'):
+                        _gives_74 = g
                         break
-                    elif e := rhs:
-                        _gives_72 = self.value(e).some()
+                    elif e := given_.get('said'):
+                        _gives_74 = self.value(e).some()
                         break
-                    fatal(b'shiton: an assign of nothing')
+                    while True:
+                        pass
                     break
-                val = _gives_72
+                val = _gives_74
                 putFit = self.indexFits(b'indexPut', [v, i, val])
                 if putFit:
                     got = self.finishIndexCall(self.chosen(b'indexPut', at, [i, val], v, []), b'indexPut', at)
-                    return Done(DoSay(got).asAct(at), got.t.kind == 17)
+                    return Done(DoSay(got).asAct(at), got.t.kind == 18)
                 all_ = Fns()
                 if puts := self.p.functions.get(b'indexPut'):
                     all_.of.extend(puts.of)
                 if ats := self.p.functions.get(b'indexAt'):
                     all_.of.extend(ats.of)
                 if not all_.of:
-                    raise Thrown_(Err.make(to_.at.error_2(b'a % has no index', t.said())))
+                    raise Thrown_(Err.make(to_.at.error_2(b'% has no index', t.article())))
                 none = []
                 self.unchosen(b'index', at, [v, i, val], True, False, none, all_)
             place = self.checkPlace(self.indexed(v, i, idx.index.at, to_.at), name, x, was, to_.at)
             while True:
-                if g := given_:
-                    _gives_73 = self.given(g, place.t, at)
+                if g := given_.get('got'):
+                    _gives_75 = self.given(g, place.t, at)
                     break
-                elif e := rhs:
-                    _gives_73 = self.given(self.value_3(e, place.t), place.t, e.at)
+                elif e := given_.get('said'):
+                    _gives_75 = self.given(self.value_3(e, place.t), place.t, e.at)
                     break
-                fatal(b'shiton: an assign of nothing')
+                while True:
+                    pass
                 break
-            val = _gives_73
+            val = _gives_75
             return DoAssign(place, val).asAct(at).done()
         place = self.target(to_)
         while True:
-            if g := given_:
-                _gives_74 = self.given(g, place.t, at)
+            if g := given_.get('got'):
+                _gives_76 = self.given(g, place.t, at)
                 break
-            elif e := rhs:
-                _gives_74 = self.given(self.value_3(e, place.t), place.t, e.at)
+            elif e := given_.get('said'):
+                _gives_76 = self.given(self.value_3(e, place.t), place.t, e.at)
                 break
-            fatal(b'shiton: an assign of nothing')
+            while True:
+                pass
             break
-        val = _gives_74
+        val = _gives_76
         return DoAssign(place, val).asAct(at).done()
 
     def indexFits(self, opName, args):
@@ -8126,35 +8138,28 @@ class Checker(Struct_):
             fns.extend(all_.of)
         if len(fns) == 1 and not typed_:
             self.misgiven(name, at, given_, on, fns[0])
-        def _fn_75(o):
+        def _fn_77(o):
             first = True
             for v in given_:
-                if v.is_.tag != 'vMade':
+                if v.t.kind != 17:
                     if not first:
                         o.out(b', ')
                     first = False
                     o.out_8(v.t)
-        said_ = fmtStr(_fn_75)
+        said_ = fmtStr(_fn_77)
         if not fit and len(fns) > 16:
             raise Thrown_(Err.make(at.error_5(b'no % takes (%)', [name, said_])))
-        def _fn_76(o):
+        def _fn_78(o):
             for f in fns:
                 o.out(b'\n    ').out(f.said())
-        list_ = fmtStr(_fn_76)
+        list_ = fmtStr(_fn_78)
         if fit:
             raise Thrown_(Err.make(at.error_5(b'each of these takes (%), and none is of less than the others%', [said_, list_])))
         raise Thrown_(Err.make(at.error_5(b'none of these takes (%)%', [said_, list_])))
 
     def misgiven(self, name, at, given_, on, f):
         if len(f.params) != len(given_):
-            while True:
-                if given_ and given_[0].is_.tag == 'vMade':
-                    _gives_77 = 1
-                    break
-                _gives_77 = 0
-                break
-            more = _gives_77
-            raise Thrown_(Err.make(at.error_5(b'% takes %, not %: %', [name, orElse_3(num_1(len(f.params)).plus(num_1(more).minus()), num_2(0)).said(), num_1(len(given_) - more).said(), f.said()])))
+            raise Thrown_(Err.make(at.error_5(b'% takes %, not %: %', [name, num_1(len(f.params)).said(), num_1(len(given_)).said(), f.said()])))
         letters = Letters()
         for i in range(len(given_)):
             v = given_[i]
@@ -8164,12 +8169,12 @@ class Checker(Struct_):
             if first:
                 mat = Box_(0)
                 asIs = v.received(of, mat)
-                _got_78 = asIs
-                if _got_78 is None:
+                _got_79 = asIs
+                if _got_79 is None:
                     if v.place:
                         raise Thrown_(Err.make(at.error_8([b'% changes what it is of, and this is not to be ', b'changed: %'], [name, f.said()])))
                     raise Thrown_(Err.make(at.error_2(b'this is nowhere: name it, and then % it', name)))
-                asVal = _got_78
+                asVal = _got_79
             if first and v.t.kind == 7 and of.kind != 7:
                 raise Thrown_(Err.make(at.error_2(b'this is a %, which may be none: if x = ..., or an else', v.t.said())))
             if not self.matches_2(asVal, of, letters, None):
@@ -8178,11 +8183,11 @@ class Checker(Struct_):
     def checkPlace(self, place, name, x, was, at):
         while True:
             if (of := x) and (root := place.root):
-                _gives_79 = root is of
+                _gives_80 = root is of
                 break
-            _gives_79 = False
+            _gives_80 = False
             break
-        own = _gives_79
+        own = _gives_80
         if (of := x) and own:
             of.read = was
         if not place.place:
@@ -8197,22 +8202,26 @@ class Checker(Struct_):
             return place
         while True:
             if (of := name) is not None and (own or not x):
-                _gives_80 = of
+                _gives_81 = of
                 break
-            _gives_80 = b'what is behind a *T, with no mut,'
+            _gives_81 = b'what is behind a *T, with no mut,'
             break
-        what = _gives_80
+        what = _gives_81
         raise Thrown_(Err.make(at.error_2(b'% is not to be changed', what)))
 
     def finishIndexCall(self, got, opName, at):
         if got.isYielding():
             raise Thrown_(Err.make(at.error_2(b'an %() of an index yields nothing', opName)))
         if got.throws_:
-            self.passes(got)
-            got = kRaise().asValue(got.t, at).with_(got)
+            self.goesOn(got)
         if of := got.pendingOf():
             self.p.pending.append(PendingCall(got, of))
         return got
+
+    def goesOn(self, v):
+        self.passes(v)
+        v.throws_ = False
+        v.raises = True
 
     def target(self, e):
         name = e.rootOf()
@@ -8227,7 +8236,7 @@ class Checker(Struct_):
         place = self.value(e)
         return self.checkPlace(place, name, x, was, e.at)
 
-    def compound(self, to_, opText, rhsExpr, given_, at):
+    def compound(self, to_, opText, given_, at):
         if idx := to_.unwrapped().is_.get('index'):
             name = to_.rootOf()
             if (of := name) is not None:
@@ -8243,11 +8252,11 @@ class Checker(Struct_):
             t = v.t
             if t.kind != 8 and not t.isSlice() and t.kind != 7:
                 atFit = self.indexFits(b'indexAt', [v, i])
-                _t_81 = len(atFit) == 0
-                if _t_81:
-                    tmp__17 = self.indexFits(b'indexGet', [v, i])
-                    _t_81 = len(tmp__17) != 0
-                if _t_81:
+                _t_82 = len(atFit) == 0
+                if _t_82:
+                    tmp__16 = self.indexFits(b'indexGet', [v, i])
+                    _t_82 = len(tmp__16) != 0
+                if _t_82:
                     ahead = []
                     base = self.aside(v, ahead)
                     key = self.hoistVal(i, ahead)
@@ -8263,17 +8272,18 @@ class Checker(Struct_):
                     if not shifts:
                         want = got.t
                     while True:
-                        if g := given_:
-                            _gives_82 = g.numeric(at)
+                        if g := given_.get('got'):
+                            _gives_83 = g.numeric(at)
                             break
-                        elif re := rhsExpr:
-                            _gives_82 = self.value_3(re, want).numeric(at)
+                        elif re := given_.get('said'):
+                            _gives_83 = self.value_3(re, want).numeric(at)
                             break
-                        fatal(b'shiton: a compound assign of nothing')
+                        while True:
+                            pass
                         break
-                    rhsRaw = _gives_82
+                    rhsRaw = _gives_83
                     rhs = self.concrete(rhsRaw) if shifts else self.given(rhsRaw, got.t, rhsRaw.at)
-                    if n := rhs.known:
+                    if n := rhs.known():
                         wrong_ = n.below or compare_3(n.size, got.t.count) >= 0 if shifts else n.isZero() and op in (b'/', b'%')
                         if wrong_:
                             raise Thrown_(Err.make(at.error_5(b'% % of a %', [opText, n.said(), got.t.said()])))
@@ -8281,22 +8291,23 @@ class Checker(Struct_):
                     put = self.finishIndexCall(self.chosen(b'indexPut', at, [key.copied(), res], base.copied(), []), b'indexPut', at)
                     ahead.append(DoSay(put).asAct(at))
                     if len(ahead) == 1:
-                        return Done(ahead[0].copy(), put.t.kind == 17)
-                    return Done(DoBlock(name=b'_', label=None, body=ahead.copy()).asAct(at), put.t.kind == 17)
+                        return Done(ahead[0].copy(), put.t.kind == 18)
+                    return Done(DoBlock(name=b'_', label=None, body=ahead.copy()).asAct(at), put.t.kind == 18)
             place = self.checkPlace(self.indexed(v, i, idx.index.at, to_.at), name, x, was, to_.at)
             want = None
             if opText not in (b'<<=', b'>>='):
                 want = place.t
             while True:
-                if g := given_:
-                    _gives_83 = g
+                if g := given_.get('got'):
+                    _gives_84 = g
                     break
-                elif re := rhsExpr:
-                    _gives_83 = self.value_3(re, want)
+                elif re := given_.get('said'):
+                    _gives_84 = self.value_3(re, want)
                     break
-                fatal(b'shiton: a compound assign of nothing')
+                while True:
+                    pass
                 break
-            rhsVal = _gives_83
+            rhsVal = _gives_84
             return self.change(place, opText, rhsVal, at).done()
         place = self.target(to_)
         t = place.t
@@ -8304,31 +8315,34 @@ class Checker(Struct_):
         if opText not in (b'<<=', b'>>='):
             want = t
         while True:
-            if g := given_:
-                _gives_84 = g
+            if g := given_.get('got'):
+                _gives_85 = g
                 break
-            elif re := rhsExpr:
-                _gives_84 = self.value_3(re, want)
+            elif re := given_.get('said'):
+                _gives_85 = self.value_3(re, want)
                 break
-            fatal(b'shiton: a compound assign of nothing')
+            while True:
+                pass
             break
-        rhsVal = _gives_84
+        rhsVal = _gives_85
         return self.change(place, opText, rhsVal, at).done()
 
     def aside(self, v, ahead):
         if v.throws_:
-            t = self.p.errorOf(v.t)
-            self.p.sound(t, v.at)
-            of = kCaught().asValue(t, v.at).with_(v)
+            of = v
         elif v.is_.tag == 'vLocal':
             return v
         elif v.place:
             of = v.address(v.at)
         else:
             of = self.concrete(v)
+        t = of.t
+        if v.throws_:
+            t = self.p.errorOf(v.t)
+            self.p.sound(t, v.at)
         self.count += 1
         name = filled_2(b'asked__%', num_1(self.count).said())
-        x = variable(name, of.t, v.at, self.depth())
+        x = variable(name, t, v.at, self.depth())
         x.number = self.count
         ahead.append(DoLocal(x, of).asAct(v.at))
         got = x.kLocal().asValue(x.t, v.at)
@@ -8338,7 +8352,7 @@ class Checker(Struct_):
         return got
 
     def hoistVal(self, v, ahead):
-        if v.t.kind >= 12 or v.known is not None or v.is_.tag == 'vLocal':
+        if v.t.kind >= 12 or v.known() is not None or v.is_.tag == 'vLocal':
             return v
         self.count += 1
         name = filled_2(b'tmp__%', num_1(self.count).said())
@@ -8360,7 +8374,7 @@ class Checker(Struct_):
         shifts = op in (b'<<', b'>>')
         v = of.numeric(at)
         v = self.concrete(v) if shifts else self.given(v, t, v.at)
-        if n := v.known:
+        if n := v.known():
             wrong_ = n.below or compare_3(n.size, t.count) >= 0 if shifts else n.isZero() and op in (b'/', b'%')
             if wrong_:
                 raise Thrown_(Err.make(at.error_5(b'% % of a %', [op_, n.said(), t.said()])))
@@ -8376,11 +8390,11 @@ class Checker(Struct_):
             return DoBlock(name=b'_', label=None, body=empty).asAct(at).done()
         v = self.value_2(s.value, None, 3)
         inlinedCall = e.is_.tag == 'call' and (v.is_.tag == 'vBlock' or v.is_.tag == 'vUnit')
-        if v.is_.tag != 'vCall' and v.is_.tag != 'vCallOfC' and v.is_.tag != 'vThrough' and v.is_.tag != 'vRaise' and not inlinedCall:
+        if v.is_.tag != 'vCall' and v.is_.tag != 'vCallOfC' and v.is_.tag != 'vThrough' and not v.raises and not inlinedCall:
             raise Thrown_(Err.make(at.error(b'this says nothing by itself')))
         if of := v.pendingOf():
             self.p.pending.append(PendingCall(v, of))
-        return Done(DoSay(v).asAct(at), v.t.kind == 17)
+        return Done(DoSay(v).asAct(at), v.t.kind == 18)
 
     def asserted(self, e, at):
         args = e.args.of
@@ -8396,9 +8410,8 @@ class Checker(Struct_):
                 raise Thrown_(Err.make(at.error_2(b'assert failed: %', text)))
             raise Thrown_(Err.make(at.error(b'assert failed')))
 
-    def step__Otherwise(self, s, _u_85):
-        if not (e := s.of.valueOf()):
-            fatal(b'shiton: an else of nothing')
+    def step__Otherwise(self, s, _u_86):
+        e = s.value.copy()
         at = s.of.at
         v = self.value_2(e, None, 1)
         throws_ = v.throws_
@@ -8407,7 +8420,8 @@ class Checker(Struct_):
         asked = v.some() if may else self.aside(v, ahead)
         test = asked if may else self.valueOf(asked, e.at)
         t = v.t if throws_ else test.t.there()
-        made = DoOtherwise(value=test, got=kGot().asValue(t, v.at), cold=throws_)
+        told = VGot()
+        made = DoOtherwise(value=test, got=told.kGot().asValue(t, v.at), told=told, cold=throws_)
         then = self.leaving(s.of, made.got, at)
         if name := s.error:
             if may:
@@ -8420,18 +8434,19 @@ class Checker(Struct_):
             leaves = self.block_(s.body, made.body)
         if not leaves and s.of.is_.tag != 'say_':
             raise Thrown_(Err.make(s.of.first.error_7([b'this else goes on, and there is no % then: it returns, ', b'throws or breaks'], s.of.nameIn())))
-        self.ahead.extend([_x.copy() for _x in ahead])
         if of := then:
+            self.ahead.extend([_x.copy() for _x in ahead])
             made.then = of.act.copy()
             return Done(made.asAct(at), of.leaves)
         self.afterElse(s, made)
+        self.ahead.extend([_x.copy() for _x in ahead])
         return made.asAct(at).done()
 
     def valueOf(self, x, at):
         got = self.chosen(b'value', at, [], x, [])
         self.resolved(got)
         if got.t.kind != 7 or got.throws_ or got.isYielding():
-            raise Thrown_(Err.make(at.error_5(b'an else asks for a ?T, and this is a %: %', [got.t.said(), got.callee_().fn_.said()])))
+            raise Thrown_(Err.make(at.error_5(b'an else asks for a ?T, and this is a %: %', [got.t.said(), got.calleeSaid()])))
         return got
 
     def leaving(self, s, v, at):
@@ -8450,7 +8465,7 @@ class Checker(Struct_):
         got = self.chosen(b'error', at, [], x, [])
         self.resolved(got)
         if got.throws_ or got.isYielding() or got.t is nothing():
-            raise Thrown_(Err.make(at.error_2(b'an else asks for a value, and this is a %', got.callee_().fn_.said())))
+            raise Thrown_(Err.make(at.error_2(b'an else asks for a value, and this is %', got.calleeSaid())))
         return got.some()
 
     def afterElse(self, s, made):
@@ -8464,12 +8479,12 @@ class Checker(Struct_):
             made.then = self.apart(names, of.at, got)
         if x := of.is_.get('assign_'):
             if x.op != b'=':
-                made.then = self.compound(x.to, x.op, None, got, of.at).act
+                made.then = self.compound(x.to, x.op, got.asGiven(), of.at).act
                 return
             if (name := x.to.is_.get('name')) and (name.name == b'_' or self.isNew(name.name)):
                 made.then = self.new_(x.to.at, got.t, got)
                 return
-            made.then = self.assign(x.to, None, got, at).act
+            made.then = self.assign(x.to, got.asGiven(), at).act
 
     def step__Match(self, s, at):
         if not s.of.isSomewhere():
@@ -8533,13 +8548,13 @@ class Checker(Struct_):
             return kVariant(i).asValue(to_.maybe(), at).with_(v)
         fields = self.p.fieldsOf(t) if t.kind == 4 else Fields()
         if not (to_ := fields.indexGet(name)):
-            raise Thrown_(Err.make(at.error_5(b'a % has no %', [t.said(), name])))
+            raise Thrown_(Err.make(at.error_5(b'% has no %', [t.article(), name])))
         if self.p.isClosed(t, at):
             raise Thrown_(Err.make(at.error_5(b'% is what a % knows of its memory: only its file uses it', [name, t.said()])))
         isBits = False
         if layout := self.p.layout(t):
             if layout.hasOverlap(name):
-                self.needUnsafe(filled_5(b'field % of %', [name, t.said()]), at)
+                self.needUnsafe(filled_4(b'field % of %', [name, t.said()]), at)
             isBits = layout.hasBits(name)
         got = kBits(name).asValue(to_, at) if isBits else kField(name).asValue(to_, at)
         got.of.append(v)
@@ -8556,30 +8571,27 @@ class Checker(Struct_):
             raise Thrown_(Err.make(at.error_2(b'% is only inside unsafe', what)))
 
     def inUnsafe(self):
-        if not self.frames:
-            return False
-        return self.frames[len(self.frames) - 1].inUnsafe
+        return self.frame().inUnsafe
 
     def nameFitted(self, v, name, t):
         to_ = t.there()
         if to_.kind != 10:
             return None
         asFn = to_.to().function(to_.takes(), to_.throws_)
-        if not (fns := self.p.functions.get(name)):
-            return None
-        for f in fns.of:
-            if not f.letters and not f.yields and not f.foreign and not f.unsafe_ and f.throws_ == asFn.throws_ and len(f.params) == len(asFn.takes()):
-                sameParams = True
-                for i in range(len(f.params)):
-                    if f.params[i] is not asFn.takes()[i]:
-                        sameParams = False
-                if sameParams:
-                    if f.inferred:
-                        inst = self.p.instance(f, Letters(), v.at)
-                        self.p.ensureResolved(inst, v.at)
-                    if f.result is asFn.to():
-                        of = self.p.instance(f, Letters(), None)
-                        return of.kFunction().asValue(t, v.at)
+        if fns := self.p.functions.get(name):
+            for f in fns.of:
+                if not f.letters and not f.yields and not f.foreign and not f.unsafe_ and f.throws_ == asFn.throws_ and len(f.params) == len(asFn.takes()):
+                    sameParams = True
+                    for i in range(len(f.params)):
+                        if f.params[i] is not asFn.takes()[i]:
+                            sameParams = False
+                    if sameParams:
+                        if f.inferred:
+                            inst = self.p.instance(f, Letters(), v.at)
+                            self.p.ensureResolved(inst, v.at)
+                        if f.result is asFn.to():
+                            of = self.p.instance(f, Letters(), None)
+                            return of.kFunction().asValue(t, v.at)
         return None
 
     def isNamedSo(self, name, of, letters, at):
@@ -8621,9 +8633,23 @@ class Checker(Struct_):
                 letters.indexPut(fit_.names[i], fit_.types[i])
         return True
 
+    def chose(self, got, name, at):
+        if got.f.unsafe_:
+            who = got.f.name if name == b'index' else name
+            self.needUnsafe(filled_2(b'@unsafe %', who), at)
+        self.inferred(got.f, got.values, got.letters)
+        if got.materialize != 0:
+            got.values[0] = self.materialized(got.values[0].of[0], got.materialize)
+        given_ = []
+        for i in range(len(got.values)):
+            v = got.values[i]
+            t = got.f.params[i].replaced(got.letters)
+            given_.append(self.given_2(v, t, v.at, got.f.maker == 1))
+        return Choice(f=got.f, letters=got.letters, values=given_, materialize=0, recvRank=0, convRank=0)
+
     def inferred(self, f, values, letters):
         for i in range(len(values)):
-            if e := values[i].is_.get('vUntyped'):
+            if e := values[i].untyped():
                 v = values[i]
                 of = f.params[i].there()
                 if of.kind == 10:
@@ -8640,7 +8666,7 @@ class Checker(Struct_):
 
     def materialized(self, on, kind_):
         self.count += 1
-        name = filled_5(b'tmp__%', [num_1(self.count).said()])
+        name = filled_4(b'tmp__%', [num_1(self.count).said()])
         tmp = variable(name, on.t, on.at, self.depth())
         tmp.number = self.count
         tmp.read = True
@@ -8658,7 +8684,7 @@ class Checker(Struct_):
         body = []
         body.append(DoLocal(tmp, on).asAct(on.at))
         body.append(brk.asAct(on.at))
-        return DoBlock(name=b'block', label=label, body=body).kBlock().asValue(res.t, on.at)
+        return VBlock(name=b'block', label=label, body=body).kBlock().asValue(res.t, on.at)
 
     def sure(self, f, letters, at):
         if not f.foreign:
@@ -8673,7 +8699,7 @@ class Checker(Struct_):
             if (t := letters.types[i]) and self.p.lacks(t) is not None and self.p.defaultCtor(t, at) is None:
                 self.p.zeroed(t, at, filled_2(b'% makes zeros', f.name))
 
-    def inlineIntCall(self, f, one_, at):
+    def inlineIntCall(self, f, body, one_, at):
         if f.yields:
             raise Thrown_(Err.make(at.error(b'a function with an Int parameter cannot yield')))
         if f.throws_:
@@ -8682,17 +8708,13 @@ class Checker(Struct_):
             raise Thrown_(Err.make(at.error_2(b'compile-time inline of % is too deep', f.name)))
         self.p.inlineDepth += 1
         try:
-            if not (of := f.of):
-                fatal(b'shiton: Int fn has no body')
-            if not (body := of.body):
-                fatal(b'shiton: Int fn has no body')
             want = None
             if not f.inferred:
                 w = f.result.replaced(one_.letters)
                 self.p.sound(w, at)
                 want = w
             sub = Checker(p=self.p, of=self.of, letters=one_.letters, count=self.count)
-            if body.canDirectInline(f, one_.values):
+            if expr := body.direct(f, one_.values):
                 frame = frameOf(f.name, want, False)
                 frame.named = True
                 frame.inUnsafe = f.unsafe_
@@ -8710,39 +8732,35 @@ class Checker(Struct_):
                         v_.fixed = True
                         v_.subst = val
                         sub.scopes[0].of.append(v_)
-                if not (ret := body.steps[0].is_.get('return_')):
-                    fatal(b'shiton: direct inline')
-                if not (expr := None if ret.value is None else ret.value.copy()):
-                    fatal(b'shiton: direct inline value')
                 try:
                     got = sub.value_3(expr, want)
-                except Thrown_ as _err_86:
-                    e = _err_86.why
+                except Thrown_ as _err_87:
+                    e = _err_87.why.copy()
                     raise Thrown_(f.blamedInline(at, e))
                 while True:
                     if t := want:
                         try:
-                            _got_88 = sub.given(got, t, got.at)
-                        except Thrown_ as _err_89:
-                            e = _err_89.why
+                            _got_89 = sub.given(got, t, got.at)
+                        except Thrown_ as _err_90:
+                            e = _err_90.why.copy()
                             raise Thrown_(f.blamedInline(at, e))
                         else:
-                            _gives_87 = _got_88
+                            _gives_88 = _got_89
                             break
                     elif got.t.kind not in (12, 13):
                         try:
-                            _got_90 = sub.concrete(got)
-                        except Thrown_ as _err_91:
-                            e = _err_91.why
+                            _got_91 = sub.concrete(got)
+                        except Thrown_ as _err_92:
+                            e = _err_92.why.copy()
                             raise Thrown_(f.blamedInline(at, e))
                         else:
-                            _gives_87 = _got_90
+                            _gives_88 = _got_91
                             break
                     else:
-                        _gives_87 = got
+                        _gives_88 = got
                         break
                     break
-                res = _gives_87
+                res = _gives_88
                 self.count = sub.count
                 self.ahead.extend([_x.copy() for _x in sub.ahead])
                 self.coversCalled(body.steps[0])
@@ -8756,42 +8774,35 @@ class Checker(Struct_):
             sub.enter()
             acts = []
             for i in range(len(f.params)):
-                if f.params[i].kind == 12:
-                    if one_.values[i].known is None:
-                        raise Thrown_(Err.make(one_.values[i].at.error(b'Int parameter needs a compile-time constant')))
-                    if tok := f.names[i]:
-                        v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+                if tok := f.names[i]:
+                    val = one_.values[i]
+                    known = val.known() is not None
+                    if f.params[i].kind == 12 and not known:
+                        raise Thrown_(Err.make(val.at.error(b'Int parameter needs a compile-time constant')))
+                    if known and (f.params[i].kind == 12 or not body.paramIsMutated(tok.text)):
+                        v_ = variable(tok.text, val.t, tok, sub.depth())
                         v_.param = True
                         v_.fixed = True
-                        v_.subst = one_.values[i]
+                        v_.subst = val
                         sub.scopes[0].of.append(v_)
-                elif one_.values[i].known is not None and (f.names[i] is None or not body.paramIsMutated(orElse_2(f.names[i], at).text)):
-                    if tok := f.names[i]:
-                        v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+                    else:
+                        t = f.params[i].replaced(one_.letters)
+                        sub.p.sound(t, tok)
+                        v_ = sub.declared(tok, t)
                         v_.param = True
-                        v_.fixed = True
-                        v_.subst = one_.values[i]
-                        sub.scopes[0].of.append(v_)
-                elif tok := f.names[i]:
-                    t = f.params[i].replaced(one_.letters)
-                    sub.p.sound(t, tok)
-                    v_ = sub.declared(tok, t)
-                    v_.param = True
-                    v_.read = True
-                    sub.frames[0].vars_.append(v_)
-                    acts.append(DoLocal(v_, one_.values[i]).asAct(at))
-                else:
-                    acts.append(DoSay(one_.values[i]).asAct(at))
+                        v_.read = True
+                        sub.frames[0].vars_.append(v_)
+                        acts.append(DoLocal(v_, val).asAct(at))
             try:
                 leaves = sub.block_(body, acts)
-            except Thrown_ as _err_92:
-                e = _err_92.why
+            except Thrown_ as _err_93:
+                e = _err_93.why.copy()
                 raise Thrown_(f.blamedInline(at, e))
             self.count = sub.count
             for lv in sub.frames[0].vars_:
                 if lv.name != b'_':
                     self.count += 1
-                    lv.name = filled_5(b'%__%', [lv.name, num_1(self.count).said()])
+                    lv.name = filled_4(b'%__%', [lv.name, num_1(self.count).said()])
                 self.frame().vars_.append(lv)
             if t := want:
                 if t is not nothing() and not leaves:
@@ -8804,25 +8815,12 @@ class Checker(Struct_):
                     raise Thrown_(Err.make(f.at.error_2(b'% can end without giving a value', f.name)))
                 try:
                     t = at.agreed(label)
-                except Thrown_ as _err_93:
-                    e = _err_93.why
+                except Thrown_ as _err_94:
+                    e = _err_94.why.copy()
                     raise Thrown_(f.blamedInline(at, e))
                 for br in label.gives:
-                    if v := br.value:
-                        while True:
-                            if t.kind == 12:
-                                _gives_94 = v
-                                break
-                            try:
-                                _got_95 = sub.given(v, t, v.at)
-                            except Thrown_ as _err_96:
-                                e = _err_96.why
-                                raise Thrown_(f.blamedInline(at, e))
-                            else:
-                                _gives_94 = _got_95
-                                break
-                            break
-                        br.value = _gives_94
+                    if (v := br.value) and t.kind != 12:
+                        br.value = sub.given(v, t, v.at)
                 resT = t
             kept = []
             for act in acts:
@@ -8832,7 +8830,7 @@ class Checker(Struct_):
                 if not noop:
                     kept.append(act)
             set_(acts, kept.copy())
-            self.coversCalled_2(acts, label)
+            self.coversCalled_2(acts)
             if len(acts) == 1 and (br := acts[0].is_.get('doBreak')) and br.label is label:
                 if v := br.value:
                     return v
@@ -8843,7 +8841,7 @@ class Checker(Struct_):
                 if not label.used:
                     label.last = True
                 acts.append(DoBreak(label=label, value=kUnit().asValue(nothing(), at)).asAct(at))
-            made = DoBlock(name=f.name, label=label, body=acts.copy())
+            made = VBlock(name=f.name, label=label, body=acts.copy())
             return made.kBlock().asValue(resT, at)
         finally:
             self.p.inlineDepth -= 1
@@ -8856,7 +8854,7 @@ class Checker(Struct_):
         elif (id_ := cv.ids.get(s.first)) is not None:
             cv.all_[id_].known = True
 
-    def coversCalled_2(self, acts, label):
+    def coversCalled_2(self, acts):
         if not (cv := G.COVERING):
             return
         hits = []
@@ -8868,11 +8866,8 @@ class Checker(Struct_):
                 rest.append(act.copy())
         if len(rest) > 1:
             return
-        if len(rest) == 1:
-            if not (br := rest[0].is_.get('doBreak')):
-                return
-            if br.label is not label:
-                return
+        if len(rest) == 1 and rest[0].is_.tag != 'doBreak':
+            return
         if self.of is not None:
             self.ahead.extend([_x.copy() for _x in hits])
         else:
@@ -8883,11 +8878,11 @@ class Checker(Struct_):
         acts.extend([_x.copy() for _x in rest])
 
     def shift(self, op, a, b, at):
-        if (x := a.known) and (y := b.known):
+        if (x := a.known()) and (y := b.known()):
             return at.worked(a.t, folded(op, x, y, at, a.t.typeKnown()))
         if a.isNumber():
             raise Thrown_(Err.make(a.at.error(b'which type is shifted? Say it, u32(...)')))
-        if (y := b.known) and (y.below or compare_3(y.size, a.t.count) >= 0):
+        if (y := b.known()) and (y.below or compare_3(y.size, a.t.count) >= 0):
             raise Thrown_(Err.make(at.error_5(b'a shift by % of a %', [y.said(), a.t.said()])))
         return kBinary(op).asValue(a.t, at).with_(a).with_(self.concrete(b))
 
@@ -8908,7 +8903,7 @@ class Checker(Struct_):
         return Pair(self.given(a, to_, a.at), self.given(b, to_, b.at))
 
     def settled(self, v):
-        if v.isNumber() and not v.known:
+        if v.isNumber() and not v.known():
             return self.concrete(v)
         return v
 
@@ -8934,29 +8929,28 @@ class Checker(Struct_):
                 v = self.value_3(e.of, inner).some()
                 while True:
                     if (t := inner) and v.t.kind == 14 and t.kind == 8:
-                        _gives_97 = self.given(v, t, at)
+                        _gives_95 = self.given(v, t, at)
                         break
-                    _gives_97 = self.concrete(v)
+                    _gives_95 = self.concrete(v)
                     break
-                v = _gives_97
+                v = _gives_95
                 self.p.sound_2(v.t, at, False)
                 return VNew().kNew().asValue(v.t.pointer(True), at).with_(v)
             return self.value(e.of).some().address(at)
         if e.op == b'not':
             v = self.value(e.of).truth()
-            made = kNot().asValue(boolean(), at).with_(v)
-            if n := v.known:
-                made.known = num(n.isZero())
-            return made
+            if n := v.known():
+                return num(n.isZero()).constant(boolean(), at)
+            return kNot().asValue(boolean(), at).with_(v)
         v = self.settled(self.value(e.of).numeric(at))
         if e.op == b'-':
             if not v.isNumber() and not v.t.isSigned():
                 raise Thrown_(Err.make(at.error_2(b'a % has no sign', v.t.said())))
-            if n := v.known:
+            if n := v.known():
                 return at.worked(v.t, n.minus())
             zero = num_2(0).constant(v.t, at)
             return kBinary(b'-').asValue(v.t, at).with_(zero).with_(v)
-        if n := v.known:
+        if n := v.known():
             all_ = orElse_3(signed(True, 1).plus(n.minus()), num_2(0))
             if v.isNumber():
                 return all_.constant(v.t, at)
@@ -8971,7 +8965,7 @@ class Checker(Struct_):
 
     def newWhole(self, e, at):
         t = self.p.typeOf_2(e.of, self.letters)
-        if t.kind == 17:
+        if t.kind == 18:
             raise Thrown_(Err.make(at.error(b'nothing is a Never')))
         self.p.sound_2(t, at, False)
         of = VNew()
@@ -8988,9 +8982,6 @@ class Checker(Struct_):
             raise Thrown_(Err.make(at.error_2(b'a % is what its file makes: nobody else knows of its memory', t.said())))
         fields = self.p.fieldsOf(t) if t.isRecord() else Fields()
         if t.kind == 5:
-            if not parts.of:
-                self.p.zeroed(t, at, b'this is given no variant')
-                return
             if len(parts.of) > 1:
                 raise Thrown_(Err.make(parts.of[1].first.error_2(b'a union % has one variant at a time', t.said())))
             part = parts.of[0]
@@ -9010,15 +9001,15 @@ class Checker(Struct_):
                 if index := None if part.index is None else part.index.copy():
                     n = self.partAt(t, index, part.first)
                     one_.index = n
-                    _gives_98 = t.to()
+                    _gives_96 = t.to()
                     break
-                _got_99 = fields.indexGet(part.name)
-                if _got_99 is None:
+                _got_97 = fields.indexGet(part.name)
+                if _got_97 is None:
                     raise Thrown_(Err.make(part.first.error_5(b'a % has no %', [t.said(), part.name])))
-                _gives_98 = _got_99
+                _gives_96 = _got_97
                 break
                 break
-            to_ = _gives_98
+            to_ = _gives_96
             for x in which:
                 if x.name == one_.name and x.index == one_.index:
                     raise Thrown_(Err.make(part.first.error_2(b'% is said twice', one_.said())))
@@ -9027,13 +9018,13 @@ class Checker(Struct_):
             values.append(self.given(v, to_, part.value.at))
         for i in range(len(fields.names) if t.kind == 4 else t.count):
             one_ = Which(fields.names[i], 0) if t.kind == 4 else Which(b'', i)
-            _out_100 = False
+            _out_98 = False
             while True:
                 for x in which:
                     if x.name == one_.name and x.index == one_.index:
-                        _out_100 = True
+                        _out_98 = True
                         break
-                if _out_100:
+                if _out_98:
                     break
                 of = fields.types[i] if t.kind == 4 else t.to()
                 self.p.zeroed(of, at, filled_2(b'% is not said', one_.copy().said()))
@@ -9043,7 +9034,7 @@ class Checker(Struct_):
         i = self.given(self.value(index), int_(6), index.at)
         if t.kind != 8:
             raise Thrown_(Err.make(at.error_2(b'a % has no index', t.said())))
-        if (n := i.known) and compare_3(n.size, t.count) < 0:
+        if (n := i.known()) and compare_3(n.size, t.count) < 0:
             return n.size & 4294967295
         raise Thrown_(Err.make(at.error_2(b'which of the % is this? A number the compiler knows says', num_1(t.count).said())))
 
@@ -9053,7 +9044,7 @@ class Checker(Struct_):
             return VNew().kNew().asValue(v.t.pointer(True), at)
         return VNew().kNew().asValue(v.t.pointer(True), at).with_(v)
 
-    def valued_Make(self, e, at, _u_101):
+    def valued_Make(self, e, at, _u_99):
         t = self.p.typeOf_2(e.of, self.letters)
         if not e.args.of:
             return self.zeroValue(t, at)
@@ -9064,14 +9055,10 @@ class Checker(Struct_):
         raise Thrown_(Err.make(at.error_2(b'no % is made so', t.said())))
 
     def zeroValue(self, t, at):
-        if t.kind == 17:
+        if t.kind == 18:
             raise Thrown_(Err.make(at.error(b'nothing is a Never')))
         self.p.sound_2(t, at, False)
-        self.p.zeroed(t, at, filled_5(b'%() is given no value', [t.said()]))
-        if t is nothing():
-            return kUnit().asValue(t, at)
-        if t.kind in (0, 2):
-            return num_2(0).constant(t, at)
+        self.p.zeroed(t, at, filled_4(b'%() is given no value', [t.said()]))
         if t.kind == 7:
             return self.given(kNull().asValue(basic(13), at), t, at)
         return VWhole().kWhole().asValue(t, at)
@@ -9097,9 +9084,7 @@ class Checker(Struct_):
         if not self.p.names.find(name, 4, 7, at):
             return False
         if got.group == 0:
-            if ps := got.of.copy().indexGet(b'params'):
-                return len(ps.mustArr()) > 0
-            return False
+            return len(got.of.copy().must(b'params').mustArr()) > 0
         if got.group == 3:
             return got.of.copy().typeOfC().kind != 10
         return True
@@ -9124,7 +9109,7 @@ class Checker(Struct_):
             return VNew().kNew().asValue(t.pointer(True), at)
         return VNew().kNew().asValue(t.pointer(True), at).with_(made)
 
-    def valued_Call(self, e, at, _u_102):
+    def valued_Call(self, e, at, _u_100):
         name = e.name
         p = self.p
         on = None
@@ -9148,7 +9133,7 @@ class Checker(Struct_):
             if t := G.PLAIN.get(name):
                 if e.types:
                     raise Thrown_(Err.make(at.error_2(b'no % is made so', t.said())))
-                if t.kind == 17 and not e.args.of:
+                if t.kind == 18 and not e.args.of:
                     raise Thrown_(Err.make(at.error(b'nothing is a Never')))
                 if t.kind == 12:
                     raise Thrown_(Err.make(at.error(b'Int is only a compile-time parameter type')))
@@ -9175,7 +9160,7 @@ class Checker(Struct_):
         if v.t.kind == 7:
             raise Thrown_(Err.make(at.error_5(b'% may be none: if f = %, or an else', [e.name, e.name])))
         if v.t.kind != 10:
-            raise Thrown_(Err.make(at.error_2(b'a % is not called', v.t.said())))
+            raise Thrown_(Err.make(at.error_2(b'% is not called', v.t.article())))
         if v.t.isFnOfC():
             self.needUnsafe(b'calling a c.fn', at)
         if v.t.count != 0:
@@ -9250,12 +9235,7 @@ class Checker(Struct_):
         return kCast().asValue(t, at).with_(n.constant(int_(6), at))
 
     def callOfC(self, name, args, at):
-        names = self.p.names
-        got_ = names.find(name, 0, 1, at)
-        if not (got := got_):
-            names.none(name, at)
-            return num_2(0).constant(nothing(), at)
-        what = got.of.copy()
+        what = self.p.names.called(name, at).of
         what.copy().isCallable(name, at)
         self.needUnsafe(name, at)
         params = what.copy().takesOfC()
@@ -9270,7 +9250,7 @@ class Checker(Struct_):
                 given_.append(self.given(v, params.of[i], v.at))
             else:
                 given_.append(self.anything(name, v))
-        t = basic(17) if what.copy().has(b'never') else what.copy().must(b'result').typeOfC()
+        t = basic(18) if what.copy().has(b'never') else what.copy().must(b'result').typeOfC()
         self.p.sound(t, at)
         symbol = what.copy().symbolOf(bytes(rest_(name, 2)))
         made = kCallOfC(symbol, what).asValue(t, at)
@@ -9306,7 +9286,7 @@ class Checker(Struct_):
             return self.casting(args, t, at)
         if not args.of:
             return self.zeroValue(t, at)
-        if t.kind == 17:
+        if t.kind == 18:
             raise Thrown_(Err.make(at.error_2(b'no % is made so', t.said())))
         if t.kind == 12:
             raise Thrown_(Err.make(at.error(b'Int is only a compile-time parameter type')))
@@ -9319,39 +9299,28 @@ class Checker(Struct_):
         raise Thrown_(Err.make(at.error_2(b'no % is made so', t.said())))
 
     def madeOf(self, name, said_, args, at):
-        record = self.p.record(name)
-        kind_ = 5 if record.isUnion else 4
-        plain_ = compound(kind_, name, [])
         if t := said_:
-            target = t
-        elif not record.types:
-            target = plain_
-        else:
-            target = None
-        if t := target:
             self.p.sound(t, at)
         given_ = []
-        given_.append(kMade(target).asValue(orElse_2(target, plain_).pointer(True), at))
+        given_.append(kUnit().asValue(made(said_), at))
         for i in range(len(args.of)):
             given_.append(self.value(args.of[i]).some())
         fns = self.p.constructOverloads(name, at)
-        if not fns.of:
-            raise Thrown_(Err.make(at.error_5(b'%(...) is of a construct(x: *mut %, ...), and there is none', [name, name])))
         one_ = self.choice(name, at, fns, given_, None, [])
         f = one_.f
         letters = one_.letters
-        made = orElse_2(target, f.params[0].to().replaced(letters))
-        self.p.sound(made, at)
+        made_ = orElse_2(said_, f.params[0].to().replaced(letters))
+        self.p.sound(made_, at)
         if f.maker == 2:
-            self.p.zeroed(made, at, name)
-            return self.zeroValue(made, at)
+            self.p.zeroed(made_, at, name)
+            return self.zeroValue(made_, at)
         if f.maker == 3:
-            return kAs().asValue(made, at).with_(one_.values[1])
+            return kAs().asValue(made_, at).with_(one_.values[1])
         if f.maker == 1:
-            got = kMake().asValue(made, at)
+            got = kMake().asValue(made_, at)
             got.of.extend(rest_(one_.values, 1))
             return got
-        got = self.p.instance(f, letters, at).kConstruct().asValue(made, at)
+        got = self.p.instance(f, letters, at).kConstruct().asValue(made_, at)
         got.of.extend(rest_(one_.values, 1))
         got.throws_ = f.throws_
         return got
@@ -9374,13 +9343,13 @@ class Checker(Struct_):
         if t is boolean():
             return v.truth()
         if v.t is boolean():
-            if n := v.known:
+            if n := v.known():
                 return n.constant(t, at)
             return kWrap().asValue(t, at).with_(v)
         v.numeric(at)
         if v.isNumber():
             return self.given(v, t, at)
-        if n := v.known:
+        if n := v.known():
             return at.worked(t, n)
         if v.t.widens(t):
             return kWiden().asValue(t, at).with_(v)
@@ -9397,7 +9366,7 @@ class Checker(Struct_):
                 return sub
             if g := x.global_:
                 t = self.p.knownGlobal(g)
-                if (value := g.value) and g.fixed and (n := value.known):
+                if (value := g.value) and g.fixed and (n := value.known()):
                     return n.constant(t, at)
                 v = g.kGlobal().asValue(t, at)
                 v.place = True
@@ -9413,14 +9382,14 @@ class Checker(Struct_):
             return v
         if g := self.p.globals_.get(name):
             t = self.p.knownGlobal(g)
-            if (value := g.value) and g.fixed and (n := value.known):
+            if (value := g.value) and g.fixed and (n := value.known()):
                 return n.constant(t, at)
             v = g.kGlobal().asValue(t, at)
             v.place = True
             v.changes = not g.fixed
             return v
         if name in self.p.functions:
-            return kNamed(name).asValue(named(15, name), at)
+            return kUnit().asValue(named(15, name), at)
         raise Thrown_(Err.make(at.error_2(b'nothing is named %', name)))
 
     def ofLanguage(self, e, at):
@@ -9439,7 +9408,7 @@ class Checker(Struct_):
         if t.kind != 0 or len(e.args.of) != 1:
             raise Thrown_(Err.make(at.error(b'wrap<T>(x) is the bits of a number that a T has')))
         v = self.settled(self.value(e.args.of[0]).numeric(at))
-        if n := v.known:
+        if n := v.known():
             return t.wrapped(n).constant(t, at)
         return kWrap().asValue(t, at).with_(v)
 
@@ -9486,12 +9455,12 @@ class Checker(Struct_):
         if e.types or len(e.args.of) != 1:
             raise Thrown_(Err.make(at.error(b'compiles takes one expression')))
         arg = e.args.of[0]
-        _t_105 = arg
-        def _fn_103(_u_104, ex):
+        _t_103 = arg
+        def _fn_101(_u_102, ex):
             if (of := ex) and (name := of.is_.get('name')) and (x := self.find(name.name)):
                 x.read = True
             return 0
-        _t_105.walk(_fn_103)
+        _t_103.walk(_fn_101)
         snaps = []
         for sc in self.scopes:
             for v in sc.of:
@@ -9500,18 +9469,18 @@ class Checker(Struct_):
         pr = p.beginProbe()
         try:
             sub = self.sandbox()
-            _out_107 = False
+            _out_105 = False
             while True:
                 try:
                     v = sub.value(arg)
                 except Thrown_:
-                    _gives_106 = False
+                    _gives_104 = False
                     break
-                if v.t.kind not in (3, 17):
+                if v.t.kind not in (3, 18):
                     try:
                         sub.concrete(v)
                     except Thrown_:
-                        _gives_106 = False
+                        _gives_104 = False
                         break
                 idx = pr.allLen
                 while idx < len(p.all_):
@@ -9520,15 +9489,15 @@ class Checker(Struct_):
                         try:
                             p.ensure(inst)
                         except Thrown_:
-                            _gives_106 = False
-                            _out_107 = True
+                            _gives_104 = False
+                            _out_105 = True
                             break
                     idx += 1
-                if _out_107:
+                if _out_105:
                     break
-                _gives_106 = True
+                _gives_104 = True
                 break
-            ok = _gives_106
+            ok = _gives_104
             return num(ok).constant(boolean(), at)
         finally:
             p.endProbe(pr)
@@ -9542,29 +9511,23 @@ class Checker(Struct_):
             sc2 = Scope()
             sc2.of.extend(sc.of)
             sub.scopes.append(sc2)
-        lblMap = {}
         for lb in self.labels:
             cl = newLabel(lb.label.used, lb.label.want)
             cl.last = lb.label.last
             cl.passed = lb.label.passed
-            lblMap[lb.label.id_] = cl
             sub.labels.append(Labelled(lb.name, cl))
         for f in self.frames:
             inLbl = None
             if il := f.inlineTo:
-                if mapped := lblMap.get(il.id_):
-                    inLbl = mapped
-                else:
-                    cl = newLabel(il.used, il.want)
-                    cl.last = il.last
-                    cl.passed = il.passed
-                    lblMap[il.id_] = cl
-                    inLbl = cl
+                cl = newLabel(il.used, il.want)
+                cl.last = il.last
+                cl.passed = il.passed
+                inLbl = cl
             cf = Frame(name=f.name, result=f.result, throws_=f.throws_, autoThrows=f.autoThrows, threw=f.threw, deferred=f.deferred, inUnsafe=f.inUnsafe, gather=f.gather, constBlock=f.constBlock, depth=f.depth, named=f.named, inlineTo=inLbl)
             sub.frames.append(cf)
         return sub
 
-    def valued_Within(self, e, _u_108, want):
+    def valued_Within(self, e, _u_106, want):
         return self.valued_Expr(e.of, e.of.at, want)
 
     def valued_Several(self, e, at, want):
@@ -9603,7 +9566,7 @@ class Checker(Struct_):
             made.of.append(self.value_3(e.items[i], item))
         return made
 
-    def valued_Gather(self, e, at, _u_109):
+    def valued_Gather(self, e, at, _u_107):
         frame = frameOf(b'what a for gives', nothing(), False)
         frame.depth = self.depth()
         frame.gather = True
@@ -9614,36 +9577,36 @@ class Checker(Struct_):
         body.steps.append(e.heads[0].copy())
         self.block_(body, steps)
         pop_(self.frames)
-        if not (puts := frame.puts):
-            fatal(b'shiton: a for that gives nothing')
         set_(frame.body, steps.copy())
-        t = puts.value.t.iterOf(frame.throws_)
-        return frame.kLambda().asValue(t, at)
+        item = nothing()
+        if puts := frame.puts:
+            item = puts.value.t
+        return frame.kLambda().asValue(item.iterOf(frame.throws_), at)
 
-    def valued_Field(self, e, at, _u_110):
+    def valued_Field(self, e, at, _u_108):
         return self.fieldOf(self.value(e.of), e.name, at)
 
-    def valued_Index(self, e, at, _u_111):
+    def valued_Index(self, e, at, _u_109):
         v = self.value(e.of).some()
         index = self.value(e.index).some()
         return self.indexed(v, index, e.index.at, at)
 
-    def valued_Lambda(self, e, at, _u_112):
-        return e.kUntyped().asValue(basic(16), at)
+    def valued_Lambda(self, e, at, _u_110):
+        frame = Frame(tree=e)
+        return frame.kLambda().asValue(basic(16), at)
 
-    def valued_SizeOf(self, e, at, _u_113):
+    def valued_SizeOf(self, e, at, _u_111):
         t = self.p.typeOf_2(e.of, self.letters)
         self.p.sound_2(t, at, True)
-        if self.p.isOpaque(t) or t.kind == 17:
+        if self.p.isOpaque(t) or t.kind == 18:
             raise Thrown_(Err.make(at.error_2(b'nobody says how large a % is', t.said())))
-        made = t.kSize().asValue(int_(6), at)
         if t is nothing() or t.kind == 13:
-            made.known = num_2(0)
-        elif t.kind == 0:
-            made.known = num_1(t.count // 8)
-        return made
+            return num_2(0).constant(int_(6), at)
+        if t.kind == 0:
+            return num_1(t.count // 8).constant(int_(6), at)
+        return t.kSize().asValue(int_(6), at)
 
-    def valued_Whole(self, e, at, _u_114):
+    def valued_Whole(self, e, at, _u_112):
         t = self.p.typeOf_2(e.of, self.letters)
         of = VWhole()
         parts = []
@@ -9652,10 +9615,10 @@ class Checker(Struct_):
         made.of.extend(parts)
         return made
 
-    def valued_Name(self, e, at, _u_115):
+    def valued_Name(self, e, at, _u_113):
         return self.nameOf(e.name, at)
 
-    def valued_Literal(self, _u_116, at, _u_117):
+    def valued_Literal(self, _u_114, at, _u_115):
         if at.kind == 2:
             return at.number().constant(basic(12), at)
         if at.kind == 4:
@@ -9669,7 +9632,7 @@ class Checker(Struct_):
             return kNull().asValue(basic(13), at)
         return num(at.text == b'true').constant(boolean(), at)
 
-    def valued_Giving(self, e, _u_118, want):
+    def valued_Giving(self, e, _u_116, want):
         at = e.word
         if e.name == b'_':
             raise Thrown_(Err.make(at.error_9([b'a block that gives a value is left by a break: it is of no ', b'name, or of one'])))
@@ -9694,7 +9657,7 @@ class Checker(Struct_):
                 got = v if t.kind == 12 else self.given(v, t, v.at)
                 x.value = got
         name = e.name if e.name else b'block'
-        made = DoBlock(name=name, label=label, body=body.copy())
+        made = VBlock(name=name, label=label, body=body.copy())
         return made.kBlock().asValue(t, at)
 
 
@@ -9730,7 +9693,8 @@ class Frame(Struct_):
         'returns': list,
         'yields': list,
         'tails': list,
-        'inlineTo': None
+        'inlineTo': None,
+        'tree': None
     }
     _vals = {'vars_': 0, 'body': 0, 'returns': 0, 'yields': 0, 'tails': 0}
 
@@ -9747,8 +9711,8 @@ class VOfC(Struct_):
     _vals = {'of': 0}
 
 
-class VMade(Struct_):
-    _f = {'of': None}
+class VLater(Struct_):
+    _f = {'call': None, 'of': None}
 
 
 class VWhole(Struct_):
@@ -9779,57 +9743,20 @@ class VNew(Struct_):
         return Kind('vNew', self)
 
 
-class VGot(Struct_):
-    _f = {'id_': 0, 'text': None}
+class VBlock(Struct_):
+    _f = {'name': b'', 'label': None, 'body': list}
+    _vals = {'body': 0}
 
+    def kBlock(self):
+        return Kind('vBlock', self)
 
-class Num(Struct_):
-    _f = {'below': False, 'size': 0}
+    def lastOf(self):
+        if self.label.last and (left := self.body[len(self.body) - 1].is_.get('doBreak')):
+            return left.value
+        return None
 
-    def said(self):
-        return fmtStr(lambda f: f.out_6(self))
-
-    def isZero(self):
-        return self.size == 0
-
-    def constant(self, t, at):
-        v = kConst().asValue(t, at)
-        v.known = self
-        return v
-
-    def plus(self, b):
-        if self.below == b.below:
-            size = (self.size + b.size) & 18446744073709551615
-            if size < self.size:
-                return None
-            return signed(self.below, size)
-        if self.size >= b.size:
-            return signed(self.below, self.size - b.size)
-        return signed(b.below, b.size - self.size)
-
-    def minus(self):
-        return signed(not self.below, self.size)
-
-    def times(self, b):
-        size = (self.size * b.size) & 18446744073709551615
-        if self.size != 0 and size // self.size != b.size:
-            return None
-        return signed(self.below != b.below, size)
-
-    def bitsOf(self):
-        if self.below:
-            return (0 - self.size) & 18446744073709551615
-        return self.size
-
-    def isLess(self, b):
-        if self.below != b.below:
-            return self.below
-        if self.below:
-            return b.size < self.size
-        return self.size < b.size
-
-    def same(self, b):
-        return self.below == b.below and self.size == b.size
+    def allButLast(self):
+        return part_(self.body, 0, len(self.body) - 1)
 
 
 class Fns(Struct_):
@@ -9876,6 +9803,9 @@ class PendingThrow(Struct_):
         'deferred': False
     }
 
+    def unsaid(self):
+        return self.value.at.error_5(b'% throws, and % does not say so: an else takes the error', [self.value.callee(), self.frame.name])
+
 
 class Probe(Struct_):
     _f = {
@@ -9921,7 +9851,7 @@ class IfaceInfo(Struct_):
         objTypes = []
         objFields = []
         objFields.append(Slot(at.atNamed(b'tag_'), simpleShape(b'u8', at)))
-        objStruct = Struct(types=objTypes, fields=objFields, foreign=False, isUnion=False, said=Said())
+        objStruct = Struct(types=objTypes, fields=objFields, foreign=None, isUnion=False, said=Said())
         out.append(objStruct.asItem(at.atNamed(objName), first))
         vtTypes = []
         vtTypes.extend(self.ast.types)
@@ -9937,7 +9867,7 @@ class IfaceInfo(Struct_):
                 fnParams.append(Param(None, None if m.params[j] is None else m.params[j].copy()))
             fnSh = FnOf(Head(params=fnParams.copy(), throws_=m.throws_, result=None if m.result is None else m.result.copy())).asShape(m.at)
             vtFields.append(Slot(m.at.atNamed(m.name), fnSh))
-        vtStruct = Struct(types=vtTypes, fields=vtFields.copy(), foreign=False, isUnion=False, said=Said())
+        vtStruct = Struct(types=vtTypes, fields=vtFields.copy(), foreign=None, isUnion=False, said=Said())
         out.append(vtStruct.asItem(at.atNamed(vtName), first))
         selfArgs = ifaceSelfArgs(self.ast.types, at)
         selfSh = namedShape(self.name, selfArgs, at)
@@ -9947,7 +9877,7 @@ class IfaceInfo(Struct_):
         ifaceFields = []
         ifaceFields.append(Slot(at.atNamed(b'tbl_'), ptrShape(False, vtSelfSh, at)))
         ifaceFields.append(Slot(at.atNamed(b'obj_'), ptrShape(self.isMut, objSh.copy(), at)))
-        ifaceStruct = Struct(types=ifaceTypes, fields=ifaceFields, foreign=False, isUnion=False, said=Said())
+        ifaceStruct = Struct(types=ifaceTypes, fields=ifaceFields, foreign=None, isUnion=False, said=Said())
         out.append(ifaceStruct.asItem(at, first))
         for sl in self.slots:
             sat = sl.at
@@ -9975,10 +9905,10 @@ class IfaceInfo(Struct_):
                 if (w := wantName) is not None:
                     an = w
                 else:
-                    cand = filled_5(b'a%_', [num_1(genIdx).said()])
+                    cand = filled_4(b'a%_', [num_1(genIdx).said()])
                     while cand in usedArgNames:
                         genIdx += 1
-                        cand = filled_5(b'a%_', [num_1(genIdx).said()])
+                        cand = filled_4(b'a%_', [num_1(genIdx).said()])
                     genIdx += 1
                     usedArgNames.add(cand)
                     an = cand
@@ -10003,7 +9933,7 @@ class IfaceInfo(Struct_):
             wTypes = []
             wTypes.extend(self.ast.types)
             wSaid = Said(inline=True)
-            wFn = Function(types=wTypes, head=wHead, body=wBody, foreign=False, said=wSaid)
+            wFn = Function(types=wTypes, head=wHead, body=wBody, foreign=None, said=wSaid)
             out.append(wFn.asItem(sat.atNamed(sl.name), sat))
         usedImpl = []
         usedImpl.extend(self.ast.types)
@@ -10022,7 +9952,7 @@ class IfaceInfo(Struct_):
         cBody.steps.append(Assign(op=b'=', to=Field(of=Name(b'self_').asExpr(at), name=b'tbl_').asExpr(at), value=Unary(op=b'&', of=Name(b'tbl_').asExpr(at)).asExpr(at)).asStep(at, at))
         cBody.steps.append(Assign(op=b'=', to=Field(of=Name(b'self_').asExpr(at), name=b'obj_').asExpr(at), value=ptrShape(self.isMut, objSh.copy(), at).unsafeCastExpr(Name(b'val_').asExpr(at), at)).asStep(at, at))
         cSaid = Said(inline=True)
-        cFn = Function(types=cTypes, head=cHead, body=cBody, foreign=False, said=cSaid)
+        cFn = Function(types=cTypes, head=cHead, body=cBody, foreign=None, said=cSaid)
         out.append(cFn.asItem(at.atNamed(b'construct'), first))
         for emb in self.allEmbeds:
             sub = emb.target
@@ -10039,7 +9969,7 @@ class IfaceInfo(Struct_):
             nBody.steps.append(Assign(op=b'=', to=Field(of=Name(b'self_').asExpr(at), name=b'tbl_').asExpr(at), value=Unary(op=b'&', of=subTbl).asExpr(at)).asStep(at, at))
             nBody.steps.append(Assign(op=b'=', to=Field(of=Name(b'self_').asExpr(at), name=b'obj_').asExpr(at), value=targetObj.unsafeCastExpr(Field(of=Name(b'src_').asExpr(at), name=b'obj_').asExpr(at), at)).asStep(at, at))
             nSaid = Said(inline=True)
-            nFn = Function(types=nTypes, head=nHead, body=nBody, foreign=False, said=nSaid)
+            nFn = Function(types=nTypes, head=nHead, body=nBody, foreign=None, said=nSaid)
             out.append(nFn.asItem(at.atNamed(b'construct'), first))
 
     def buildVTableExpr(self, typeArgs, implLetter, at):
@@ -10061,7 +9991,7 @@ class IfaceInfo(Struct_):
             callArgs = Args()
             for j in range(len(m.params)):
                 pt = maybeSubst(None if m.params[j] is None else m.params[j].copy(), self.ast.types, typeArgs)
-                pn = filled_5(b'a%_', [num_1(j).said()])
+                pn = filled_4(b'a%_', [num_1(j).said()])
                 lParams.append(Param(mat.atNamed(pn), pt))
                 callArgs.of.append(Name(pn).asExpr(mat))
             lRes = maybeSubst(None if m.result is None else m.result.copy(), self.ast.types, typeArgs)
@@ -10173,7 +10103,7 @@ class JsonSink(Struct_):
 
     @classmethod
     def make(cls, val_):
-        return cls(tbl_=G.c2026__tbl_, obj_=val_)
+        return cls(tbl_=G.c2028__tbl_, obj_=val_)
 
     def onNull(self):
         return self.tbl_.onNull(self.obj_)
@@ -10271,7 +10201,7 @@ class Choice(Struct_):
     def choiceRank(self):
         throwsPen = 0
         for i in range(len(self.values)):
-            if (e := self.values[i].is_.get('vUntyped')) and e.head.throws_ != self.f.params[i].there().throws_:
+            if (e := self.values[i].untyped()) and e.head.throws_ != self.f.params[i].there().throws_:
                 throwsPen = 1
         return self.f.autoRank() * 1000 + self.recvRank * 100 + min(self.convRank, 49) * 2 + throwsPen
 
@@ -10306,6 +10236,10 @@ class StepTarget(Struct_):
         return True
 
 
+class Given(Union_):
+    _tag0 = 'said'
+
+
 class Pair(Struct_):
     _f = {'a': None, 'b': None}
 
@@ -10324,7 +10258,6 @@ class Errors(Struct_):
         'p': None,
         'asked': dict,
         'within': list,
-        'made': dict,
         'globalsDone': dict,
         'count': 0
     }
@@ -10332,13 +10265,11 @@ class Errors(Struct_):
 
     def value(self, v):
         is_ = v.is_
-        if is_.tag == 'vRaise':
-            return self.raised(v.of[0], None, v.at.begun(), False)
-        if is_.tag == 'vCaught':
-            return self.caught(v)
+        if v.raises:
+            return self.raised(v, None, v.at.begun(), False)
         if x := is_.get('vLater'):
-            self.parts(x)
-            x.throws_ = False
+            self.parts(x.call)
+            x.call.throws_ = False
             return v
         self.parts(v)
         if x := is_.get('vBlock'):
@@ -10371,13 +10302,15 @@ class Errors(Struct_):
             tried = of_.constructs(x.of(s.at), v)
         tried.t = self.p.errorOf(tried.t)
         tried.throws_ = False
+        tried.raises = False
         of_ = self.local(b'tried', tried.t, s.at)
         s.put_DoLocal(DoLocal(of_, tried))
-        got = kGot().asValue(says_, s.at)
+        told = VGot()
+        got = told.kGot().asValue(says_, s.at)
         asked = self.asks(of_, s.at)
-        to_ = DoOtherwise(value=asked.value.call(of_.there(s.at)), got=got, cold=True)
+        to_ = DoOtherwise(value=asked.value.again(of_.there(s.at)), got=got, told=told, cold=True)
         s.put_DoOtherwise(to_)
-        why = asked.error.call(of_.there(s.at))
+        why = asked.error.again(of_.there(s.at))
         if t := caught_:
             none = DoBreak(label=s.label, value=self.wrong_(t, why, s.at)).asAct(s.at)
             to_.body.append(none)
@@ -10401,7 +10334,7 @@ class Errors(Struct_):
 
     def local(self, name, t, at):
         self.count += 1
-        name_ = filled_5(b'%__%', [name, num_1(self.count).said()])
+        name_ = filled_4(b'%__%', [name, num_1(self.count).said()])
         x = variable(name_, t, at, 0)
         x.changed = True
         x.shared = True
@@ -10418,7 +10351,7 @@ class Errors(Struct_):
         k = self.p.nobody()
         value_ = k.valueOf(x.of(at), at)
         error_ = k.errorOf(x.of(at), at)
-        made = Asks(value=value_.callee_(), error=error_.callee_())
+        made = Asks(value=value_, error=error_)
         self.asked[x.t] = made
         return made
 
@@ -10432,7 +10365,7 @@ class Errors(Struct_):
 
     def throws_(self, why, to_, at):
         w = self.frame()
-        to_.append(DoReturn(value=self.wrong_(w.gives, why, at)).asAct(at))
+        to_.append(DoReturn(value=self.wrong_(w.gives, why, at), thrown=False).asAct(at))
 
     def frame(self):
         return self.within[len(self.within) - 1]
@@ -10445,15 +10378,6 @@ class Errors(Struct_):
         letters = Letters()
         letters.indexPut(f.letters[0], says_)
         return self.p.instance(f, letters, at).call(of_)
-
-    def caught(self, v):
-        of_ = v.of[0]
-        if of_.is_.tag == 'vConstruct' or of_.is_.tag == 'vNewConstruct':
-            return self.raised(of_, v.t, v.at.begun(), False)
-        self.parts(of_)
-        of_.t = v.t
-        of_.throws_ = False
-        return of_
 
     def steps(self, all_):
         was = []
@@ -10482,8 +10406,6 @@ class Errors(Struct_):
             self.step__DoReturn(x, at, to_)
         elif x := s.is_.get('doTail'):
             self.step__DoTail(x, at, to_)
-        elif x := s.is_.get('doThrow'):
-            self.step__DoThrow(x, at, to_)
         elif x := s.is_.get('doLocal'):
             self.step__DoLocal(x, at, to_)
         elif x := s.is_.get('doNames'):
@@ -10497,7 +10419,8 @@ class Errors(Struct_):
         elif x := s.is_.get('doOtherwise'):
             self.step__DoOtherwise(x, at, to_)
         else:
-            fatal(b'sk: an Act of none')
+            while True:
+                pass
 
     def step__DoIf(self, s, at, to_):
         s.test = self.value(s.test)
@@ -10523,9 +10446,10 @@ class Errors(Struct_):
         to_.append(s.asAct(at))
         if x := err:
             asked = self.asks(x, at)
-            got = kGot().asValue(nothing(), at)
-            other = DoOtherwise(value=asked.value.call(x.there(at)), got=got, cold=True)
-            why = asked.error.call(x.there(at))
+            told = VGot()
+            got = told.kGot().asValue(nothing(), at)
+            other = DoOtherwise(value=asked.value.again(x.there(at)), got=got, told=told, cold=True)
+            why = asked.error.again(x.there(at))
             self.throws_(why, other.body, at)
             to_.append(other.asAct(at))
 
@@ -10561,6 +10485,9 @@ class Errors(Struct_):
         to_.append(s.asAct(at))
 
     def step__DoReturn(self, s, at, to_):
+        if s.thrown and (why := s.value):
+            self.throws_(self.value(why), to_, at)
+            return
         w = self.frame()
         more = w.gives is not w.says
         if not (v := s.value):
@@ -10570,11 +10497,20 @@ class Errors(Struct_):
             return
         if not more:
             s.value = self.value(v)
-        elif v.is_.tag == 'vRaise' and v.of[0].isPlain() and v.t is w.says:
-            s.value = self.caught(kCaught().asValue(w.gives, v.at).with_(v.of[0]))
+        elif v.raises and v.isPlain() and v.t is w.says:
+            s.value = self.caught(v, w.gives)
         else:
             s.value = self.right(w.gives, self.value(v), at)
         to_.append(s.asAct(at))
+
+    def caught(self, v, t):
+        if v.is_.tag == 'vConstruct' or v.is_.tag == 'vNewConstruct':
+            return self.raised(v, t, v.at.begun(), False)
+        self.parts(v)
+        v.t = t
+        v.throws_ = False
+        v.raises = False
+        return v
 
     def step__DoTail(self, s, at, to_):
         v = s.value
@@ -10584,12 +10520,9 @@ class Errors(Struct_):
             v.throws_ = False
         to_.append(s.copy().asAct(at))
 
-    def step__DoThrow(self, s, at, to_):
-        self.throws_(self.value(s.value), to_, at)
-
     def step__DoLocal(self, s, at, to_):
         if v := s.value:
-            s.value = self.value(v)
+            s.value = self.caught(v, s.named.t) if v.throws_ else self.value(v)
         to_.append(s.copy().asAct(at))
 
     def step__DoNames(self, s, at, to_):
@@ -10608,10 +10541,10 @@ class Errors(Struct_):
 
     def step__DoSay(self, s, at, to_):
         v = s.value
-        none = v.t is nothing() or v.t.kind == 17
-        if none and v.is_.tag == 'vRaise':
+        none = v.t is nothing() or v.t.kind == 18
+        if none and v.raises:
             of_ = at.begun()
-            self.raised(v.of[0], None, of_, True)
+            self.raised(v, None, of_, True)
             made = DoBlock(name=b'_', label=None, body=of_.of.copy())
             to_.append(made.asAct(at))
             return
@@ -10628,15 +10561,10 @@ class Errors(Struct_):
     def alone(self, s):
         all_ = []
         self.step__Act(s, s.at, all_)
-        if len(all_) == 1:
-            return all_[0].copy()
-        return DoBlock(name=b'_', label=None, body=all_.copy()).asAct(s.at)
+        return all_[0].copy()
 
     def function(self, x):
         f = x.fn_
-        if f.foreign or x.id_ in self.made:
-            return
-        self.made[x.id_] = True
         w = Thrower(says=x.result, gives=x.result)
         if f.yields:
             w.says = nothing()
@@ -10655,7 +10583,7 @@ class Errors(Struct_):
         self.steps(of)
         pop_(self.within)
         if not leaves and w.gives is not w.says:
-            of.append(DoReturn(value=self.right(w.gives, None, at)).asAct(at))
+            of.append(DoReturn(value=self.right(w.gives, None, at), thrown=False).asAct(at))
 
 
 class Asks(Struct_):
@@ -10676,7 +10604,7 @@ class Steps(Struct_):
 
     def asValue(self, t, last):
         self.label.last = last
-        made = DoBlock(name=b'block', label=self.label, body=self.of.copy())
+        made = VBlock(name=b'block', label=self.label, body=self.of.copy())
         return made.kBlock().asValue(t, self.at)
 
     def put_DoLocal(self, of_):
@@ -10705,6 +10633,7 @@ class Go(Struct_):
         'count': 0,
         'defers': list,
         'at': None,
+        'rest': list,
         'inlineEach': None,
         'within': list
     }
@@ -10721,10 +10650,10 @@ class Go(Struct_):
     def once(self, name):
         count = orElse(self.counts.get(name), 0) + 1
         self.counts[name] = count
-        return filled_5(b'%__%', [name, num_1(count).said()])
+        return filled_4(b'%__%', [name, num_1(count).said()])
 
     def say(self, what, of):
-        self.say_2(filled_5(what, [of]))
+        self.say_2(filled_4(what, [of]))
 
     def say_2(self, what):
         self.lines.append(fmtStr(lambda o: o.outRepeat(9, self.deep).out(what)))
@@ -10744,7 +10673,7 @@ class Go(Struct_):
             resT = errT
         else:
             resT = nothing()
-        result = filled_5(b' func(func(%) bool) %', [self.goType(of.result), self.goType(resT)]) if f.yields else self.resulting(of.result)
+        result = filled_4(b' func(func(%) bool) %', [self.goType(of.result), self.goType(resT)]) if f.yields else self.resulting(of.result)
         self.say_3(b'// %:%', [fileOf(f.at.path), num_1(f.at.line).said()])
         self.say_3(b'func %(%)% {', [name, head, result])
         self.deep += 1
@@ -10777,14 +10706,14 @@ class Go(Struct_):
         return bytes(b)
 
     def local(self, x):
-        _got_119 = x.called
-        if _got_119 is None:
+        _got_117 = x.called
+        if _got_117 is None:
             return self.own(x.name)
-        return _got_119
+        return _got_117
 
     def own(self, name):
         if name in self.words:
-            return filled_5(b'%__', [name])
+            return filled_4(b'%__', [name])
         return name
 
     def goType(self, t):
@@ -10797,26 +10726,26 @@ class Go(Struct_):
     def typeAs(self, t):
         kind = t.kind
         if kind == 0:
-            return filled_5(b'int%' if t.isSigned() else b'uint%', [num_1(t.count).said()])
+            return filled_4(b'int%' if t.isSigned() else b'uint%', [num_1(t.count).said()])
         if kind == 1:
             return filled_2(b'float%', rest_(t.name, 1))
         if kind == 2:
             return b'bool'
         if kind in (3, 13):
             return b'struct{}'
-        if kind == 17:
+        if kind == 18:
             return b''
         if kind == 6:
-            return filled_5(b'*%', [self.goType(t.to())])
+            return filled_4(b'*%', [self.goType(t.to())])
         if kind == 7:
             of = self.goType(t.to())
             if t.isNil():
                 return of
-            return filled_5(b'maybe__[%]', [of])
+            return filled_4(b'maybe__[%]', [of])
         if t.isSlice():
-            return filled_5(b'[]%', [self.goType(t.to())])
+            return filled_4(b'[]%', [self.goType(t.to())])
         if kind == 8:
-            return filled_5(b'[%]%', [num_1(t.count).said(), self.goType(t.to())])
+            return filled_4(b'[%]%', [num_1(t.count).said(), self.goType(t.to())])
         if kind == 9:
             b = Buf_()
             o = Fmt.make(b)
@@ -10836,37 +10765,29 @@ class Go(Struct_):
                 o.out(self.goType(takes_[i]))
             o.out(b') ').out(self.goType(self.p.gives(t)))
             return bytes(rstrip(b))
-        if t.isRecord():
-            return self.structAs(t)
-        fatal(b'shiton: a type Go is not to come to')
+        return self.structAs(t)
 
     def structAs(self, t):
         ti = self.p.typeIntrinsic(t)
         if ti == 1:
             return b'string'
         if ti == 5:
-            return filled_5(b'[]%', [self.goType(t.to())])
+            return filled_4(b'[]%', [self.goType(t.to())])
         if ti == 6:
             if not self.isComparableKey(t.of[0]):
-                if not (at := self.at):
-                    fatal(b'shiton: a HashMap nowhere')
-                raise Thrown_(Err.make(at.no(b'HashMap of %, which Go cannot compare as a key: use Map', t.of[0].said())))
-            return filled_5(b'map[%]%', [self.goType(t.of[0]), self.goType(t.of[1])])
+                raise Thrown_(Err.make(self.at.no(b'HashMap of %, which Go cannot compare as a key: use Map', t.of[0].said())))
+            return filled_4(b'map[%]%', [self.goType(t.of[0]), self.goType(t.of[1])])
         if ti == 9:
             if not self.isComparableKey(t.of[0]):
-                if not (at := self.at):
-                    fatal(b'shiton: a HashSet nowhere')
-                raise Thrown_(Err.make(at.no(b'HashSet of %, which Go cannot compare as a key: use Set', t.of[0].said())))
-            return filled_5(b'map[%]struct{}', [self.goType(t.of[0])])
+                raise Thrown_(Err.make(self.at.no(b'HashSet of %, which Go cannot compare as a key: use Set', t.of[0].said())))
+            return filled_4(b'map[%]struct{}', [self.goType(t.of[0])])
         if self.p.layout(t):
             cname = rest_(t.name, 2)
             if bytes(cname) in self.cStructs:
-                name = filled_5(b'c__%', [bytes(cname)])
+                name = filled_4(b'c__%', [bytes(cname)])
                 self.types[t] = name
                 return name
-            if not (at := self.at):
-                fatal(b"shiton: a struct of C's, nowhere")
-            raise Thrown_(Err.make(at.no(b"%, a struct of C's", t.said())))
+            raise Thrown_(Err.make(self.at.no(b"%, a struct of C's", t.said())))
         name = self.once(t.name)
         self.todo.append(Todo(name, t, None))
         self.types[t] = name
@@ -10900,58 +10821,20 @@ class Go(Struct_):
         return False
 
     def resulting(self, t):
-        if t.kind == 17:
+        if t.kind == 18:
             return b''
-        return filled_5(b' %', [self.goType(t)])
+        return filled_4(b' %', [self.goType(t)])
 
     def say_3(self, what, of):
-        self.say_2(filled_5(what, of))
+        self.say_2(filled_4(what, of))
 
     def steps(self, all_):
         for i in range(len(all_)):
-            if d := all_[i].is_.get('doDefer'):
-                self.deferred(d, rest_(all_, i + 1))
-                return
             self.at = all_[i].at
+            self.rest = rest_(all_, i + 1)
             does(self, all_[i])
-
-    def deferred(self, d, rest):
-        needFlag = hasTail(rest) or inlineHasTail(self.inlineEach)
-        flag = None
-        if needFlag:
-            name = self.named(b'done')
-            self.say(b'% := false', name)
-            flag = name
-        self.say_2(b'for range ending__(func() {')
-        saved = []
-        swap_(saved, self.defers)
-        if (name := flag) is not None:
-            self.deep += 1
-            self.say(b'if !% {', name)
-            self.under(d.body)
-            self.say_2(b'}')
-            self.deep -= 1
-        else:
-            self.under(d.body)
-        swap_(saved, self.defers)
-        self.say_2(b'}) {')
-        if (name := flag) is not None:
-            self.defers.append(GoDefer(d, name))
-        self.deep += 1
-        self.steps(rest)
-        self.deep -= 1
-        if flag is not None:
-            pop_(self.defers)
-        self.say_2(b'}')
-
-    def named(self, name):
-        self.count += 1
-        return filled_5(b'%__%', [name, num_1(self.count).said()])
-
-    def under(self, steps):
-        self.deep += 1
-        self.steps(steps)
-        self.deep -= 1
+            if all_[i].is_.tag == 'doDefer':
+                return
 
     def does_DoIf(self, s):
         if not (x := s.named):
@@ -10974,38 +10857,34 @@ class Go(Struct_):
         self.otherwise(s)
 
     def go(self, v):
-        if not (n := v.known):
-            of = written(self, v.is_, v)
-            if v.isMade() and v.t.kind == 7:
-                return filled_5(b'some__[%](%)', [self.goType(v.t.to()), of])
-            return of
+        of = written(self, v.is_, v)
+        if v.isMade() and v.t.kind == 7:
+            return filled_4(b'some__[%](%)', [self.goType(v.t.to()), of])
+        return of
+
+    def onConst(self, n, v):
         if v.t.kind == 2:
             if n.isZero():
                 return b'false'
             return b'true'
-        if v.t.kind != 0:
-            fatal(b'shiton: a number of no type, in Go')
-        return filled_5(b'%(%)', [self.goType(v.t), n.said()])
+        return filled_4(b'%(%)', [self.goType(v.t), n.said()])
 
-    def onConst(self, _u_120):
-        fatal(b'shiton: a number nobody knows, in Go')
-
-    def onUnit(self, _u_121):
+    def onUnit(self, _u_118):
         return b'struct{}{}'
 
     def onNull(self, v):
         t = self.goType(v.t)
         if v.t.isNil():
-            return filled_5(b'(%)(nil)', [t])
-        return filled_5(b'(%{})', [t])
+            return filled_4(b'(%)(nil)', [t])
+        return filled_4(b'(%{})', [t])
 
-    def onText(self, x, _u_122):
+    def onText(self, x, _u_119):
         return inGo(x)
 
-    def onEmbed(self, x, _u_123):
-        return filled_5(b'bytesOf__(%)', [inGo(x)])
+    def onEmbed(self, x, _u_120):
+        return filled_4(b'bytesOf__(%)', [inGo(x)])
 
-    def onFunction(self, x, _u_124):
+    def onFunction(self, x, _u_121):
         return self.function(x)
 
     def onOfC(self, x, v):
@@ -11014,24 +10893,22 @@ class Go(Struct_):
     def ofC(self, name, at):
         if name not in self.cs:
             raise Thrown_(Err.make(at.no(b'c.%: bin/shiton/rt.go is where it would be', name)))
-        return filled_5(b'c__%', [name])
+        return filled_4(b'c__%', [name])
 
     def onPlaceOfC(self, x, v):
         raise Thrown_(Err.make(v.at.no(b'c.%', x.name)))
 
     def onSize(self, x, v):
-        if x.kind != 0:
-            raise Thrown_(Err.make(v.at.no(b'size of a %', x.said())))
-        return filled_5(b'%(%)', [self.goType(v.t), num_1(x.count // 8).said()])
+        raise Thrown_(Err.make(v.at.no(b'size of a %', x.said())))
 
-    def onLocal(self, x, _u_125):
+    def onLocal(self, x, _u_122):
         return self.local(x)
 
-    def onGlobal(self, x, _u_126):
+    def onGlobal(self, x, _u_123):
         of = x
         if (name := of.called) is not None:
             return name
-        name = filled_5(b'%__g', [of.name])
+        name = filled_4(b'%__g', [of.name])
         of.called = name
         t = self.p.knownGlobal(of)
         b = Buf_()
@@ -11040,34 +10917,23 @@ class Go(Struct_):
         if v := of.value:
             val = self.go(v)
             if v.hasFunction():
-                self.inits.append(filled_5(b'\t% = %', [name, val]))
+                self.inits.append(filled_4(b'\t% = %', [name, val]))
             else:
                 o.out(b' = ').out(val)
         self.globals_.append(bytes(b))
         return name
 
-    def onNamed(self, _u_127, _u_128):
-        fatal(b'shiton: functions of a name, in Go')
-
-    def onMade(self, _u_129, _u_130):
-        fatal(b'shiton: what is to be made, in Go')
-
-    def onUntyped(self, _u_131, _u_132):
-        fatal(b'shiton: a function of no type, in Go')
-
     def onLambda(self, x, v):
-        if x.gather:
-            if not (item := v.t.iterated()):
-                fatal(b'shiton: a for that gives nothing')
+        if x.gather and (item := v.t.iterated()):
             resT = self.p.errorOf(nothing()) if v.t.throws_ else nothing()
-            head = filled_5(b'func(yield__ func(%) bool) %', [self.goType(item), self.goType(resT)])
+            head = filled_4(b'func(yield__ func(%) bool) %', [self.goType(item), self.goType(resT)])
             return self.made(head, x.body, resT)
         t = v.t.there()
         result = orElse_2(x.result, nothing())
         vars_ = []
         for of in x.vars_:
             vars_.append(of)
-        head = filled_5(b'func(%)%', [self.heads(vars_, t.takes()), self.resulting(result)])
+        head = filled_4(b'func(%)%', [self.heads(vars_, t.takes()), self.resulting(result)])
         return self.made(head, x.body, result)
 
     def made(self, head, steps, t):
@@ -11084,15 +10950,15 @@ class Go(Struct_):
         swap_(defers, self.defers)
         swap_(was, self.lines)
         self.inlineEach = wasInl
-        def _fn_133(o):
+        def _fn_124(o):
             o.outChar(40).out(head).out(b' {\n')
             for line in was:
                 o.out(line).nl()
             o.outRepeat(9, self.deep).out(b'})')
-        return fmtStr(_fn_133)
+        return fmtStr(_fn_124)
 
     def lastly(self, t):
-        if t.kind == 17:
+        if t.kind == 18:
             return
         if self.lines:
             last = self.lines[len(self.lines) - 1]
@@ -11103,14 +10969,8 @@ class Go(Struct_):
             return
         self.say_2(b'panic("nothing comes here")')
 
-    def onLater(self, x, _u_134):
-        return self.go(x)
-
-    def onRaise(self, _u_135):
-        fatal(b'shiton: a call that throws, in Go')
-
-    def onCaught(self, _u_136):
-        fatal(b'shiton: a call that throws, in Go')
+    def onLater(self, x, _u_125):
+        return self.go(x.call)
 
     def onAs(self, v):
         s = v.of[0].t
@@ -11118,20 +10978,17 @@ class Go(Struct_):
         of = self.go(v.of[0])
         if self.goType(s) == self.goType(t):
             return of
-        if t.kind == 7:
-            return filled_5(b'some__[%](%)', [self.goType(t.to()), of])
-        raise Thrown_(Err.make(v.at.no(b'% of that', t.said())))
+        return filled_4(b'some__[%](%)', [self.goType(t.to()), of])
 
     def onWiden(self, v):
-        return filled_5(b'%(%)', [self.goType(v.t), self.go(v.of[0])])
+        return filled_4(b'%(%)', [self.goType(v.t), self.go(v.of[0])])
 
     def onWrap(self, v):
         form = b'bit__[%](%)' if v.of[0].t is boolean() else b'%(%)'
-        return filled_5(form, [self.goType(v.t), self.go(v.of[0])])
+        return filled_4(form, [self.goType(v.t), self.go(v.of[0])])
 
     def onTo(self, v):
-        form = b'bit__[%](%)' if v.of[0].t is boolean() else b'to__[%](%)'
-        return filled_5(form, [self.goType(v.t), self.go(v.of[0])])
+        return filled_4(b'to__[%](%)', [self.goType(v.t), self.go(v.of[0])])
 
     def onCast(self, v):
         s = v.of[0].t.there()
@@ -11140,26 +10997,26 @@ class Go(Struct_):
         if self.goType(v.of[0].t) == self.goType(v.t):
             return of
         if s.kind == 6 and t.kind == 6:
-            return filled_5(b'(%)(unsafe.Pointer(%))', [self.goType(t), of])
+            return filled_4(b'(%)(unsafe.Pointer(%))', [self.goType(t), of])
         raise Thrown_(Err.make(v.at.no(b'cast of % so', v.of[0].t.article())))
 
     def onTruth(self, v):
         of = v.of[0]
         if of.t.isNil():
-            return filled_5(b'(% != nil)', [self.go(of)])
+            return filled_4(b'(% != nil)', [self.go(of)])
         if of.t.kind == 7:
-            return filled_5(b'%.ok', [within(self.go(of))])
-        return filled_5(b'(% != 0)', [self.go(of)])
+            return filled_4(b'%.ok', [within(self.go(of))])
+        return filled_4(b'(% != 0)', [self.go(of)])
 
     def onNot(self, v):
-        return filled_5(b'!%', [self.go(v.of[0])])
+        return filled_4(b'!%', [self.go(v.of[0])])
 
     def onLogic(self, x, v):
         both_ = x == b'and'
         a = self.go(v.of[0])
         b = self.piece(v.of[1])
         if not b.lines:
-            return filled_5(b'(% && %)' if both_ else b'(% || %)', [a, b.text])
+            return filled_4(b'(% && %)' if both_ else b'(% || %)', [a, b.text])
         got = self.kept(a)
         self.say(b'if % {' if both_ else b'if !% {', got)
         self.lines.extend(b.lines)
@@ -11179,20 +11036,18 @@ class Go(Struct_):
         self.say_3(b'% := %', [name, what])
         return name
 
+    def named(self, name):
+        self.count += 1
+        return filled_4(b'%__%', [name, num_1(self.count).said()])
+
     def onCompare(self, x, v):
         a = v.of[0]
         b = v.of[1]
-        if (call := a.is_.get('vCall')) and call.fn_.foreign and call.fn_.intrinsic == 78 and (n := b.known) and n.isZero():
+        if (call := a.is_.get('vCall')) and call.fn_.foreign and call.fn_.intrinsic == 78 and (n := b.known()) and n.isZero():
             two = self.several(a.of)
-            return filled_5(b'(% % %)', [two.of[0], x, two.of[1]])
-        if a.is_.tag != 'vNull' and b.is_.tag != 'vNull':
-            two = self.several(v.of)
-            return filled_5(b'(% % %)', [two.of[0], x, two.of[1]])
-        of = a if a.is_.tag != 'vNull' else b
-        if of.t.isNil():
-            return filled_5(b'(% % nil)', [self.go(of), x])
-        form = b'!%.ok' if x == b'==' else b'%.ok'
-        return filled_5(form, [within(self.go(of))])
+            return filled_4(b'(% % %)', [two.of[0], x, two.of[1]])
+        two = self.several(v.of)
+        return filled_4(b'(% % %)', [two.of[0], x, two.of[1]])
 
     def several(self, values):
         made = Texts()
@@ -11233,15 +11088,15 @@ class Go(Struct_):
     def worked(self, op, t, a, b, by):
         if t is boolean():
             if op == b'^':
-                return filled_5(b'(% != %)', [a, b])
-            return filled_5(b'and__(%, %)' if op == b'&' else b'or__(%, %)', [a, b])
+                return filled_4(b'(% != %)', [a, b])
+            return filled_4(b'and__(%, %)' if op == b'&' else b'or__(%, %)', [a, b])
         if op in (b'<<', b'>>'):
-            if n := by.known:
-                return filled_5(b'(% % %)', [a, op, n.said()])
+            if n := by.known():
+                return filled_4(b'(% % %)', [a, op, n.said()])
             width_ = num_1(t.count).said()
-            return filled_5(b'(% % by__(%, %))', [a, op, b, width_])
+            return filled_4(b'(% % by__(%, %))', [a, op, b, width_])
         if op in (b'&', b'|', b'^'):
-            return filled_5(b'(% % %)', [a, op, b])
+            return filled_4(b'(% % %)', [a, op, b])
         if op == b'+':
             name = b'add'
         elif op == b'-':
@@ -11253,15 +11108,15 @@ class Go(Struct_):
         else:
             name = b'rest'
         form = b'%__(%, %)' if t.isSigned() else b'%U__(%, %)'
-        return filled_5(form, [name, a, b])
+        return filled_4(form, [name, a, b])
 
     def onFlip(self, v):
-        return filled_5(b'(^%)', [self.go(v.of[0])])
+        return filled_4(b'(^%)', [self.go(v.of[0])])
 
     def onField(self, x, v):
         of = v.of[0]
         self.goType(of.t)
-        return filled_5(b'%.%', [self.base(of), self.own(x)])
+        return filled_4(b'%.%', [self.base(of), self.own(x)])
 
     def base(self, v):
         if v.is_.tag == 'vDeref':
@@ -11280,8 +11135,8 @@ class Go(Struct_):
         got = self.named(b't')
         self.say_3(b'var % %', [got, self.goType(v.t)])
         self.say_3(b'if %.tag__ == % {', [u, num_1(x).said()])
-        val = filled_5(b'%.%', [u, fname])
-        of_ = val if v.t.isNil() else filled_5(b'some__(%)', [val])
+        val = filled_4(b'%.%', [u, fname])
+        of_ = val if v.t.isNil() else filled_4(b'some__(%)', [val])
         self.say_3(b'\t% = %', [got, of_])
         self.say_2(b'}')
         return got
@@ -11294,20 +11149,28 @@ class Go(Struct_):
         at = v.of[1]
         if of.t.isSlice():
             two = self.several(v.of)
-            return filled_5(b'(*at__(%, %))', [two.of[0], two.of[1]])
+            return filled_4(b'(*at__(%, %))', [two.of[0], two.of[1]])
         index = self.piece(at)
-        lined = len(index.lines) != 0
-        base_ = self.base(of)
-        if lined or not at.isQuiet():
-            if of.place and not of.isStillThere():
-                base_ = self.kept(filled_5(b'&%', [base_]))
-            elif not of.place and not of.isStill():
-                base_ = self.kept(base_)
+        moved = len(index.lines) != 0 or not at.isQuiet()
+        if moved and of.place and not of.isStillThere():
+            base_ = self.kept(self.address(of))
+        elif moved and not of.place and not of.isStill():
+            base_ = self.kept(self.base(of))
+        else:
+            base_ = self.base(of)
         self.lines.extend(index.lines)
-        if n := at.known:
-            return filled_5(b'%[%]', [base_, n.said()])
+        if n := at.known():
+            return filled_4(b'%[%]', [base_, n.said()])
         count = num_1(of.t.count).said()
-        return filled_5(b'%[in__(%, %)]', [base_, index.text, count])
+        return filled_4(b'%[in__(%, %)]', [base_, index.text, count])
+
+    def address(self, of):
+        if of.is_.tag == 'vDeref':
+            return self.go(of.of[0])
+        if of.is_.tag == 'vIndex' and of.of[0].t.isSlice():
+            two = self.several(of.of)
+            return filled_4(b'at__(%, %)', [two.of[0], two.of[1]])
+        return filled_4(b'&%', [self.go(of)])
 
     def onDeref(self, v):
         return self.behind(v.of[0])
@@ -11315,48 +11178,40 @@ class Go(Struct_):
     def behind(self, v):
         if v.is_.tag == 'vAddress':
             return self.go(v.of[0])
-        return filled_5(b'(*%)', [self.go(v)])
+        return filled_4(b'(*%)', [self.go(v)])
 
     def onAddress(self, v):
-        of = v.of[0]
-        if of.is_.tag == 'vDeref':
-            return self.go(of.of[0])
-        if of.is_.tag == 'vIndex' and of.of[0].t.isSlice():
-            two = self.several(of.of)
-            return filled_5(b'at__(%, %)', [two.of[0], two.of[1]])
-        return filled_5(b'&%', [self.go(of)])
+        return self.address(v.of[0])
 
     def onItems(self, v):
-        return filled_5(b'&%[0]', [self.base(v.of[0])])
+        return filled_4(b'&%[0]', [self.base(v.of[0])])
 
     def onSlice(self, v):
-        return filled_5(b'%[:]', [self.base(v.of[0])])
+        return filled_4(b'%[:]', [self.base(v.of[0])])
 
     def onListed(self, v):
         all_ = self.several(v.of[0].of)
-        return filled_5(b'(%{%})', [self.goType(v.t), listed(all_.of)])
+        return filled_4(b'(%{%})', [self.goType(v.t), listed(all_.of)])
 
     def onList(self, v):
         all_ = self.several(v.of)
-        return filled_5(b'(%{%})', [self.goType(v.t), listed(all_.of)])
+        return filled_4(b'(%{%})', [self.goType(v.t), listed(all_.of)])
 
     def onTuple(self, v):
         all_ = self.several(v.of)
-        return filled_5(b'(%{%})', [self.goType(v.t), listed(all_.of)])
+        return filled_4(b'(%{%})', [self.goType(v.t), listed(all_.of)])
 
     def onWhole(self, x, v):
-        return filled_5(b'(%)', [self.whole(v.t, x.which, v)])
+        return filled_4(b'(%)', [self.whole(v.t, x.which, v)])
 
     def whole(self, t, which, v):
         all_ = self.several(v.of)
         if t.isSlice():
-            return filled_5(b'(%)(nil)', [self.goType(t)])
-        if t.kind == 1:
-            return b'0'
+            return filled_4(b'(%)(nil)', [self.goType(t)])
         if t.kind == 4:
             ti = self.p.typeIntrinsic(t)
             if ti in (5, 6, 9):
-                return filled_5(b'(%)(nil)', [self.goType(t)])
+                return filled_4(b'(%)(nil)', [self.goType(t)])
             if ti == 1:
                 return b'""'
         b = Buf_()
@@ -11382,54 +11237,35 @@ class Go(Struct_):
     def onNew(self, x, v):
         t = v.t.to()
         if not x.which and len(v.of) == 1:
-            return filled_5(b'ptr__[%](%)', [self.goType(t), self.go(v.of[0])])
+            return filled_4(b'ptr__[%](%)', [self.goType(t), self.go(v.of[0])])
         if not x.which and not v.of:
-            return filled_5(b'new(%)', [self.goType(t)])
-        ti = self.p.typeIntrinsic(t)
-        if t.isSlice() or ti in (5, 6, 9, 1):
-            return filled_5(b'ptr__(%)', [self.whole(t, x.which, v)])
-        return filled_5(b'(&%)', [self.whole(t, x.which, v)])
+            return filled_4(b'new(%)', [self.goType(t)])
+        return filled_4(b'(&%)', [self.whole(t, x.which, v)])
 
     def onMake(self, v):
         all_ = self.several(v.of)
-        return filled_5(b'(%{%})', [self.goType(v.t), listed(all_.of)])
+        return filled_4(b'(%{%})', [self.goType(v.t), listed(all_.of)])
 
-    def onConstruct(self, _u_137, v):
-        return self.call(v)
+    def onConstruct(self, x, v):
+        args = self.given(v)
+        if x.fn_.foreign:
+            return self.foreign(x, v, args)
+        return self.constructed(x, v.t, args, b'made__(%)')
 
-    def call(self, v):
+    def given(self, v):
         all_ = self.several(v.of)
-        return self.called(v, all_.of)
-
-    def called(self, v, args):
-        if v.is_.tag == 'vThrough':
-            return filled_5(b'%(%)', [within(args[0]), listed(rest_(args, 1))])
-        if x := v.is_.get('vCallOfC'):
-            return filled_5(b'%(%)', [self.ofC(x.name, v.at), listed(args)])
-        if x := v.is_.get('vCall'):
-            if x.fn_.foreign:
-                return self.foreign(x, v, args)
-            return filled_5(b'%(%)', [self.function(x), listed(args)])
-        if x := v.is_.get('vConstruct'):
-            if x.fn_.foreign:
-                return self.foreign(x, v, args)
-            return self.constructed(x, v.t, args, b'made__(%)')
-        if x := v.is_.get('vNewConstruct'):
-            if x.fn_.foreign:
-                return filled_5(b'ptr__(%)', [self.foreign(x, v, args)])
-            return self.constructed(x, v.t.to(), args, b'madeNew__(%)')
-        fatal(b'shiton: a call of nothing')
+        return all_.of
 
     def foreign(self, of, v, args):
         id_ = of.fn_.intrinsic
         if id_ in (55, 65):
-            return filled_5(b'uint32(len(*%))', [args[0]])
+            return filled_4(b'uint32(len(*%))', [args[0]])
         if id_ in (61, 69):
-            return filled_5(b'clearMap__(%)', [args[0]])
+            return filled_4(b'clearMap__(%)', [args[0]])
         if id_ == 59:
-            return filled_5(b'putMap__(%, %, %)', [args[0], args[1], args[2]])
+            return filled_4(b'putMap__(%, %, %)', [args[0], args[1], args[2]])
         if id_ == 67:
-            return filled_5(b'putMap__(%, %, struct{}{})', [args[0], args[1]])
+            return filled_4(b'putMap__(%, %, struct{}{})', [args[0], args[1]])
         if id_ in (56, 57, 60, 66, 68):
             hm = of.params[0].behind()
             k = hm.of[0]
@@ -11437,60 +11273,60 @@ class Go(Struct_):
             isBytes = self.p.typeIntrinsic(k) == 1 and q.isSlice() and q.to() is int_(4)
             if not isBytes and self.goType(q) != self.goType(k):
                 kindName = b'HashSet lookup of %' if id_ in (66, 68) else b'HashMap lookup of %'
-                raise Thrown_(Err.make(v.at.no(kindName, filled_5(b'% with %', [k.said(), q.said()]))))
+                raise Thrown_(Err.make(v.at.no(kindName, filled_4(b'% with %', [k.said(), q.said()]))))
             if id_ in (56, 66):
                 fn_ = b'hasMapBytes__(%, %)' if isBytes else b'hasMap__(%, %)'
-                return filled_5(fn_, [args[0], args[1]])
+                return filled_4(fn_, [args[0], args[1]])
             if id_ in (60, 68):
                 fn_ = b'removeMapBytes__(%, %)' if isBytes else b'removeMap__(%, %)'
-                return filled_5(fn_, [args[0], args[1]])
+                return filled_4(fn_, [args[0], args[1]])
             if v.t.isNil():
                 fn_ = b'getMapBytesNil__(%, %)' if isBytes else b'getMapNil__(%, %)'
-                return filled_5(fn_, [args[0], args[1]])
+                return filled_4(fn_, [args[0], args[1]])
             fn_ = b'getMapBytesMaybe__(%, %)' if isBytes else b'getMapMaybe__(%, %)'
-            return filled_5(fn_, [args[0], args[1]])
+            return filled_4(fn_, [args[0], args[1]])
         if id_ == 19:
-            return filled_5(b'string(%)', [args[0]])
+            return filled_4(b'string(%)', [args[0]])
         if id_ == 38:
-            return filled_5(b'uint32(len(*%))', [args[0]])
+            return filled_4(b'uint32(len(*%))', [args[0]])
         if id_ == 20:
-            return filled_5(b'uint32(len(%))', [args[0]])
+            return filled_4(b'uint32(len(%))', [args[0]])
         if id_ == 39:
-            return filled_5(b'uint32(cap(*%))', [args[0]])
+            return filled_4(b'uint32(cap(*%))', [args[0]])
         if id_ == 40:
-            return filled_5(b'(*%)', [args[0]])
+            return filled_4(b'(*%)', [args[0]])
         if id_ == 21:
-            return filled_5(b'bytesOf__(%)', [args[0]])
+            return filled_4(b'bytesOf__(%)', [args[0]])
         if id_ == 22:
             if of.params[1].isSlice():
-                return filled_5(b'(% == string(%))', [args[0], args[1]])
-            return filled_5(b'(% == %)', [args[0], args[1]])
+                return filled_4(b'(% == string(%))', [args[0], args[1]])
+            return filled_4(b'(% == %)', [args[0], args[1]])
         if id_ == 42:
-            return filled_5(b'at__(*%, %)', [args[0], args[1]])
+            return filled_4(b'at__(*%, %)', [args[0], args[1]])
         if id_ == 46:
             elem = of.params[0].behind().to()
             if ctor := self.p.defaultCtor(elem, v.at):
-                return filled_5(b'resizeVecInit__(%, %, %)', [args[0], args[1], self.function(ctor)])
-            return filled_5(b'resizeVec__(%, %)', [args[0], args[1]])
+                return filled_4(b'resizeVecInit__(%, %, %)', [args[0], args[1], self.function(ctor)])
+            return filled_4(b'resizeVec__(%, %)', [args[0], args[1]])
         if id_ == 50:
             elem = of.params[0].behind().to()
             if ctor := self.p.defaultCtor(elem, v.at):
-                return filled_5(b'addedInit__(%, %)', [args[0], self.function(ctor)])
-            return filled_5(b'added__(%)', [args[0]])
+                return filled_4(b'addedInit__(%, %)', [args[0], self.function(ctor)])
+            return filled_4(b'added__(%)', [args[0]])
         if id_ == 51:
-            return filled_5(b'bufNext__(%, %)', [args[0], args[1]])
+            return filled_4(b'bufNext__(%, %)', [args[0], args[1]])
         if id_ == 52:
-            return filled_5(b'bufCommit__(%, %)', [args[0], args[1]])
+            return filled_4(b'bufCommit__(%, %)', [args[0], args[1]])
         if id_ == 44:
             if v.t.isNil():
-                return filled_5(b'popNil__(%)', [args[0]])
-            return filled_5(b'popMaybe__(%)', [args[0]])
+                return filled_4(b'popNil__(%)', [args[0]])
+            return filled_4(b'popMaybe__(%)', [args[0]])
         if id_ == 24:
-            return filled_5(b'unsafe.Slice(%, %)', [args[0], args[1]])
+            return filled_4(b'unsafe.Slice(%, %)', [args[0], args[1]])
         if id_ == 25:
-            return filled_5(b'uint32(len(%))', [args[0]])
+            return filled_4(b'uint32(len(%))', [args[0]])
         if id_ == 26:
-            return filled_5(b'items__(%)', [args[0]])
+            return filled_4(b'items__(%)', [args[0]])
         if id_ in (74, 75, 76):
             if id_ == 74:
                 op = b'+'
@@ -11498,121 +11334,119 @@ class Go(Struct_):
                 op = b'-'
             else:
                 op = b'*'
-            return filled_5(b'(% % %)', [args[0], op, args[1]])
+            return filled_4(b'(% % %)', [args[0], op, args[1]])
         if id_ == 77:
-            return filled_5(b'(% == %)', [args[0], args[1]])
+            return filled_4(b'(% == %)', [args[0], args[1]])
         if id_ == 78:
-            return filled_5(b'cmp__(%, %)', [args[0], args[1]])
-        while True:
-            if id_ == 10:
-                _gives_138 = b'swap'
-                break
+            return filled_4(b'cmp__(%, %)', [args[0], args[1]])
+        if id_ == 10:
+            helper = b'swap'
+        else:
             if id_ == 11:
-                _gives_138 = b'copy'
-                break
-            if id_ == 27:
-                _gives_138 = b'part'
-                break
-            if id_ == 43:
-                _gives_138 = b'pushBack'
-                break
-            if id_ == 45:
-                _gives_138 = b'append'
-                break
-            if id_ == 47:
-                _gives_138 = b'reserve'
-                break
-            if id_ == 48:
-                _gives_138 = b'cut'
-                break
-            if id_ == 49:
-                _gives_138 = b'clear'
-                break
-            if id_ == 82:
-                _gives_138 = b'procRun'
-                break
-            if id_ == 83:
-                _gives_138 = b'fsAbs'
-                break
-            if id_ == 84:
-                _gives_138 = b'fsIsDir'
-                break
-            if id_ == 85:
-                _gives_138 = b'fsMkdirAll'
-                break
-            if id_ == 86:
-                _gives_138 = b'fsTempDir'
-                break
-            if id_ == 87:
-                _gives_138 = b'fsRemoveAll'
-                break
-            if id_ == 88:
-                _gives_138 = b'fsExists'
-                break
-            if id_ == 89:
-                _gives_138 = b'fsReadDir'
-                break
-            if id_ == 90:
-                _gives_138 = b'osGetEnv'
-                break
-            fatal(b'shiton: unhandled intrinsic in Go')
-            break
-        helper = _gives_138
-        return filled_5(b'%__(%)', [helper, listed(args)])
+                helper = b'copy'
+            else:
+                if id_ == 27:
+                    helper = b'part'
+                else:
+                    if id_ == 43:
+                        helper = b'pushBack'
+                    else:
+                        if id_ == 45:
+                            helper = b'append'
+                        else:
+                            if id_ == 47:
+                                helper = b'reserve'
+                            else:
+                                if id_ == 48:
+                                    helper = b'cut'
+                                else:
+                                    if id_ == 49:
+                                        helper = b'clear'
+                                    else:
+                                        if id_ == 82:
+                                            helper = b'procRun'
+                                        else:
+                                            if id_ == 83:
+                                                helper = b'fsAbs'
+                                            else:
+                                                if id_ == 84:
+                                                    helper = b'fsIsDir'
+                                                else:
+                                                    if id_ == 85:
+                                                        helper = b'fsMkdirAll'
+                                                    else:
+                                                        if id_ == 86:
+                                                            helper = b'fsTempDir'
+                                                        else:
+                                                            if id_ == 87:
+                                                                helper = b'fsRemoveAll'
+                                                            else:
+                                                                if id_ == 88:
+                                                                    helper = b'fsExists'
+                                                                else:
+                                                                    if id_ == 89:
+                                                                        helper = b'fsReadDir'
+                                                                    else:
+                                                                        helper = b'osGetEnv'
+        return filled_4(b'%__(%)', [helper, listed(args)])
 
     def constructed(self, of, t, args, form):
         all_ = []
         all_.append(b'x__')
         all_.extend(args)
-        made = filled_5(b'func(x__ *%) { %(%) }', [self.goType(t), self.function(of), listed(all_)])
-        return filled_5(form, [made])
+        made = filled_4(b'func(x__ *%) { %(%) }', [self.goType(t), self.function(of), listed(all_)])
+        return filled_4(form, [made])
 
-    def onNewConstruct(self, _u_139, v):
-        return self.call(v)
+    def onNewConstruct(self, x, v):
+        args = self.given(v)
+        if x.fn_.foreign:
+            return filled_4(b'ptr__(%)', [self.foreign(x, v, args)])
+        return self.constructed(x, v.t.to(), args, b'madeNew__(%)')
 
-    def onCall(self, _u_140, v):
-        return self.call(v)
+    def onCall(self, x, v):
+        return self.called(x, v, self.given(v))
 
-    def onCallOfC(self, _u_141, v):
-        return self.call(v)
+    def called(self, x, v, args):
+        if x.fn_.foreign:
+            return self.foreign(x, v, args)
+        return filled_4(b'%(%)', [self.function(x), listed(args)])
 
-    def onThrough(self, _u_142, v):
-        return self.call(v)
+    def onCallOfC(self, x, v):
+        args = self.given(v)
+        return filled_4(b'%(%)', [self.ofC(x.name, v.at), listed(args)])
+
+    def onThrough(self, _u_126, v):
+        return through(self.given(v))
 
     def onBlock(self, x, v):
-        if not (label := x.label):
-            fatal(b'shiton: a block that gives, and no label')
-        if label.last:
+        label = x.label
+        if last := x.lastOf():
             self.steps(x.allButLast())
-            return self.go(x.lastOf())
+            return self.go(last)
         got = self.named(b'gives')
         label.into = got
-        label.t = v.t
         self.say_3(b'var % %', [got, self.goType(v.t)])
-        self.blockOf(x)
+        self.left(label, x.body)
         return got
 
-    def blockOf(self, s):
-        if not (label := s.label):
-            self.say_2(b'{')
-            self.under(s.body)
-            self.say_2(b'}')
-            return
+    def left(self, label, body):
         name = self.named(b'out')
         was = label.called
         label.called = name
         self.say(b'%:', name)
         self.say_2(b'switch {')
         self.say_2(b'default:')
-        self.under(s.body)
+        self.under(body)
         self.say_2(b'}')
         label.called = was
 
-    def onGot(self, x, _u_143):
-        _got_144 = x.text
-        if _got_144 is None:
-            fatal(b'shiton: what an else is of, and nothing is there')
-        return _got_144
+    def under(self, steps):
+        self.deep += 1
+        self.steps(steps)
+        self.deep -= 1
+
+    def onGot(self, x, _u_127):
+        return x.text
 
     def otherwise(self, s):
         if s.other:
@@ -11639,9 +11473,9 @@ class Go(Struct_):
         iter_ = self.kept(self.go(s.of))
         itemT = self.goType(orElse_2(s.of.t.iterated(), s.of.t))
         if err := s.err:
-            of = filled_5(b'func(yield__ func(%) bool) { % = %(func(v__ %) bool { return !yield__(v__) }) }', [itemT, self.local(err), iter_, itemT])
+            of = filled_4(b'func(yield__ func(%) bool) { % = %(func(v__ %) bool { return !yield__(v__) }) }', [itemT, self.local(err), iter_, itemT])
         else:
-            of = filled_5(b'func(yield__ func(%) bool) { _ = %(func(v__ %) bool { return !yield__(v__) }) }', [itemT, iter_, itemT])
+            of = filled_4(b'func(yield__ func(%) bool) { _ = %(func(v__ %) bool { return !yield__(v__) }) }', [itemT, iter_, itemT])
         if len(s.named) == 1:
             name = self.target(s.named[0])
             if name == b'_':
@@ -11672,11 +11506,10 @@ class Go(Struct_):
             saved.append(v.called)
             if v.name != b'_':
                 v.called = self.namedText(v.name)
-        outLabel = None
+        outLabel = b''
         if hasRet:
-            lbl = self.named(b'out')
-            outLabel = lbl
-            self.say(b'%:', lbl)
+            outLabel = self.named(b'out')
+            self.say(b'%:', outLabel)
             self.say_2(b'switch {')
             self.say_2(b'default:')
         else:
@@ -11684,13 +11517,9 @@ class Go(Struct_):
         self.deep += 1
         for i in range(len(x.params)):
             if p := x.given(i):
-                name = self.target(p)
-                if name == b'_':
-                    if not s.of.of[i].isQuiet():
-                        self.say(b'_ = %', args[i])
-                else:
-                    self.say_3(b'% := %', [name, args[i]])
-                    self.say(b'_ = %', name)
+                name = self.local(p)
+                self.say_3(b'% := %', [name, args[i]])
+                self.say(b'_ = %', name)
             elif not s.of.of[i].isQuiet():
                 self.say(b'_ = %', args[i])
         around = self.inlineEach
@@ -11708,7 +11537,7 @@ class Go(Struct_):
 
     def namedText(self, name):
         self.count += 1
-        return filled_5(b'%__%', [name, num_1(self.count).said()])
+        return filled_4(b'%__%', [name, num_1(self.count).said()])
 
     def does_DoLoop(self, s):
         if not (test := s.test):
@@ -11741,17 +11570,51 @@ class Go(Struct_):
     def does_DoBlock(self, s):
         self.blockOf(s)
 
-    def does_DoDefer(self, _u_145):
-        fatal(b'shiton: a defer, in Go')
+    def blockOf(self, s):
+        if not (label := s.label):
+            self.say_2(b'{')
+            self.under(s.body)
+            self.say_2(b'}')
+            return
+        self.left(label, s.body)
+
+    def does_DoDefer(self, d):
+        self.deferred(d, self.rest)
+
+    def deferred(self, d, rest):
+        needFlag = hasTail(rest) or inlineHasTail(self.inlineEach)
+        flag = None
+        if needFlag:
+            name = self.named(b'done')
+            self.say(b'% := false', name)
+            flag = name
+        self.say_2(b'for range ending__(func() {')
+        saved = []
+        swap_(saved, self.defers)
+        if (name := flag) is not None:
+            self.deep += 1
+            self.say(b'if !% {', name)
+            self.under(d.body)
+            self.say_2(b'}')
+            self.deep -= 1
+        else:
+            self.under(d.body)
+        swap_(saved, self.defers)
+        self.say_2(b'}) {')
+        if (name := flag) is not None:
+            self.defers.append(GoDefer(d, name))
+        self.deep += 1
+        self.steps(rest)
+        self.deep -= 1
+        if flag is not None:
+            pop_(self.defers)
+        self.say_2(b'}')
 
     def does_DoBreak(self, s):
         label = s.label
-        if (v := s.value) and (into := label.into) is not None and (t := label.t):
-            of = v.numbered(t) if v.isNumber() else v
-            self.say_3(b'% = %', [into, self.go(of)])
-        if (name := label.called) is None:
-            fatal(b'shiton: a break of no block')
-        self.say(b'break %', name)
+        if (v := s.value) and (into := label.into) is not None:
+            self.say_3(b'% = %', [into, self.go(v)])
+        self.say(b'break %', label.called)
 
     def does_DoYield(self, s):
         if e := self.inlineEach:
@@ -11790,10 +11653,7 @@ class Go(Struct_):
 
     def does_DoReturn(self, s):
         if e := self.inlineEach:
-            if (lbl := e.outLabel) is not None:
-                self.say(b'break %', lbl)
-            else:
-                fatal(b'shiton: a return in an inlined for with no label')
+            self.say(b'break %', e.outLabel)
             return
         if v := s.value:
             self.say(b'return %', self.go(v))
@@ -11817,17 +11677,17 @@ class Go(Struct_):
                 self.under(df.body.body)
                 self.say_2(b'}')
             swap_(saved, self.defers)
-            expr = self.called(s.value, args)
+            if x := s.value.is_.get('vCall'):
+                expr = self.called(x, s.value, args)
+            else:
+                expr = through(args)
         else:
             expr = self.go(s.value)
-        if s.value.t.kind == 17:
+        if s.value.t.kind == 18:
             self.say_2(expr)
             self.say_2(b'return')
         else:
             self.say(b'return %', expr)
-
-    def does_DoThrow(self, _u_146):
-        fatal(b'shiton: a throw, in Go')
 
     def does_DoLocal(self, s):
         x = s.named
@@ -11869,13 +11729,13 @@ class Go(Struct_):
         self.lines.extend(to_.lines)
         name = to_.text
         if not place.isQuiet() or place.is_.tag == 'vIndex':
-            name = filled_5(b'(*%)', [self.kept(filled_5(b'&%', [name]))])
+            name = filled_4(b'(*%)', [self.kept(filled_4(b'&%', [name]))])
         self.say_3(b'% = %', [name, self.worked(s.op, place.t, name, by, s.value)])
 
     def does_DoSay(self, s):
         t = s.value.t
         of = self.go(s.value)
-        if t.kind == 17:
+        if t.kind == 18:
             self.say_2(of)
         else:
             self.say(b'_ = %', of)
@@ -11883,9 +11743,7 @@ class Go(Struct_):
     def does_DoOtherwise(self, s):
         t = s.value.t
         got = self.kept(self.go(s.value))
-        if not (told := s.got.is_.get('vGot')):
-            fatal(b'shiton: an else of nothing')
-        told.text = got if t.isNil() else filled_5(b'%.v', [got])
+        s.told.text = got if t.isNil() else filled_4(b'%.v', [got])
         self.say(b'if % == nil {' if t.isNil() else b'if !%.ok {', got)
         self.under(s.body)
         self.say_2(b'}')
@@ -11912,7 +11770,7 @@ class GoDefer(Struct_):
 
 
 class GoEach(Struct_):
-    _f = {'s': None, 'around': None, 'outLabel': None, 'within': list}
+    _f = {'s': None, 'around': None, 'outLabel': b'', 'within': list}
     _vals = {'within': 0}
 
 
@@ -12006,9 +11864,9 @@ def buildArchive(args):
     if (lp := listPath) is not None:
         try:
             listArchive(lp)
-        except Thrown_ as _err_147:
-            e = _err_147.why
-            saidOf(lp, e)
+        except Thrown_ as _err_128:
+            e = _err_128.why.copy()
+            saidOf(lp, e.copy())
             raise Thrown_(e)
         return
     if (out := outPath) is None:
@@ -12026,9 +11884,9 @@ def buildArchive(args):
         kind = kinds[j]
         try:
             bytes_ = readFile(rawPath)
-        except Thrown_ as _err_148:
-            e = _err_148.why
-            saidOf(rawPath, e)
+        except Thrown_ as _err_129:
+            e = _err_129.why.copy()
+            saidOf(rawPath, e.copy())
             raise Thrown_(e)
         if kind == 0:
             bytes_
@@ -12049,9 +11907,9 @@ def placeOf(path, line):
 
 def saidOf(path, e):
     if e.tag == 'wrong':
-        said(b'', e.what())
+        said(b'', e.copy().what())
         return
-    said(b'', fmtStr(lambda f: f.out(path).out(b': ').out_4(e)))
+    said(b'', fmtStr(lambda f: f.out(path).out(b': ').out_4(e.copy())))
 
 
 def what(e):
@@ -12115,7 +11973,7 @@ def write(b, data):
     return len(data)
 
 
-def flush(_u_149):
+def flush(_u_130):
     return
 
 
@@ -12180,7 +12038,7 @@ def readFile(path):
         f.close()
 
 
-def openFile(path, flags, _u_150):
+def openFile(path, flags, _u_131):
     s = path
     if not s:
         raise Thrown_(Err.make_2(44))
@@ -12234,13 +12092,13 @@ def wasiInitPaths():
         return
     G.WASI_INIT = True
     fd = 3
-    _out_151 = False
+    _out_132 = False
     while True:
         while True:
             ps = c__wasi_prestat()
             err = failed(c__fd_prestat_get(fd, ps))
             if err != 0:
-                _out_151 = True
+                _out_132 = True
                 break
             if ps.tag == 0:
                 name = Buf_()
@@ -12257,7 +12115,7 @@ def wasiInitPaths():
                     elif (same(s, b'/') or not s) and G.WASI_ROOT_FD < 0:
                         G.WASI_ROOT_FD = fd
             fd += 1
-        if _out_151:
+        if _out_132:
             break
         break
     if G.WASI_CWD_FD >= 0 or G.WASI_ROOT_FD < 0:
@@ -12297,7 +12155,7 @@ def readArchive(path, raw):
     count = getU32Le(raw, 8)
     pos = 12
     entries = []
-    for _u_152 in range(count):
+    for _u_133 in range(count):
         if pos > len(raw) or len(raw) - pos < 16:
             raise Thrown_(Err.make(badArchive(path, b'truncated shiton archive index')))
         kind = getU32Le(raw, pos)
@@ -12364,7 +12222,7 @@ def archiveNames(rawPaths):
             full = rest_(n, 1)
             comps = 2
             cand = suffixComponents(n, comps)
-            _out_153 = False
+            _out_134 = False
             while True:
                 while cand != full:
                     clash = bytes(cand) in relUsed
@@ -12373,11 +12231,11 @@ def archiveNames(rawPaths):
                             if other != n and other and indexAt(other, 0).v == 47 and suffixComponents(other, comps) == cand:
                                 clash = True
                     if not clash:
-                        _out_153 = True
+                        _out_134 = True
                         break
                     comps += 1
                     cand = suffixComponents(n, comps)
-                if _out_153:
+                if _out_134:
                     break
                 break
             out.append(bytes(cand))
@@ -12442,8 +12300,6 @@ def fileOf(path):
 
 
 def commonDir(paths):
-    if not paths:
-        return 0
     first = paths[0]
     best = 0
     for i in range(len(first)):
@@ -12470,9 +12326,7 @@ def suffixComponents(p, count):
             seen += 1
             if seen == count:
                 return rest_(p, i + 1)
-    if len(p) > 0 and p[0] == 47:
-        return rest_(p, 1)
-    return p
+    return rest_(p, 1)
 
 
 def sortEntries(entries):
@@ -12522,9 +12376,9 @@ def pushU32Le(b, n):
 def writeAs(path, of):
     try:
         writeFile(path, of)
-    except Thrown_ as _err_154:
-        e = _err_154.why
-        saidOf(path, e)
+    except Thrown_ as _err_135:
+        e = _err_135.why.copy()
+        saidOf(path, e.copy())
         raise Thrown_(e)
 
 
@@ -12550,15 +12404,15 @@ def program(args, emit):
         if isArchivePath(path):
             try:
                 o.loadArchive(path)
-            except Thrown_ as _err_155:
-                e = _err_155.why
-                saidOf(path, e)
+            except Thrown_ as _err_136:
+                e = _err_136.why.copy()
+                saidOf(path, e.copy())
                 raise Thrown_(e)
     try:
         o.raiseAll()
-    except Thrown_ as _err_156:
-        e = _err_156.why
-        saidOf(b'shiton', e)
+    except Thrown_ as _err_137:
+        e = _err_137.why.copy()
+        saidOf(b'shiton', e.copy())
         raise Thrown_(e)
     if isRaised(b'coverage'):
         G.COVERING = Cover()
@@ -12566,53 +12420,51 @@ def program(args, emit):
     for i in o.files:
         path = args[i]
         if isArchivePath(path):
-            if path not in seenAr:
+            if path not in seenAr and (ar := o.archives.get(path)):
                 seenAr.add(path)
-                if not (ar := o.archives.get(path)):
-                    fatal(b'shiton: missing archive')
                 try:
                     o.parsedArchive(ar)
-                except Thrown_ as _err_157:
-                    e = _err_157.why
-                    saidOf(path, e)
+                except Thrown_ as _err_138:
+                    e = _err_138.why.copy()
+                    saidOf(path, e.copy())
                     raise Thrown_(e)
         else:
             try:
                 o.parsed(path)
-            except Thrown_ as _err_158:
-                e = _err_158.why
-                saidOf(path, e)
+            except Thrown_ as _err_139:
+                e = _err_139.why.copy()
+                saidOf(path, e.copy())
                 raise Thrown_(e)
     if not o.given:
         o.names.add(bytes(G.WASI_NAMES))
     if cv := G.COVERING:
         try:
             o.counts(cv)
-        except Thrown_ as _err_159:
-            e = _err_159.why
-            saidOf(b'shiton', e)
+        except Thrown_ as _err_140:
+            e = _err_140.why.copy()
+            saidOf(b'shiton', e.copy())
             raise Thrown_(e)
     try:
         p = checked(o.items, o.names, o.assets)
-    except Thrown_ as _err_160:
-        e = _err_160.why
-        saidOf(b'shiton', e)
+    except Thrown_ as _err_141:
+        e = _err_141.why.copy()
+        saidOf(b'shiton', e.copy())
         raise Thrown_(e)
     if not isRaised(b'python'):
         try:
             p.unthrown()
-        except Thrown_ as _err_161:
-            e = _err_161.why
-            saidOf(b'shiton', e)
+        except Thrown_ as _err_142:
+            e = _err_142.why.copy()
+            saidOf(b'shiton', e.copy())
             raise Thrown_(e)
     if (to_ := o.to) is None:
         return
     outName = orElse(o.name, pathStem(to_))
     try:
-        made = p.madeAs(outName, to_)
-    except Thrown_ as _err_162:
-        e = _err_162.why
-        saidOf(b'shiton', e)
+        made = p.madeAs(outName, to_, o.llvm)
+    except Thrown_ as _err_143:
+        e = _err_143.why.copy()
+        saidOf(b'shiton', e.copy())
         raise Thrown_(e)
     writeAs(to_, made)
     if cv := G.COVERING:
@@ -12632,7 +12484,7 @@ def knowTypes():
     G.PLAIN[b'isize'] = int_(2)
     G.PLAIN[b'bool'] = boolean()
     G.PLAIN[b'Unit'] = nothing()
-    G.PLAIN[b'Never'] = basic(17)
+    G.PLAIN[b'Never'] = basic(18)
     G.PLAIN[b'Int'] = basic(12)
     G.PLAIN[b'Null'] = basic(13)
 
@@ -12640,6 +12492,13 @@ def knowTypes():
 def named(kind, name):
     t = Type(kind=kind, name=name)
     return t.theOne()
+
+
+def all_(items):
+    for x in items:
+        if not x:
+            return False
+    return True
 
 
 def number(s):
@@ -12689,7 +12548,7 @@ def nothing():
 
 def noNames():
     n = NamesOfC()
-    for _u_163 in range(8):
+    for _u_144 in range(8):
         added_(n.of, {})
     return n
 
@@ -12752,7 +12611,7 @@ def raise_(flag):
 
 
 def filled(what, of):
-    def _fn_164(f):
+    def _fn_145(f):
         at = 0
         for part in what:
             for letter in part:
@@ -12761,7 +12620,7 @@ def filled(what, of):
                 else:
                     f.out(of[at])
                     at += 1
-    return fmtStr(_fn_164)
+    return fmtStr(_fn_145)
 
 
 def wrongFlag(flag, what):
@@ -12769,29 +12628,19 @@ def wrongFlag(flag, what):
 
 
 def filled_2(what, a):
-    return filled_3(what, a, a, a)
+    return filled_3(what, a, a)
 
 
-def filled_3(what, a, b, d):
-    def _fn_165(f):
+def filled_3(what, a, b):
+    def _fn_146(f):
         at = 0
         for letter in what:
             if letter != 37:
                 f.outChar(letter)
             else:
-                _t_167 = f
-                while True:
-                    if at == 0:
-                        _gives_166 = a
-                        break
-                    elif at == 1:
-                        _gives_166 = b
-                        break
-                    _gives_166 = d
-                    break
-                _t_167.out_5(_gives_166)
+                f.out_5(a if at == 0 else b)
                 at += 1
-    return fmtStr(_fn_165)
+    return fmtStr(_fn_146)
 
 
 def isFlag(flag):
@@ -12812,7 +12661,7 @@ def isBuilt(path, of):
     if not begins(line, G.BUILDING):
         return True
     asks = Buf_()
-    for _u_168 in range(count):
+    for _u_147 in range(count):
         asks.append(32)
     asks.extend(rest_(line, count))
     l = lexer(path, while_(asks, unnamed))
@@ -12899,10 +12748,6 @@ def width(s):
     return count
 
 
-def filled_4(what, a, b):
-    return filled_3(what, a, b, b)
-
-
 def lex(path, of):
     l = lexer(path, 0)
     for line in split(of, 10):
@@ -12911,7 +12756,7 @@ def lex(path, of):
     if open_ := pop_(l.brackets):
         raise Thrown_(Err.make(open_.error_3(b'% is not closed', quoted(open_.text))))
     l.line += 1
-    for _u_169 in range(1, len(l.depths)):
+    for _u_148 in range(1, len(l.depths)):
         l.put(9, 1)
     l.put(11, 1)
     return l
@@ -12944,7 +12789,7 @@ def pathBase(path):
     return bytes(rest_(s, slash + 1))
 
 
-def filled_5(what, of):
+def filled_4(what, of):
     return filled([what], of)
 
 
@@ -13006,22 +12851,22 @@ def checked(rawItems, names, assets):
     for item in items:
         if f := item.is_.get('function'):
             p.function(item.at, f)
-    for _u_170, alias in list(p.aliases.items()):
+    for _u_149, alias in list(p.aliases.items()):
         letters = asLetters(alias.types)
         p.aliased_2(alias, letters.types, alias.at)
     p.synthesizeErr(items)
     p.apart()
     p.checkZeroConstructs()
     p.synthesizeConstructs()
-    for _u_171, fns in list(p.functions.items()):
+    for _u_150, fns in list(p.functions.items()):
         for f in fns.of:
             if not f.letters and not f.foreign and not f.isSynthMaker() and not f.hasIntParam():
                 p.instance(f, Letters(), None)
-    for _u_172, g in list(p.globals_.items()):
+    for _u_151, g in list(p.globals_.items()):
         p.knownGlobal(g)
     if p.initActs:
         p.makeInitFn()
-    for _u_173, record in list(p.records.items()):
+    for _u_152, record in list(p.records.items()):
         if not record.types:
             for i in range(len(record.fields)):
                 field = record.fields[i]
@@ -13090,7 +12935,7 @@ def resolveIface(infos, info):
         resolveIface(infos, sub)
         if sub.isMut:
             info.isMut = True
-        fname = filled_5(b'e%_', [num_1(i).said()])
+        fname = filled_4(b'e%_', [num_1(i).said()])
         dPath = []
         dPath.append(fname)
         dArgs = []
@@ -13222,11 +13067,11 @@ def maybeSubst(s, params, args):
 
 
 def ifaceObjName(name):
-    return filled_5(b'%_Obj', [name])
+    return filled_4(b'%_Obj', [name])
 
 
 def ifaceVtName(name):
-    return filled_5(b'%_VTable', [name])
+    return filled_4(b'%_VTable', [name])
 
 
 def ptrShape(changes, to_, at):
@@ -13294,12 +13139,12 @@ def emitUnionVisit(name, types, takenLetters, fieldNames, fieldAts, at, first):
         call = Call(on=visExpr, name=b'visitValue', types=callTypes, args=callArgs).asExpr(fat)
         thenBody = Body()
         thenBody.steps.append(Return(call).asStep(fat, fat))
-        ifStep = If(word=b'if', name=fat.atNamed(b'v_'), test=test, body=thenBody, other=None, otherwise=None).asStep(fat, fat)
+        ifStep = If(word=b'if', name=fat.atNamed(b'v_'), test=test, body=thenBody, otherwise=None).asStep(fat, fat)
         body.steps.append(ifStep)
     body.steps.append(Loop(test=None, body=Body()).asStep(at, at))
     head = Head(params=params, throws_=False, result=None)
     said = Said(auto_=True, autoThrows=True)
-    return Function(types=fnTypes, head=head, body=body, foreign=False, said=said).asItem(at.atNamed(b'visit'), first)
+    return Function(types=fnTypes, head=head, body=body, foreign=None, said=said).asItem(at.atNamed(b'visit'), first)
 
 
 def pickVisitorLetter(used):
@@ -13316,7 +13161,7 @@ def pickVisitorLetter(used):
 
 
 def strLitExpr(text, at):
-    quoted = filled_5(b'"%"', [text])
+    quoted = filled_4(b'"%"', [text])
     tok = Token(kind=3, text=quoted, path=at.path, line=at.line, column=at.column)
     return Literal(quoted).asExpr(tok)
 
@@ -13346,27 +13191,16 @@ def frameOf(name, result, throws_):
     return Frame(name=name, result=result, throws_=throws_)
 
 
-def kTruth():
-    return Kind('vTruth', ())
-
-
 def num(is_):
     return Num(False, 1 if is_ else 0)
 
 
-def kConst():
-    return Kind('vConst', ())
+def kTruth():
+    return Kind('vTruth', ())
 
 
 def kLogic(op):
     return Kind('vLogic', op)
-
-
-def bindsOf(op):
-    _got_174 = G.KNOWN.get(op)
-    if _got_174 is None:
-        return 0
-    return _got_174
 
 
 def nowhere(name):
@@ -13406,7 +13240,7 @@ def jsonObject(obj):
 def parseJson_2(text, sink):
     line = Box_(1)
     col = Box_(1)
-    def _fn_175(tag, flag, data):
+    def _fn_153(tag, flag, data):
         if tag == 0:
             return sink.onNull()
         if tag == 1:
@@ -13424,7 +13258,7 @@ def parseJson_2(text, sink):
         if tag == 7:
             return sink.onObjectBegin()
         return sink.onObjectEnd()
-    emit = _fn_175
+    emit = _fn_153
     if (err := py_parse_json_(text, emit, line, col)) is not None:
         raise Thrown_(Err.make_3(ParseError(line.v, col.v, err)))
 
@@ -13483,10 +13317,10 @@ def kAs():
 
 def folded(op, a, b, at, t):
     got_ = foldedIn(op, a, b, at, t)
-    _got_176 = got_
-    if _got_176 is None:
+    _got_154 = got_
+    if _got_154 is None:
         raise Thrown_(Err.make(at.error(b'a number too large for the compiler')))
-    return _got_176
+    return _got_154
 
 
 def foldedIn(op, a, b, at, t):
@@ -13561,11 +13395,7 @@ def isCamelCase(s):
     if not s or s[0] < 97 or s[0] > 122:
         return False
     for i in range(1, len(s)):
-        b = s[i]
-        if b == 95:
-            if i + 1 != len(s):
-                return False
-        elif (b < 97 or b > 122) and (b < 65 or b > 90) and (b < 48 or b > 57):
+        if s[i] == 95 and i + 1 != len(s):
             return False
     return True
 
@@ -13601,26 +13431,22 @@ def propagateReady(ready):
             for r in w.first.returns:
                 if v := r.value:
                     if of := v.pendingOf():
-                        if of.state == 3:
-                            values.append(kGot().asValue(of.result, v.at))
-                        elif (tw := of.waiting) and (t := tw.cur):
+                        if (tw := of.waiting) and (t := tw.cur):
                             values.append(kGot().asValue(t, v.at))
                     else:
                         values.append(v)
             for tl in w.first.tails:
                 v = tl.value
                 if of := v.pendingOf():
-                    if of.state == 3:
-                        values.append(kGot().asValue(of.result, v.at))
-                    elif (tw := of.waiting) and (t := tw.cur):
+                    if (tw := of.waiting) and (t := tw.cur):
                         values.append(kGot().asValue(t, v.at))
                 else:
                     values.append(v)
             if values:
                 try:
                     got = w.x.fn_.at.agreedReady(values)
-                except Thrown_ as _err_177:
-                    e = _err_177.why
+                except Thrown_ as _err_155:
+                    e = _err_155.why.copy()
                     raise Thrown_(w.x.blamed(e))
                 if w.cur is not got:
                     w.cur = got
@@ -13628,12 +13454,7 @@ def propagateReady(ready):
 
 
 def kGot():
-    G.NEXT_GOT_ID += 1
-    return Kind('vGot', VGot(id_=G.NEXT_GOT_ID))
-
-
-def kRaise():
-    return Kind('vRaise', ())
+    return VGot().kGot()
 
 
 def kIndex():
@@ -13651,10 +13472,6 @@ def collectStepMut(acts, out):
                 out.append(t)
         elif b := is_.get('doBlock'):
             collectStepMut(b.body, out)
-        elif o := is_.get('doOtherwise'):
-            collectStepMut(o.body, out)
-            if then := None if o.then is None else o.then.copy():
-                collectStepMut([then], out)
 
 
 def hasTarget(targets, t):
@@ -13715,8 +13532,6 @@ def forbidStepMut(acts, targets):
                 v.forbidStepMutVal(targets)
         elif t := is_.get('doTail'):
             t.value.forbidStepMutVal(targets)
-        elif th := is_.get('doThrow'):
-            th.value.forbidStepMutVal(targets)
         elif o := is_.get('doOtherwise'):
             o.value.forbidStepMutVal(targets)
             forbidStepMut(o.body, targets)
@@ -13736,12 +13551,14 @@ def newLabel(used_, want_):
     return Label(id_=G.NEXT_LABEL_ID, used=used_, want=want_)
 
 
-def kMade(of):
-    return Kind('vMade', VMade(of))
+def kUnit():
+    return Kind('vUnit', ())
 
 
-def kCaught():
-    return Kind('vCaught', ())
+def made(said_):
+    if t := said_:
+        return one(17, t, False)
+    return basic(17)
 
 
 def kBinary(op):
@@ -13770,10 +13587,6 @@ def kWiden():
 
 def intrinsicNeedsZero(id_):
     return id_ in (46, 50)
-
-
-def kUnit():
-    return Kind('vUnit', ())
 
 
 def kNot():
@@ -13824,10 +13637,6 @@ def kWrap():
 
 def kTo():
     return Kind('vTo', ())
-
-
-def kNamed(name):
-    return Kind('vNamed', name)
 
 
 def isOfLanguage(name):
@@ -14094,6 +13903,10 @@ def lookupHookFn(id_):
         return 110
     if id_ == b'cover.saved':
         return 112
+    if id_ == b'str.same':
+        return 113
+    if id_ == b'span.same':
+        return 114
     return 0
 
 
@@ -14123,7 +13936,11 @@ def errConstructFn(errName, variantName, paramT, boxArg, at):
     body.steps.append(Assign(op=b'=', to=lhs, value=whole).asStep(at, at))
     types = []
     said = Said(inline=True)
-    return Function(types=types, head=Head(params=params, throws_=False, result=None), body=body, foreign=False, said=said)
+    return Function(types=types, head=Head(params=params, throws_=False, result=None), body=body, foreign=None, said=said)
+
+
+def noWayIn(name):
+    return placeOf(name, 1).error(b'no way in: a program has an @entry fn(args: []Str) -> i32')
 
 
 def words_2(of, all_):
@@ -14142,8 +13959,100 @@ def after_2(s, start):
     return rest_(s, len(start))
 
 
-def noWayIn(name):
-    return placeOf(name, 1).error(b'no way in: a program has an @entry fn(args: []Str) -> i32')
+def inGo(s):
+    def _fn_156(o):
+        o.outChar(34)
+        for x in s:
+            if x in (34, 92):
+                o.outChar(92).outChar(x)
+            elif x >= 32 and x < 127:
+                o.outChar(x)
+            else:
+                o.out(b'\\x').outHex_2(x, 2)
+        o.outChar(34)
+    return fmtStr(_fn_156)
+
+
+def fmtAsU64_2(v):
+    return v
+
+
+def within(s):
+    first = indexAt(s, 0).v
+    if first == 40 or isWord(first):
+        return s
+    return filled_4(b'(%)', [s])
+
+
+def listed(all_):
+    return join(b', ', all_)
+
+
+def join(sep, items):
+    b = Buf_()
+    for i in range(len(items)):
+        if i != 0:
+            b.extend(sep)
+        b.extend(items[i])
+    return bytes(b)
+
+
+def through(args):
+    return filled_4(b'%(%)', [within(args[0]), listed(rest_(args, 1))])
+
+
+def scanYieldActs(all_, sc):
+    for a in all_:
+        is_ = a.is_
+        if y := is_.get('doYield'):
+            sc.yields += 1
+            y.value.scanYieldVal(sc)
+        elif is_.tag == 'doReturn':
+            sc.hasRet = True
+        elif l := is_.get('doLocal'):
+            sc.locals_.append(l.named)
+            if v := l.value:
+                v.scanYieldVal(sc)
+        elif n := is_.get('doNames'):
+            sc.locals_.extend(n.named)
+            n.value.scanYieldVal(sc)
+        elif as_ := is_.get('doAssign'):
+            as_.to.scanYieldVal(sc)
+            as_.value.scanYieldVal(sc)
+        elif ch := is_.get('doChange'):
+            ch.to.scanYieldVal(sc)
+            ch.value.scanYieldVal(sc)
+        elif e := is_.get('doSay'):
+            e.value.scanYieldVal(sc)
+        elif fi := is_.get('doIf'):
+            if nm := fi.named:
+                sc.locals_.append(nm)
+            fi.test.scanYieldVal(sc)
+            scanYieldActs(fi.then, sc)
+            scanYieldActs(fi.other, sc)
+        elif ea := is_.get('doEach'):
+            sc.locals_.extend(ea.named)
+            ea.of.scanYieldVal(sc)
+            scanYieldActs(ea.body, sc)
+        elif lp := is_.get('doLoop'):
+            if t := lp.test:
+                t.scanYieldVal(sc)
+            scanYieldActs(lp.body, sc)
+        elif st := is_.get('doStep'):
+            scanYieldActs(st.body, sc)
+            scanYieldActs(st.steps, sc)
+        elif bl := is_.get('doBlock'):
+            scanYieldActs(bl.body, sc)
+        elif df := is_.get('doDefer'):
+            scanYieldActs(df.body, sc)
+        elif br := is_.get('doBreak'):
+            if v := br.value:
+                v.scanYieldVal(sc)
+        elif ow := is_.get('doOtherwise'):
+            ow.value.scanYieldVal(sc)
+            scanYieldActs(ow.body, sc)
+            if then := None if ow.then is None else ow.then.copy():
+                scanYieldActs([then], sc)
 
 
 def hasTail(all_):
@@ -14171,14 +14080,8 @@ def hasTail(all_):
         elif s := is_.get('doBreak'):
             if (v := s.value) and v.hasTailVal():
                 return True
-        elif s := is_.get('doYield'):
-            if s.value.hasTailVal():
-                return True
         elif s := is_.get('doReturn'):
             if (v := s.value) and v.hasTailVal():
-                return True
-        elif s := is_.get('doThrow'):
-            if s.value.hasTailVal():
                 return True
         elif s := is_.get('doLocal'):
             if (v := s.value) and v.hasTailVal():
@@ -14213,104 +14116,6 @@ def inlineHasTail(e):
         cur = of.around
 
 
-def inGo(s):
-    def _fn_178(o):
-        o.outChar(34)
-        for x in s:
-            if x in (34, 92):
-                o.outChar(92).outChar(x)
-            elif x >= 32 and x < 127:
-                o.outChar(x)
-            else:
-                o.out(b'\\x').outHex_2(x, 2)
-        o.outChar(34)
-    return fmtStr(_fn_178)
-
-
-def fmtAsU64_2(v):
-    return v
-
-
-def within(s):
-    first = indexAt(s, 0).v
-    if first == 40 or isWord(first):
-        return s
-    return filled_5(b'(%)', [s])
-
-
-def listed(all_):
-    return join(b', ', all_)
-
-
-def join(sep, items):
-    b = Buf_()
-    for i in range(len(items)):
-        if i != 0:
-            b.extend(sep)
-        b.extend(items[i])
-    return bytes(b)
-
-
-def scanYieldActs(all_, sc):
-    for a in all_:
-        is_ = a.is_
-        if y := is_.get('doYield'):
-            sc.yields += 1
-            y.value.scanYieldVal(sc)
-        elif r := is_.get('doReturn'):
-            sc.hasRet = True
-            if v := r.value:
-                v.scanYieldVal(sc)
-        elif is_.tag == 'doTail':
-            sc.ok = False
-        elif l := is_.get('doLocal'):
-            sc.locals_.append(l.named)
-            if v := l.value:
-                v.scanYieldVal(sc)
-        elif n := is_.get('doNames'):
-            sc.locals_.extend(n.named)
-            n.value.scanYieldVal(sc)
-        elif as_ := is_.get('doAssign'):
-            as_.to.scanYieldVal(sc)
-            as_.value.scanYieldVal(sc)
-        elif ch := is_.get('doChange'):
-            ch.to.scanYieldVal(sc)
-            ch.value.scanYieldVal(sc)
-        elif e := is_.get('doSay'):
-            e.value.scanYieldVal(sc)
-        elif fi := is_.get('doIf'):
-            if nm := fi.named:
-                sc.locals_.append(nm)
-            fi.test.scanYieldVal(sc)
-            scanYieldActs(fi.then, sc)
-            scanYieldActs(fi.other, sc)
-        elif ea := is_.get('doEach'):
-            sc.locals_.extend(ea.named)
-            if er := ea.err:
-                sc.locals_.append(er)
-            ea.of.scanYieldVal(sc)
-            scanYieldActs(ea.body, sc)
-        elif lp := is_.get('doLoop'):
-            if t := lp.test:
-                t.scanYieldVal(sc)
-            scanYieldActs(lp.body, sc)
-        elif st := is_.get('doStep'):
-            scanYieldActs(st.body, sc)
-            scanYieldActs(st.steps, sc)
-        elif bl := is_.get('doBlock'):
-            scanYieldActs(bl.body, sc)
-        elif df := is_.get('doDefer'):
-            scanYieldActs(df.body, sc)
-        elif br := is_.get('doBreak'):
-            if v := br.value:
-                v.scanYieldVal(sc)
-        elif ow := is_.get('doOtherwise'):
-            ow.value.scanYieldVal(sc)
-            scanYieldActs(ow.body, sc)
-            if then := None if ow.then is None else ow.then.copy():
-                scanYieldActs([then], sc)
-
-
 def bufferedTarget(target):
     return BufferedWriter.make(target)
 
@@ -14332,24 +14137,24 @@ def at(v, i):
 
 
 def orElse(x, fallback):
-    _got_179 = x
-    if _got_179 is None:
+    _got_157 = x
+    if _got_157 is None:
         return fallback
-    return _got_179
+    return _got_157
 
 
 def orElse_2(x, fallback):
-    _got_180 = x
-    if _got_180 is None:
+    _got_158 = x
+    if _got_158 is None:
         return fallback
-    return _got_180
+    return _got_158
 
 
 def orElse_3(x, fallback):
-    _got_181 = x
-    if _got_181 is None:
+    _got_159 = x
+    if _got_159 is None:
         return fallback
-    return _got_181
+    return _got_159
 
 
 def sort(s, less):
@@ -14374,10 +14179,9 @@ def sort(s, less):
 
 def siftDown(s, start, end, less):
     root = start
-    while True:
-        child = root * 2 + 1
-        if child >= end:
-            return
+    half = end >> 1
+    while root < half:
+        child = ((root << 1 & 4294967295)) + 1
         if child + 1 < end and less(s[child].copy(), s[child + 1].copy()):
             child += 1
         if not less(s[root].copy(), s[child].copy()):
@@ -14423,8 +14227,6 @@ def does(o, s):
         o.does_DoReturn(x)
     elif x := s.is_.get('doTail'):
         o.does_DoTail(x)
-    elif x := s.is_.get('doThrow'):
-        o.does_DoThrow(x)
     elif x := s.is_.get('doLocal'):
         o.does_DoLocal(x)
     elif x := s.is_.get('doNames'):
@@ -14438,124 +14240,116 @@ def does(o, s):
     elif x := s.is_.get('doOtherwise'):
         o.does_DoOtherwise(x)
     else:
-        fatal(b'sk: an Act of none')
+        while True:
+            pass
 
 
 def written(o, x, v):
-    if x.tag == 'vConst':
-        return o.onConst(v)
-    if x.tag == 'vUnit':
+    if n := x.get('vConst'):
+        return o.onConst(n, v)
+    elif x.tag == 'vUnit':
         return o.onUnit(v)
-    if x.tag == 'vNull':
+    elif x.tag == 'vNull':
         return o.onNull(v)
-    if (y := x.get('vText')) is not None:
+    elif (y := x.get('vText')) is not None:
         return o.onText(y, v)
-    if (y := x.get('vEmbed')) is not None:
+    elif (y := x.get('vEmbed')) is not None:
         return o.onEmbed(y, v)
-    if y := x.get('vFunction'):
+    elif y := x.get('vFunction'):
         return o.onFunction(y, v)
-    if y := x.get('vOfC'):
+    elif y := x.get('vOfC'):
         return o.onOfC(y, v)
-    if y := x.get('vPlaceOfC'):
+    elif y := x.get('vPlaceOfC'):
         return o.onPlaceOfC(y, v)
-    if y := x.get('vSize'):
+    elif y := x.get('vSize'):
         return o.onSize(y, v)
-    if y := x.get('vLocal'):
+    elif y := x.get('vLocal'):
         return o.onLocal(y, v)
-    if y := x.get('vGlobal'):
+    elif y := x.get('vGlobal'):
         return o.onGlobal(y, v)
-    if (y := x.get('vNamed')) is not None:
-        return o.onNamed(y, v)
-    if y := x.get('vMade'):
-        return o.onMade(y, v)
-    if y := x.get('vUntyped'):
-        return o.onUntyped(y, v)
-    if y := x.get('vLambda'):
+    elif y := x.get('vLambda'):
         return o.onLambda(y, v)
-    if y := x.get('vLater'):
+    elif y := x.get('vLater'):
         return o.onLater(y, v)
-    if x.tag == 'vRaise':
-        return o.onRaise(v)
-    if x.tag == 'vCaught':
-        return o.onCaught(v)
-    if x.tag == 'vAs':
+    elif x.tag == 'vAs':
         return o.onAs(v)
-    if x.tag == 'vWiden':
+    elif x.tag == 'vWiden':
         return o.onWiden(v)
-    if x.tag == 'vWrap':
+    elif x.tag == 'vWrap':
         return o.onWrap(v)
-    if x.tag == 'vTo':
+    elif x.tag == 'vTo':
         return o.onTo(v)
-    if x.tag == 'vCast':
+    elif x.tag == 'vCast':
         return o.onCast(v)
-    if x.tag == 'vTruth':
+    elif x.tag == 'vTruth':
         return o.onTruth(v)
-    if x.tag == 'vNot':
+    elif x.tag == 'vNot':
         return o.onNot(v)
-    if (y := x.get('vLogic')) is not None:
+    elif (y := x.get('vLogic')) is not None:
         return o.onLogic(y, v)
-    if (y := x.get('vCompare')) is not None:
+    elif (y := x.get('vCompare')) is not None:
         return o.onCompare(y, v)
-    if (y := x.get('vBinary')) is not None:
+    elif (y := x.get('vBinary')) is not None:
         return o.onBinary(y, v)
-    if x.tag == 'vFlip':
+    elif x.tag == 'vFlip':
         return o.onFlip(v)
-    if (y := x.get('vField')) is not None:
+    elif (y := x.get('vField')) is not None:
         return o.onField(y, v)
-    if (y := x.get('vVariant')) is not None:
+    elif (y := x.get('vVariant')) is not None:
         return o.onVariant(y, v)
-    if (y := x.get('vBits')) is not None:
+    elif (y := x.get('vBits')) is not None:
         return o.onBits(y, v)
-    if x.tag == 'vIndex':
+    elif x.tag == 'vIndex':
         return o.onIndex(v)
-    if x.tag == 'vDeref':
+    elif x.tag == 'vDeref':
         return o.onDeref(v)
-    if x.tag == 'vAddress':
+    elif x.tag == 'vAddress':
         return o.onAddress(v)
-    if x.tag == 'vItems':
+    elif x.tag == 'vItems':
         return o.onItems(v)
-    if x.tag == 'vSlice':
+    elif x.tag == 'vSlice':
         return o.onSlice(v)
-    if x.tag == 'vListed':
+    elif x.tag == 'vListed':
         return o.onListed(v)
-    if x.tag == 'vList':
+    elif x.tag == 'vList':
         return o.onList(v)
-    if x.tag == 'vTuple':
+    elif x.tag == 'vTuple':
         return o.onTuple(v)
-    if y := x.get('vWhole'):
+    elif y := x.get('vWhole'):
         return o.onWhole(y, v)
-    if y := x.get('vNew'):
+    elif y := x.get('vNew'):
         return o.onNew(y, v)
-    if x.tag == 'vMake':
+    elif x.tag == 'vMake':
         return o.onMake(v)
-    if y := x.get('vConstruct'):
+    elif y := x.get('vConstruct'):
         return o.onConstruct(y, v)
-    if y := x.get('vNewConstruct'):
+    elif y := x.get('vNewConstruct'):
         return o.onNewConstruct(y, v)
-    if y := x.get('vCall'):
+    elif y := x.get('vCall'):
         return o.onCall(y, v)
-    if y := x.get('vCallOfC'):
+    elif y := x.get('vCallOfC'):
         return o.onCallOfC(y, v)
-    if (y := x.get('vThrough')) is not None:
+    elif (y := x.get('vThrough')) is not None:
         return o.onThrough(y, v)
-    if y := x.get('vBlock'):
+    elif y := x.get('vBlock'):
         return o.onBlock(y, v)
-    if y := x.get('vGot'):
+    elif y := x.get('vGot'):
         return o.onGot(y, v)
-    fatal(b'sk: a Kind of none')
+    while True:
+        pass
 
 
-G.c2041__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed, asBuffered=Writer_Obj.unnamed_2), next_=BufferedWriter_Obj.unnamed, commit=BufferedWriter_Obj.unnamed_2, flush=BufferedWriter_Obj.unnamed_3)
+G.c2043__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed, asBuffered=Writer_Obj.unnamed_2), next_=BufferedWriter_Obj.unnamed, commit=BufferedWriter_Obj.unnamed_2, flush=BufferedWriter_Obj.unnamed_3)
 G.WASI_INIT = False
 G.WASI_CWD_FD = -1
 G.WASI_ROOT_FD = -1
 G.WASI_CWD = b''
-G.c1999__tbl_ = Reader_VTable(read=Reader_Obj.unnamed)
-G.c2016__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_3, asBuffered=Writer_Obj.unnamed_4)
+G.c2001__tbl_ = Reader_VTable(read=Reader_Obj.unnamed)
+G.c2018__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_3, asBuffered=Writer_Obj.unnamed_4)
 G.AR_MAGIC = b'SKAR'
-G.c2003__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_5, asBuffered=Writer_Obj.unnamed_6)
-G.c2011__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_7, asBuffered=Writer_Obj.unnamed_8), next_=BufferedWriter_Obj.unnamed_4, commit=BufferedWriter_Obj.unnamed_5, flush=BufferedWriter_Obj.unnamed_6)
-G.KINDS = b'||bool|Unit|||||||||a number|null|a list|||Never|pending'
+G.c2005__tbl_ = Writer_VTable(write=Writer_Obj.unnamed_5, asBuffered=Writer_Obj.unnamed_6)
+G.c2013__tbl_ = BufferedWriter_VTable(e0_=Writer_VTable(write=Writer_Obj.unnamed_7, asBuffered=Writer_Obj.unnamed_8), next_=BufferedWriter_Obj.unnamed_4, commit=BufferedWriter_Obj.unnamed_5, flush=BufferedWriter_Obj.unnamed_6)
+G.KINDS = b'||bool|Unit|||||||||a number|null|a list||||Never|pending'
 G.BASICS = []
 G.FORMED = {}
 G.INTS = []
@@ -14574,9 +14368,8 @@ G.ESCAPES = b'a\x07b\x08f\x0cn\nr\rt\tv\x0b\\\\\'\'""'
 G.WASI_NAMES = b'{\n"consts": {\n"EACCES": ["i32", 2],\n"EAGAIN": ["i32", 6],\n"EBADF": ["i32", 8],\n"EEXIST": ["i32", 20],\n"EFAULT": ["i32", 21],\n"EINTR": ["i32", 27],\n"EINVAL": ["i32", 28],\n"EIO": ["i32", 29],\n"EISDIR": ["i32", 31],\n"ENAMETOOLONG": ["i32", 37],\n"ENOENT": ["i32", 44],\n"ENOMEM": ["i32", 48],\n"ENOTDIR": ["i32", 54],\n"EPERM": ["i32", 63],\n"ERANGE": ["i32", 68],\n"O_APPEND": ["i32", 1024],\n"O_CLOEXEC": ["i32", 524288],\n"O_CREAT": ["i32", 64],\n"O_RDONLY": ["i32", 0],\n"O_RDWR": ["i32", 2],\n"O_TRUNC": ["i32", 512],\n"O_WRONLY": ["i32", 1],\n"STDERR_FILENO": ["i32", 2],\n"STDIN_FILENO": ["i32", 0],\n"STDOUT_FILENO": ["i32", 1],\n"WASI_CLOCK_MONOTONIC": ["u32", 1],\n"WASI_CLOCK_REALTIME": ["u32", 0],\n"WASI_FD_APPEND": ["u32", 1],\n"WASI_LOOKUP_SYMLINK_FOLLOW": ["u32", 1],\n"WASI_O_CREAT": ["u32", 1],\n"WASI_O_DIRECTORY": ["u32", 2],\n"WASI_O_EXCL": ["u32", 4],\n"WASI_O_TRUNC": ["u32", 8]\n},\n"values": {\n\n},\n"functions": {\n"args_get": {"params": [["argv", ["*mut", "u32"]], ["argv_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"args_sizes_get": {"params": [["argc", ["*mut", "u32"]], ["argv_buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"clock_time_get": {"params": [["id", "u32"], ["precision", "u64"], ["time", ["*mut", "u64"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_get": {"params": [["environ", ["*mut", "u32"]], ["environ_buf", ["*mut", "u8"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"environ_sizes_get": {"params": [["count", ["*mut", "u32"]], ["buf_size", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_close": {"params": [["fd", "i32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_dir_name": {"params": [["fd", "i32"], ["path", ["*mut", "u8"]], ["path_len", "u32"]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_prestat_get": {"params": [["fd", "i32"], ["buf", ["*mut", ["struct", "wasi_prestat"]]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_read": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_iovec"]]], ["iovs_len", "u32"], ["nread", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"fd_write": {"params": [["fd", "i32"], ["iovs", ["*", ["struct", "wasi_ciovec"]]], ["iovs_len", "u32"], ["nwritten", ["*mut", "u32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"gc_collect": {"params": [["full", "u32"]], "result": "void", "module": "shiton_gc", "collects": true},\n"gc_manual": {"params": [["on", "u32"]], "result": "void", "module": "shiton_gc"},\n"gc_new": {"params": [["size", "u32"], ["map", ["*", "u8"]]], "result": ["*mut", "u8"], "module": "shiton_gc", "collects": true},\n"gc_room": {"params": [["heap", ["*mut", "u8"]], ["size", "u32"]], "result": "void", "module": "shiton_gc"},\n"path_open": {"params": [["dirfd", "i32"], ["dirflags", "u32"], ["path", ["*", "u8"]], ["path_len", "u32"], ["oflags", "u32"], ["fs_rights_base", "u64"], ["fs_rights_inheriting", "u64"], ["fdflags", "u32"], ["opened_fd", ["*mut", "i32"]]], "result": "i32", "module": "wasi_snapshot_preview1"},\n"proc_exit": {"params": [["rval", "i32"]], "result": "void", "never": true, "module": "wasi_snapshot_preview1"}\n},\n"vars": {\n\n},\n"structs": {\n"wasi_ciovec": {"size": 8, "align": 4, "fields": [["buf", ["*", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_iovec": {"size": 8, "align": 4, "fields": [["buf", ["*mut", "u8"], 0], ["buf_len", "u32", 4]]},\n"wasi_prestat": {"size": 8, "align": 4, "fields": [["tag", "u8", 0], ["name_len", "u32", 4]]}\n},\n"opaque": [\n\n],\n"types": {\n\n},\n"absent": {\n\n}\n}\n'
 G.SPAN_NAME = b''
 G.MUT_SPAN_NAME = b''
-G.c2026__tbl_ = JsonSink_VTable(onNull=JsonSink_Obj.unnamed, onBool=JsonSink_Obj.unnamed_2, onNumber=JsonSink_Obj.unnamed_3, onString=JsonSink_Obj.unnamed_4, onKey=JsonSink_Obj.unnamed_5, onArrayBegin=JsonSink_Obj.unnamed_6, onArrayEnd=JsonSink_Obj.unnamed_7, onObjectBegin=JsonSink_Obj.unnamed_8, onObjectEnd=JsonSink_Obj.unnamed_9)
+G.c2028__tbl_ = JsonSink_VTable(onNull=JsonSink_Obj.unnamed, onBool=JsonSink_Obj.unnamed_2, onNumber=JsonSink_Obj.unnamed_3, onString=JsonSink_Obj.unnamed_4, onKey=JsonSink_Obj.unnamed_5, onArrayBegin=JsonSink_Obj.unnamed_6, onArrayEnd=JsonSink_Obj.unnamed_7, onObjectBegin=JsonSink_Obj.unnamed_8, onObjectEnd=JsonSink_Obj.unnamed_9)
 G.NEXT_VAR_ID = 0
-G.NEXT_GOT_ID = 0
 G.NEXT_LABEL_ID = 0
 G.GO_WORDS = [b'break case chan const continue default defer else for func go ', b'goto if import interface map package range return select ', b'struct switch type var any bool string true false nil iota len ', b'cap append copy make new min max clear close complex delete ', b'imag panic print println real recover int uint int8 int16 ', b'int32 int64 uint8 uint16 uint32 uint64 uintptr float32 float64 ', b'error byte rune comparable fallthrough debug fmt os syscall ', b'time unsafe main init']
 G.GO_RUNTIME = b'//go:build go1.23\n\n// What a program of Shiton stands on, as Go: it is the first part of each file\n// bin/shiton/go.sk writes. What ends in __ or has c__ before it is ours: no name\n// of a program is so.\n//\n// A *T is a pointer of Go\'s, nil where a ?*T is none; what else may be none is\n// a maybe__. A []T is a slice, and so is a Vec, whose room is all its own. An\n// error is a panic, for the first who has an else.\npackage main\n\nimport (\n\t"bytes"\n\t"errors"\n\t"fmt"\n\t"os"\n\t"os/exec"\n\t"path/filepath"\n\t"runtime/debug"\n\t"syscall"\n\t"time"\n\t"unsafe"\n)\n\ntype signed__ interface {\n\t~int8 | ~int16 | ~int32 | ~int64\n}\n\ntype unsigned__ interface {\n\t~uint8 | ~uint16 | ~uint32 | ~uint64\n}\n\ntype int__ interface{ signed__ | unsigned__ }\n\ntype maybe__[T any] struct {\n\tv  T\n\tok bool\n}\n\nfunc some__[T any](x T) maybe__[T] { return maybe__[T]{x, true} }\n\n// ---- the end of a program ---------------------------------------------------\n\n// Of what the language does not let be, as a wasm has it: status 134 is an\n// abort\'s.\nfunc stop__(text string) {\n\tos.Stderr.WriteString("sk: " + text + "\\n")\n\tend__(134)\n}\n\n// What is done before a program is over, however it is: go.sk says it of one\n// whose statements are counted, which writes down those it came to.\nvar atEnd__ func()\n\nfunc ended__() {\n\tif end := atEnd__; end != nil {\n\t\tatEnd__ = nil\n\t\tend()\n\t}\n}\n\nfunc end__(status int) {\n\tended__()\n\tos.Exit(status)\n}\n\nfunc over__() { stop__("a number does not fit") }\n\nfunc outside__(at, count int) { stop__(fmt.Sprintf("%d of %d", at, count)) }\n\n// ---- numbers ----------------------------------------------------------------\n\nfunc cmp__[T int__](a, b T) int32 {\n\tif a < b {\n\t\treturn -1\n\t}\n\tif a > b {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc add__[T signed__](a, b T) T {\n\tc := a + b\n\tif (c < a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc addU__[T unsigned__](a, b T) T {\n\tc := a + b\n\tif c < a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc sub__[T signed__](a, b T) T {\n\tc := a - b\n\tif (c > a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc subU__[T unsigned__](a, b T) T {\n\tif b > a {\n\t\tover__()\n\t}\n\treturn a - b\n}\n\nfunc mul__[T signed__](a, b T) T {\n\tc := a * b\n\tif b != 0 && (c/b != a || b == -1 && a < 0 && c < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc mulU__[T unsigned__](a, b T) T {\n\tc := a * b\n\tif b != 0 && c/b != a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc quotient__[T signed__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\tif b == -1 && a < 0 && -a < 0 {\n\t\tover__()\n\t}\n\treturn a / b\n}\n\nfunc quotientU__[T unsigned__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\treturn a / b\n}\n\nfunc rest__[T signed__](a, b T) T { return a - quotient__(a, b)*b }\n\nfunc restU__[T unsigned__](a, b T) T { return a - quotientU__(a, b)*b }\n\nfunc by__[T int__](x T, width uint64) uint64 {\n\tif x < 0 || uint64(x) >= width {\n\t\tstop__("a shift by more than there is")\n\t}\n\treturn uint64(x)\n}\n\nfunc to__[T, S int__](x S) T {\n\ty := T(x)\n\tif S(y) != x || (y < 0) != (x < 0) {\n\t\tover__()\n\t}\n\treturn y\n}\n\nfunc bit__[T int__](x bool) T {\n\tif x {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc and__(a, b bool) bool { return a && b }\nfunc or__(a, b bool) bool  { return a || b }\n\n// ---- places -----------------------------------------------------------------\n\nfunc in__(at, count uint32) uint32 {\n\tif at >= count {\n\t\toutside__(int(at), int(count))\n\t}\n\treturn at\n}\n\nfunc at__[T any](s []T, at uint32) *T {\n\tif uint64(at) >= uint64(len(s)) {\n\t\toutside__(int(at), len(s))\n\t}\n\treturn &s[at]\n}\n\n// Where the first is, or would be: of none of what there is room for, too.\nfunc items__[T any](s []T) *T { return unsafe.SliceData(s) }\n\nfunc part__[T any](s []T, off, count uint32) []T {\n\tif uint64(off) > uint64(len(s)) || uint64(count) > uint64(len(s))-uint64(off) {\n\t\toutside__(int(uint64(off)+uint64(count)), len(s))\n\t}\n\treturn s[off : off+count]\n}\n\nfunc pushBack__[T any](v *[]T, item T) struct{} {\n\t*v = append(*v, item)\n\treturn struct{}{}\n}\n\nfunc append__[T any](v *[]T, items []T) struct{} {\n\t*v = append(*v, items...)\n\treturn struct{}{}\n}\n\nfunc popNil__[T any](v *[]T) T {\n\tvar zero T\n\ts := *v\n\tn := len(s)\n\tif n == 0 {\n\t\treturn zero\n\t}\n\tx := s[n-1]\n\ts[n-1] = zero\n\t*v = s[:n-1]\n\treturn x\n}\n\nfunc popMaybe__[T any](v *[]T) maybe__[T] {\n\ts := *v\n\tn := len(s)\n\tif n == 0 {\n\t\treturn maybe__[T]{}\n\t}\n\tvar zero T\n\tx := s[n-1]\n\ts[n-1] = zero\n\t*v = s[:n-1]\n\treturn some__(x)\n}\n\nfunc reserve__[T any](v *[]T, count uint32) struct{} {\n\ts := *v\n\tn := int(count)\n\tif n > cap(s) {\n\t\tout := make([]T, len(s), n)\n\t\tcopy(out, s)\n\t\t*v = out\n\t}\n\treturn struct{}{}\n}\n\nfunc cut__[T any](v *[]T, count uint32) struct{} {\n\ts := *v\n\tif uint64(count) > uint64(len(s)) {\n\t\toutside__(int(count), len(s))\n\t}\n\tclear(s[count:])\n\t*v = s[:count]\n\treturn struct{}{}\n}\n\nfunc clear__[T any](v *[]T) struct{} {\n\tclear(*v)\n\t*v = nil\n\treturn struct{}{}\n}\n\nfunc hasMap__[K comparable, V any](m *map[K]V, k K) bool {\n\t_, ok := (*m)[k]\n\treturn ok\n}\n\nfunc hasMapBytes__[V any](m *map[string]V, k []byte) bool {\n\t_, ok := (*m)[string(k)]\n\treturn ok\n}\n\nfunc getMapNil__[K comparable, V any](m *map[K]V, k K) V {\n\treturn (*m)[k]\n}\n\nfunc getMapBytesNil__[V any](m *map[string]V, k []byte) V {\n\treturn (*m)[string(k)]\n}\n\nfunc getMapMaybe__[K comparable, V any](m *map[K]V, k K) maybe__[V] {\n\tv, ok := (*m)[k]\n\tif !ok {\n\t\treturn maybe__[V]{}\n\t}\n\treturn some__(v)\n}\n\nfunc getMapBytesMaybe__[V any](m *map[string]V, k []byte) maybe__[V] {\n\tv, ok := (*m)[string(k)]\n\tif !ok {\n\t\treturn maybe__[V]{}\n\t}\n\treturn some__(v)\n}\n\nfunc putMap__[K comparable, V any](m *map[K]V, k K, v V) struct{} {\n\tif *m == nil {\n\t\t*m = make(map[K]V)\n\t}\n\t(*m)[k] = v\n\treturn struct{}{}\n}\n\nfunc removeMap__[K comparable, V any](m *map[K]V, k K) bool {\n\tif *m == nil {\n\t\treturn false\n\t}\n\t_, ok := (*m)[k]\n\tif ok {\n\t\tdelete(*m, k)\n\t}\n\treturn ok\n}\n\nfunc removeMapBytes__[V any](m *map[string]V, k []byte) bool {\n\tif *m == nil {\n\t\treturn false\n\t}\n\t_, ok := (*m)[string(k)]\n\tif ok {\n\t\tdelete(*m, string(k))\n\t}\n\treturn ok\n}\n\nfunc clearMap__[K comparable, V any](m *map[K]V) struct{} {\n\tclear(*m)\n\treturn struct{}{}\n}\n\nfunc added__[T any](v *[]T) *T {\n\tvar zero T\n\t*v = append(*v, zero)\n\treturn &(*v)[len(*v)-1]\n}\n\nfunc addedInit__[T any](v *[]T, init func(*T) struct{}) *T {\n\tvar zero T\n\t*v = append(*v, zero)\n\tp := &(*v)[len(*v)-1]\n\tinit(p)\n\treturn p\n}\n\nfunc resizeVecInit__[T any](v *[]T, count uint32, init func(*T) struct{}) struct{} {\n\told := len(*v)\n\tresizeVec__(v, count)\n\tfor i := old; i < len(*v); i++ {\n\t\tinit(&(*v)[i])\n\t}\n\treturn struct{}{}\n}\n\nfunc copy__[T any](to, of []T) struct{} {\n\tif len(of) > len(to) {\n\t\toutside__(len(of), len(to))\n\t}\n\tcopy(to, of)\n\treturn struct{}{}\n}\n\nfunc resizeVec__[T any](v *[]T, count uint32) struct{} {\n\ts := *v\n\tn := int(count)\n\tif n <= len(s) {\n\t\tclear(s[n:])\n\t\t*v = s[:n]\n\t\treturn struct{}{}\n\t}\n\tif n <= cap(s) {\n\t\told := len(s)\n\t\t*v = s[:n]\n\t\tclear((*v)[old:])\n\t\treturn struct{}{}\n\t}\n\tmore := make([]T, n, max(cap(s)*2, n))\n\tcopy(more, s)\n\t*v = more\n\treturn struct{}{}\n}\n\nfunc bufNext__(v *[]byte, need uint32) []byte {\n\ts := *v\n\tn := len(s)\n\twant := n + int(need)\n\tif want > cap(s) {\n\t\tnc := cap(s) * 2\n\t\tif nc < want {\n\t\t\tnc = want\n\t\t}\n\t\tif nc < 64 {\n\t\t\tnc = 64\n\t\t}\n\t\tmore := make([]byte, n, nc)\n\t\tcopy(more, s)\n\t\t*v = more\n\t\ts = more\n\t}\n\treturn s[n:cap(s)]\n}\n\nfunc bufCommit__(v *[]byte, count uint32) struct{} {\n\ts := *v\n\tif uint64(len(s))+uint64(count) > uint64(cap(s)) {\n\t\toutside__(len(s)+int(count), cap(s))\n\t}\n\t*v = s[:len(s)+int(count)]\n\treturn struct{}{}\n}\n\nfunc swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }\n\nfunc bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }\n\n// ---- what is made, and what ends --------------------------------------------\n\nfunc made__[T any](construct func(x *T)) T {\n\tvar x T\n\tconstruct(&x)\n\treturn x\n}\n\nfunc madeNew__[T any](construct func(x *T)) *T {\n\tx := new(T)\n\tconstruct(x)\n\treturn x\n}\n\nfunc ptr__[T any](x T) *T { return &x }\n\n// A for of one turn, whose steps are those of a block: whatever leaves it, the\n// end is come to.\nfunc ending__(end func()) func(func() bool) {\n\treturn func(steps func() bool) {\n\t\tdefer end()\n\t\tsteps()\n\t}\n}\n\n// ---- WASI preview1 host runtime ---------------------------------------------\n\ntype c__wasi_ciovec struct {\n\tbuf     *uint8\n\tbuf_len uint32\n}\n\ntype c__wasi_iovec struct {\n\tbuf     *uint8\n\tbuf_len uint32\n}\n\ntype c__wasi_prestat struct {\n\ttag      uint8\n\tname_len uint32\n}\n\nvar startTime__ = time.Now()\n\nfunc wasiErrno__(err error) int32 {\n\tif err == nil {\n\t\treturn 0\n\t}\n\tif errors.Is(err, exec.ErrNotFound) {\n\t\treturn 44\n\t}\n\tvar e syscall.Errno\n\tif errors.As(err, &e) {\n\t\tswitch e {\n\t\tcase syscall.EACCES:\n\t\t\treturn 2\n\t\tcase syscall.EAGAIN:\n\t\t\treturn 6\n\t\tcase syscall.EBADF:\n\t\t\treturn 8\n\t\tcase syscall.EEXIST:\n\t\t\treturn 20\n\t\tcase syscall.EFAULT:\n\t\t\treturn 21\n\t\tcase syscall.EINTR:\n\t\t\treturn 27\n\t\tcase syscall.EINVAL:\n\t\t\treturn 28\n\t\tcase syscall.EIO:\n\t\t\treturn 29\n\t\tcase syscall.EISDIR:\n\t\t\treturn 31\n\t\tcase syscall.ENAMETOOLONG:\n\t\t\treturn 37\n\t\tcase syscall.ENOENT:\n\t\t\treturn 44\n\t\tcase syscall.ENOMEM:\n\t\t\treturn 48\n\t\tcase syscall.ENOTDIR:\n\t\t\treturn 54\n\t\tcase syscall.EPERM:\n\t\t\treturn 63\n\t\tcase syscall.ERANGE:\n\t\t\treturn 68\n\t\t}\n\t}\n\treturn 29\n}\n\nfunc c__proc_exit(status int32) { end__(int(status & 0xff)) }\n\nfunc c__fd_read(fd int32, iovs *c__wasi_iovec, iovs_len uint32, nread *uint32) int32 {\n\tif iovs_len == 0 {\n\t\t*nread = 0\n\t\treturn 0\n\t}\n\tvecs := unsafe.Slice(iovs, iovs_len)\n\tfor _, iov := range vecs {\n\t\tif iov.buf_len == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tbuf := unsafe.Slice(iov.buf, iov.buf_len)\n\t\tfor {\n\t\t\tn, err := syscall.Read(int(fd), buf)\n\t\t\tif err == syscall.EINTR {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn wasiErrno__(err)\n\t\t\t}\n\t\t\t*nread = uint32(n)\n\t\t\treturn 0\n\t\t}\n\t}\n\t*nread = 0\n\treturn 0\n}\n\nfunc c__fd_write(fd int32, iovs *c__wasi_ciovec, iovs_len uint32, nwritten *uint32) int32 {\n\tif iovs_len == 0 {\n\t\t*nwritten = 0\n\t\treturn 0\n\t}\n\tvecs := unsafe.Slice(iovs, iovs_len)\n\tfor _, iov := range vecs {\n\t\tif iov.buf_len == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tbuf := unsafe.Slice(iov.buf, iov.buf_len)\n\t\tfor {\n\t\t\tn, err := syscall.Write(int(fd), buf)\n\t\t\tif err == syscall.EINTR {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn wasiErrno__(err)\n\t\t\t}\n\t\t\t*nwritten = uint32(n)\n\t\t\treturn 0\n\t\t}\n\t}\n\t*nwritten = 0\n\treturn 0\n}\n\nfunc c__fd_close(fd int32) int32 {\n\treturn wasiErrno__(syscall.Close(int(fd)))\n}\n\nfunc c__fd_prestat_get(fd int32, buf *c__wasi_prestat) int32 {\n\tif fd == 3 || fd == 4 {\n\t\tbuf.tag = 0\n\t\tbuf.name_len = 1\n\t\treturn 0\n\t}\n\treturn 8\n}\n\nfunc c__fd_prestat_dir_name(fd int32, path *uint8, path_len uint32) int32 {\n\tvar ch byte\n\tswitch fd {\n\tcase 3:\n\t\tch = \'.\'\n\tcase 4:\n\t\tch = \'/\'\n\tdefault:\n\t\treturn 8\n\t}\n\tif path_len > 0 {\n\t\tunsafe.Slice(path, path_len)[0] = ch\n\t}\n\treturn 0\n}\n\nfunc c__path_open(dirfd int32, dirflags uint32, path *uint8, path_len uint32, oflags uint32, rightsBase uint64, rightsInh uint64, fdflags uint32, openedFd *int32) int32 {\n\trel := ""\n\tif path_len > 0 {\n\t\trel = string(unsafe.Slice(path, path_len))\n\t}\n\tvar full string\n\tswitch dirfd {\n\tcase 3:\n\t\tfull = rel\n\tcase 4:\n\t\tif rel == "." || rel == "" {\n\t\t\tfull = "/"\n\t\t} else {\n\t\t\tfull = "/" + rel\n\t\t}\n\tdefault:\n\t\treturn 8\n\t}\n\twantRead := rightsBase&0x2 != 0\n\twantWrite := rightsBase&0x40 != 0\n\tflags := syscall.O_CLOEXEC\n\tswitch {\n\tcase wantRead && wantWrite:\n\t\tflags |= syscall.O_RDWR\n\tcase wantWrite:\n\t\tflags |= syscall.O_WRONLY\n\tdefault:\n\t\tflags |= syscall.O_RDONLY\n\t}\n\tif oflags&1 != 0 {\n\t\tflags |= syscall.O_CREAT\n\t}\n\tif oflags&2 != 0 {\n\t\tflags |= syscall.O_DIRECTORY\n\t}\n\tif oflags&4 != 0 {\n\t\tflags |= syscall.O_EXCL\n\t}\n\tif oflags&8 != 0 {\n\t\tflags |= syscall.O_TRUNC\n\t}\n\tif fdflags&1 != 0 {\n\t\tflags |= syscall.O_APPEND\n\t}\n\tfor {\n\t\tfd, err := syscall.Open(full, flags, 0o666)\n\t\tif err == syscall.EINTR {\n\t\t\tcontinue\n\t\t}\n\t\tif err != nil {\n\t\t\treturn wasiErrno__(err)\n\t\t}\n\t\t*openedFd = int32(fd)\n\t\treturn 0\n\t}\n}\n\nfunc c__clock_time_get(id uint32, precision uint64, out *uint64) int32 {\n\tif id == 0 {\n\t\t*out = uint64(time.Now().UnixNano())\n\t} else {\n\t\t*out = uint64(time.Since(startTime__).Nanoseconds())\n\t}\n\treturn 0\n}\n\n// ---- host OS intrinsics -----------------------------------------------------\n\nfunc procRun__(argv []string, stdin []byte, out *string, errOut *string) int32 {\n\tif len(argv) == 0 {\n\t\treturn -28\n\t}\n\tcmd := exec.Command(argv[0], argv[1:]...)\n\tif len(stdin) > 0 {\n\t\tcmd.Stdin = bytes.NewReader(stdin)\n\t}\n\tvar so, se bytes.Buffer\n\tcmd.Stdout = &so\n\tcmd.Stderr = &se\n\terr := cmd.Run()\n\t*out = so.String()\n\t*errOut = se.String()\n\tif err == nil {\n\t\treturn 0\n\t}\n\tvar ee *exec.ExitError\n\tif errors.As(err, &ee) {\n\t\tif ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {\n\t\t\treturn 128 + int32(ws.Signal())\n\t\t}\n\t\tcode := ee.ExitCode()\n\t\tif code < 0 {\n\t\t\treturn 128\n\t\t}\n\t\treturn int32(code)\n\t}\n\treturn -wasiErrno__(err)\n}\n\nfunc fsAbs__(path string, out *string) int32 {\n\tabs, err := filepath.Abs(path)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tif resolved, err := filepath.EvalSymlinks(abs); err == nil {\n\t\tabs = resolved\n\t}\n\t*out = abs\n\treturn 0\n}\n\nfunc fsIsDir__(path string) bool {\n\tinfo, err := os.Stat(path)\n\treturn err == nil && info.IsDir()\n}\n\nfunc fsMkdirAll__(path string) int32 {\n\tif path == "" {\n\t\treturn 0\n\t}\n\treturn wasiErrno__(os.MkdirAll(path, 0o777))\n}\n\nfunc fsTempDir__(prefix string, out *string) int32 {\n\tdir, err := os.MkdirTemp("", prefix)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tif resolved, err := filepath.EvalSymlinks(dir); err == nil {\n\t\tdir = resolved\n\t}\n\t*out = dir\n\treturn 0\n}\n\nfunc fsRemoveAll__(path string) int32 {\n\treturn wasiErrno__(os.RemoveAll(path))\n}\n\nfunc fsExists__(path string) bool {\n\t_, err := os.Stat(path)\n\treturn err == nil\n}\n\nfunc fsReadDir__(path string, out *[]string) int32 {\n\tentries, err := os.ReadDir(path)\n\tif err != nil {\n\t\treturn wasiErrno__(err)\n\t}\n\tnames := make([]string, len(entries))\n\tfor i, e := range entries {\n\t\tnames[i] = e.Name()\n\t}\n\t*out = names\n\treturn 0\n}\n\nfunc osGetEnv__(name string, out *string) bool {\n\tv, ok := os.LookupEnv(name)\n\tif ok {\n\t\t*out = v\n\t}\n\treturn ok\n}\n\n// ---- the program ------------------------------------------------------------\n\n// A program is a compiler, mostly, which is done before it has filled the memory:\n// the collector may come later than Go has it, unless GOGC says when.\nfunc run__(main func(args []string) int32) {\n\tif os.Getenv("GOGC") == "" {\n\t\tdebug.SetGCPercent(400)\n\t}\n\t// Of a panic too, which goes on after it.\n\tdefer ended__()\n\tc__proc_exit(main(os.Args))\n}\n'
