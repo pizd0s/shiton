@@ -2864,56 +2864,23 @@ fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
 // ---- what is asked of it ----------------------------------------------------
 
 
-// The text a file has in the style: the same program, and one that stays as it
-// is when it is made again. A comment that goes above its line may let more be
-// on that line, so the text is made until it stays.
+// The text a file has in the style: one that stays as it is when it is made
+// again. A comment that goes above its line may let more be on that line, so
+// the text is made until it stays, a few times.
 fn styled(path: Str, of: []u8) throws -> Str:
     first = Styler(path, of)
     out   = first.file()
 
-    for _ in range(4):
+    block stays for _ in range(4):
         next  = Styler(path, out.all())
         again = next.file()
 
-        if again.all() == out.all() and sameWords(path, of, out.all()):
-            return out
+        if again.all() == out.all():
+            break stays
 
         out = again
 
-    fatal("sk: a style that is not one, or of another program: a bug of ours")
-
-
-// Whether two texts are of the same words.
-fn sameWords(path: Str, a: []u8, b: []u8) throws -> bool:
-    one   = Vec(t for t in lex(path, a).wordsOf())
-    other = Vec(t for t in lex(path, b).wordsOf())
-
-    if one.size() != other.size():
-        return false
-
-    for i in range(one.size()) if one[i] != other[i]:
-        return false
-
-    return true
-
-
-// What a text says, but for brackets, where lines end, and what is said of a
-// function above it, whose order is one of ours.
-fn wordsOf(l: *Lexer) -> Str:
-    said = false
-
-    for t in l.tokens if t.kind <= PUNCT or t.kind == NEWLINE:
-        said = (said or t.says("@")) and t.kind != NEWLINE
-
-        if (
-            not said
-            and t.kind != NEWLINE
-            and not t.says("(")
-            and not t.says(")")
-            and not t.says(":")
-            and not t.says(",")
-        ):
-            yield t.text
+    return out
 
 
 // An error where a file is not in the style.

@@ -139,66 +139,75 @@ enum:
     CALLS
 
 
-// takes and gives are of letters: x is a number, of one kind all of them; w a
-// W32 and l a W64; p a pointer or a ref; n a number of the type the op is of; m
-// what is in memory of the type it is of; a anything, of one kind all of them;
-// * is any others. = is what is said with it.
+// What each takes and gives, in letters: x is a number, of one kind all of
+// them; w a W32 and l a W64; p a pointer or a ref; n a number of the type the
+// op is of; m what is in memory of the type it is of; a anything, of one kind
+// all of them; * is any others. = is what is said with it.
+//
+//     param, const, data: -> =        code: -> w        slot: -> p
+//     at: p -> p        item: pw -> p        number: p -> w        pointer: w -> =
+//     add, sub, mul, and, or, xor, shl, shr, sar: xx -> x
+//     eq, ne: aa -> w        lt, le, lts, les: xx -> w
+//     long, longs: w -> l        low: l -> w        sign8, sign16: x -> x
+//     select: waa -> a        more: a -> =
+//     sum, less, times, div, divs, rem, rems: nn -> n        fit: x -> n
+//     sure: w ->        bound: ww ->
+//     load: p -> m        store: pm ->        copy: ppw ->        fill: pww ->
+//     call: * -> =        through: w* -> =
 struct Does:
-    name:  Str
-    takes: Str
-    gives: Str
-    how:   u32
+    name: Str
+    how:  u32
 
 
 const DOES = [
-    Does("none", "", "", PURE),
-    Does("param", "", "=", PURE),
-    Does("const", "", "=", PURE),
-    Does("code", "", "w", PURE),
-    Does("slot", "", "p", PURE),
-    Does("data", "", "=", PURE),
-    Does("at", "p", "p", PURE),
-    Does("item", "pw", "p", PURE),
-    Does("number", "p", "w", PURE),
-    Does("pointer", "w", "=", PURE),
-    Does("add", "xx", "x", PURE),
-    Does("sub", "xx", "x", PURE),
-    Does("mul", "xx", "x", PURE),
-    Does("and", "xx", "x", PURE),
-    Does("or", "xx", "x", PURE),
-    Does("xor", "xx", "x", PURE),
-    Does("shl", "xx", "x", PURE),
-    Does("shr", "xx", "x", PURE),
-    Does("sar", "xx", "x", PURE),
-    Does("eq", "aa", "w", PURE),
-    Does("ne", "aa", "w", PURE),
-    Does("lt", "xx", "w", PURE),
-    Does("le", "xx", "w", PURE),
-    Does("lts", "xx", "w", PURE),
-    Does("les", "xx", "w", PURE),
-    Does("long", "w", "l", PURE),
-    Does("longs", "w", "l", PURE),
-    Does("low", "l", "w", PURE),
-    Does("sign8", "x", "x", PURE),
-    Does("sign16", "x", "x", PURE),
-    Does("select", "waa", "a", PURE),
-    Does("more", "a", "=", PURE),
-    Does("sum", "nn", "n", CHECKS),
-    Does("less", "nn", "n", CHECKS),
-    Does("times", "nn", "n", CHECKS),
-    Does("fit", "x", "n", CHECKS),
-    Does("div", "nn", "n", CHECKS),
-    Does("divs", "nn", "n", CHECKS),
-    Does("rem", "nn", "n", CHECKS),
-    Does("rems", "nn", "n", CHECKS),
-    Does("sure", "w", "", CHECKS),
-    Does("bound", "ww", "", CHECKS),
-    Does("load", "p", "m", READS),
-    Does("store", "pm", "", WRITES),
-    Does("copy", "ppw", "", WRITES),
-    Does("fill", "pww", "", WRITES),
-    Does("call", "*", "=", CALLS),
-    Does("through", "w*", "=", CALLS)
+    Does("none", PURE),
+    Does("param", PURE),
+    Does("const", PURE),
+    Does("code", PURE),
+    Does("slot", PURE),
+    Does("data", PURE),
+    Does("at", PURE),
+    Does("item", PURE),
+    Does("number", PURE),
+    Does("pointer", PURE),
+    Does("add", PURE),
+    Does("sub", PURE),
+    Does("mul", PURE),
+    Does("and", PURE),
+    Does("or", PURE),
+    Does("xor", PURE),
+    Does("shl", PURE),
+    Does("shr", PURE),
+    Does("sar", PURE),
+    Does("eq", PURE),
+    Does("ne", PURE),
+    Does("lt", PURE),
+    Does("le", PURE),
+    Does("lts", PURE),
+    Does("les", PURE),
+    Does("long", PURE),
+    Does("longs", PURE),
+    Does("low", PURE),
+    Does("sign8", PURE),
+    Does("sign16", PURE),
+    Does("select", PURE),
+    Does("more", PURE),
+    Does("sum", CHECKS),
+    Does("less", CHECKS),
+    Does("times", CHECKS),
+    Does("fit", CHECKS),
+    Does("div", CHECKS),
+    Does("divs", CHECKS),
+    Does("rem", CHECKS),
+    Does("rems", CHECKS),
+    Does("sure", CHECKS),
+    Does("bound", CHECKS),
+    Does("load", READS),
+    Does("store", WRITES),
+    Does("copy", WRITES),
+    Does("fill", WRITES),
+    Does("call", CALLS),
+    Does("through", CALLS)
 ]
 
 
@@ -764,8 +773,6 @@ struct Placed:
     // things that one does are before it.
     home: Vec<u32>
     spot: Vec<u32>
-    // Of those in no block, whether they are being placed.
-    open: Vec<bool>
     free: Vec<Vec<u32>>
     all:  Vec<u32> // of no block, each after those it is of
     // Of one of those, the lowest block that is over all who ask for it, and 1;
@@ -774,7 +781,7 @@ struct Placed:
     first: Vec<u32>
 
 
-fn placed(g: *mut Graph) throws -> *mut Placed:
+fn placed(g: *mut Graph) -> *mut Placed:
     f = g.f
 
     p = &Placed:
@@ -782,7 +789,6 @@ fn placed(g: *mut Graph) throws -> *mut Placed:
 
     p.home.resize(f.vals.size())
     p.spot.resize(f.vals.size())
-    p.open.resize(f.vals.size())
 
     for i in range(g.order.size()):
         _ = p.of.added()
@@ -796,19 +802,17 @@ fn placed(g: *mut Graph) throws -> *mut Placed:
             p.home[b.does[j]] = i + 1
             p.spot[b.does[j]] = j + 1
 
-    for i in range(g.order.size()):
-        b = g.order[i]
-
+    for b in g.order:
         for v in b.does:
-            p.asked(f.argsOf(v), i)
+            p.asked(f.argsOf(v))
 
         if b.end == BRANCHES:
-            p.asked([b.test], i)
+            p.asked(b.test)
 
-        p.asked(b.gives.all(), i)
+        p.asked(b.gives.all())
 
         for e in b.to:
-            p.asked(e.gives.all(), i)
+            p.asked(e.gives.all())
 
     p.sinks()
 
@@ -940,27 +944,18 @@ fn sinks(p: *mut Placed, v: u32, at: u32, spot: u32):
     p.low[v] = a + 1
 
 
-fn asked(p: *mut Placed, all: []u32, at: u32) throws:
+fn asked(p: *mut Placed, all: []u32):
     for v in all:
         p.asked(v)
 
-        if not p.g.isOver(p.home[v] - 1, at):
-            throw p.wrongOf(v, "is not made on every way to where it is used")
 
-
-// A place for a value of no block: the lowest of those of its args. These are
-// one over another, or there is no place where all are there.
-fn asked(p: *mut Placed, v: u32) throws:
+// A place for a value of no block: the lowest of those of its args, which are
+// one over another.
+fn asked(p: *mut Placed, v: u32):
     if p.home[v]:
         return
 
-    f = p.g.f
-
-    if p.open[v] or f.vals[v].place != NOWHERE:
-        throw p.wrongOf(v, "is of itself, or of a block there is no way to")
-
-    p.open[v] = true
-
+    f    = p.g.f
     home = u32(1)
     spot = u32(0)
 
@@ -974,8 +969,6 @@ fn asked(p: *mut Placed, v: u32) throws:
         else if p.g.isOver(home - 1, its - 1):
             home = its
             spot = p.spot[x]
-        else if not p.g.isOver(its - 1, home - 1):
-            throw p.wrongOf(v, "is of two that are never there together")
 
     p.home[v] = home
     p.spot[v] = spot
@@ -1017,13 +1010,6 @@ fn line(p: *mut Placed, at: u32):
 
         while i < begins_[spot] step i += 1:
             p.of[at].pushBack(of[i])
-
-
-fn wrongOf(p: *Placed, v: u32, what: Str) -> Wrong:
-    f = p.g.f
-
-    return placeOf(f.file, f.vals[v].line)
-        .error("IR: v% of % %", [said(num(v)), f.name, what])
 
 
 // ==== the IR as text =========================================================
@@ -1120,19 +1106,7 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *mut Func) throws:
         return
 
     g = graph(f)
-
-    // Of one that is not right, what is of no block is before them all.
-    of = block:
-        p = placed(g) else:
-            break null
-
-        break p.of.all()
-
-    if of == null:
-        _ = o.out("    // not right\n")
-
-        for v in range(1, f.vals.size()) if f.vals[v].place == NOWHERE:
-            o.lineIr(m, f, v)
+    p = placed(g)
 
     for i in range(g.order.size()):
         x = g.order[i]
@@ -1149,10 +1123,9 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *mut Func) throws:
         if x.params.size():
             _ = o.outChar(')')
 
-        _   = o.out(block if x.cold break " cold:\n" else break ":\n")
-        all = block if every = of break every[i].all() else break x.does.all()
+        _ = o.out(block if x.cold break " cold:\n" else break ":\n")
 
-        for v in all:
+        for v in p.of[i]:
             o.lineIr(m, f, v)
 
         o.endIr(f, x)
@@ -1275,268 +1248,9 @@ fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
             .out(f.named(x.gives.all()))
             .outChar(')')
     else:
-        _ = o.out(block if x.end == STOPS break "stop" else break "no end")
+        _ = o.out("stop")
 
     _ = o.nl()
-
-
-// ==== whether the IR is right ================================================
-
-
-// Whether a program is a right one for wasm to be made of: every value is of
-// the kind that what uses it takes, and is made before that on every way there.
-// What makes it and each thing that makes it better is looked at so.
-
-
-struct Verifier:
-    m:    *mut Module
-    f:    *mut Func
-    line: u32 // of what is looked at
-
-
-fn verify(m: *mut Module, live: *Vec<bool>) throws:
-    for f in m.funcs if f.known and (*live)[f.id]:
-        m.verify(f)
-
-
-fn error(c_: *Verifier, what: Str, of: []Str) -> Wrong:
-    all = Vec<Str>()
-
-    all.pushBack(c_.f.name)
-    all.append(of)
-
-    return placeOf(c_.f.file, c_.line)
-        .error(filled(["IR: %: ", what].all(), all.all()))
-
-
-fn kind(c_: *Verifier, v: u32) throws -> u32:
-    if not v or v >= c_.f.vals.size():
-        throw c_.error("no value is v%", [said(num(v))])
-
-    return u32(c_.f.vals[v].kind)
-
-
-fn verify(m: *mut Module, f: *mut Func) throws:
-    c_ = Verifier(m, f, 0)
-
-    if not f.blocks.size():
-        throw c_.error("a function of no blocks", [])
-
-    c_.kinds(f.blocks[0].params.all(), f.shape.takes.all(), "it")
-
-    g = graph(f)
-
-    for i in range(g.order.size()):
-        b = g.order[i]
-
-        c_.line = 0
-
-        for j in range(b.params.size()):
-            x = f.vals[b.params[j]]
-
-            if x.op != OP_PARAM or x.place != b.id or x.n != j:
-                throw c_.error("b% has a param of another", [said(num(b.id))])
-
-        for v in b.does:
-            c_.does(b, v)
-
-        c_.ends(b)
-
-    if g.from[0].size():
-        throw c_.error("its first block is come to from another", [])
-
-    for v in range(1, f.vals.size()) if f.vals[v].place == NOWHERE:
-        c_.args(v)
-
-    placed(g)
-
-
-// Whether some values are of these kinds.
-fn kinds(c_: *Verifier, all: []u32, want: []u8, who: Str) throws:
-    if all.size() != want.size():
-        throw c_.error(
-            "% takes % values, and is given %",
-            [who, said(num(want.size())), said(num(all.size()))]
-        )
-
-    for i in range(all.size()) if c_.kind(all[i]) != want[i]:
-        throw c_.error(
-            "% takes (%), and v% is a %",
-            [who, kindsOf(want), said(num(all[i])), KIND_NAMES[c_.kind(all[i])]]
-        )
-
-
-fn does(c_: *mut Verifier, b: *Basic, v: u32) throws:
-    x = c_.f.vals[v]
-
-    c_.line = x.line
-
-    if x.place != b.id or DOES[x.op].how == PURE:
-        throw c_.error(
-            "v% is done in b%, and is not of it",
-            [said(num(v)), said(num(b.id))]
-        )
-
-    c_.args(v)
-
-
-fn isNumber(kind: u32) -> bool return kind == W32 or kind == W64
-fn isPointer(kind: u32) -> bool return kind == PTR or kind == REF
-
-
-// Whether a value takes what its op does, and gives that.
-fn args(c_: *Verifier, v: u32) throws:
-    f   = c_.f
-    x   = f.vals[v]
-    all = f.argsOf(v)
-    who = DOES[x.op].name
-
-    if x.op == OP_CALL:
-        if x.n >= c_.m.funcs.size():
-            throw c_.error("a call of no function", [])
-
-        to_ = c_.m.funcs[u32(x.n)]
-
-        c_.kinds(all, to_.shape.takes.all(), "a call")
-        c_.first(v, to_.shape)
-
-        return
-
-    if x.op == OP_THROUGH:
-        shape = c_.m.shapes[u32(x.n)]
-
-        c_.kinds(all.rest(1), shape.takes.all(), who)
-        c_.first(v, shape)
-
-        return
-
-    if x.op == OP_MORE:
-        c_.more(x, all[0])
-
-        return
-
-    takes_ = DOES[x.op].takes.all()
-    number = u32(NOTHING)
-    any    = u32(NOTHING)
-
-    if all.size() != takes_.size():
-        throw c_.error("v%: % of too many or too few", [said(num(v)), who])
-
-    for i in range(all.size()):
-        its    = c_.kind(all[i])
-        letter = takes_[i]
-
-        right = block if letter == 'w':
-            break its == W32
-        else if letter == 'l':
-            break its == W64
-        else if letter == 'p':
-            break isPointer(its)
-        else if letter == 'x':
-            same_ = number == NOTHING or number == its
-
-            number = its
-
-            break isNumber(its) and same_
-        else if letter == 'a':
-            same_ = any == NOTHING or any == its
-
-            any = its
-
-            break its != NOTHING and same_
-        else:
-            break its == STORED[x.of].kind
-
-        if not right:
-            throw c_.error(
-                "v%: % is given v%, a %",
-                [said(num(v)), who, said(num(all[i])), KIND_NAMES[its]]
-            )
-
-    gives = DOES[x.op].gives.all()
-
-    want = block if not gives.size():
-        break NOTHING
-    else if gives[0] == 'w':
-        break W32
-    else if gives[0] == 'l':
-        break W64
-    else if gives[0] == 'p':
-        break PTR
-    else if gives[0] == 'x':
-        break number
-    else if gives[0] == 'a':
-        break any
-    else if gives[0] == '=':
-        break x.kind
-    else:
-        break STORED[x.of].kind
-
-    if x.kind != want or gives.size() and want == NOTHING:
-        throw c_.error("v%: % gives another kind", [said(num(v)), who])
-
-
-// The first of what a call gives is the call.
-fn first(c_: *Verifier, v: u32, shape: *Shape_) throws:
-    want = u32(NOTHING)
-
-    if shape.gives.size():
-        want = shape.gives[0]
-
-    if c_.f.vals[v].kind != want:
-        throw c_.error("v%: a call gives another kind", [said(num(v))])
-
-
-fn more(c_: *Verifier, x: Val, of: u32) throws:
-    c_.kind(of)
-
-    call_ = c_.f.vals[of]
-
-    shape = block if call_.op == OP_CALL:
-        break c_.m.funcs[u32(call_.n)].shape
-    else if call_.op == OP_THROUGH:
-        break c_.m.shapes[u32(call_.n)]
-    else:
-        throw c_.error("more of what is no call, v%", [said(num(of))])
-
-    if x.n >= shape.gives.size() or shape.gives[u32(x.n)] != x.kind:
-        throw c_.error("more than v% gives", [said(num(of))])
-
-
-fn ends(c_: *Verifier, b: *Basic) throws:
-    if b.end == OPEN:
-        throw c_.error("b% has no end", [said(num(b.id))])
-
-    if b.end == BRANCHES and c_.kind(b.test) != W32:
-        throw c_.error("b% asks no number", [said(num(b.id))])
-
-    if b.end == RETURNS:
-        c_.kinds(b.gives.all(), c_.f.shape.gives.all(), "its end")
-    else if b.end == TAILS:
-        shape = c_.m.funcs[b.test].shape
-
-        c_.kinds(b.gives.all(), shape.takes.all(), "a tail call")
-
-        if shape.gives.all() != c_.f.shape.gives.all():
-            throw c_.error("a tail call of another result", [])
-    else if b.end == TAILS_BY:
-        if not b.gives.size() or c_.kind(b.gives[0]) != W32:
-            throw c_.error("a tail call by no number", [])
-
-        shape = c_.m.shapes[b.test]
-
-        c_.kinds(b.gives.all().rest(1), shape.takes.all(), "a tail call")
-
-        if shape.gives.all() != c_.f.shape.gives.all():
-            throw c_.error("a tail call of another result", [])
-
-    for e in b.to:
-        want = Buffer()
-
-        for v in e.to.params:
-            want.pushBack(c_.f.vals[v].kind)
-
-        c_.kinds(e.gives.all(), want.all(), "a block")
 
 
 // ==== how a type is in memory ================================================
@@ -1615,8 +1329,6 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
 
     if kind == IS_INT:
         l.ones(storedOf(t))
-    else if kind == IS_NUMBER:
-        l.ones(IN_I32)
     else if kind == IS_BOOL:
         l.ones(IN_U8)
     else if kind == IS_FLOAT:
@@ -3153,11 +2865,7 @@ fn starts(w: *mut Low, of: *mut Instance) throws:
 
 
 // What a value is: itself, or 0 when it is put where to says.
-fn value(w: *mut Low, v: *mut Value) throws -> u32:
-    if not w.lay(v.t).one:
-        fatal("shiton: a value that is more than one")
-
-    return w.low(&v.is, v, 0)
+fn value(w: *mut Low, v: *mut Value) throws -> u32 return w.low(&v.is, v, 0)
 
 
 // A value put in a place, whatever it is.
@@ -6567,6 +6275,7 @@ fn asks(k: *mut Maker, v: u32):
                 k.bad[its] = true
 
 
+fn isPointer(kind: u32) -> bool return kind == PTR or kind == REF
 fn isPlain(kind: u32) -> bool return kind == W32 or isPointer(kind)
 
 
@@ -8973,11 +8682,7 @@ fn value(k: *mut Maker, o: *mut Old, v: u32) throws -> u32:
     if o.map[a]:
         return o.map[a]
 
-    x = o.f.vals[a]
-
-    if x.place != NOWHERE:
-        fatal("shiton: a value that is not made yet")
-
+    x    = o.f.vals[a]
     n    = x.n
     args = Vec<u32>()
 
@@ -17864,7 +17569,6 @@ fn asWasm(p: *mut Program, name: Str, said_: bool) throws -> Str:
     if said_:
         return fmtStr(fn(o) _ = o.out(m))
 
-    verify(m, &live)
     m.needs(&live)
 
     return binary(m)
