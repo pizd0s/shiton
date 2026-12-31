@@ -78,4 +78,13 @@ fn main(args: []Str) -> i32:
     if box or no:
         return 9
 
+    // A number of no type that a function has for itself is one of each type
+    // that it fits.
+    const SIX = 6
+    const TEN = SIX + 4
+    wide      = u64(TEN) * 1000000000000
+
+    if u8(SIX) + u8(TEN) != 16 or wide != 10000000000000 or n + SIX != 7:
+        return 10
+
     return 0

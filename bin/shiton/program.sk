@@ -548,13 +548,10 @@ fn pendingOf(v: *Value) -> ?*mut Instance:
     if v.t.kind != IS_PENDING:
         return null
 
-    if of = v.callOf():
-        return of
+    if v.is.vRaise != null:
+        return v.of[0].callOf()
 
-    if v.is.vRaise != null if of = v.of[0].callOf():
-        return of
-
-    return null
+    return v.callOf()
 
 
 fn patchPending(v: *mut Value, t: *Type):
@@ -866,9 +863,6 @@ fn checkAll(p: *mut Program) throws:
         if instance.state == INST_NONE:
             p.ensure(instance)
 
-    if p.waiting.size() or p.pending.size():
-        fatal("shiton: pending left")
-
 
 // The error there is, of the steps of a function: one of letters says of which
 // types it is, and who called it so.
@@ -952,16 +946,8 @@ fn isCamelCase(s: []u8) -> bool:
         return false
 
     for i in range(1, s.size()):
-        b = s[i]
-
-        if b == '_':
-            if i + 1 != s.size():
-                return false
-        else if (
-            (b < 'a' or b > 'z')
-            and (b < 'A' or b > 'Z')
-            and (b < '0' or b > '9')
-        ):
+        // A name is of letters, digits and _, and here _ is its end only.
+        if s[i] == '_' and i + 1 != s.size():
             return false
 
     return true
@@ -1008,7 +994,7 @@ fn named(p: *mut Program, item: *Item) throws:
         for i in range(of.fields.size()):
             field = &of.fields[i]
 
-            record.fields.pushBack(Column(field.name, field.of, null))
+            record.fields.pushBack(Column(field.name, typing(field.of)))
 
         if id = of.foreign:
             if (
@@ -1105,9 +1091,7 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
                     break srcT
 
                 found.pushBack(ErrorVariant(ename, eat, srcT, fieldT, boxed))
-        else if item.is.alias != null:
-            alias = p.aliases[item.at.text] else fatal("shiton: missing alias")
-
+        else if item.is.alias != null if alias = p.aliases[item.at.text]:
             if ename = alias.errorName:
                 eat = alias.errorAt.orElse(alias.at)
 
@@ -1204,7 +1188,7 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
     p.errVariants = found
 
     for v in p.errVariants:
-        errRec.fields.pushBack(Column(atNamed(v.at, v.name), null, v.fieldT))
+        errRec.fields.pushBack(Column(atNamed(v.at, v.name), typing(v.fieldT)))
 
     emitErrFns(p, errRec)
 
@@ -1487,12 +1471,12 @@ fn typeOf(p: *mut Program, s: *Shape, letters: *Letters) throws -> *Type:
 
 // The type of a field, which C's have.
 fn typeOf(p: *mut Program, field: *Column, letters: *Letters) throws -> *Type:
-    if t = field.of:
-        return t.replaced(letters)
+    match field.of:
+        shape = said:
+            return p.typeOf(&shape, letters)
 
-    shape = field.said else fatal("shiton: a field of no type")
-
-    return p.typeOf(&shape, letters)
+        t = known:
+            return t.replaced(letters)
 
 
 fn typeOf(
@@ -1537,13 +1521,8 @@ fn spanOf(
 
         name = record.name
 
-        if record.isUnion or record.types.size() != 1:
-            throw record.at.error("% is struct %<T>", [name, name])
-
-        if record.foreign:
-            if record.fields.size() > 0:
-                throw record.at.error("intrinsic % has no fields", name)
-        else:
+        // One the compiler makes has no fields, and one of a program has two.
+        if not record.foreign:
             letter = record.types[0]
             made   = compound(IS_STRUCT, name, [named(IS_LETTER, letter)])
             fields = p.fieldsOf(made)
@@ -1854,9 +1833,6 @@ fn buildFields(
 // What keeps a T of zeros from being a T, a *T that is to nothing or a function
 // that is none; none when it is one.
 fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
-    if t.kind == IS_NEVER:
-        return "Never has none"
-
     if t.kind == IS_POINTER or t.kind == IS_FUNCTION:
         return filled("% is one", said(t).all())
 
@@ -1870,12 +1846,10 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
     if known_ = p.zeros[t]:
         return known_
 
+    // What it is of is looked at before this, and so nothing is wrong here.
     p.zeros[t] = null
 
-    why = p.lacksRecord(t) else e:
-        _ = p.zeros.remove(t)
-
-        throw e
+    why = p.lacksRecord(t)
 
     p.zeros[t] = why
 
@@ -1984,10 +1958,7 @@ fn defaultCtor(p: *mut Program, t: *Type, at: ?*Token) throws -> ?*mut Instance:
     if not t.isRecord():
         return null
 
-    fns = p.functions["construct"] else:
-        return null
-
-    for f in fns.of:
+    for f in p.constructFns().of:
         if (
             f.params.size() == 1
             and f.maker == MAKER_NONE
@@ -2113,14 +2084,8 @@ fn addRecordConstructs(p: *mut Program, record: *mut Record) throws:
 // `construct` overloads: a generic empty 0-arg constructor `construct(*mut T)`
 // for all types plus fieldwise and copy constructors for each record.
 fn synthesizeConstructs(p: *mut Program) throws:
-    fns    = p.constructFns()
-    tNames = Vec<Str>()
-
-    tNames.pushBack("T")
-
-    tLetters = tNames.asLetters()
-
-    tType = tLetters["T"] else fatal("shiton: missing T letter")
+    fns   = p.constructFns()
+    tType = named(IS_LETTER, "T")
 
     zero = &Fn:
         name   = "construct"

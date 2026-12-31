@@ -97,6 +97,15 @@ WRONG_GO = {
     "fn f():\n    when not sk.go or sk.python or sk.wasm unsafe c.fork()": None,
     "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m = HashMap<CustomKey, u32>()\n\n    m.put(CustomKey(1), 2)": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
     "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    s = HashSet<CustomKey>()\n\n    s.add(CustomKey(1))": "text:10:5: the Go has no HashSet of CustomKey, which Go cannot compare as a key: use Set",
+    # A list is made longer with zeros, of what has some or makes itself; and what the compiler makes is there once.
+    "fn f():\n    v = Vec<*u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no *u32 of zeros, *u32 is one",
+    "fn f():\n    v = Vec<Never>()\n\n    v.resize(3)": "text:2:9: nothing is a Never",
+    "fn f():\n    v = Vec<fn() -> u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no fn() -> u32 of zeros, fn() -> u32 is one",
+    "struct Held:\n    at: *u32\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": "text:8:7: resize makes zeros: there is no Held of zeros, Held.at is *u32",
+    "var ONE = u32(1)\n\n\nstruct Held:\n    at: *u32\n\n\nfn construct(h: *mut Held) h.at = &ONE\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": None,
+    "@intrinsic(\"str\")\nstruct Text\n\n\nfn f() return": "text:2:8: @intrinsic(\"str\") is already defined",
+    "@intrinsic(\"span\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"span\") is already defined",
+    "@intrinsic(\"mutSpan\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"mutSpan\") is already defined",
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
@@ -199,6 +208,15 @@ WRONG_PYTHON = {
         "    need(\", \".join(toStr(x) for x in ord_) == \"1, 2, 3, 4\")\n"
         "    need(\"  hi \".strip().replace(\"i\", \"ey\") == \"hey\")"
     ): None,
+    # A list is made longer with zeros, of what has some or makes itself; and what the compiler makes is there once.
+    "fn f():\n    v = Vec<*u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no *u32 of zeros, *u32 is one",
+    "fn f():\n    v = Vec<Never>()\n\n    v.resize(3)": "text:2:9: nothing is a Never",
+    "fn f():\n    v = Vec<fn() -> u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no fn() -> u32 of zeros, fn() -> u32 is one",
+    "struct Held:\n    at: *u32\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": "text:8:7: resize makes zeros: there is no Held of zeros, Held.at is *u32",
+    "var ONE = u32(1)\n\n\nstruct Held:\n    at: *u32\n\n\nfn construct(h: *mut Held) h.at = &ONE\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": None,
+    "@intrinsic(\"str\")\nstruct Text\n\n\nfn f() return": "text:2:8: @intrinsic(\"str\") is already defined",
+    "@intrinsic(\"span\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"span\") is already defined",
+    "@intrinsic(\"mutSpan\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"mutSpan\") is already defined",
 }
 WRONG_WASM = {
     "@entry\nfn start() -> i32 return 0": "text:2:4: @entry is fn(args: []Str) -> i32",

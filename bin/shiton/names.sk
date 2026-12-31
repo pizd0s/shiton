@@ -341,11 +341,26 @@ fn room(n: *NamesOfC, j: JsonValue) -> ?Room:
 // ---- structs ----------------------------------------------------------------
 
 
-// A field of a struct: a program says its type, and C's has it.
+// What a field is of: a program says it, and C's has its type.
+union Typing:
+    said:  Shape
+    known: *Type
+
+
+fn typing(said: Shape) -> Typing:
+    return Typing:
+        said = said
+
+
+fn typing(known: *Type) -> Typing:
+    return Typing:
+        known = known
+
+
+// A field of a struct.
 struct Column:
     name: *Token
-    said: ?Shape
-    of:   ?*Type
+    of:   Typing
 
 
 // A struct of a program's or of C's: the letters it is of, and its fields.
@@ -412,7 +427,7 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
         room  = rooms[i]
         fname = fa[0].mustStr()
 
-        made.fields.pushBack(Column(nowhere(fname), null, typeOfC(fa[1])))
+        made.fields.pushBack(Column(nowhere(fname), typing(typeOfC(fa[1]))))
 
         some = fa.size() == 4
         at_  = fa[2].count()

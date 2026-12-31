@@ -295,13 +295,13 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
     if given_.kind == IS_NEVER:
         throw at.error("this gives nothing to name %", name)
 
-    t = block if given_.kind == IS_NUMBER break int(I32) else break given_
-
-    k.p.sound(t, at)
+    // What gives a number says which it is before this: it is no number of no
+    // type.
+    k.p.sound(given_, at)
 
     k.count += 1
 
-    made = variable(name, t, at, k.depth())
+    made = variable(name, given_, at, k.depth())
 
     made.number = k.count
 
@@ -484,9 +484,6 @@ fn callee(v: *Value) -> Str:
     if of = v.is.vThrough:
         return of
 
-    if of = v.is.vCallOfC:
-        return of.name
-
     if of = v.is.vLocal:
         return of.name
 
@@ -587,19 +584,14 @@ fn fitted(
         return k.listFitted(v, t, widen)
 
     if of = v.is.vUntyped:
-        to_ = t.there()
-
-        if to_.isFnOfC():
+        // A type that may be none is one that is there by now.
+        if t.isFnOfC():
             throw v.at.error("C is given a function of a name")
 
-        if to_.isOpen() or not k.takes(v, of, to_, &Letters()):
+        if t.isOpen() or not k.takes(v, of, t, &Letters()):
             return null
 
-        got = k.lambda(v, of, to_.takes(), to_.to(), to_.throws_)
-
-        if got.is.vLambda if t != to_:
-            return got.as_(t)
-
+        got  = k.lambda(v, of, t.takes(), t.to(), t.throws_)
         made = got.copied()
 
         made.t = t
@@ -610,7 +602,7 @@ fn fitted(
         return k.nameFitted(v, of, t)
 
     if v.is.vOfC != null:
-        if not s.count and function(s.to(), s.takes(), false) == t.there():
+        if not s.count and function(s.to(), s.takes(), false) == t:
             made = v.copied()
 
             made.t = t
@@ -687,10 +679,7 @@ fn nameFitted(
 
     asFn = function(to_.to(), to_.takes(), to_.throws_)
 
-    fns = k.p.functions[name] else:
-        return null
-
-    for f in fns.of:
+    if fns = k.p.functions[name] for f in fns.of:
         if (
             not f.letters.size()
             and not f.yields

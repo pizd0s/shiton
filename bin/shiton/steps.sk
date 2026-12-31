@@ -1311,7 +1311,9 @@ fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:
             [name, name]
         )
 
-    k.p.sound(t, s.name)
+    // A number of no type is one, as it is of a const of the file.
+    if t.kind != IS_NUMBER:
+        k.p.sound(t, s.name)
 
     k.p.count += 1
 

@@ -215,6 +215,37 @@ fn pushed(map: *KeptMap) -> *mut u8 return cast<*mut u8>(cast<usize>(map))
 """
 
 
+# A program that says something else of what a text is, or nothing: what the compiler says of each.
+FAM = """
+@intrinsic("fam")
+@zero
+struct Fam<S, T>
+
+
+struct StrHead:
+    count: %s
+"""
+TEXT = """
+
+@intrinsic("str")
+struct Str:
+    data: %s
+
+
+fn text() -> Str return "x"
+"""
+ONE_FIELD = 'text.sk:%d:8: @intrinsic("str") has one field of Fam<H, u8> with H = usize\n'
+LONE = (
+    ("an entry with no text at all", "@entry\nfn main() -> i32 return 0\n", "text.sk:2:4: @entry is fn(args: []Str) -> i32\n"),
+    ("a text of two fields", FAM % "usize" + TEXT % "Fam<StrHead, u8>\n    more: u32", ONE_FIELD % 11),
+    ("a text of a number", FAM % "usize" + TEXT % "u32", ONE_FIELD % 11),
+    ("a text of wider letters", FAM % "usize" + TEXT % "Fam<StrHead, u16>", ONE_FIELD % 11),
+    ("a text with a number before it", FAM % "usize" + TEXT % "Fam<u32, u8>", ONE_FIELD % 11),
+    ("a text with two fields before it", FAM % "usize\n    more: u32" + TEXT % "Fam<StrHead, u8>", ONE_FIELD % 12),
+    ("a text with a wider count", FAM % "u64" + TEXT % "Fam<StrHead, u8>", ONE_FIELD % 11),
+)
+
+
 def made(args, where, text):
     """A program of the text as wasm, made there: its status, what was said, and the wasm."""
     wasm = Path(where, "text.wasm")
@@ -280,6 +311,9 @@ def main():
             program(**{"trap.notFits": MAKES}),
             "<none>:1:1: the end of a program makes nothing\n",
         )
+
+        for what, text, want in LONE:
+            wrong(what, text, want)
 
         for field in ("stack", "limit", "roots"):
             other = {"gc.heap": heap.replace("    %s: usize\n" % field, "    %s_: usize\n" % field), "gc.pushed": PUSHED}
