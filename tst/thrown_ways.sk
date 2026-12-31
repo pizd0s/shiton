@@ -1,0 +1,104 @@
+// What is thrown, each way it is: by a name it was given, from a function of
+// no name that is no more than that, and as what a call gives when there is
+// some.
+
+
+fn fails(n: u32) throws -> u32:
+    if n > 3:
+        throw i32(n)
+
+    return n
+
+
+fn again(n: u32) throws -> u32:
+    got = fails(n) else e:
+        throw e
+
+    return got
+
+
+fn named(n: u32) throws -> u32:
+    got = fails(n) else e:
+        why = e
+
+        throw why
+
+    return got
+
+
+fn some(n: u32) -> ?i32:
+    if n > 3:
+        return i32(n)
+
+    return null
+
+
+fn asked(n: u32) throws -> u32:
+    throw some(n) else:
+        return n
+
+
+fn through(n: u32) throws -> u32:
+    f = fn(k: u32) throws -> u32:
+        throw i32(k)
+
+    return f(n)
+
+
+fn closed(n: u32) throws -> u32:
+    f = fn(k: u32) throws -> u32:
+        throw i32(k + n)
+
+    return f(1)
+
+
+// Why a number is not one that fails() gives, or an error of its own.
+fn why(n: u32) throws -> Err:
+    got = fails(n) else e:
+        return e
+
+    throw i32(got)
+
+
+fn passed(n: u32) throws -> u32:
+    throw why(n) else:
+        return n
+
+
+fn told(n: u32) throws -> u32:
+    why = i32(n) + 1
+
+    throw why
+
+
+fn caught(f: fn(u32) throws -> u32, n: u32) -> i32:
+    got = f(n) else e:
+        return e.errno()
+
+    return -i32(got)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    if caught(again, 2) != -2 or caught(again, 9) != 9:
+        return 1
+
+    if caught(named, 2) != -2 or caught(named, 9) != 9:
+        return 2
+
+    if caught(asked, 2) != -2 or caught(asked, 9) != 9:
+        return 3
+
+    if caught(through, 7) != 7:
+        return 4
+
+    if caught(told, 7) != 8:
+        return 5
+
+    if caught(closed, 7) != 8:
+        return 6
+
+    if caught(passed, 2) != -2 or caught(passed, 9) != 9:
+        return 7
+
+    return i32(args.size()) - 1

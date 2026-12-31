@@ -57,6 +57,7 @@ struct Go:
     count:      u32
     defers:     Vec<GoDefer>
     at:         *Token
+    rest:       []Act // what is after the step that is written, in its block
     inlineEach: ?*mut GoEach
     within:     Vec<*mut Instance>
 
@@ -1514,14 +1515,14 @@ fn under(g: *mut Go, steps: []Act) throws:
 
 fn steps(g: *mut Go, all: []Act) throws:
     for i in range(all.size()):
-        if d = all[i].is.doDefer:
-            g.deferred(d, all.rest(i + 1))
-
-            return
-
-        g.at = all[i].at
+        g.at   = all[i].at
+        g.rest = all.rest(i + 1)
 
         does(g, &all[i])
+
+        // A defer is around all that is after it, and has written that.
+        if all[i].is.doDefer != null:
+            return
 
 
 fn inlineHasTail(e: ?*GoEach) -> bool:
@@ -1953,7 +1954,7 @@ fn does(g: *mut Go, s: *DoStep) throws:
 
 
 fn does(g: *mut Go, s: *DoBlock) throws g.blockOf(s)
-fn does(_: *mut Go, _: *DoDefer) throws fatal("shiton: a defer, in Go")
+fn does(g: *mut Go, d: *DoDefer) throws g.deferred(d, g.rest)
 
 
 // A block that is left is a switch of one way, which Go's break is of.
@@ -2094,9 +2095,6 @@ fn does(g: *mut Go, s: *DoTail) throws:
         g.say("return")
     else:
         g.say("return %", expr)
-
-
-fn does(_: *mut Go, _: *DoThrow) throws fatal("shiton: a throw, in Go")
 
 
 // What is done when there is none, and then what is with what there is.

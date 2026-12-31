@@ -645,15 +645,14 @@ struct DoYield:
     stop:  ?*mut Value
 
 
+// What a function is left with: a value, nothing, or, when it is thrown, an
+// error.
 struct DoReturn:
-    value: ?*mut Value
+    value:  ?*mut Value
+    thrown: bool
 
 
 struct DoTail:
-    value: *mut Value
-
-
-struct DoThrow:
     value: *mut Value
 
 
@@ -702,7 +701,6 @@ union Do:
     doYield:     *mut DoYield
     doReturn:    *mut DoReturn
     doTail:      DoTail
-    doThrow:     DoThrow
     doLocal:     DoLocal
     doNames:     *mut DoNames
     doAssign:    DoAssign
@@ -777,12 +775,6 @@ fn asAct(of: DoTail, at: *Token) -> Act:
             doTail = of
 
 
-fn asAct(of: DoThrow, at: *Token) -> Act:
-    return Act(at):
-        Do:
-            doThrow = of
-
-
 fn asAct(of: DoLocal, at: *Token) -> Act:
     return Act(at):
         Do:
@@ -851,9 +843,6 @@ fn does(o: *mut O, s: *Act) throws:
         x = doTail:
             o.does(&x)
 
-        x = doThrow:
-            o.does(&x)
-
         x = doLocal:
             o.does(&x)
 
@@ -903,9 +892,6 @@ fn do_(o: *mut O, s: *Act) throws:
             o.do_(x)
 
         x = doTail:
-            o.do_(&x)
-
-        x = doThrow:
             o.do_(&x)
 
         x = doLocal:
@@ -959,9 +945,6 @@ fn box(o: *mut O, s: *Act):
         x = doTail:
             o.box(&x)
 
-        x = doThrow:
-            o.box(&x)
-
         x = doLocal:
             o.box(&x)
 
@@ -1011,9 +994,6 @@ fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
             e.step_(x, at, to_)
 
         x = doTail:
-            e.step_(&x, at, to_)
-
-        x = doThrow:
             e.step_(&x, at, to_)
 
         x = doLocal:
@@ -1084,9 +1064,6 @@ fn hasTail(all: []Act) -> bool:
                 return true
         else if s = is_.doReturn:
             if v = s.value if hasTailVal(v):
-                return true
-        else if s = is_.doThrow:
-            if hasTailVal(s.value):
                 return true
         else if s = is_.doLocal:
             if v = s.value if hasTailVal(v):

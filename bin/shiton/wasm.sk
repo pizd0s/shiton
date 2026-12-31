@@ -5377,9 +5377,6 @@ fn do_(w: *mut Low, s: *DoTail) throws:
     w.leave(t.ret)
 
 
-fn do_(_: *mut Low, _: *DoThrow) throws fatal("shiton: a throw, in the wasm")
-
-
 // What is done when there is none, and then what is with what there is.
 fn do_(w: *mut Low, s: *DoOtherwise) throws:
     v    = s.value

@@ -531,8 +531,6 @@ fn forbidStepMut(acts: []Act, targets: []StepTarget) throws:
                 forbidStepMutVal(v, targets)
         else if t = is_.doTail:
             forbidStepMutVal(t.value, targets)
-        else if th = is_.doThrow:
-            forbidStepMutVal(th.value, targets)
         else if o = is_.doOtherwise:
             forbidStepMutVal(o.value, targets)
             forbidStepMut(o.body.all(), targets)
@@ -1066,7 +1064,7 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
 
             return Done(asAct(&DoBreak(lbl, null), at), true)
 
-        return Done(asAct(&DoReturn(null), at), true)
+        return Done(asAct(&DoReturn(null, false), at), true)
 
     k.gives(at)
 
@@ -1130,7 +1128,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     if t = frame.result:
         got = k.given(v, t, v.at)
 
-        return Done(asAct(&DoReturn(got), at), true)
+        return Done(asAct(&DoReturn(got, false), at), true)
 
     if frame.autoThrows:
         if v.t.kind == IS_NEVER:
@@ -1143,7 +1141,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
             steps = Vec<Act>()
 
             steps.pushBack(asAct(DoSay(v), at))
-            steps.pushBack(asAct(&DoReturn(null), at))
+            steps.pushBack(asAct(&DoReturn(null, false), at))
 
             return Done(asAct(&DoBlock("_", null, steps), at), true)
 
@@ -1158,7 +1156,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     ):
         got = k.concrete(got)
 
-    made = &DoReturn(got)
+    made = &DoReturn(got, false)
 
     frame.returns.pushBack(made)
 
@@ -1267,7 +1265,7 @@ fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
     v = k.toThrown(of, k.p.thrownType(), of.at)
 
-    return Done(asAct(DoThrow(v), at), true)
+    return Done(asAct(&DoReturn(v, true), at), true)
 
 
 fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:

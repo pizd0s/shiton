@@ -133,7 +133,7 @@ fn under(
     e.within.pop()
 
     if not leaves and w.gives != w.says:
-        of.pushBack(asAct(&DoReturn(e.right(w.gives, null, at)), at))
+        of.pushBack(asAct(&DoReturn(e.right(w.gives, null, at), false), at))
 
 
 fn frame(e: *Errors) -> *mut Thrower return e.within[e.within.size() - 1]
@@ -269,7 +269,7 @@ fn throws_(
 ) throws:
     w = e.frame()
 
-    to_.pushBack(asAct(&DoReturn(e.wrong_(w.gives, why, at)), at))
+    to_.pushBack(asAct(&DoReturn(e.wrong_(w.gives, why, at), false), at))
 
 
 // ---- calls ------------------------------------------------------------------
@@ -577,6 +577,12 @@ fn step_(
     at: *Token,
     to_: *mut Vec<Act>
 ) throws:
+    // What is thrown goes out as the Error that is of it.
+    if s.thrown if why = s.value:
+        e.throws_(e.value(why), to_, at)
+
+        return
+
     w    = e.frame()
     more = w.gives != w.says
 
@@ -614,15 +620,6 @@ fn step_(e: *mut Errors, s: *mut DoTail, at: *Token, to_: *mut Vec<Act>) throws:
         v.throws_ = false
 
     to_.pushBack(asAct(*s, at))
-
-
-fn step_(
-    e: *mut Errors,
-    s: *mut DoThrow,
-    at: *Token,
-    to_: *mut Vec<Act>
-) throws:
-    e.throws_(e.value(s.value), to_, at)
 
 
 fn step_(

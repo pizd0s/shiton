@@ -905,8 +905,6 @@ fn reachAct(y: *mut Py, act: *Act) throws:
         y.reachVal(s.value)
     else if s = is_.doTail:
         y.reachVal(s.value)
-    else if s = is_.doThrow:
-        y.reachVal(s.value)
     else if s = is_.doLocal:
         y.reachType(s.named.t)
         y.reachVal(s.value)
@@ -1086,9 +1084,6 @@ fn callsKey(y: *Py, all: []Act, o: *mut Buffer) -> bool:
             if v = s.value if not y.valCallsKey(v, o):
                 return false
         else if s = is_.doTail:
-            if not y.valCallsKey(s.value, o):
-                return false
-        else if s = is_.doThrow:
             if not y.valCallsKey(s.value, o):
                 return false
         else if s = is_.doLocal:
@@ -1710,7 +1705,7 @@ fn simpleLambdaBody(x: *Frame) -> ?*mut Value:
     // One step is the whole of it, and names something of a function around
     // this: so it is no return of nothing, and no name but _ is given a value,
     // as nothing would read it.
-    if s = act.doReturn if v = s.value:
+    if s = act.doReturn if not s.thrown if v = s.value:
         if v.t == nothing() or v.hasSteps() or isStmtIntrinsic(v):
             return null
 
@@ -2001,7 +1996,6 @@ fn box(y: *mut Py, s: *DoBreak) y.box(s.value)
 fn box(y: *mut Py, s: *DoYield) y.box(s.value)
 fn box(y: *mut Py, s: *DoReturn) y.box(s.value)
 fn box(y: *mut Py, s: *DoTail) y.box(s.value)
-fn box(y: *mut Py, s: *DoThrow) y.box(s.value)
 
 
 fn box(y: *mut Py, s: *DoLocal):
@@ -2262,8 +2256,6 @@ fn countUsesInSteps(all: []Act, id: u32) -> u32:
         else if s = is_.doReturn:
             total += countUsesInOpt(s.value, id)
         else if s = is_.doTail:
-            total += countUsesIn(s.value, id)
-        else if s = is_.doThrow:
             total += countUsesIn(s.value, id)
         else if s = is_.doLocal:
             total += countUsesInOpt(s.value, id)
@@ -4499,8 +4491,8 @@ fn steps(y: *mut Py, all: []Act) throws:
                     and i + 1 < all.size()
                 ):
                     if v = loc.value if ret = all[i + 1].is.doReturn:
-                        if rv = ret.value if lv = rv.is.vLocal:
-                            if lv.id == loc.named.id:
+                        if not ret.thrown if rv = ret.value:
+                            if lv = rv.is.vLocal if lv.id == loc.named.id:
                                 y.emitReturnVal(v)
 
                                 i    += 2
@@ -4577,7 +4569,7 @@ fn throwsElse(y: *mut Py, pair: *ThrowsPair) throws:
     directReturn = false
 
     if then = other.then if dr = then.is.doReturn if dv = dr.value:
-        if dv.is.vGot != null:
+        if dv.is.vGot != null and not dr.thrown:
             directReturn = true
 
     y.say("try:")
@@ -4669,20 +4661,6 @@ fn doStep(y: *mut Py, act: *Act) throws:
         y.doReturn(s)
     else if s = is_.doTail:
         y.doTail(&s)
-    else if s = is_.doThrow:
-        wasExit = y.exitMove
-        wasExpr = y.exitExpr
-
-        if y.inTry == 0 and y.frame.defers.size() == 0:
-            y.exitMove = true
-            y.exitExpr = s.value
-
-        thrown = y.given(s.value)
-
-        y.exitMove = wasExit
-        y.exitExpr = wasExpr
-
-        y.say("raise Thrown_(%)", thrown)
     else if s = is_.doLocal:
         y.doLocal(&s)
     else if s = is_.doNames:
@@ -4723,7 +4701,7 @@ fn isPlainBlock(steps: []Act, label: *Label) -> bool:
     if b = last.doBreak:
         return b.label == label
 
-    if last.doReturn != null or last.doTail != null or last.doThrow != null:
+    if last.doReturn != null or last.doTail != null:
         return true
 
     if inner = last.doBlock if inner.label == null:
@@ -4747,12 +4725,7 @@ fn endsJump(all: []Act) -> bool:
 
     last = &all[all.size() - 1].is
 
-    if (
-        last.doBreak != null
-        or last.doReturn != null
-        or last.doTail != null
-        or last.doThrow != null
-    ):
+    if last.doBreak != null or last.doReturn != null or last.doTail != null:
         return true
 
     if inner = last.doBlock if inner.label == null:
@@ -5035,9 +5008,6 @@ fn leaves(w: *mut Leaves, all: []Act) -> bool:
             if w.leavesOpt(s.value):
                 return true
         else if s = is_.doTail:
-            if w.leaves(s.value):
-                return true
-        else if s = is_.doThrow:
             if w.leaves(s.value):
                 return true
         else if s = is_.doLocal:
@@ -5687,10 +5657,31 @@ fn left(y: *mut Py):
 
 
 fn doReturn(y: *mut Py, s: *DoReturn) throws:
+    if s.thrown if why = s.value:
+        y.doThrow(why)
+
+        return
+
     if v = s.value:
         y.emitReturnVal(v)
     else:
         y.left()
+
+
+fn doThrow(y: *mut Py, why: *mut Value) throws:
+    wasExit = y.exitMove
+    wasExpr = y.exitExpr
+
+    if y.inTry == 0 and y.frame.defers.size() == 0:
+        y.exitMove = true
+        y.exitExpr = why
+
+    thrown = y.given(why)
+
+    y.exitMove = wasExit
+    y.exitExpr = wasExpr
+
+    y.say("raise Thrown_(%)", thrown)
 
 
 // ---- post-emission folding pass ---------------------------------------------
