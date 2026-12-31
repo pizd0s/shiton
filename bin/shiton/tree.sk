@@ -513,13 +513,18 @@ fn valued(
 // ---- statements -------------------------------------------------------------
 
 
+// The else of an if: its word, and what is under it.
+struct Else:
+    word: *Token
+    body: *Body
+
+
 struct If:
     word:      Str
     name:      ?*Token
     test:      Expr
     body:      *Body
-    other:     ?*Token
-    otherwise: ?*Body
+    otherwise: ?Else
 
 
 struct For:

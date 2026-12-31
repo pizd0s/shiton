@@ -113,6 +113,13 @@ def test_names(args, td):
         "x.zzz: what is made is a .go, .py or .wasm, as its name ends",
     )
 
+    # A file as the style has it, but for the end of its last line.
+    (td / "open.sk").write_text(PROGRAM.rstrip("\n"))
+    refused(
+        args, td, "a last line with no end", ["cc", "-o", "open.wasm", "--flag", "wasi", "--c", args.wasi, args.libsk, "open.sk"],
+        "open.sk:3:1: a file ends with the end of a line, and no empty one",
+    )
+
 
 def archive(entries, *, version=1, count=None, cut=None, name_len=None, data_len=None):
     """An archive as bin/shiton/archive.sk says one is, or one that is wrong in one way."""

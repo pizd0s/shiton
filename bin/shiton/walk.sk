@@ -97,7 +97,7 @@ fn inner(s: *If, look: Look) -> bool:
         return true
 
     if other = s.otherwise:
-        return walk(other, look)
+        return walk(other.body, look)
 
     return false
 

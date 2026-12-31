@@ -1287,7 +1287,7 @@ fn tested(p: *mut Parser, body: *Body) throws -> Step:
                 "a when names nothing: what it asks the compiler knows"
             )
 
-    return asStep(&If(at.text, name, p.expression(), body, null, null), at, at)
+    return asStep(&If(at.text, name, p.expression(), body, null), at, at)
 
 
 // A match: under it the arms, each the name of one of what a union has, with
@@ -1347,8 +1347,7 @@ fn condition(p: *mut Parser, at: *Token, chained: bool) throws -> Step:
     p.i += 1
 
     if if_ = head_.is.if_:
-        if_.other     = other
-        if_.otherwise = p.under(true, true)
+        if_.otherwise = Else(other, p.under(true, true))
 
     return head_
 

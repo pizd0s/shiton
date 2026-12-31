@@ -612,8 +612,6 @@ fn whole(o: *mut Pieces, e: *Expr):
 
     if long:
         o.bracketed(e)
-    else if g = e.is.giving:
-        o.givingHead(&g)
     else:
         o.express(e)
 
@@ -633,8 +631,6 @@ fn wholeHeader(o: *mut Pieces, e: *Expr):
 
     if long:
         o.bracketed(e)
-    else if g = e.is.giving:
-        o.givingHead(&g)
     else:
         o.express(e)
 
@@ -667,7 +663,7 @@ struct Link:
     args:   ?*Args
     arms:   ?*Match
     leaves: bool
-    open:   ?Step
+    open:   ?Else
     names:  Vec<Str>
 
 
@@ -741,19 +737,26 @@ fn isFlatLeaf(s: *Step) -> bool:
     return true
 
 
-// A single-body header that is over by itself (no expression in its header).
-fn isOverHeader(s: *Step) -> bool:
-    if loop_ = s.is.loop_:
-        return loop_.test == null
+// What is under a header that is over by itself (no expression in its
+// header), when a statement is one.
+fn overBody(s: *Step) -> ?*Body:
+    if loop_ = s.is.loop_ if loop_.test == null:
+        return loop_.body
 
-    return s.is.block_ != null or s.is.defer_ != null or s.is.unsafe_ != null
+    if block_ = s.is.block_:
+        return block_.body
+
+    if defer_ = s.is.defer_:
+        return defer_.body
+
+    if unsafe_ = s.is.unsafe_:
+        return unsafe_.body
+
+    return null
 
 
 fn canFlatOver(y: ?*Styler, s: *Step) -> bool:
-    if not isOverHeader(s):
-        return false
-
-    body = bodyOf(s) else:
+    body = overBody(s) else:
         return false
 
     if body.steps.size() != 1:
@@ -787,11 +790,12 @@ fn canFlat(y: ?*Styler, s: *Step) -> bool:
     otherwise = if_.otherwise else:
         return false
 
-    if if_.body.steps.size() != 1 or otherwise.steps.size() != 1:
+    if if_.body.steps.size() != 1 or otherwise.body.steps.size() != 1:
         return false
 
     then_ = &if_.body.steps[0]
-    other = &otherwise.steps[0]
+    other = &otherwise.body.steps[0]
+    kw    = otherwise.word
 
     if not isFlatLeaf(then_):
         return false
@@ -809,15 +813,11 @@ fn canFlat(y: ?*Styler, s: *Step) -> bool:
         ):
             return false
 
-        if kw = if_.other:
-            if (
-                st.hasBeside(kw.line)
-                or st.hasBetween(lastLine(if_.body), kw.line)
-            ):
-                return false
+        if st.hasBeside(kw.line) or st.hasBetween(lastLine(if_.body), kw.line):
+            return false
 
-            if st.hasBetween(kw.line, other.first.line):
-                return false
+        if st.hasBetween(kw.line, other.first.line):
+            return false
 
         if st.hasBeside(other.first.line) or st.hasAfterStep(other):
             return false
@@ -845,7 +845,7 @@ fn goes(
     body: *Body,
     outerLine: u32,
     function: bool,
-    open: ?Step,
+    open: ?Else,
     allowElse: bool,
     inside: bool,
     foldFn: bool
@@ -865,7 +865,7 @@ fn goes(
                 l.flat.add(" ")
                 l.flat.joined(&sub, sub.size())
 
-                if not isOverHeader(&body.steps[0]):
+                if overBody(&body.steps[0]) == null:
                     return
 
         if inside or not leaves(&body.steps[0], function):
@@ -884,10 +884,13 @@ fn goes(
 
     s = &body.steps[0]
 
+    // With nobody who knows the lines this is inside of something.
+    foldable = false
+
     if st = y:
-        if not st.foldable(outerLine, s):
-            return
-    else:
+        foldable = st.foldable(outerLine, s)
+
+    if not foldable:
         return
 
     if function:
@@ -899,7 +902,7 @@ fn goes(
             l.flat.add(" ")
             l.flat.joined(&sub, sub.size())
 
-            if not isOverHeader(s):
+            if overBody(s) == null:
                 return
 
             all.links(y, s, false)
@@ -936,7 +939,7 @@ fn goes(
 
         return
 
-    if op = open if op.is.if_ != null:
+    if open != null:
         return
 
     if if_ = s.is.if_ if if_.otherwise != null and not allowElse:
@@ -947,7 +950,7 @@ fn goes(
 
 // An expression up to the block it ends with, on one line: what is before that
 // gets brackets when it is too long for it.
-fn before(o: *mut Pieces, e: *Expr):
+fn before(o: *mut Pieces, e: *Expr, last: *Giving):
     if binary = e.is.binary:
         if binary.left.is.binary:
             o.bracketed(&binary.left)
@@ -957,15 +960,13 @@ fn before(o: *mut Pieces, e: *Expr):
         o.add(" ")
         o.add(binary.op)
         o.add(" ")
-        o.before(&binary.right)
+        o.before(&binary.right, last)
     else if unary = e.is.unary:
         o.add(unary.op)
         o.add(block if unary.op == "not" break " " else break "")
-        o.before(&unary.of)
-    else if g = e.is.giving:
-        o.givingHead(&g)
+        o.before(&unary.of, last)
     else:
-        o.express(e)
+        o.givingHead(last)
 
 
 // What a statement says before its value, or all of it.
@@ -1102,14 +1103,6 @@ fn bodyOf(s: *Step) -> ?*Body:
     return null
 
 
-// Whether something of a header comes after all that is under it.
-fn isOpen(s: *Step) -> bool:
-    if if_ = s.is.if_:
-        return if_.otherwise != null
-
-    return false
-
-
 // What a statement says, link after link, in brackets or not.
 fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
     o = Pieces()
@@ -1122,10 +1115,10 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
         return
 
     if body = bodyOf(s):
-        open = ?Step()
+        open = ?Else()
 
-        if isOpen(s):
-            open = *s
+        if if_ = s.is.if_:
+            open = if_.otherwise
 
         from = all.size()
 
@@ -1151,7 +1144,18 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             o_ = Pieces()
 
             o_.add("else")
-            all.goes(null, &o_, otherwise, 0, false, null, true, true, false)
+
+            all.goes(
+                null,
+                &o_,
+                otherwise.body,
+                0,
+                false,
+                null,
+                true,
+                true,
+                false
+            )
     else if other = s.is.otherwise_:
         from = all.size()
 
@@ -1214,7 +1218,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
         return
 
     if giving = ending(e):
-        o.before(e)
+        o.before(e, &giving)
 
         from = all.size()
 
@@ -1234,18 +1238,16 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
             s0 = &giving.body.steps[0]
             ok = canFlat(y, s0)
 
+            // A comment beside the block's word, or between it and what is
+            // under it, keeps that under it.
             if ok if st = y:
-                if (
-                    st.hasBetween(giving.word.line, s0.first.line)
-                    or st.hasAfterStep(s0)
-                ):
-                    ok = false
+                ok = st.foldable(giving.word.line, s0)
 
             if ok:
                 sub = Links()
 
                 sub.links(null, s0, true)
-                all[from].flat.before(e)
+                all[from].flat.before(e, &giving)
                 all[from].flat.add(" ")
                 all[from].flat.joined(&sub, sub.size())
 
@@ -1311,6 +1313,7 @@ struct Row:
     own:        bool
     inside:     bool // a comment too long for the line goes under it
     sepComment: bool // a moved comment above this row gets an empty line first
+    noted:      bool // what is said of an item, above it
 
 
 fn lines(r: *Row, width_: usize, opWidth: usize) -> Vec<Str>:
@@ -1479,7 +1482,7 @@ fn bodyColumn(s: *Step) -> u32:
         return m.arms[0].first.column
 
     if if_ = s.is.if_ if otherwise = if_.otherwise:
-        cur = otherwise
+        cur = otherwise.body
 
         while cur.chains and cur.steps.size() == 1:
             if next = bodyOf(&cur.steps[0]):
@@ -1591,11 +1594,9 @@ fn above(y: *mut Styler, line: u32, depth: usize, column: u32):
     y.rows.addLines(&lines, depth)
 
 
-// As many empty lines, but for the first line of a block.
+// As many empty lines, but for the first line of a file: the last row there is
+// is no empty one.
 fn gap(y: *mut Styler, count: usize):
-    while y.rows.size() and y.rows[y.rows.size() - 1] == null:
-        y.rows.cut(y.rows.size() - 1)
-
     if y.rows.size() for _ in range(count):
         y.rows.pushBack(null)
 
@@ -1610,8 +1611,6 @@ fn lead(
     wants: bool,
     first: bool
 ):
-    y.gap(0)
-
     base = y.rows.size()
     from = line
 
@@ -1640,8 +1639,6 @@ fn leadBlock(
     wants: bool,
     first: bool
 ):
-    y.gap(0)
-
     base = y.rows.size()
     from = line
 
@@ -1741,34 +1738,25 @@ fn stepKind(
     count: usize,
     depth: usize
 ) -> u32:
-    if all.useFlat(depth):
-        if a = s.is.assign_:
-            if a.op == "=" if nm = a.to.is.name if not y.hasName(nm.name):
-                return STEP_BIND
+    // What is all on a line with what is under it is as what has nothing
+    // under it.
+    if not all.useFlat(depth):
+        if (
+            s.is.defer_ != null
+            and all[0].open == null
+            and not all[count - 1].isUnder()
+            and not isWrapped(all, count, depth)
+        ):
+            return STEP_DEFER
 
-            return STEP_ASSIGN
-
-        if s.is.names_ != null or s.is.const_ != null:
-            return STEP_BIND
-
-        return STEP_CALL
-
-    if (
-        s.is.defer_ != null
-        and all[0].open == null
-        and not all[count - 1].isUnder()
-        and not isWrapped(all, count, depth)
-    ):
-        return STEP_DEFER
-
-    if (
-        all[0].open != null
-        or all[count - 1].isUnder()
-        or bodyOf(s) != null
-        or s.is.otherwise_ != null
-        or isWrapped(all, count, depth)
-    ):
-        return STEP_TALL
+        if (
+            all[0].open != null
+            or all[count - 1].isUnder()
+            or bodyOf(s) != null
+            or s.is.otherwise_ != null
+            or isWrapped(all, count, depth)
+        ):
+            return STEP_TALL
 
     if s.is.yield_ != null:
         return STEP_YIELD
@@ -1792,26 +1780,31 @@ fn stepKind(
 // bind/assign/local.
 fn putAligned(y: *mut Styler, s: *Step, depth: usize, line: u32):
     ko = Pieces()
-    op = "="
 
     if a = s.is.assign_:
         ko.express(&a.to)
-
-        op = a.op
+        y.aligned(&ko, a.op, &a.value, depth, line)
     else if cs = s.is.const_:
         ko.add("const ")
         ko.add(cs.name.text)
+        y.aligned(&ko, "=", &cs.value, depth, line)
     else if n = s.is.names_:
         ko.names(&n.names)
+        y.aligned(&ko, "=", &n.value, depth, line)
 
-    key = ko.flat()
 
-    val = valueOf(s) else:
-        return
-
+fn aligned(
+    y: *mut Styler,
+    ko: *Pieces,
+    op: Str,
+    val: *Expr,
+    depth: usize,
+    line: u32
+):
+    key     = ko.flat()
     restAll = Links()
 
-    restAll.links(y, &val, false)
+    restAll.links(y, val, false)
 
     r = row(depth)
 
@@ -1919,7 +1912,7 @@ fn lastLine(s: *Step) -> u32:
 
     if if_ = s.is.if_:
         if otherwise = if_.otherwise:
-            return lastLine(otherwise)
+            return lastLine(otherwise.body)
 
         return lastLine(if_.body)
 
@@ -2116,34 +2109,30 @@ fn linked(
 
 // What comes after all that is under a header, as deep as it is: the else of an
 // if. A comment before that is of what is above it.
-fn closed(y: *mut Styler, s: *Step, depth: usize):
-    if if_ = s.is.if_:
-        other = if_.other else:
-            return
+fn closed(y: *mut Styler, of: *Else, depth: usize):
+    other = of.word
+    body  = of.body
 
-        body = if_.otherwise else:
-            return
+    y.above(other.line, depth + STEP, 0)
 
-        y.above(other.line, depth + STEP, 0)
+    all = Links()
+    o   = Pieces()
 
-        all = Links()
-        o   = Pieces()
+    foldIf = (
+        body.steps.size() == 1
+        and body.steps[0].is.if_ != null
+        and (body.chains or y.foldable(other.line, &body.steps[0]))
+    )
 
-        foldIf = (
-            body.steps.size() == 1
-            and body.steps[0].is.if_ != null
-            and (body.chains or y.foldable(other.line, &body.steps[0]))
-        )
+    if foldIf:
+        all.links(y, &body.steps[0], false)
+        o.add("else ")
+        all.begin(0, &o)
+    else:
+        o.add("else")
+        all.goes(y, &o, body, other.line, false, null, true, false, false)
 
-        if foldIf:
-            all.links(y, &body.steps[0], false)
-            o.add("else ")
-            all.begin(0, &o)
-        else:
-            o.add("else")
-            all.goes(y, &o, body, other.line, false, null, true, false, false)
-
-        y.linked(&all, depth, other.line, "", 0, true, false)
+    y.linked(&all, depth, other.line, "", 0, true, false)
 
 
 // ---- a file -----------------------------------------------------------------
@@ -2204,8 +2193,6 @@ fn file(y: *mut Styler) throws -> Str:
                 y.gap(2)
             else if group.from < group.to or prevKind != kind:
                 y.gap(1)
-            else:
-                y.gap(0)
 
         large    = now
         prevKind = kind
@@ -2256,19 +2243,21 @@ fn said(y: *mut Styler, group: Range):
 
 fn isLarge(y: *Styler, item: *Item) -> bool:
     if fn_ = item.is.function:
+        // One with nothing under it is made by the compiler, which is said
+        // above it.
+        body = fn_.body else:
+            return true
+
         for _ in attributes(fn_):
             return true
 
-        if body = fn_.body:
-            all = Links()
-            o   = Pieces()
+        all = Links()
+        o   = Pieces()
 
-            o.named(item, fn_)
-            all.goes(y, &o, body, item.at.line, true, null, false, false, true)
+        o.named(item, fn_)
+        all.goes(y, &o, body, item.at.line, true, null, false, false, true)
 
-            return not all.useFlat(0) and all[all.fit(0) - 1].isUnder()
-
-        return false
+        return not all.useFlat(0) and all[all.fit(0) - 1].isUnder()
 
     if struct_ = item.is.struct_:
         return (
@@ -2378,6 +2367,18 @@ fn line(y: *mut Styler, line: u32, o: *mut Pieces, sepComment: bool):
     y.rows.pushBack(r)
 
 
+// A line above an item that says what it is.
+fn noted(y: *mut Styler, line: u32, o: *mut Pieces):
+    r = row(0)
+
+    swap(&r.rest, o)
+
+    r.noted   = true
+    r.comment = y.beside(line)
+
+    y.rows.pushBack(r)
+
+
 fn item(y: *mut Styler, item: *Item, small: bool):
     line = item.first.line
     o    = Pieces()
@@ -2385,7 +2386,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
     if f = item.is.function:
         for attribute in attributes(f) step line = y.after(line):
             o.add(attribute)
-            y.line(line, &o, false)
+            y.noted(line, &o)
 
         o.named(item, f)
 
@@ -2404,7 +2405,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
     if s = item.is.struct_:
         for attribute in attributes(s) step line = y.after(line):
             o.add(attribute)
-            y.line(line, &o, false)
+            y.noted(line, &o)
 
         o.add(block if s.isUnion break "union " else break "struct ")
         o.add(item.at.text)
@@ -2500,7 +2501,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
     if alias = item.is.alias:
         for attribute in attributes(alias) step line = y.after(line):
             o.add(attribute)
-            y.line(line, &o, false)
+            y.noted(line, &o)
 
         if alias.said.errorName != null:
             o.add("type ")
@@ -2531,7 +2532,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
     if global = item.is.global:
         for attribute in attributes(global) step line = y.after(line):
             o.add(attribute)
-            y.line(line, &o, false)
+            y.noted(line, &o)
 
         o.add(block if global.constant break "const " else break "var ")
         o.add(item.at.text)
@@ -2593,8 +2594,7 @@ fn styled(y: *mut Styler) throws -> Str:
         long = y.spread(&made) else:
             return Str(made.all())
 
-        r = y.rows[long] else:
-            return ""
+        r = long.row
 
         // The comment goes above what it is of, or under an else.
         lines = Vec<Str>()
@@ -2604,23 +2604,46 @@ fn styled(y: *mut Styler) throws -> Str:
         r.comment = ""
 
         rows = Vec<?*mut Row>()
+        at   = block if r.inside break long.at + 1 else break y.itemAt(long.at)
 
-        if r.sepComment and not r.inside and long > 0:
-            if prev = y.rows[long - 1]:
-                if not prev.own and prev.depth >= r.depth:
-                    rows.pushBack(null)
+        if r.sepComment and not r.inside and at > 0 if prev = y.rows[at - 1]:
+            if not prev.own and prev.depth >= r.depth:
+                rows.pushBack(null)
 
         rows.addLines(
             &lines,
             r.depth + (block if r.inside break STEP else break 0)
         )
 
-        y.insert(long + (block if r.inside break 1 else break 0), &rows)
+        y.insert(at, &rows)
+
+
+// A row whose comment does not fit beside it, and where it is.
+struct Unfit:
+    at:  usize
+    row: *mut Row
+
+
+// Where what is said of an item begins, when a row is of one: a comment above
+// the item is above that.
+fn itemAt(y: *Styler, at: usize) -> usize:
+    first = at
+
+    while first > 0:
+        prev = y.rows[first - 1] else:
+            return first
+
+        if not prev.noted:
+            return first
+
+        first -= 1
+
+    return first
 
 
 // Puts the lines of the rows, but for a row whose comment does not fit, which
 // is what it gives.
-fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
+fn spread(y: *mut Styler, made: *mut Buffer) -> ?Unfit:
     texts = Vec<Vec<Str>>()
 
     texts.resize(y.rows.size())
@@ -2635,7 +2658,7 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
     for i in range(y.rows.size()) if r = y.rows[i]:
         if r.comment.all().size() and texts[i].size() > 1:
             if not beside(&texts[i], r.comment, 0):
-                return i
+                return Unfit(i, r)
 
     alone = y.runs fn(r, i):
         return r.comment.all().size() > 0 and texts[i].size() == 1
@@ -2648,7 +2671,7 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
 
         for i in range(run.from, run.to) if r = y.rows[i]:
             if not beside(&texts[i], r.comment, column):
-                return i
+                return Unfit(i, r)
 
     for i in range(texts.size()):
         lines = &texts[i]
@@ -2728,11 +2751,12 @@ fn align(y: *Styler, texts: *mut Vec<Vec<Str>>, run: Range):
         stop    = start
 
         block done while stop < run.to step stop += 1:
-            r = y.rows[stop] else:
-                return
+            wide   = width_
+            opWide = opWidth
 
-            wide   = max(width_, r.key.all().width())
-            opWide = max(opWidth, r.op.all().width())
+            if r = y.rows[stop]:
+                wide   = max(width_, r.key.all().width())
+                opWide = max(opWidth, r.op.all().width())
 
             for i in range(start, stop + 1) if one = y.rows[i]:
                 lines = one.lines(wide, opWide)
@@ -2766,8 +2790,10 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
         if title = titleOf(s):
             out.prosed(&prose, most)
 
+            // A ruler ends with four dashes or more: with less it is none
+            // when it is read again.
             used = 9 + title.width()
-            pad  = block if most > used break most - used else break usize(0)
+            pad  = max(most, used + 4) - used
 
             out.pushBack(
                 fmtStr(
@@ -2838,19 +2864,23 @@ fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
 // ---- what is asked of it ----------------------------------------------------
 
 
-// The text a file has in the style: the same program.
+// The text a file has in the style: the same program, and one that stays as it
+// is when it is made again. A comment that goes above its line may let more be
+// on that line, so the text is made until it stays.
 fn styled(path: Str, of: []u8) throws -> Str:
-    first  = Styler(path, of)
-    out    = first.file()
-    second = Styler(path, out.all())
-    again  = second.file()
+    first = Styler(path, of)
+    out   = first.file()
 
-    if again.all() != out.all() or not sameWords(path, of, out.all()):
-        fatal(
-            "sk: a style that is not one, or of another program: a bug of ours"
-        )
+    for _ in range(4):
+        next  = Styler(path, out.all())
+        again = next.file()
 
-    return out
+        if again.all() == out.all() and sameWords(path, of, out.all()):
+            return out
+
+        out = again
+
+    fatal("sk: a style that is not one, or of another program: a bug of ours")
 
 
 // Whether two texts are of the same words.
@@ -2904,9 +2934,7 @@ fn inStyle(path: Str, was: []u8) throws:
         if not there_ or line != want.rest(at).upTo('\n'):
             throw notInStyle(path, number, want.rest(min(at, want.size())))
 
-    if at < want.size():
-        throw notInStyle(path, number + 1, want.rest(at))
-
+    // Each line is as it is to be, and the text is not: its last has no end.
     throw placeOf(path, number + 1)
         .error("a file ends with the end of a line, and no empty one")
 

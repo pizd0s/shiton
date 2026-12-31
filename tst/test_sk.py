@@ -1248,6 +1248,9 @@ WRONG = {
     "fn opt<T>(h: ?T) -> u32 return 1\n\nfn g(x: u32):\n    return x + 1\n\nfn f() -> u32 return opt(g)": None,
     "fn g(n: Int):\n    if n > 2:\n        return u8(1)\n\n    return u32(2)\n\nfn f() -> u32 return g(3)": None,
     "fn g(n: Int):\n    if n > 2:\n        return u8(1)\n\n    return null\n\nfn f() -> u32 return u32(g(3).orElse(1))": None,
+    "fn g(n: Int) -> u32 return (block if n > 1 break 1 else break 2)\n\nfn f() -> u32 return g(3)": None,
+    "fn apply(h: fn(u32) -> u32) -> u32 return h(1)\n\nfn g(n: Int) -> u32 return apply(fn(x) return x + n)\n\nfn f() -> u32 return g(3)": None,
+    "fn g(n: Int) -> u32 return Vec(x + n for x in range(u32(3))).size()\n\nfn f() -> u32 return g(3)": None,
 }
 
 # An interface that has another in it twice has it once, when that is of the
@@ -1859,6 +1862,47 @@ STYLE_SHORT = {
         "    ):\n"
         "        g()\n"
     ),
+    # Comments around what could be on one line, comments too long to be beside their line, rulers, and blocks after an operator.
+    "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1 // c\n    else:\n        return 2\n": "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1 // c\n    else:\n        return 2\n",
+    "fn f(a: u32) -> u32:\n    if a > 1:\n        // c\n        return 1\n    else:\n        return 2\n": "fn f(a: u32) -> u32:\n    if a > 1:\n        // c\n        return 1\n    else:\n        return 2\n",
+    "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n        // c\n    else:\n        return 2\n": "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n        // c\n    else:\n        return 2\n",
+    "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n    else: // c\n        return 2\n": "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n    else: // c\n        return 2\n",
+    "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n    // c\n    else:\n        return 2\n": "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n        // c\n    else:\n        return 2\n",
+    "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n    else:\n        // c\n        return 2\n": "fn f(a: u32) -> u32:\n    if a > 1:\n        return 1\n    else:\n        // c\n        return 2\n",
+    "fn f(a: u32) -> u32:\n    unsafe:\n        return 1 // c\n": "fn f(a: u32) -> u32 unsafe:\n    return 1 // c\n",
+    "fn f(a: u32) -> u32:\n    unsafe:\n        // c\n        return 1\n": "fn f(a: u32) -> u32 unsafe:\n    // c\n    return 1\n",
+    "fn f(a: u32) -> u32:\n    unsafe:\n        return 1\n        // c\n": "fn f(a: u32) -> u32 unsafe:\n    return 1\n    // c\n",
+    "fn f(a: u32) -> u32:\n    x = not block if a > 1 break true else break false\n\n    return 2\n": "fn f(a: u32) -> u32:\n    x = not block if a > 1 break true else break false\n\n    return 2\n",
+    "fn f(a: u32) -> u32:\n    x = -block:\n        break 1\n\n    return 2\n": "fn f(a: u32) -> u32:\n    x = -block:\n        break 1\n\n    return 2\n",
+    "fn f(a: u32) -> u32:\n    x = block:\n        unsafe:\n            break g(a) fn(y):\n                return y\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block unsafe:\n        break g(a) fn(y):\n            return y\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = block:\n        unsafe:\n            break &Pair:\n                a = 1\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block unsafe:\n        break &Pair:\n            a = 1\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = block:\n        unsafe:\n            break &most(1):\n                2\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block unsafe:\n        break &most(1):\n            2\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = block:\n        unsafe:\n            break most:\n                1\n                2\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block unsafe:\n        break most:\n            1\n            2\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    const X = block if a > 1 break 1 else break 2\n\n    return X\n": "fn f(a: u32) -> u32:\n    const X = block if a > 1 break 1 else break 2\n\n    return X\n",
+    "fn f(a: u32) -> u32:\n    x, y = block if a > 1 break (1, 2) else break (3, 4)\n\n    return x\n": "fn f(a: u32) -> u32:\n    x, y = block if a > 1 break (1, 2) else break (3, 4)\n\n    return x\n",
+    "fn f(a: u32):\n    g()\n    return fn(y: u32) -> u32 if y > 1 return 1 else return 2\n": "fn f(a: u32):\n    g()\n\n    return fn(y: u32) -> u32 if y > 1 return 1 else return 2\n",
+    "fn f(a: u32):\n    g()\n    h()\n    yield fn(y: u32) -> u32 if y > 1 return 1 else return 2\n    yield fn(y: u32) -> u32 if y > 1 return 1 else return 2\n    h()\n": "fn f(a: u32):\n    g()\n    h()\n\n    yield fn(y: u32) -> u32 if y > 1 return 1 else return 2\n    yield fn(y: u32) -> u32 if y > 1 return 1 else return 2\n\n    h()\n",
+    "fn f(a: u32):\n    g()\n    throw fn(y: u32) -> u32 if y > 1 return 1 else return 2\n": "fn f(a: u32):\n    g()\n\n    throw fn(y: u32) -> u32 if y > 1 return 1 else return 2\n",
+    "fn f(a: u32) -> u32:\n    x = someLongName.method(argumentNumberOne, argumentNumberTwo, argumentNumberThree).size()\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = someLongName.method(\n        argumentNumberOne,\n        argumentNumberTwo,\n        argumentNumberThree\n    )\n        .size()\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = 1\n    // one\n\n    // two\n    y = 2\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = 1\n\n    // one\n\n    // two\n    y = 2\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    // one\n\n    // two\n\n    return a\n": "fn f(a: u32) -> u32:\n    // one\n\n    // two\n    return a\n",
+    "struct T:\n    a: u32\n    // one\n\n    // two\n\n    b: u32\n": "struct T:\n    a: u32\n    // one\n\n    // two\n\n    b: u32\n",
+    "fn f(a: u32) -> u32:\n    x = block:\n        // c\n        if a > 1:\n            break 1\n        else:\n            break 2\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block:\n        // c\n        if a > 1:\n            break 1\n        else:\n            break 2\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = block:\n        if a > 1:\n            break 1\n        else:\n            break 2\n        // c\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block:\n        if a > 1:\n            break 1\n        else:\n            break 2\n        // c\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = block:\n        unsafe:\n            break 1\n        // c\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block:\n        unsafe:\n            break 1\n        // c\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = block: // c\n        unsafe:\n            break 1\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = block: // c\n        unsafe:\n            break 1\n\n    return x\n",
+    "@entry\nfn f() return // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n": "// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n@entry\nfn f() return\n",
+    "fn g() return\n\n\n@intrinsic(\"fam\")\n@zero\nstruct Fam<S, T> // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n": "fn g() return\n\n\n// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n@intrinsic(\"fam\")\n@zero\nstruct Fam<S, T>\n",
+    "@entry // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nfn f() return\n": "// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n@entry\nfn f() return\n",
+    "fn f(a: u32) -> u32:\n    x = block if a > 1 break 1 else break 2 // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    return 1\n": "fn f(a: u32) -> u32:\n    // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    x = block if a > 1 break 1 else break 2\n\n    return 1\n",
+    "// ---- a title that is so long that the line of it has no room for any more of the dashes ----\nfn f(a: u32) -> u32:\n    return a\n": "// ---- a title that is so long that the line of it has no room for any more of the dashes ----\nfn f(a: u32) -> u32 return a\n",
+    "// ---- a title----\nfn f(a: u32) -> u32:\n    return a\n": "// ---- a title----\nfn f(a: u32) -> u32 return a\n",
+    "// ---- a title ---\nfn f(a: u32) -> u32:\n    return a\n": "// ---- a title ---\nfn f(a: u32) -> u32 return a\n",
+    "fn f(a: u32) -> u32:\n    x = 1\n    y = 2 // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    return x\n": "fn f(a: u32) -> u32:\n    x = 1\n\n    // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    y = 2\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    x = someFunctionOfMany(argumentNumberOne, argumentNumberTwo, argumentNumberThree, four) // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    return x\n": "fn f(a: u32) -> u32:\n    // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    x = someFunctionOfMany(\n        argumentNumberOne,\n        argumentNumberTwo,\n        argumentNumberThree,\n        four\n    )\n\n    return x\n",
+    "fn f(a: u32) -> u32:\n    g(a)\n    someFunctionOfMany(argumentNumberOne, argumentNumberTwo, argumentNumberThree, four5) // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n    return x\n": "fn f(a: u32) -> u32:\n    g(a)\n\n    // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    someFunctionOfMany(\n        argumentNumberOne,\n        argumentNumberTwo,\n        argumentNumberThree,\n        four5\n    )\n\n    return x\n",
+    "const B = 2\n@entry\nfn f() return // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n": "const B = 2\n\n\n// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n@entry\nfn f() return\n",
+    "@intrinsic(\"x\")\nfn g()\n\n\nfn f() return\n": "@intrinsic(\"x\")\nfn g()\n\n\nfn f() return\n",
 }
 UNSTYLED = {
     "fn f()": "1:7: ':' is needed here, not the end of a line",
@@ -1911,6 +1955,7 @@ UNSTYLED = {
     "fn f():\n    a: u32 = 1\n": "2:6: say a = T(), not a: T",
     "const a: u32 = 1\n": "1:8: say const a = T(), not const a: T",
     "var a: u32 = 1\n": "1:6: say var a = T(), not var a: T",
+    "fn f(a: u32) -> u32:\n    g(a)\n// c\n    x = a // d\n\n    return x\n": "4:11: a comment here is of nothing",
 }
 # Texts that have a name of 44 to 79 letters: what is made of one from so many on,
 # as it goes past the end of a line somewhere among them.

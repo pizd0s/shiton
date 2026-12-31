@@ -80,8 +80,8 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 
         break k.block_(s.body, &then)
 
-    others = block if body = s.otherwise:
-        break k.block_(body, &other)
+    others = block if else_ = s.otherwise:
+        break k.block_(else_.body, &other)
     else:
         break false
 
@@ -201,7 +201,7 @@ fn isWhenOpen(s: *Step) -> bool:
         other = of.otherwise else:
             return true
 
-        return other.steps.size() == 1 and other.steps[0].isWhenOpen()
+        return other.body.steps.size() == 1 and other.body.steps[0].isWhenOpen()
 
     return false
 
@@ -220,9 +220,9 @@ fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 
     if other = s.otherwise:
         if right:
-            k.pass(other, &body)
+            k.pass(other.body, &body)
         else:
-            leaves = k.block_(other, &body)
+            leaves = k.block_(other.body, &body)
 
     made = &DoBlock("_", null, body)
 

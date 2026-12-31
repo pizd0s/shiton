@@ -90,7 +90,7 @@ fn emitUnionVisit(
         thenBody.steps.pushBack(asStep(Return(call), fat, fat))
 
         ifStep = asStep(
-            &If("if", atNamed(fat, "v_"), test, thenBody, null, null),
+            &If("if", atNamed(fat, "v_"), test, thenBody, null),
             fat,
             fat
         )
