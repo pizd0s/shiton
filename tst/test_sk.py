@@ -1251,6 +1251,18 @@ WRONG = {
     "fn g(n: Int) -> u32 return (block if n > 1 break 1 else break 2)\n\nfn f() -> u32 return g(3)": None,
     "fn apply(h: fn(u32) -> u32) -> u32 return h(1)\n\nfn g(n: Int) -> u32 return apply(fn(x) return x + n)\n\nfn f() -> u32 return g(3)": None,
     "fn g(n: Int) -> u32 return Vec(x + n for x in range(u32(3))).size()\n\nfn f() -> u32 return g(3)": None,
+    # What leaves a function, or a turn of a loop: swapped, kept, called last, and made in a loop for what is outside it.
+    "fn half(n: u32) -> ?u32:\n    if n > 3:\n        return null\n\n    return n\n\nfn f(n: u32) -> u32:\n    i = u32(0)\n    r = u32(0)\n\n    while i < 3 step i += 1:\n        x = half(n) else:\n            return r\n\n        r += x\n\n    return r": None,
+    "fn half(n: u32) -> ?u32:\n    if n > 3:\n        return null\n\n    return n\n\nfn f(n: u32) -> u32:\n    i = u32(0)\n    r = u32(0)\n\n    while i < 3 step i += 1:\n        i = half(n) else:\n            return r\n\n    return r": "12:9: i is changed by step: not inside its block",
+    "fn f(n: u32) -> u64:\n    a = node(1)\n    r = u64(0)\n\n    for i in range(n):\n        b = node(u64(i))\n\n        swap(&a, &b)\n\n        r += b.number\n\n    return r + a.number": None,
+    "fn f(n: u32) -> u64:\n    a = node(1)\n    r = u64(0)\n\n    for i in range(n):\n        b = node(u64(i))\n\n        swap(&b, &a)\n\n        r += b.number\n\n    return r + a.number": None,
+    "var HELD = Fam<Unit, u8>()\n\nfn f() -> u32:\n    if HELD.head() != null:\n        return 1\n\n    return 0": None,
+    "fn g(x: u32) -> u32 return x + 1\n\nfn f(a: u32) -> u32:\n    h = fn(x: u32) -> u32 tail g(x + a)\n\n    return h(1)": None,
+    "fn g(n: *Node) -> u64 return n.number\n\nfn f() -> u64:\n    x = node(1)\n    p = &x\n\n    tail g(*p)": None,
+    "fn keep(s: []*Node) -> []*Node return s\n\nfn f(n: u32) -> u32:\n    held = keep([node(0)])\n\n    for i in range(n):\n        held = keep([node(u64(i)), node(1)])\n\n    return held.size()": None,
+    "fn keep(s: []*Node) -> []*Node return s\n\nfn f(n: u32) -> u64:\n    kept = keep([node(0)])[0]\n\n    for i in range(n):\n        s = keep([node(u64(i))])\n\n        kept = s[0]\n\n    return kept.number": None,
+    "fn gen(n: u32) -> u32:\n    yield n\n\nfn f(n: u32) -> u32:\n    it = gen(0)\n\n    for i in range(n):\n        it = gen(i)\n\n    for x in it:\n        return x\n\n    return 0": None,
+    "fn g(n: *Node) -> u64 return n.number\n\nfn f(h: fn(*Node) -> u64) -> u64:\n    x = node(1)\n\n    tail h(x)": None,
 }
 
 # An interface that has another in it twice has it once, when that is of the

@@ -36,6 +36,8 @@ struct VLater:
 struct VGot:
     text: Str
     home: u32
+    // What it is in the graph of what leaves its function.
+    node: u32
 
 
 // What a value is; what it is of are the parts of the Value.

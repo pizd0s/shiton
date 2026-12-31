@@ -78,11 +78,6 @@ struct EscLabel:
     loopDepth: u32
 
 
-struct EscGot:
-    val:  *Value
-    node: u32
-
-
 struct EscCall:
     callee: *mut EscFn
     args:   Vec<u32>
@@ -99,7 +94,6 @@ struct EscFn:
     lambdas: Vec<*mut EscLambda>
     laters:  Vec<*mut EscLater>
     labels:  Vec<*mut EscLabel>
-    gots:    Vec<*mut EscGot>
     edges:   Vec<EscEdge>
     derefs:  Vec<EscEdge>
     loops:   Vec<EscLoop>
@@ -116,7 +110,6 @@ struct EscFn:
     // Graph construction state.
     loopDepth: u32
     frames:    Vec<*mut EscLambda>
-    built:     bool
 
 
 struct Escape:
@@ -273,18 +266,13 @@ fn noteCapture(
     if not g.frames.size():
         return ev
 
-    // Every active enclosing lambda strictly inside ev.owner captures ev.
+    // Every active enclosing lambda strictly inside ev.owner captures ev: the
+    // owner is one of those, as a local is named only where it is.
     start = usize(0)
 
-    if own = ev.owner:
-        found = false
-
-        for i in range(g.frames.size()) if g.frames[i].frame == own:
+    if own = ev.owner for i in range(g.frames.size()):
+        if g.frames[i].frame == own:
             start = i + 1
-            found = true
-
-        if not found:
-            return ev
 
     for i in range(start, g.frames.size()):
         lam = g.frames[i]
@@ -313,22 +301,6 @@ fn labelOf(g: *mut EscFn, label: *Label) -> *mut EscLabel:
     return made
 
 
-fn setGot(g: *mut EscFn, val: *Value, node: u32):
-    for x in g.gots if x.val == val:
-        x.node = node
-
-        return
-
-    g.gots.pushBack(&EscGot(val, node))
-
-
-fn getGot(g: *EscFn, val: *Value) -> u32:
-    for x in g.gots if x.val == val:
-        return x.node
-
-    return NODE_NONE
-
-
 fn merge(g: *mut EscFn, nodes: []u32) -> u32:
     first = u32(NODE_NONE)
     count = u32(0)
@@ -350,16 +322,10 @@ fn merge(g: *mut EscFn, nodes: []u32) -> u32:
 // ---- AST graph builder ------------------------------------------------------
 
 
+// Each function there is is built once: one the compiler makes is no function
+// here, as a call of it is looked at where it is (evalForeign).
 fn buildFn(e: *mut Escape, g: *mut EscFn) throws:
-    if g.built:
-        return
-
-    g.built = true
-
     inst = g.inst
-
-    if inst.fn_.foreign:
-        return
 
     for i in range(inst.params.size()):
         if x = inst.given(i):
@@ -581,7 +547,8 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         return ev.valNode
 
-    if is_.vAddress != null:
+    // Where a thing is, and where the first of an array is: of a place.
+    if is_.vAddress != null or is_.vItems != null or is_.vSlice != null:
         base = e.placeBase(g, v.of[0])
 
         if base.kind == BASE_LOCAL if x = base.var_:
@@ -589,20 +556,6 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         if base.kind == BASE_INDIRECT:
             return base.node
-
-        return NODE_NONE
-
-    if is_.vItems != null or is_.vSlice != null:
-        base = e.placeBase(g, v.of[0])
-
-        if base.kind == BASE_LOCAL if x = base.var_:
-            return e.addVar(g, x).addrNode
-
-        if base.kind == BASE_INDIRECT:
-            return base.node
-
-        if base.kind == BASE_RVALUE:
-            return e.allocRvalue(g, v, base.node)
 
         return NODE_NONE
 
@@ -776,11 +729,12 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         return node
 
-    if is_.vGot != null:
+    // What an else left there: its statement is before it.
+    if got = is_.vGot:
         if not e.hasRefs(v.t):
             return NODE_NONE
 
-        return g.getGot(v)
+        return got.node
 
     for arg in v.of:
         _ = e.eval(g, arg)
@@ -808,15 +762,16 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
         e.walkSteps(g, s.other.all())
     else if s = is_.doEach:
         iterated_ = s.of.t.iterated() != null
-        itemNode  = u32(NODE_NONE)
+        called    = ?*mut Instance()
 
+        // What is not gone through by its each() is a call of what yields.
         if not iterated_:
-            if callee = s.of.is.vCall:
-                itemNode = e.evalCall(g, callee, s.of.of.all(), s.of, false)
-            else:
-                itemNode = e.eval(g, s.of)
+            called = s.of.is.vCall
+
+        itemNode = block if callee = called:
+            break e.evalCall(g, callee, s.of.of.all(), s.of, false)
         else:
-            itemNode = e.eval(g, s.of)
+            break e.eval(g, s.of)
 
         if err = s.err:
             evErr = e.addVar(g, err)
@@ -896,11 +851,15 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
     else if s = is_.doTail:
         v = s.value
 
-        sink = u32(
-            block if g.frames.size() != 0 break NODE_HEAP else break NODE_RET
-        )
-
         if callee = v.is.vCall:
+            sink = u32(
+                block
+                if g.frames.size() != 0
+                break NODE_HEAP
+                else
+                break NODE_RET
+            )
+
             before = g.calls.size()
             res    = e.evalCall(g, callee, v.of.all(), v, false)
 
@@ -912,17 +871,15 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
 
                 for a in lastCall.args:
                     g.addEdge(a, NODE_TAIL)
-        else if v.is.vThrough != null:
+        else:
+            // A value that is a function, called: a last call is of nothing
+            // else.
             calleeNode = e.eval(g, v.of[0])
 
             g.addEdge(calleeNode, NODE_TAIL)
 
             for i in range(1, v.of.size()):
                 g.addEdge(e.eval(g, v.of[i]), NODE_HEAP)
-        else:
-            vn = e.eval(g, v)
-
-            g.addEdge(vn, sink)
     else if s = is_.doLocal:
         ev = e.addVar(g, s.named)
 
@@ -963,9 +920,8 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
     else if s = is_.doSay:
         _ = e.eval(g, s.value)
     else if s = is_.doOtherwise:
-        vn = e.eval(g, s.value)
+        s.told.node = e.eval(g, s.value)
 
-        g.setGot(s.got, vn)
         e.walkSteps(g, s.body.all())
 
         if then = s.then:
