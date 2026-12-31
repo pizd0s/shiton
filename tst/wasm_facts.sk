@@ -1,0 +1,138 @@
+// What the wasm is made of with what is known of numbers: how much one is at
+// most, which of two is less, what a number is divided by, and what is the
+// same as a text that is known. Each is right whatever is known of it.
+
+
+// A number of bits of two, as a smaller one: both may be any.
+fn low(a: u64, b: u64) -> u32 return u32(a & b)
+
+
+// One of some that are not none is less than all of them, and so is one more
+// than it no more than they are.
+fn next(h: u64, cap: u64) -> u64:
+    if cap == 0:
+        return 0
+
+    return (h & (cap - 1)) + 1
+
+
+fn next32(h: u32, cap: u32) -> u32:
+    if cap == 0:
+        return 0
+
+    return (h & (cap - 1)) + 1
+
+
+fn slot(s: []u8, h: usize) -> u8:
+    if s.size() == 0:
+        return 0
+
+    return s[h & s.size() - 1]
+
+
+// The one before a count that is not none and is at most what there is: the
+// count is the bits of two numbers, one of two, or no more than another.
+fn lastOf(s: []u8, n: usize, m: usize) -> u8:
+    k = n & m
+
+    if n <= s.size() and k != 0:
+        return s[k - 1]
+
+    return 0
+
+
+fn lastEither(s: []u8, n: usize, m: usize, which: bool) -> u8:
+    k = block if which break n else break m
+
+    if n <= s.size() and m <= s.size() and k != 0:
+        return s[k - 1]
+
+    return 0
+
+
+fn lastChain(s: []u8, n: usize, m: usize) -> u8:
+    if n != 0 and n <= m and m <= s.size():
+        return s[n - 1]
+
+    return 0
+
+
+// What is not less than 0, by a number that is no power of two, and any
+// number by one of more than half of them all.
+fn sevenths(x: u8) -> i32 return i32(x) / 7
+fn rest7(x: u8) -> i32 return i32(x) % 7
+fn big(x: u32) -> u32 return x / 0x9000_0000
+
+// The same as nothing, and nothing as a text.
+fn isEmpty(s: []u8) -> bool return s == []u8()
+fn isNone(s: []u8) -> bool return s.same([])
+fn zeroIsAbc() -> bool return Str() == "abc"
+fn abcIsZero() -> bool return "abcde".same(Str())
+
+
+// Which of a few it is, when they are far from each other.
+fn wide(x: u32, out: *mut Vec<u32>):
+    if x == 1:
+        out.pushBack(101)
+    else if x == 2:
+        out.pushBack(102)
+    else if x == 1000:
+        out.pushBack(1100)
+    else if x == 3:
+        out.pushBack(103)
+    else if x == 4:
+        out.pushBack(104)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n    = args.size()
+    text = "abcdefgh".all()
+
+    if low(u64(n) + 6, 3) != 3:
+        return 1
+
+    if next(u64(n) + 12, u64(n) + 7) != 6:
+        return 2
+
+    if next32(u32(n) + 12, u32(n) + 7) != 6:
+        return 3
+
+    if slot(text, n + 9) != 'c':
+        return 4
+
+    if lastOf(text, n + 6, 5) != 'e':
+        return 5
+
+    if lastEither(text, n + 1, n + 2, n == 1) != 'b':
+        return 6
+
+    if lastChain(text, n + 1, n + 3) != 'b':
+        return 7
+
+    if sevenths(u8(n + 30)) != 4 or rest7(u8(n + 30)) != 3:
+        return 8
+
+    if big(u32(n)) != 0 or big(0xa000_0000 + u32(n)) != 1:
+        return 9
+
+    if isEmpty(text.rest(n)) or not isEmpty(text.rest(n + 7)):
+        return 10
+
+    if isNone(text.rest(n)) or not isNone(text.rest(n + 7)):
+        return 11
+
+    if zeroIsAbc() or abcIsZero():
+        return 12
+
+    out = Vec<u32>()
+
+    wide(u32(n), &out)
+    wide(u32(n) + 999, &out)
+    wide(u32(n) + 3, &out)
+    wide(u32(n) + 7, &out)
+
+    if out.size() != 3 or out[0] != 101 or out[1] != 1100 or out[2] != 104:
+        return 13
+
+    return 0

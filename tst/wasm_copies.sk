@@ -1,0 +1,468 @@
+// What the wasm is made of where all of a struct or of an array is copied: the
+// copy is not made when what reads it can read what it is copied from, or the
+// few of it that are read. Each way that it is and is not so is here, and each
+// gives what it would with the copy.
+struct Cell:
+    op:   u8
+    kind: u8
+    of:   u8
+    n:    u64
+    args: [3]u32
+
+
+struct Nine:
+    a:    u32
+    b:    u32
+    cc:   u32
+    d:    u32
+    e:    u32
+    f:    u32
+    g:    u32
+    h:    u32
+    i:    u32
+    more: [2]u32
+
+
+struct Rows:
+    a:  [4]u32
+    b:  [4]u32
+    cc: [4]u32
+
+
+struct Named:
+    name: Str
+    args: [6]u32
+
+
+struct Node:
+    next:  ?*Node
+    value: u32
+
+
+var COUNTED = u32(0)
+
+
+fn bump(p: *Rows, by: u32) -> Rows:
+    r = *p
+
+    for i in range(usize(4)):
+        r.a[i] += by
+        r.b[i] += by * 2
+
+    return r
+
+
+// One that is seldom called is called, and is not put where it is called.
+@cold
+fn touch(p: *mut Named, by: u32):
+    for i in range(usize(6)):
+        p.args[i] += by
+
+
+// And so is one that calls itself.
+fn count(by: u32) -> u32:
+    if by > 1000:
+        return count(by - 1000)
+
+    COUNTED += by
+
+    return COUNTED
+
+
+// One of it is read in more places than one.
+fn isMasked(all: *Vec<Cell>, v: u32, mask: u32) -> bool:
+    x = (*all)[v]
+
+    if x.op == 1:
+        return (x.n & ~u64(mask)) == 0
+
+    if x.op == 2 and x.kind == 1:
+        return (x.of & 16) == 0
+
+    if x.op == 3 and x.kind == 1:
+        k1 = (*all)[x.args[1]]
+
+        if k1.op == 1 and (k1.n & ~u64(mask)) == 0:
+            return true
+
+    return false
+
+
+// More of it are read than are read each alone.
+fn nine(all: *Vec<Nine>, v: u32) -> u32:
+    x = (*all)[v]
+
+    if x.a == 0:
+        return x.b + x.cc + x.d + x.e
+
+    return x.e + x.f + x.g + x.h + x.i + x.b + x.cc + x.d
+
+
+// One of a few of it is read, by a number that is known to be of the few: by
+// its bits, by what it is less than, and by what it is taken from.
+fn rowsTwice(all: *Vec<Rows>, v: u32, i: u32, j: u32) -> u32:
+    x = (*all)[v]
+
+    if x.a[i & 3] == 0:
+        return x.a[j & 3]
+
+    return x.a[j & 1] + 1
+
+
+fn rowsThree(all: *Vec<Rows>, v: u32, i: u32) -> u32:
+    x = (*all)[v]
+
+    if i > 100:
+        return 0
+
+    return x.a[i & 3] + x.b[i & 3] + x.cc[i & 3]
+
+
+fn rowsAtMost(all: *Vec<Rows>, v: u32, i: u32) -> u32:
+    x = (*all)[v]
+
+    if i <= 3:
+        return x.b[i]
+
+    return 0
+
+
+fn rowsBelow(all: *Vec<Rows>, v: u32, i: u32) -> u32:
+    x = (*all)[v]
+
+    if i > 100:
+        return 0
+
+    return x.cc[3 - (i & 1)]
+
+
+// Read before it is copied over, where it is of zeros.
+fn early(p: *Rows, i: u32) -> u32:
+    x = Rows()
+    y = x.a[i & 3]
+
+    x = *p
+
+    if i > 100:
+        return y
+
+    return x.b[i & 3] + y
+
+
+// Of zeros in one place and copied over in another.
+fn other(p: *Rows, i: u32) -> u32:
+    x = Rows()
+
+    if i > 100:
+        return x.a[i & 3]
+
+    x = *p
+
+    if i > 50:
+        return 1
+
+    return x.b[i & 3]
+
+
+// Of zeros and copied over at once: read there, and after a step that may go
+// another way.
+fn sameBlock(p: *Rows, i: u32) -> u32:
+    x = Rows()
+
+    x = *p
+
+    return x.b[i & 3]
+
+
+fn zeroedFirst(p: *Rows, i: u32) -> u32:
+    x = Rows()
+
+    x = *p
+
+    if i > 100:
+        return 0
+
+    return x.b[i & 3]
+
+
+// What it is copied from is written before it is read.
+fn between(p: *Rows, i: u32, j: u32) -> u32:
+    a = *p
+    x = a
+
+    a.b[i & 3] = 7
+
+    return x.b[j & 3] + a.b[j & 3]
+
+
+// Read where the way is back to where it is copied.
+fn around(p: *Named, n: u32) -> u32:
+    i   = u32(0)
+    sum = u32(0)
+
+    loop:
+        x = *p
+
+        if i >= n:
+            return sum
+
+        sum += x.args[i & 3]
+        i   += 1
+
+
+// A call after the copy, where what is copied from is not this function's.
+fn afterCall(p: *Named, i: u32) -> u32:
+    x = *p
+    _ = count(1)
+
+    if i > 100:
+        return 0
+
+    return x.args[i & 3]
+
+
+// What it is copied from is this function's, and is written or given to a
+// call before the read: where the copy is, and after.
+fn ownWritten(p: *Named, i: u32, j: u32) -> u32:
+    a = *p
+    x = a
+
+    a.args[i & 3] = 7
+
+    if j > 100:
+        return 0
+
+    return x.args[j & 3] + a.args[j & 3]
+
+
+fn ownCalled(p: *Named, i: u32, j: u32) -> u32:
+    a = *p
+    x = a
+
+    touch(&a, i)
+
+    if j > 100:
+        return 0
+
+    return x.args[j & 3] + a.args[j & 3]
+
+
+fn laterWritten(p: *Named, i: u32, j: u32) -> u32:
+    a = *p
+    x = a
+
+    if j > 100:
+        return 0
+
+    a.args[i & 3] = 7
+
+    return x.args[j & 3] + a.args[j & 3]
+
+
+fn laterCalled(p: *Named, i: u32, j: u32) -> u32:
+    a = *p
+    x = a
+
+    if j > 100:
+        return 0
+
+    touch(&a, i)
+
+    return x.args[j & 3] + a.args[j & 3]
+
+
+// What a call gives is put where what the call is given is.
+fn again(p: *Rows, i: u32) -> u32:
+    x = *p
+
+    x = bump(&x, i)
+
+    return x.a[i & 3]
+
+
+// Of zeros, and then what a call gives: in one place, and in two.
+fn zeroThenCall(p: *Rows, i: u32) -> Rows:
+    x = Rows()
+
+    x = bump(p, i)
+
+    return x
+
+
+fn zeroElsewhere(p: *Rows, i: u32) -> Rows:
+    x = Rows()
+    k = i
+
+    if i > 100:
+        k = count(1)
+
+    x = bump(p, k)
+
+    return x
+
+
+// What a call of many gives, and that is given on as it is.
+@cold
+fn bumpEach(p: *Rows, a: u32, b: u32, more: u32) -> Rows:
+    r = *p
+
+    r.a[0]  += a
+    r.b[0]  += b
+    r.cc[0] += more
+
+    return r
+
+
+fn manyGiven(p: *Rows, i: u32) -> Rows:
+    x = bumpEach(p, i, i + 1, i + 2)
+
+    return x
+
+
+fn twice(n: u32) -> u32 return n * 2
+
+
+// The last thing is a call of what is given, after a few are written and read.
+fn lastBy(how: fn(u32) -> u32, i: u32, j: u32) -> u32:
+    a = [u32(1), 2, 3, 4]
+
+    a[i & 3] = 7
+
+    tail how(a[j & 3])
+
+
+// Asked whether it is none with the none first, in a loop.
+fn sumWhile(p: ?*Node, n: u32) -> u32:
+    sum = u32(0)
+
+    for i in range(n) if null != p if q = p:
+        sum += q.value + i
+
+    return sum
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n     = u32(args.size())
+    cells = Vec<Cell>()
+
+    cells.pushBack(Cell(1, 1, 0, 0xff, [u32(0), 0, 0]))
+    cells.pushBack(Cell(2, 1, 16, 0, [u32(0), 0, 0]))
+    cells.pushBack(Cell(3, 1, 0, 0, [u32(0), 0, 0]))
+    cells.pushBack(Cell(3, 2, 0, 0, [u32(0), 0, 0]))
+
+    if not isMasked(&cells, n - 1, 0xff) or isMasked(&cells, n - 1, 0xf):
+        return 1
+
+    if isMasked(&cells, n, 0xff) or not isMasked(&cells, n + 1, 0xff):
+        return 2
+
+    if isMasked(&cells, n + 2, 0xff):
+        return 3
+
+    nines = Vec<Nine>()
+
+    nines.pushBack(Nine(0, 1, 2, 3, 4, 5, 6, 7, 8, [u32(0), 0]))
+    nines.pushBack(Nine(1, 1, 2, 3, 4, 5, 6, 7, 8, [u32(0), 0]))
+
+    if nine(&nines, n - 1) != 10 or nine(&nines, n) != 36:
+        return 4
+
+    rows = Rows([u32(0), 1, 2, 3], [u32(10), 11, 12, 13], [u32(20), 21, 22, 23])
+    all  = Vec<Rows>()
+
+    all.pushBack(rows)
+
+    if (
+        rowsTwice(&all, n - 1, n - 1, n + 1) != 2
+        or rowsTwice(&all, n - 1, n, n + 2) != 2
+    ):
+        return 5
+
+    if (
+        rowsThree(&all, n - 1, n + 5) != 2 + 12 + 22
+        or rowsThree(&all, n - 1, n + 100) != 0
+    ):
+        return 6
+
+    if (
+        rowsAtMost(&all, n - 1, n + 1) != 12
+        or rowsAtMost(&all, n - 1, n + 3) != 0
+    ):
+        return 7
+
+    if rowsBelow(&all, n - 1, n) != 22 or rowsBelow(&all, n - 1, n + 1) != 23:
+        return 8
+
+    if early(&rows, n) != 11 or early(&rows, n + 100) != 0:
+        return 9
+
+    if (
+        other(&rows, n) != 11
+        or other(&rows, n + 50) != 1
+        or other(&rows, n + 100) != 0
+    ):
+        return 10
+
+    if sameBlock(&rows, n + 1) != 12:
+        return 11
+
+    if zeroedFirst(&rows, n) != 11 or zeroedFirst(&rows, n + 100) != 0:
+        return 12
+
+    if between(&rows, n, n) != 11 + 7 or between(&rows, n, n + 1) != 12 + 12:
+        return 13
+
+    who = Named("one", [u32(1), 2, 3, 4, 5, 6])
+
+    if around(&who, n + 2) != 1 + 2 + 3 or around(&who, n - 1) != 0:
+        return 14
+
+    if afterCall(&who, n) != 2 or afterCall(&who, n + 100) != 0 or COUNTED != 2:
+        return 15
+
+    if ownWritten(&who, n, n) != 2 + 7 or ownWritten(&who, n, n + 1) != 3 + 3:
+        return 16
+
+    if ownWritten(&who, n, n + 100) != 0:
+        return 17
+
+    if ownCalled(&who, n, n) != 2 + 3 or ownCalled(&who, n, n + 100) != 0:
+        return 18
+
+    if laterWritten(&who, n, n) != 2 + 7 or laterWritten(&who, n, n + 100) != 0:
+        return 19
+
+    if (
+        laterCalled(&who, n, n + 1) != 3 + 4
+        or laterCalled(&who, n, n + 100) != 0
+    ):
+        return 20
+
+    if again(&rows, n) != 2:
+        return 21
+
+    if zeroThenCall(&rows, n).b[2] != 14 or zeroElsewhere(&rows, n).b[3] != 15:
+        return 22
+
+    if zeroElsewhere(&rows, n + 100).a[0] != 3:
+        return 23
+
+    got = manyGiven(&rows, n)
+
+    if got.a[0] != rows.a[0] + 1 or got.b[0] != rows.b[0] + 2:
+        return 24
+
+    if got.cc[0] != rows.cc[0] + 3:
+        return 25
+
+    if lastBy(twice, n, n) != 14 or lastBy(twice, n, n + 1) != 6:
+        return 26
+
+    last  = Node(null, 5)
+    first = Node(&last, 7)
+
+    if sumWhile(&first, n + 2) != 24 or sumWhile(null, n) != 0:
+        return 27
+
+    return 0

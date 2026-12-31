@@ -7223,13 +7223,9 @@ fn mapEntryVal(k: *mut Maker, entryEdge: *Edge, hdr: *Basic, v: u32) -> u32:
     if ux.op == OP_CONST:
         return k.f.const_(u32(ux.kind), ux.n)
 
+    // The way in gives the block one for each that it takes.
     if ux.op == OP_PARAM and ux.place == hdr.id:
-        idx = u32(ux.n)
-
-        if idx < entryEdge.gives.size():
-            return k.old.map[k.sameAs(entryEdge.gives[idx])]
-
-        return 0
+        return k.old.map[k.sameAs(entryEdge.gives[u32(ux.n)])]
 
     return k.old.map[ua]
 
@@ -7691,14 +7687,13 @@ fn lowers(k: *mut Maker, v: u32, to_: u64):
         k.topHead[v] = k.topPool.size()
 
 
+// What a value is one less than. It is that with all ones added: a number that
+// is taken away is written so (less) before any block is given a value.
 fn isMinusOne(f: *Func, v: u32) -> ?u32:
     vx   = f.vals[v]
     kind = f.kindOf(v)
 
     if vx.op == OP_ADD and f.isConst(vx.args[1], bitsOf(kind)):
-        return vx.args[0]
-
-    if vx.op == OP_SUB and f.isConst(vx.args[1], 1):
         return vx.args[0]
 
     return null
@@ -8415,22 +8410,17 @@ fn starts(k: *mut Maker, i: u32) throws:
 
         return
 
-    // Natural loop header: inherit monotone non-increasing upper bounds.
+    // Natural loop header: inherit monotone non-increasing upper bounds. What
+    // is not done yet comes back to it from inside: each block is after those
+    // it is gone to from, but for the ways back. And more than one go to it.
     nFwd    = u32(0)
-    nBack   = u32(0)
     fwdPred = u32(0)
-    badLoop = false
 
-    for p in froms:
-        if k.done[p]:
-            nFwd    += 1
-            fwdPred  = p
-        else if dominates(k.g, i, p):
-            nBack += 1
-        else:
-            badLoop = true
+    for p in froms if k.done[p]:
+        nFwd    += 1
+        fwdPred  = p
 
-    if not badLoop and nFwd == 1 and nBack >= 1:
+    if nFwd == 1:
         fb     = k.g.order[fwdPred]
         feIdx  = u32(0)
         feMany = u32(0)
@@ -10375,10 +10365,8 @@ fn settle(m: *mut Module, id: u32) throws:
             return
 
 
+// Where the lowest bit is of a number that is not 0.
 fn ctz64(x: u64) -> u32:
-    if x == 0:
-        return 64
-
     v = x
     n = u32(0)
 
@@ -10417,25 +10405,20 @@ fn setArgAt(f: *mut Func, u: u32, idx: u32, val: u32):
         ux.args[idx] = val
 
 
-fn replaceSlotInVal(f: *mut Func, v: u32, slot: u32, to_: u32) -> u32:
+// A place in a slot, as the same place in what is put for the slot: so far
+// past it, or one of some in it, and the slot is what is under them all.
+fn replaceSlotInVal(f: *mut Func, v: u32, to_: u32) -> u32:
     x = f.vals[v]
 
-    if x.op == OP_SLOT and u32(x.n) == slot:
-        return to_
-
     if x.op == OP_AT:
-        inner_ = replaceSlotInVal(f, x.args[0], slot, to_)
-
-        if inner_ != x.args[0]:
-            return f.past(inner_, u32(x.n))
+        return f.past(replaceSlotInVal(f, x.args[0], to_), u32(x.n))
 
     if x.op == OP_ITEM:
-        inner_ = replaceSlotInVal(f, x.args[0], slot, to_)
+        inner_ = replaceSlotInVal(f, x.args[0], to_)
 
-        if inner_ != x.args[0]:
-            return f.pure(OP_ITEM, PTR, [inner_, x.args[1]], x.n)
+        return f.pure(OP_ITEM, PTR, [inner_, x.args[1]], x.n)
 
-    return v
+    return to_
 
 
 fn markSlotEscape(
@@ -10517,13 +10500,26 @@ fn boundedIdxCount(f: *Func, g: *Graph, rBlk: u32, idxVal: u32) -> u32:
     return 0
 
 
+// What a block does from one place up to another, turned over. It is by where
+// each is and not by a part of them: a part is a copy when this is Python.
+fn turnOver(b: *mut Basic, from: u32, to_: u32):
+    i = from
+    j = to_
+
+    while i + 1 < j:
+        j -= 1
+
+        was = b.does[i]
+
+        b.does[i]  = b.does[j]
+        b.does[j]  = was
+        i         += 1
+
+
+// What a block got after its first so many is put before one of those: they
+// are turned over, then the ones from it on, and then both together, which
+// leaves each of the two in its order and the new ones first.
 fn spliceBeforeInst(b: *mut Basic, targetInst: u32, origSize: u32):
-    newSize  = b.does.size()
-    addedCnt = newSize - origSize
-
-    if addedCnt == 0:
-        return
-
     pos = origSize
 
     block findPos for idx in range(origSize) if b.does[idx] == targetInst:
@@ -10531,39 +10527,9 @@ fn spliceBeforeInst(b: *mut Basic, targetInst: u32, origSize: u32):
 
         break findPos
 
-    if pos == origSize:
-        return
-
-    addedTmp = [16]u32()
-
-    if addedCnt <= 16:
-        for k in range(addedCnt):
-            addedTmp[k] = b.does[origSize + k]
-
-        rem = origSize - pos
-
-        for idx in range(rem):
-            src = origSize - 1 - idx
-
-            b.does[src + addedCnt] = b.does[src]
-
-        for k in range(addedCnt):
-            b.does[pos + k] = addedTmp[k]
-    else:
-        shiftBuf = Vec<u32>()
-
-        for k in range(addedCnt):
-            shiftBuf.pushBack(b.does[origSize + k])
-
-        rem = origSize - pos
-
-        for idx in range(rem):
-            src = origSize - 1 - idx
-
-            b.does[src + addedCnt] = b.does[src]
-
-        for k in range(addedCnt):
-            b.does[pos + k] = shiftBuf[k]
+    turnOver(b, origSize, b.does.size())
+    turnOver(b, pos, origSize)
+    turnOver(b, pos, b.does.size())
 
 
 // Eliminates write-only own slots, redundant intra-block / immutable-source own
@@ -10572,10 +10538,8 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
     if f.saved or f.inline or f.cold:
         return false
 
+    // Not none: who calls this asks.
     ns = f.slots.size()
-
-    if ns == 0:
-        return false
 
     if ns <= 32:
         hasCopy = false
@@ -10940,11 +10904,9 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                             and g.order[0].params.size() > 0
                             and pDst == g.order[0].params[0]
                         ):
+                            // Where this function's own is to be: no call
+                            // is given that as what it reads.
                             dstOk = true
-
-                            for ai in range(1, cArgs.size()):
-                                if f.rootOf(cArgs[ai]) == pDst:
-                                    dstOk = false
 
                         b = g.order[callBlk[s]]
 
@@ -11089,47 +11051,37 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                         rc = recHead[s]
 
                         while rc != 0:
-                            ri  = rc - 1
-                            ku  = recInst[ri]
-                            kx  = f.vals[ku]
-                            kop = u32(kx.op)
+                            ri = rc - 1
 
-                            if killInst[ku]:
+                            if killInst[recInst[ri]]:
                                 srcOk = false
-                            else if kop == OP_LOAD:
-                                if (
-                                    replaceSlotInVal(f, kx.args[0], s, pSrc)
-                                    == kx.args[0]
-                                ):
-                                    srcOk = false
-                            else if kop == OP_COPY:
-                                if (
-                                    replaceSlotInVal(f, kx.args[1], s, pSrc)
-                                    == kx.args[1]
-                                ):
-                                    srcOk = false
 
                             rc = recNext[ri]
 
+                    // What reads the slot reads in it, or copies from in it:
+                    // the same place of what the slot was copied from.
                     if srcOk:
                         rc = recHead[s]
 
                         while rc != 0:
-                            ri  = rc - 1
-                            ku  = recInst[ri]
-                            kx  = f.vals[ku]
-                            kop = u32(kx.op)
+                            ri = rc - 1
+                            ku = recInst[ri]
+                            kx = f.vals[ku]
 
-                            if kop == OP_LOAD:
-                                na = replaceSlotInVal(f, kx.args[0], s, pSrc)
-
-                                if na != kx.args[0]:
-                                    setArgAt(f, ku, 0, na)
-                            else if kop == OP_COPY:
-                                na = replaceSlotInVal(f, kx.args[1], s, pSrc)
-
-                                if na != kx.args[1]:
-                                    setArgAt(f, ku, 1, na)
+                            if kx.op == OP_LOAD:
+                                setArgAt(
+                                    f,
+                                    ku,
+                                    0,
+                                    replaceSlotInVal(f, kx.args[0], pSrc)
+                                )
+                            else:
+                                setArgAt(
+                                    f,
+                                    ku,
+                                    1,
+                                    replaceSlotInVal(f, kx.args[1], pSrc)
+                                )
 
                             rc = recNext[ri]
 
@@ -11222,32 +11174,28 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                         else:
                             p0, off0 = f.passed(ux.args[0], ux.n)
 
-                            if (
-                                f.vals[p0].op == OP_SLOT
-                                and u32(f.vals[p0].n) == s
-                            ):
-                                if off0 + u64(STORED[ofU].size) > u64(sz):
+                            // So far in the slot, which is in it, or one of
+                            // some that are in it.
+                            if f.vals[p0].op == OP_SLOT:
+                                foundIdx = NOWHERE
+
+                                for fi in range(nFlds):
+                                    if (
+                                        fldOff[fi] == u32(off0)
+                                        and fldOf[fi] == ofU
+                                    ):
+                                        foundIdx = fi
+
+                                if foundIdx != NOWHERE:
+                                    fldNeedSlot[foundIdx] = true
+                                else if nFlds >= 8:
                                     ok = false
                                 else:
-                                    foundIdx = NOWHERE
-
-                                    for fi in range(nFlds):
-                                        if (
-                                            fldOff[fi] == u32(off0)
-                                            and fldOf[fi] == ofU
-                                        ):
-                                            foundIdx = fi
-
-                                    if foundIdx != NOWHERE:
-                                        fldNeedSlot[foundIdx] = true
-                                    else if nFlds >= 8:
-                                        ok = false
-                                    else:
-                                        fldOff[nFlds]       = u32(off0)
-                                        fldOf[nFlds]        = ofU
-                                        fldNeedSlot[nFlds]  = true
-                                        nFlds              += 1
-                            else if f.vals[p0].op == OP_ITEM:
+                                    fldOff[nFlds]       = u32(off0)
+                                    fldOf[nFlds]        = ofU
+                                    fldNeedSlot[nFlds]  = true
+                                    nFlds              += 1
+                            else:
                                 stride = u32(f.vals[p0].n)
                                 idxVal = f.vals[p0].args[1]
 
@@ -11291,8 +11239,6 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                                             fldOff[nFlds]  = eOff
                                             fldOf[nFlds]   = ofU
                                             nFlds         += 1
-                            else:
-                                ok = false
 
                     if ok and nFlds > 0:
                         fldVal   = [8]u32()
@@ -11505,12 +11451,10 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                         isGenSrc = f.vals[rSrc].op != OP_SLOT
 
                         if not selfSrc and (isOwnSrc or isImmSrc or isGenSrc):
-                            bDef         = writeBlk[s]
-                            wPos         = writePos[s]
-                            ok           = true
-                            hasOtherRead = false
-                            hasCopyRead  = false
-                            maxDefRead   = wPos
+                            bDef        = writeBlk[s]
+                            wPos        = writePos[s]
+                            ok          = true
+                            hasCopyRead = false
 
                             touchedRead.cut(0)
                             work.cut(0)
@@ -11544,37 +11488,22 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                                     or (bi == bDef and j <= wPos)
                                 ):
                                     ok = false
-                                else if uop == OP_LOAD:
-                                    if (
-                                        replaceSlotInVal(f, ux.args[0], s, pSrc)
-                                        == ux.args[0]
-                                    ):
-                                        ok = false
                                 else if uop == OP_COPY:
                                     hasCopyRead = true
 
-                                    if (
-                                        replaceSlotInVal(f, ux.args[1], s, pSrc)
-                                        == ux.args[1]
-                                    ):
-                                        ok = false
+                                // The reads are come to from the last one
+                                // back, and so the last of a block is first.
+                                if ok and bi != bDef and not readInBlk[bi]:
+                                    readInBlk[bi]    = true
+                                    maxReadInBlk[bi] = j
 
-                                if ok:
-                                    if bi == bDef:
-                                        if j > maxDefRead:
-                                            maxDefRead = j
-                                    else:
-                                        hasOtherRead = true
+                                    touchedRead.pushBack(bi)
 
-                                        if not readInBlk[bi]:
-                                            readInBlk[bi]    = true
-                                            maxReadInBlk[bi] = j
-
-                                            touchedRead.pushBack(bi)
-                                        else if j > maxReadInBlk[bi]:
-                                            maxReadInBlk[bi] = j
-
-                            if ok and hasOtherRead:
+                            // Not all the reads are where the copy is, and so
+                            // some block is here. Each is under the copy's, as
+                            // are those that go to it: back to the copy's
+                            // block, and no farther.
+                            if ok:
                                 for bi in touchedRead:
                                     inSlice[bi] = true
 
@@ -11585,20 +11514,15 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                                 while wi2 < work.size() and ok step wi2 += 1:
                                     cur = work[wi2]
 
-                                    if cur == 0:
-                                        ok = false
-                                    else:
-                                        for e in g.order[cur].to:
-                                            if g.at(e.to) == bDef:
-                                                ok = false
+                                    for e in g.order[cur].to:
+                                        if g.at(e.to) == bDef:
+                                            ok = false
 
-                                        for pi in g.from[cur] if pi != bDef:
-                                            if not g.isOver(bDef, pi):
-                                                ok = false
-                                            else if not inSlice[pi]:
-                                                inSlice[pi] = true
+                                    for pi in g.from[cur] if pi != bDef:
+                                        if not inSlice[pi]:
+                                            inSlice[pi] = true
 
-                                                work.pushBack(pi)
+                                            work.pushBack(pi)
 
                             if ok and not isImmSrc:
                                 sSrc = block if isOwnSrc:
@@ -11608,12 +11532,7 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
 
                                 db = g.order[bDef]
 
-                                defEnd = block if hasOtherRead:
-                                    break db.does.size()
-                                else:
-                                    break maxDefRead + 1
-
-                                for j in range(wPos + 1, defEnd) if ok:
+                                for j in range(wPos + 1, db.does.size()) if ok:
                                     u   = db.does[j]
                                     ux  = f.vals[u]
                                     uop = u32(ux.op)
@@ -11741,22 +11660,18 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
                                         na = replaceSlotInVal(
                                             f,
                                             ux.args[0],
-                                            s,
                                             pSrc
                                         )
 
-                                        if na != ux.args[0]:
-                                            setArgAt(f, u, 0, na)
-                                    else if uop == OP_COPY and u != wi:
+                                        setArgAt(f, u, 0, na)
+                                    else:
                                         na = replaceSlotInVal(
                                             f,
                                             ux.args[1],
-                                            s,
                                             pSrc
                                         )
 
-                                        if na != ux.args[1]:
-                                            setArgAt(f, u, 1, na)
+                                        setArgAt(f, u, 1, na)
 
                                 killInst[wi] = true
                                 deadSlot[s]  = true
@@ -11878,10 +11793,9 @@ fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
     return forwarded
 
 
+// Whether a value is other each time around: of one that was there when what
+// is known of them all was begun.
 fn iterDep(f: *Func, v: u32, state: *mut Vec<u8>) -> bool:
-    if v >= state.size():
-        return false
-
     if (*state)[v] != 0:
         return (*state)[v] == 2
 
@@ -11991,15 +11905,12 @@ fn unrollLoops(f: *mut Func):
             ):
                 bodyIdx = g.at(body)
 
+                // The head goes to the body and out, and so not to itself.
                 if g.from[bodyIdx].size() == 1:
                     hasEntry = false
-                    hasSelf  = false
 
-                    for p in g.from[bi]:
-                        if p == bi:
-                            hasSelf = true
-                        else if p != bodyIdx:
-                            hasEntry = true
+                    for p in g.from[bi] if p != bodyIdx:
+                        hasEntry = true
 
                     badBody = false
 
@@ -12014,7 +11925,7 @@ fn unrollLoops(f: *mut Func):
                         ):
                             badBody = true
 
-                    if hasEntry and not hasSelf and not badBody:
+                    if hasEntry and not badBody:
                         tx = f.vals[hdr.test]
 
                         if tx.op == OP_LT:
@@ -14578,8 +14489,6 @@ fn computeLiveSlots(k: *mut Saver):
                     wZero[base + cw] |= bit
                 else if not (canShare[s] and uop == OP_LOAD):
                     wGen[base + cw] |= bit
-                else if not canShare[s]:
-                    wGen[base + cw] |= bit
 
         // Backward summary: exact kill-aware live-in transfer.
         for idx in range(b.does.size()):
@@ -14767,8 +14676,6 @@ fn computeLiveSlots(k: *mut Saver):
                     if isZ:
                         curWrit[cw] &= ~bit
                     else if not (canShare[s] and uop == OP_LOAD):
-                        curWrit[cw] |= bit
-                    else if not canShare[s]:
                         curWrit[cw] |= bit
 
 
@@ -15717,10 +15624,8 @@ fn arg(w: *mut WasmWriter, v: u32):
     else if op == OP_CODE:
         w.byte(WASM_CONST)
         w.b.signedLeb(u64(w.o.asks(u32(x.n))))
-    else if op == OP_DATA:
-        w.at(v, 0)
-    else if op == OP_AT:
-        w.at(x.args[0], u32(x.n))
+    else if op == OP_DATA or op == OP_AT:
+        w.at(v)
     else if op == OP_LOAD:
         w.loads(v)
     else:
@@ -15735,10 +15640,10 @@ fn loads(w: *mut WasmWriter, v: u32):
     w.memory(LOADS[x.of], STORED[x.of].size, count)
 
 
-// So many bytes past a pointer.
-fn at(w: *mut WasmWriter, p: u32, count: u32):
-    cur = p
-    acc = count
+// A pointer that is where data is, or so many bytes past another.
+fn at(w: *mut WasmWriter, v: u32):
+    cur = v
+    acc = u32(0)
 
     while w.f.vals[cur].op == OP_AT:
         acc = wrapAdd(acc, wrap<u32>(w.f.vals[cur].n))
@@ -16028,20 +15933,6 @@ const FEW_FILL_BYTES = 64
 const FAST_MEM_BYTES = 128
 
 
-// How many bytes are next of so many.
-fn chunk(left_: u32) -> u32:
-    if left_ >= 8:
-        return 8
-
-    if left_ >= 4:
-        return 4
-
-    if left_ >= 2:
-        return 2
-    else:
-        return 1
-
-
 fn storedBy(size: u32) -> u32:
     if size == 8:
         return IN_U64
@@ -16090,8 +15981,9 @@ fn pushMemChunks(size: u32, ats: *mut [16]u32, szs: *mut [16]u32) -> u32:
 
     at = u32(0)
 
+    // Less than 4 are left: 2 of them, or 1.
     while at < size:
-        its = chunk(size - at)
+        its = either(size - at >= 2, u32(2), 1)
 
         (*ats)[cnt]  = at
         (*szs)[cnt]  = its
@@ -16289,19 +16181,12 @@ fn emitInlineCopy32(w: *mut WasmWriter, args: []u32):
     w.byte(WASM_END)
     w.byte(WASM_ELSE)
 
-    // > 32 bytes: delegate to __sk_fast_copy (33..128) or memory.copy (> 128)
+    // More than 32 bytes: __sk_fast_copy, which is made wherever so many are
+    // copied as are not known, and is not what this is written in.
     w.get(dLoc)
     w.get(sLoc)
     w.get(nLoc)
-
-    if w.o.fastCopy != NOWHERE and w.f.id != w.o.fastCopy:
-        w.call(w.o.fastCopy)
-    else:
-        w.byte(0xfc)
-        w.byte(10)
-        w.byte(0)
-        w.byte(0)
-
+    w.call(w.o.fastCopy)
     w.byte(WASM_END)
     w.byte(WASM_END)
     w.given(t1)
@@ -17215,10 +17100,9 @@ fn matchSwitchStep(
     return (scrut, c32, b.to[1], b.to[0])
 
 
+// Whether two ways to one block give it the same: each gives as many as the
+// block takes.
 fn sameIds(a: []u32, b: []u32) -> bool:
-    if a.size() != b.size():
-        return false
-
     for i in range(a.size()) if a[i] != b[i]:
         return false
 
@@ -17264,9 +17148,6 @@ fn trySwitch(w: *mut WasmWriter, b: *Basic, i: u32) -> bool:
             break chain
 
         _, ck, mk, nk = w.matchSwitchStep(nextB, scrut) else:
-            break chain
-
-        for prev in caseConsts if prev == ck:
             break chain
 
         newMin = min(minC, ck)
@@ -17323,7 +17204,10 @@ fn trySwitch(w: *mut WasmWriter, b: *Basic, i: u32) -> bool:
     for idx in range(span):
         table[idx] = numArms
 
-    for ci in range(caseConsts.size()):
+    // From the last back: of two that ask the same, the first is come to.
+    for back in range(caseConsts.size()):
+        ci = caseConsts.size() - 1 - back
+
         table[caseConsts[ci] - minC] = caseArm[ci]
 
     for _ in range(numArms + 1):
