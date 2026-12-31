@@ -106,6 +106,20 @@ WRONG_GO = {
     "@intrinsic(\"str\")\nstruct Text\n\n\nfn f() return": "text:2:8: @intrinsic(\"str\") is already defined",
     "@intrinsic(\"span\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"span\") is already defined",
     "@intrinsic(\"mutSpan\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"mutSpan\") is already defined",
+    # What is C's and somewhere, keys the Go does not compare by itself, and a map asked by what is not its key.
+    "fn f() unsafe need(c.Opaque == 0)": "text:1:20: the Go has no c.Opaque",
+    "fn at(n: u32) -> u32 return n\nfn f() unsafe need(c.words[at(1)] == null)": "text:2:20: the Go has no c.words",
+    "struct Key:\n    a: u32\n    b: Vec<u8>\n\n\nfn hash(k: Key) -> u32 return k.a\n\n\nfn f():\n    m = HashSet<Key>()\n\n    need(m.size() == 0)": "text:10:5: the Go has no HashSet of Key, which Go cannot compare as a key: use Set",
+    "struct Key:\n    a: u32\n\n\nfn hash(k: Key) -> u32 return k.a\nfn same(a: *Key, b: *Key) -> bool return a.a == b.a\n\n\nfn f():\n    m = HashSet<Key>()\n\n    need(m.size() == 0)": "text:10:5: the Go has no HashSet of Key, which Go cannot compare as a key: use Set",
+    "fn f():\n    m = HashSet<Vec<u8>>()\n\n    need(m.size() == 0)": "text:2:5: the Go has no HashSet of Vec<u8>, which Go cannot compare as a key: use Set",
+    "fn f():\n    m = HashSet<fn() -> u32>()\n\n    need(m.size() == 0)": "text:2:5: the Go has no HashSet of fn() -> u32, which Go cannot compare as a key: use Set",
+    "var HELD = HashMap<(u32, []u8), u32>()\n\nfn f() need(HELD.size() == 0)": "text:3:8: the Go has no HashMap of (u32, []u8), which Go cannot compare as a key: use Map",
+    "var HELD = HashSet<(u32, []u8)>()\n\nfn f() need(true)": None,
+    "struct Held:\n    of: c.Both\n\n\nvar HELD = Vec<Held>()\n\nfn f() need(HELD.size() == 0)": "text:7:8: the Go has no c.Both, a struct of C's",
+    "struct Held:\n    of: HashSet<[]u8>\n\n\nvar HELD = Vec<Held>()\n\nfn f() need(HELD.size() == 0)": "text:7:8: the Go has no HashSet of []u8, which Go cannot compare as a key: use Set",
+    "fn f():\n    m = HashMap<u64, u32>()\n\n    m[1] = 2\n\n    need(m.has(u32(1)))": "text:6:12: the Go has no HashMap lookup of u64 with u32",
+    "fn f():\n    m = HashSet<Str>()\n\n    m.add(\"ab\")\n    need(m.has(\"ab\".all()))\n    need(not m.has(Buffer()))": "text:6:16: the Go has no HashSet lookup of Str with Vec<u8>",
+    "fn f():\n    m = HashMap<Str, u32>()\n\n    m[\"ab\"] = 1\n\n    need(m.has(\"ab\".all()))\n    m.remove(\"ab\".all())\n    need(m[\"ab\".all()] == null)": None,
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,

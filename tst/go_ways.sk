@@ -1,0 +1,144 @@
+// What the Go is made of in ways nothing else here goes: an array in a list,
+// asked by what a call gives; what is behind a pointer to what is here; bools
+// taken as bits; what is made on the heap among what a call is given; a
+// function that yields once, with what it is given under no name, or with a
+// function made in it; and a last call after what was put off, of a function
+// and of a value that is one.
+
+
+struct Pair:
+    a: u32
+    b: u32
+
+
+fn construct(p: *mut Pair, a: u32):
+    p.a = a
+    p.b = a + 1
+
+
+struct Rows:
+    of: [2][3]u32
+
+
+var DONE = u32(0)
+
+fn at(n: u32) -> u32 return n
+fn three() -> [3]u32 return [u32(1), 2, 3]
+fn sum(p: *mut Pair, n: u32) -> u32 return p.a + p.b + n
+fn inc(n: u32) -> u32 return n + 1
+fn note() DONE += 1
+
+
+fn noted(n: u32) -> u32:
+    DONE += 1
+
+    return n
+
+
+// An array in a list, and in an array: which one it is, a call says, and what
+// of it too.
+fn nested(n: u32) -> bool:
+    v = Vec<[3]u32>()
+
+    v.pushBack([u32(1), 2, 3])
+    v.pushBack([u32(4), 5, 6])
+
+    s = v.all()
+
+    if s[at(n)][at(2)] != 6 or v[at(n)][at(0)] != 4:
+        return false
+
+    v[at(0)][at(n)] = 9
+
+    r = &Rows()
+    p = &r.of
+
+    (*p)[at(n)][at(2)] = at(3)
+
+    return (
+        v[0][1] == 9
+        and r.of[1][2] == 3
+        and (*&r.of[at(n)])[at(2)] == 3
+        and three()[at(n)] == 2
+    )
+
+
+// What is behind a pointer to what is here, and bools as bits.
+fn behind(n: u32) -> bool:
+    a   = [u32(1), 2, 3]
+    m   = n
+    yes = n > 0
+    no  = n > 5
+
+    return (
+        (*&a)[n] == 2 and *&m == n and yes ^ no and yes | no and not (yes & no)
+    )
+
+
+// What is made on the heap, before what a call gives.
+fn heaped(n: u32) -> bool return sum(&Pair(at(n)), at(2)) == 2 * n + 3
+
+// A function that yields once is where its for is: what it is given under no
+// name is worked out, and what it yields may have no name.
+fn once(_: u32, n: u32) -> u32 yield noted(n)
+
+
+fn closed(n: u32) -> u32:
+    more = fn(x: u32) -> u32 return x + n
+
+    yield more(n)
+
+
+fn yielded(n: u32) -> bool:
+    count = u32(0)
+
+    for _ in once(noted(n), 2):
+        count += 1
+
+    for x in closed(n):
+        count += x
+
+    return count == 1 + 2 * n and DONE == 2
+
+
+// A last call after what was put off: of a value that is a function, and of a
+// function.
+fn lastOf(how: fn(u32) -> u32, n: u32) -> u32:
+    defer note()
+
+    tail how(n)
+
+
+fn lastInc(n: u32) -> u32:
+    defer note()
+
+    tail inc(n)
+
+
+fn stop() -> Never abort()
+fn never() -> Never tail stop()
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.size())
+
+    if not nested(n):
+        return 2
+
+    if not behind(n):
+        return 3
+
+    if not heaped(n):
+        return 4
+
+    if not yielded(n):
+        return 5
+
+    if lastOf(inc, n) != n + 1 or lastInc(n) != n + 1 or DONE != 4:
+        return 6
+
+    if n > 5:
+        never()
+
+    return 0

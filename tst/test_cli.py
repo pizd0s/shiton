@@ -50,6 +50,72 @@ NAMES = """{
 }
 """
 
+# What the Go's runtime has of C by other names than its own: a file that says its functions are of floats, and
+# its struct of some bits and of an array with no end. A program of that alone, which has no same().
+ODD = """{
+"functions": {
+"clock_time_get": {"params": [], "result": "f64", "module": "wasi_snapshot_preview1"},
+"fd_close": {"params": [["fd", "f64"]], "result": "f64", "module": "wasi_snapshot_preview1"}
+},
+"structs": {
+"wasi_prestat": {"size": 8, "align": 4, "fields": [["tag", "u8", 0, 3], ["name_len", "u32", 4], ["name", ["[]", 0, "u8"], 8]]}
+}
+}
+"""
+
+ALONE = """@intrinsic(\"str\")
+struct Str
+
+
+@intrinsic(\"span\")
+struct Span<T>
+
+
+@intrinsic(\"mutSpan\")
+struct MutSpan<T>
+
+
+@intrinsic(\"hashset\")
+@zero
+struct HashSet<T>
+
+
+@intrinsic(\"set.size\")
+fn size(s: *HashSet<T>) -> usize
+
+
+"""
+
+ODD_GO = """@entry
+fn start(_: []Str) -> i32 unsafe:
+    held = HashSet<*u32>()
+
+    time = block if held.size():
+        break c.clock_time_get()
+    else:
+        break c.fd_close(c.clock_time_get())
+
+    stat = c.wasi_prestat()
+    name = stat.name
+    _    = name
+    _    = time
+
+    if held.size() or stat.name_len:
+        return 1
+
+    return 0
+"""
+
+ODD_BITS = """@entry
+fn start(_: []Str) -> i32 unsafe:
+    stat = c.wasi_prestat()
+
+    if stat.tag:
+        return 1
+
+    return 0
+"""
+
 # What a program does with a name of those, and what the compiler says of it: None where it takes it.
 USES = (
     ("    unsafe:\n        _ = c.f(1)", "shiton: expected JSON array"),
@@ -118,6 +184,24 @@ def test_names(args, td):
     refused(
         args, td, "a last line with no end", ["cc", "-o", "open.wasm", "--flag", "wasi", "--c", args.wasi, args.libsk, "open.sk"],
         "open.sk:3:1: a file ends with the end of a line, and no empty one",
+    )
+
+
+def test_go_of_other_names(args, td):
+    """What the Go is made of where C's names are not as its runtime has them."""
+    (td / "odd.json").write_text(ODD)
+    (td / "lone.sk").write_text(ALONE + ODD_GO)
+    code, said = compiled(args, td, "cc", "-o", "lone.go", "--c", "odd.json", "lone.sk")
+    assert code == 0, said
+    made = (td / "lone.go").read_text()
+
+    for want in ("map[*uint32]struct{}", "var gives__1 float64", "name := &stat.name[0]"):
+        assert want in made, f"the Go has no {want}"
+
+    (td / "bits.sk").write_text(ALONE + ODD_BITS)
+    refused(
+        args, td, "bits in Go", ["cc", "-o", "bits.go", "--c", "odd.json", "bits.sk"],
+        "bits.sk:26:13: the Go has no tag, which is some bits",
     )
 
 
@@ -259,7 +343,7 @@ def main():
         if getattr(args, name):
             setattr(args, name, str(Path(getattr(args, name)).resolve()))
 
-    for fn in (test_names, test_archives, test_ar, test_made_to_make_less):
+    for fn in (test_names, test_go_of_other_names, test_archives, test_ar, test_made_to_make_less):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             (td / "program.sk").write_text(PROGRAM)

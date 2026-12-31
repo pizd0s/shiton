@@ -71,7 +71,7 @@ struct Label:
     passed: bool // whether a break of it is in a way no when takes
     gives:  Vec<*mut DoBreak>
     want:   ?*Type
-    called: ?Str // in what is made of the program, and what it gives there
+    called: Str // in what is made of the program, and what it gives there
     into:   ?Str
 
 

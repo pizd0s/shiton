@@ -56,7 +56,7 @@ struct Go:
     deep:       u32
     count:      u32
     defers:     Vec<GoDefer>
-    at:         ?*Token
+    at:         *Token
     inlineEach: ?*mut GoEach
     within:     Vec<*mut Instance>
 
@@ -65,7 +65,7 @@ struct Go:
 struct GoEach:
     s:        *DoEach
     around:   ?*mut GoEach
-    outLabel: ?Str
+    outLabel: Str // where a return of what is inlined goes, if it has one
     within:   Vec<*mut Instance>
 
 
@@ -199,10 +199,8 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
 
         return Str(b.all().rstrip())
 
-    if t.isRecord():
-        return g.structAs(t)
-
-    fatal("shiton: a type Go is not to come to")
+    // What is left is a struct or a union.
+    return g.structAs(t)
 
 
 fn hasCustomSame(p: *Program, t: *Type) -> bool:
@@ -284,9 +282,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
 
     if ti == INT_T_HASHMAP:
         if not g.isComparableKey(t.of[0]):
-            at = g.at else fatal("shiton: a HashMap nowhere")
-
-            throw at.no(
+            throw g.at.no(
                 "HashMap of %, which Go cannot compare as a key: use Map",
                 said(t.of[0])
             )
@@ -295,9 +291,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
 
     if ti == INT_T_HASHSET:
         if not g.isComparableKey(t.of[0]):
-            at = g.at else fatal("shiton: a HashSet nowhere")
-
-            throw at.no(
+            throw g.at.no(
                 "HashSet of %, which Go cannot compare as a key: use Set",
                 said(t.of[0])
             )
@@ -314,9 +308,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
 
             return name
 
-        at = g.at else fatal("shiton: a struct of C's, nowhere")
-
-        throw at.no("%, a struct of C's", said(t))
+        throw g.at.no("%, a struct of C's", said(t))
 
     name = g.once(t.name)
 
@@ -680,10 +672,8 @@ fn onAs(g: *mut Go, v: *mut Value) throws -> Str:
     if g.goType(s) == g.goType(t):
         return of
 
-    if t.kind == IS_MAYBE:
-        return filled("some__[%](%)", [g.goType(t.to()), of])
-
-    throw v.at.no("% of that", said(t))
+    // What is another in Go is a ?T of a T.
+    return filled("some__[%](%)", [g.goType(t.to()), of])
 
 
 fn onWiden(g: *mut Go, v: *mut Value) throws -> Str:
@@ -697,12 +687,7 @@ fn onWrap(g: *mut Go, v: *mut Value) throws -> Str:
 
 
 fn onTo(g: *mut Go, v: *mut Value) throws -> Str:
-    form = block if v.of[0].t == boolean():
-        break "bit__[%](%)"
-    else:
-        break "to__[%](%)"
-
-    return filled(form, [g.goType(v.t), g.go(v.of[0])])
+    return filled("to__[%](%)", [g.goType(v.t), g.go(v.of[0])])
 
 
 fn onCast(g: *mut Go, v: *mut Value) throws -> Str:
@@ -767,19 +752,9 @@ fn onCompare(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
 
             return filled("(% % %)", [two.of[0], x, two.of[1]])
 
-    if a.is.vNull == null and b.is.vNull == null:
-        two = g.several(v.of.all())
+    two = g.several(v.of.all())
 
-        return filled("(% % %)", [two.of[0], x, two.of[1]])
-
-    of = block if a.is.vNull == null break a else break b
-
-    if of.t.isNil():
-        return filled("(% % nil)", [g.go(of), x])
-
-    form = block if x == "==" break "!%.ok" else break "%.ok"
-
-    return filled(form, [g.go(of).within()])
+    return filled("(% % %)", [two.of[0], x, two.of[1]])
 
 
 fn onBinary(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
@@ -886,14 +861,14 @@ fn onIndex(g: *mut Go, v: *mut Value) throws -> Str:
 
     // An array is where it is: only where that may be another is kept.
     index = g.piece(at)
-    lined = index.lines.size() != 0
-    base_ = g.base(of)
+    moved = index.lines.size() != 0 or not at.isQuiet()
 
-    if lined or not at.isQuiet():
-        if of.place and not of.isStillThere():
-            base_ = g.kept(filled("&%", [base_]))
-        else if not of.place and not of.isStill():
-            base_ = g.kept(base_)
+    base_ = block if moved and of.place and not of.isStillThere():
+        break g.kept(g.address(of))
+    else if moved and not of.place and not of.isStill():
+        break g.kept(g.base(of))
+    else:
+        break g.base(of)
 
     g.lines.append(index.lines.all())
 
@@ -906,11 +881,11 @@ fn onIndex(g: *mut Go, v: *mut Value) throws -> Str:
 
 
 fn onDeref(g: *mut Go, v: *mut Value) throws -> Str return g.behind(v.of[0])
+fn onAddress(g: *mut Go, v: *mut Value) throws -> Str return g.address(v.of[0])
 
 
-fn onAddress(g: *mut Go, v: *mut Value) throws -> Str:
-    of = v.of[0]
-
+// Where a place is: a pointer to it.
+fn address(g: *mut Go, of: *mut Value) throws -> Str:
     if of.is.vDeref:
         return g.go(of.of[0])
 
@@ -961,9 +936,6 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
 
     if t.isSlice():
         return filled("(%)(nil)", [g.goType(t)])
-
-    if t.kind == IS_FLOAT:
-        return "0"
 
     if t.kind == IS_STRUCT:
         ti = g.p.typeIntrinsic(t)
@@ -1022,17 +994,6 @@ fn onNew(g: *mut Go, x: *VNew, v: *mut Value) throws -> Str:
     if not x.which.size() and not v.of.size():
         return filled("new(%)", [g.goType(t)])
 
-    ti = g.p.typeIntrinsic(t)
-
-    if (
-        t.isSlice()
-        or ti == INT_T_VEC
-        or ti == INT_T_HASHMAP
-        or ti == INT_T_HASHSET
-        or ti == INT_T_STR
-    ):
-        return filled("ptr__(%)", [g.whole(t, &x.which, v)])
-
     return filled("(&%)", [g.whole(t, &x.which, v)])
 
 
@@ -1060,55 +1021,61 @@ fn onBlock(g: *mut Go, x: *mut VBlock, v: *mut Value) throws -> Str:
 // ---- calls ------------------------------------------------------------------
 
 
-fn onCall(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> Str:
-    return g.call(v)
+fn onCall(g: *mut Go, x: *mut Instance, v: *mut Value) throws -> Str:
+    return g.called(x, v, g.given(v))
 
 
-fn onCallOfC(g: *mut Go, _: *VOfC, v: *mut Value) throws -> Str return g.call(v)
-fn onThrough(g: *mut Go, _: Str, v: *mut Value) throws -> Str return g.call(v)
+fn onCallOfC(g: *mut Go, x: *VOfC, v: *mut Value) throws -> Str:
+    args = g.given(v)
+
+    return filled("%(%)", [g.ofC(x.name, v.at), args.listed()])
 
 
-fn onConstruct(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> Str:
-    return g.call(v)
+fn onThrough(g: *mut Go, _: Str, v: *mut Value) throws -> Str:
+    return through(g.given(v))
 
 
-fn onNewConstruct(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> Str:
-    return g.call(v)
+fn onConstruct(g: *mut Go, x: *mut Instance, v: *mut Value) throws -> Str:
+    args = g.given(v)
+
+    if x.fn_.foreign:
+        return g.foreign(x, v, args)
+
+    return g.constructed(x, v.t, args, "made__(%)")
 
 
-fn call(g: *mut Go, v: *mut Value) throws -> Str:
+fn onNewConstruct(g: *mut Go, x: *mut Instance, v: *mut Value) throws -> Str:
+    args = g.given(v)
+
+    if x.fn_.foreign:
+        return filled("ptr__(%)", [g.foreign(x, v, args)])
+
+    return g.constructed(x, v.t.to(), args, "madeNew__(%)")
+
+
+// What a call is given, one after another.
+fn given(g: *mut Go, v: *mut Value) throws -> []Str:
     all = g.several(v.of.all())
 
-    return g.called(v, all.of.all())
+    return all.of.all()
 
 
-// A call of any kind, of what it is given.
-fn called(g: *mut Go, v: *mut Value, args: []Str) throws -> Str:
-    if v.is.vThrough:
-        return filled("%(%)", [args[0].within(), args.rest(1).listed()])
+// A call of a function, of what it is given.
+fn called(
+    g: *mut Go,
+    x: *mut Instance,
+    v: *mut Value,
+    args: []Str
+) throws -> Str:
+    if x.fn_.foreign:
+        return g.foreign(x, v, args)
 
-    if x = v.is.vCallOfC:
-        return filled("%(%)", [g.ofC(x.name, v.at), args.listed()])
+    return filled("%(%)", [g.function(x), args.listed()])
 
-    if x = v.is.vCall:
-        if x.fn_.foreign:
-            return g.foreign(x, v, args)
 
-        return filled("%(%)", [g.function(x), args.listed()])
-
-    if x = v.is.vConstruct:
-        if x.fn_.foreign:
-            return g.foreign(x, v, args)
-
-        return g.constructed(x, v.t, args, "made__(%)")
-
-    if x = v.is.vNewConstruct:
-        if x.fn_.foreign:
-            return filled("ptr__(%)", [g.foreign(x, v, args)])
-
-        return g.constructed(x, v.t.to(), args, "madeNew__(%)")
-
-    fatal("shiton: a call of nothing")
+// A call of a value that is a function: it is the first of what is given.
+fn through(args: []Str) -> Str:
+    return filled("%(%)", [args[0].within(), args.rest(1).listed()])
 
 
 // A T of zeros, and what a construct makes of it.
@@ -1345,10 +1312,8 @@ fn foreign(
         if id == INT_FS_READ_DIR:
             break "fsReadDir"
 
-        if id == INT_OS_GET_ENV:
-            break "osGetEnv"
-
-        fatal("shiton: unhandled intrinsic in Go")
+        // What is left is the last of what the runtime has by a name.
+        break "osGetEnv"
 
     return filled("%__(%)", [helper, args.listed()])
 
@@ -1790,13 +1755,8 @@ fn scanYieldActs(all: []Act, sc: *mut YieldScan):
             sc.yields += 1
 
             scanYieldVal(y.value, sc)
-        else if r = is_.doReturn:
+        else if is_.doReturn != null:
             sc.hasRet = true
-
-            if v = r.value:
-                scanYieldVal(v, sc)
-        else if is_.doTail != null:
-            sc.ok = false
         else if l = is_.doLocal:
             sc.locals.pushBack(l.named)
 
@@ -1822,10 +1782,6 @@ fn scanYieldActs(all: []Act, sc: *mut YieldScan):
             scanYieldActs(fi.other.all(), sc)
         else if ea = is_.doEach:
             sc.locals.append(ea.named.all())
-
-            if er = ea.err:
-                sc.locals.pushBack(er)
-
             scanYieldVal(ea.of, sc)
             scanYieldActs(ea.body.all(), sc)
         else if lp = is_.doLoop:
@@ -1878,14 +1834,12 @@ fn inlineFor(
         if v.name != "_":
             v.called = g.namedText(v.name)
 
-    outLabel = ?Str()
+    outLabel = ""
 
     if hasRet:
-        lbl = g.named("out")
+        outLabel = g.named("out")
 
-        outLabel = lbl
-
-        g.say("%:", lbl)
+        g.say("%:", outLabel)
         g.say("switch {")
         g.say("default:")
     else:
@@ -1895,14 +1849,10 @@ fn inlineFor(
 
     for i in range(x.params.size()):
         if p = x.given(i):
-            name = g.target(p)
+            name = g.local(p)
 
-            if name == "_":
-                if not s.of.of[i].isQuiet():
-                    g.say("_ = %", args[i])
-            else:
-                g.say("% := %", [name, args[i]])
-                g.say("_ = %", name)
+            g.say("% := %", [name, args[i]])
+            g.say("_ = %", name)
         else if not s.of.of[i].isQuiet():
             g.say("_ = %", args[i])
 
@@ -2059,9 +2009,7 @@ fn does(g: *mut Go, s: *DoBreak) throws:
     if v = s.value if into = label.into:
         g.say("% = %", [into, g.go(v)])
 
-    name = label.called else fatal("shiton: a break of no block")
-
-    g.say("break %", name)
+    g.say("break %", label.called)
 
 
 fn does(g: *mut Go, s: *DoYield) throws:
@@ -2117,10 +2065,7 @@ fn does(g: *mut Go, s: *DoYield) throws:
 
 fn does(g: *mut Go, s: *DoReturn) throws:
     if e = g.inlineEach:
-        if lbl = e.outLabel:
-            g.say("break %", lbl)
-        else:
-            fatal("shiton: a return in an inlined for with no label")
+        g.say("break %", e.outLabel)
 
         return
 
@@ -2156,7 +2101,11 @@ fn does(g: *mut Go, s: *DoTail) throws:
 
         swap(&saved, &g.defers)
 
-        break g.called(s.value, args.all())
+        if x = s.value.is.vCall:
+            break g.called(x, s.value, args.all())
+
+        // A last call is of a function, or of a value that is one.
+        break through(args.all())
     else:
         break g.go(s.value)
 
@@ -2190,8 +2139,11 @@ fn does(g: *mut Go, s: *DoOtherwise) throws:
 
 // All that is come to from the way in, and from that: a library has more.
 fn asGo(p: *mut Program, name: Str) throws -> Str:
+    way = p.wayIn(name)
+
     g = &Go:
-        p = p
+        p  = p
+        at = way.fn_.at
 
     words(&g.words, GO_WORDS.all())
 
@@ -2214,7 +2166,7 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
 
     g.say("// ---- % ----", name)
     g.say("")
-    g.say("func main() { run__(%) }", g.function(p.wayIn(name)))
+    g.say("func main() { run__(%) }", g.function(way))
 
     i = usize(0)
 

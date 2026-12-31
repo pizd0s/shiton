@@ -1,0 +1,47 @@
+// sk:build go
+
+
+// What a map of the compiler's is asked by, in Go: an array, a pair and a
+// struct, which Go compares by itself. The library has no hash() of the first
+// two for a wasm.
+
+
+struct Key:
+    a: u32
+    b: bool
+
+
+fn hash(k: Key) -> u32 return k.a
+
+
+// Maps of the compiler's, asked by what Go compares by itself.
+fn keyed(n: u32) -> bool:
+    arrays = HashMap<[2]u32, u32>()
+    pairs  = HashMap<(u32, bool), u32>()
+    keys   = HashMap<Key, u32>()
+    set    = HashSet<(u32, u32)>()
+
+    arrays[[n, 2]]     = 3
+    pairs[(n, true)]   = 4
+    keys[Key(n, true)] = 5
+
+    set.add((n, n + 1))
+
+    return (
+        arrays.has([n, 2])
+        and not arrays.has([n, 3])
+        and pairs.has((n, true))
+        and not pairs.has((n, false))
+        and keys.has(Key(n, true))
+        and not keys.has(Key(n, false))
+        and set.has((n, n + 1))
+        and not set.has((n + 1, n))
+    )
+
+
+@entry
+fn main(args: []Str) -> i32:
+    if not keyed(u32(args.size())):
+        return 1
+
+    return 0
