@@ -542,7 +542,7 @@ fn fitted(
     if s == t:
         return v.some()
 
-    if v.is.vMade != null:
+    if s.kind == IS_MADE:
         return v
 
     if (
@@ -591,7 +591,7 @@ fn fitted(
     if s.kind == IS_LIST:
         return k.listFitted(v, t, widen)
 
-    if of = v.is.vUntyped:
+    if of = v.untyped():
         // A type that may be none is one that is there by now.
         if t.isFnOfC():
             throw v.at.error("C is given a function of a name")
@@ -606,7 +606,7 @@ fn fitted(
 
         return made
 
-    if of = v.is.vNamed:
+    if of = v.fnName():
         return k.nameFitted(v, of, t)
 
     if v.is.vOfC != null:
@@ -764,10 +764,10 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
             [said(s), said(t)]
         )
 
-    if of = v.is.vUntyped:
+    if of = v.untyped():
         return filled("this is %, and a % is needed", [k.saidOf(of), said(t)])
 
-    if of = v.is.vNamed if t.there().kind == IS_FUNCTION:
+    if of = v.fnName() if t.there().kind == IS_FUNCTION:
         if fns = k.p.functions[of] for f in fns.of if f.unsafe_:
             return filled(
                 "% is @unsafe: wrap it in a fn(...) with unsafe",
@@ -1042,7 +1042,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         return v
 
     if k.p.functions.has(name):
-        return asValue(kNamed(name), named(IS_NAME, name), at)
+        return asValue(kUnit(), named(IS_NAME, name), at)
 
     throw at.error("nothing is named %", name)
 
@@ -1290,7 +1290,7 @@ fn concrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     if item = v.t.iterated() if item.kind == IS_NUMBER:
         return k.given(v, iterOf(int(I32), v.t.throws_), v.at)
 
-    if of = v.is.vUntyped:
+    if of = v.untyped():
         return k.unplaced(v, of)
 
     if v.t.kind == IS_LIST:
@@ -1425,7 +1425,10 @@ fn valued(
     at: *Token,
     _: ?*Type
 ) throws -> *mut Value:
-    return asValue(kUntyped(e), basic(IS_LAMBDA), at)
+    frame = &Frame:
+        tree = e
+
+    return asValue(kLambda(frame), basic(IS_LAMBDA), at)
 
 
 // The types one says of itself: its result, which is none when it says none,
@@ -1608,7 +1611,7 @@ fn inferred(
     values: []*mut Value,
     letters: *mut Letters
 ) throws:
-    for i in range(values.size()) if e = values[i].is.vUntyped:
+    for i in range(values.size()) if e = values[i].untyped():
         v  = values[i]
         of = f.params[i].there()
 

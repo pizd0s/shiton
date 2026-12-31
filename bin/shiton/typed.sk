@@ -12,10 +12,6 @@ struct VOfC:
     of:   JsonValue
 
 
-struct VMade:
-    of: ?*Type
-
-
 struct VWhole:
     which: Vec<Which>
 
@@ -53,9 +49,6 @@ union Kind:
     vSize:     *Type
     vLocal:    *mut Var
     vGlobal:   *mut Global_
-    vNamed:    Str
-    vMade:     VMade
-    vUntyped:  *Lambda
     vLambda:   *mut Frame
     vLater:    *mut VLater
     // What a call that throws comes to: its error goes on, or this is an Error
@@ -149,21 +142,6 @@ fn kLocal(of: *mut Var) -> Kind:
 fn kGlobal(of: *mut Global_) -> Kind:
     return Kind:
         vGlobal = of
-
-
-fn kNamed(name: Str) -> Kind:
-    return Kind:
-        vNamed = name
-
-
-fn kMade(of: ?*Type) -> Kind:
-    return Kind:
-        vMade = VMade(of)
-
-
-fn kUntyped(of: *Lambda) -> Kind:
-    return Kind:
-        vUntyped = of
 
 
 fn kLambda(of: *mut Frame) -> Kind:
@@ -384,15 +362,6 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
         y = vGlobal:
             return o.onGlobal(y, v)
 
-        y = vNamed:
-            return o.onNamed(y, v)
-
-        y = vMade:
-            return o.onMade(&y, v)
-
-        y = vUntyped:
-            return o.onUntyped(y, v)
-
         y = vLambda:
             return o.onLambda(y, v)
 
@@ -536,15 +505,6 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
 
         y = vGlobal:
             return o.onGlobal(y, v, to)
-
-        y = vNamed:
-            return o.onNamed(y, v, to)
-
-        y = vMade:
-            return o.onMade(&y, v, to)
-
-        y = vUntyped:
-            return o.onUntyped(y, v, to)
 
         y = vLambda:
             return o.onLambda(y, v, to)

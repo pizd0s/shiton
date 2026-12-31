@@ -60,6 +60,8 @@ struct Frame:
     yields:     Vec<*mut DoYield>
     tails:      Vec<Tails>
     inlineTo:   ?*mut Label
+    // What is written of a function of no name, while it has no type.
+    tree: ?*Lambda
 
 
 // A block that is left by a break: whether there is one. What it gives, if it
@@ -132,6 +134,23 @@ fn constant(n: Num, t: *Type, at: *Token) -> *mut Value:
 // The number a value is, when the compiler knows it: it is that number then,
 // and nothing else.
 fn known(v: *Value) -> ?Num return v.is.vConst
+
+
+// The name of functions a value is, while it is no more than that: its type
+// says it.
+fn fnName(v: *Value) -> ?Str:
+    if v.t.kind == IS_NAME:
+        return v.t.name
+
+    return null
+
+
+// What is written of a function of no name, while it has no type.
+fn untyped(v: *Value) -> ?*Lambda:
+    if frame = v.is.vLambda:
+        return frame.tree
+
+    return null
 
 
 fn copied(v: *Value) -> *mut Value:
@@ -2331,7 +2350,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
 
         got = checker.value(&value, g.t)
 
-        if g.t == null if name = got.is.vNamed:
+        if g.t == null if name = got.fnName():
             got = checker.functionOf(got, name)
 
         if (
@@ -2339,7 +2358,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
             and (
                 got.t.kind == IS_LIST
                 or not g.fixed and got.t.kind == IS_NUMBER
-                or got.is.vUntyped != null
+                or got.t.kind == IS_LAMBDA
             )
         ):
             got = checker.concrete(got)

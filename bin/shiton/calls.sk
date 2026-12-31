@@ -271,19 +271,13 @@ fn madeOf(
     args: *Args,
     at: *Token
 ) throws -> *mut Value:
-    record = k.p.record(name)
-    kind_  = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
-    plain_ = compound(kind_, name, [])
-
     // Who says no type is of a struct with letters: they are what it is given.
     if t = said_:
         k.p.sound(t, at)
 
     given_ = Vec<*mut Value>()
 
-    given_.pushBack(
-        asValue(kMade(said_), pointer(said_.orElse(plain_), true), at)
-    )
+    given_.pushBack(asValue(kUnit(), made(said_), at))
 
     for i in range(args.of.size()):
         given_.pushBack(k.value(&args.of[i]).some())
@@ -581,13 +575,14 @@ fn matches(
 ) throws -> bool:
     t = v.t
 
-    if made = v.is.vMade:
-        if x = made.of:
-            return x.unified(of.to(), letters)
+    // What is made is of the type said, when one is.
+    if t.kind == IS_MADE:
+        if t.of.size():
+            return t.to().unified(of.to(), letters)
 
         return true
 
-    if e = v.is.vUntyped:
+    if e = v.untyped():
         return k.takes(v, e, of, letters)
 
     if lam = v.is.vLambda if puts = lam.puts if item = t.iterated():
@@ -664,7 +659,7 @@ fn matches(
 
         return true
 
-    if named_ = v.is.vNamed:
+    if named_ = v.fnName():
         return k.isNamedSo(named_, of.there(), letters, v.at)
 
     if widen:
@@ -774,12 +769,7 @@ fn canMaterialize(on: *Value) -> bool:
     if t.kind == IS_VOID or t.kind == IS_MAYBE or t.kind >= IS_LETTER:
         return false
 
-    return (
-        on.is.vBits == null
-        and on.is.vVariant == null
-        and on.is.vUntyped == null
-        and on.is.vMade == null
-    )
+    return on.is.vBits == null and on.is.vVariant == null
 
 
 // Materializes an rvalue receiver into a temporary local of the current
@@ -1034,7 +1024,7 @@ struct Choice:
 fn choiceRank(ch: *Choice) -> u32:
     throwsPen = u32(0)
 
-    for i in range(ch.values.size()) if e = ch.values[i].is.vUntyped:
+    for i in range(ch.values.size()) if e = ch.values[i].untyped():
         if e.head.throws_ != ch.f.params[i].there().throws_:
             throwsPen = 1
 
@@ -1184,7 +1174,7 @@ fn fits(
     for i in range(values.size()):
         of = f.params[i]
 
-        if of.kind == IS_POINTER or of.isSlice() if values[i].is.vMade == null:
+        if of.kind == IS_POINTER or of.isSlice() if values[i].t.kind != IS_MADE:
             for name in of.lettersOf():
                 names.pushBack(name)
 
@@ -1200,7 +1190,7 @@ fn fits(
     for name in f.letters if not letters.has(name):
         said_ = false
 
-        for i in range(values.size()) if values[i].is.vUntyped:
+        for i in range(values.size()) if values[i].t.kind == IS_LAMBDA:
             said_ = said_ or f.params[i].says(name)
 
         if not said_:
@@ -1590,7 +1580,7 @@ fn unchosen(
     said_ = fmtStr fn(o):
         first = true
 
-        for v in given_ if v.is.vMade == null:
+        for v in given_ if v.t.kind != IS_MADE:
             if not first:
                 _ = o.out(", ")
 

@@ -2495,18 +2495,6 @@ fn onGlobal(y: *mut Py, x: *mut Global_, _: *mut Value) throws -> Str:
     return filled("G.%", [y.own(x.name)])
 
 
-fn onNamed(_: *mut Py, _: Str, _: *mut Value) throws -> Str:
-    fatal("shiton: functions of a name, in Python")
-
-
-fn onMade(_: *mut Py, _: *VMade, _: *mut Value) throws -> Str:
-    fatal("shiton: what is to be made, in Python")
-
-
-fn onUntyped(_: *mut Py, _: *Lambda, _: *mut Value) throws -> Str:
-    fatal("shiton: a function of no type, in Python")
-
-
 fn onField(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
     return filled("%.%", [y.pySub(v.of[0], 100), y.own(x)])
 

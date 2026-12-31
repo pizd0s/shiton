@@ -643,18 +643,6 @@ fn onGlobal(g: *mut Go, x: *mut Global_, _: *mut Value) throws -> Str:
     return name
 
 
-fn onNamed(_: *mut Go, _: Str, _: *mut Value) throws -> Str:
-    fatal("shiton: functions of a name, in Go")
-
-
-fn onMade(_: *mut Go, _: *VMade, _: *mut Value) throws -> Str:
-    fatal("shiton: what is to be made, in Go")
-
-
-fn onUntyped(_: *mut Go, _: *Lambda, _: *mut Value) throws -> Str:
-    fatal("shiton: a function of no type, in Go")
-
-
 fn onRaise(_: *mut Go, _: *mut Value) throws -> Str:
     fatal("shiton: a call that throws, in Go")
 

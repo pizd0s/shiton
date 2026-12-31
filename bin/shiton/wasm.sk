@@ -4776,21 +4776,6 @@ fn foreignWasm(
     return 0
 
 
-// ---- what is there before the wasm ------------------------------------------
-
-
-fn onNamed(_: *mut Low, _: Str, _: *mut Value, _: u32) throws -> u32:
-    fatal("shiton: functions of a name, in the wasm")
-
-
-fn onMade(_: *mut Low, _: *VMade, _: *mut Value, _: u32) throws -> u32:
-    fatal("shiton: what is to be made, in the wasm")
-
-
-fn onUntyped(_: *mut Low, _: *Lambda, _: *mut Value, _: u32) throws -> u32:
-    fatal("shiton: a function of no type, in the wasm")
-
-
 // ---- functions made in a call -----------------------------------------------
 
 

@@ -21,8 +21,10 @@ enum:
     IS_NUMBER
     IS_NULL
     IS_LIST
-    IS_NAME    // of functions
-    IS_LAMBDA  // a function of none
+    IS_NAME   // of functions
+    IS_LAMBDA // a function of none
+    // what a function that makes is given first, before one is chosen
+    IS_MADE
     IS_NEVER   // what gives nothing, as nothing is there after it
     IS_PENDING // a recursive call whose inferred return type is not yet known
 
@@ -112,7 +114,7 @@ fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
 // The name of a type of each kind, when it has one of its own.
-const KINDS = "||bool|Unit|||||||||a number|null|a list|||Never|pending"
+const KINDS = "||bool|Unit|||||||||a number|null|a list||||Never|pending"
 
 
 fn knowTypes():
@@ -164,6 +166,15 @@ fn one(kind: u32, of: *Type, changes: bool) -> *Type:
 
 fn pointer(to: *Type, changes: bool) -> *Type:
     return one(IS_POINTER, to, changes)
+
+
+// What is made, for the function that makes it to be chosen: of the type said,
+// when one is.
+fn made(said_: ?*Type) -> *Type:
+    if t = said_:
+        return one(IS_MADE, t, false)
+
+    return basic(IS_MADE)
 
 
 fn isSlice(t: *Type) -> bool:

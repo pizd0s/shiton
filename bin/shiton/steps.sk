@@ -634,7 +634,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
     v = of.some()
 
-    if name = v.is.vNamed:
+    if name = v.fnName():
         v = k.functionOf(v, name)
     else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
         v = k.concrete(v)
@@ -1031,7 +1031,7 @@ fn give(
 
     if t = label.want:
         v = k.given(v, t, v.at)
-    else if name = v.is.vNamed:
+    else if name = v.fnName():
         v = k.functionOf(v, name)
     else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
         v = k.concrete(v)
@@ -1114,7 +1114,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
         else:
             g = v.some()
 
-            if name = g.is.vNamed:
+            if name = g.fnName():
                 g = k.functionOf(g, name)
             else if g.t.kind != IS_NUMBER and g.t.kind != IS_NULL:
                 g = k.concrete(g)
@@ -1149,7 +1149,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
 
     got = v.some()
 
-    if name = got.is.vNamed:
+    if name = got.fnName():
         got = k.functionOf(got, name)
     else if (
         got.t.kind != IS_NUMBER
@@ -1242,7 +1242,7 @@ fn toThrown(
             fns.of.pushBack(f)
 
         if fns.of.size():
-            given_ = [asValue(kMade(want), pointer(want, true), at), of.some()]
+            given_ = [asValue(kUnit(), made(want), at), of.some()]
             one_   = k.choice(want.name, at, fns, given_.all(), null, [])
 
             got = asValue(
@@ -1286,7 +1286,7 @@ fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:
 
     v = k.value(&s.value).some()
 
-    if v.t.kind == IS_LIST or v.is.vUntyped != null:
+    if v.t.kind == IS_LIST or v.t.kind == IS_LAMBDA:
         v = k.concrete(v)
 
     if not v.isConstant():
@@ -1662,7 +1662,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
         if k.isNew(name.name):
             v = k.value(e).some()
 
-            v = block if named_ = v.is.vNamed:
+            v = block if named_ = v.fnName():
                 break k.functionOf(v, named_)
             else:
                 break k.concrete(v)
