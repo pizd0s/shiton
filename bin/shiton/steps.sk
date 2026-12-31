@@ -400,7 +400,7 @@ fn stepTarget(v: *Value) -> ?StepTarget:
 
     if f = v.is.vField:
         if x = v.of[0].is.vLocal:
-            return StepTarget(x, f)
+            return StepTarget(x, f.name)
 
         if inner = stepTarget(v.of[0]):
             return StepTarget(inner.var_, inner.field)
@@ -1814,7 +1814,7 @@ fn change(
     at: *Token
 ) throws -> Act:
     if bits = place.is.vBits:
-        throw at.error("% is some bits: it is given what it is by =", bits)
+        throw at.error("% is some bits: it is given what it is by =", bits.name)
 
     place.numeric(at)
 

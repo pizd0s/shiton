@@ -20,6 +20,13 @@ struct VNew:
     which: Vec<Which>
 
 
+// Some bits of a struct of C's that a field is: from which of it, and how many.
+struct VBits:
+    name: Str
+    at:   u32
+    wide: u32
+
+
 // The call of a function that yields, kept as a value: the call, and the
 // function it is of.
 struct VLater:
@@ -64,9 +71,9 @@ union Kind:
     vCompare:      Str
     vBinary:       Str
     vFlip:         Unit
-    vField:        Str
+    vField:        Which
     vVariant:      u32
-    vBits:         Str
+    vBits:         VBits
     vIndex:        Unit
     vDeref:        Unit
     vAddress:      Unit
@@ -207,9 +214,9 @@ fn kFlip() -> Kind:
         vFlip = Unit()
 
 
-fn kField(name: Str) -> Kind:
+fn kField(name: Str, index: u32) -> Kind:
     return Kind:
-        vField = name
+        vField = Which(name, index)
 
 
 fn kVariant(tag: u32) -> Kind:
@@ -217,9 +224,9 @@ fn kVariant(tag: u32) -> Kind:
         vVariant = tag
 
 
-fn kBits(name: Str) -> Kind:
+fn kBits(name: Str, at: u32, wide: u32) -> Kind:
     return Kind:
-        vBits = name
+        vBits = VBits(name, at, wide)
 
 
 fn kIndex() -> Kind:

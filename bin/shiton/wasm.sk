@@ -1910,15 +1910,6 @@ fn leaves(w: *mut Low, l: *mut Lay) throws:
         l.leaves.append(l.every.all())
 
 
-// Where a field is in its struct, and which it is.
-fn fieldIn(w: *mut Low, t: *Type, name: Str) throws -> (u32, *Type):
-    fields = w.p.fieldsOf(t)
-
-    i = fields.which(name) else fatal("shiton: a field of no struct")
-
-    return (w.lay(t).at[i], fields.types[i])
-
-
 // ---- what a function takes and gives ----------------------------------------
 
 
@@ -2061,12 +2052,11 @@ struct Made:
     dead:  bool
     ends:  Vec<*DoDefer>
     line:  u32
-    // Of one that goes through the frame of another: that, what it was given of
-    // it, and what it has of each of these.
-    around: ?*mut Made
-    with:   u32
-    of:     Vec<*Spot>
-    has:    Vec<u32>
+    // Of one that goes through the frame of another: what it was given of it,
+    // and what it has of each of these.
+    with: u32
+    of:   Vec<*Spot>
+    has:  Vec<u32>
     // Of the body of a for: the ways out of it that are of another, and where
     // it says which was gone.
     out:  ?*mut Spot
@@ -2077,19 +2067,40 @@ struct Made:
 // call, or one a for goes through, where that is.
 struct SavedHome:
     var_: *mut Var
-    home: ?*mut Spot
+    home: *mut Spot
+
+
+// The steps of what a for goes through, put where the for is: the for, whose
+// turn it was and what was being put there, and where each local was before.
+struct Run:
+    of:     *DoEach
+    around: *mut Turn
+    within: Vec<*mut Instance>
+    saved:  Vec<SavedHome>
+
+
+// Who is given what is yielded: the body of a for, whose steps come where the
+// yield is, or a function, which is nowhere for one that yields nothing.
+union Taker:
+    each: *mut Run
+    put:  *mut Spot
+
+
+fn takenBy(run: *mut Run) -> Taker:
+    return Taker:
+        each = run
+
+
+fn putTo(to_: *mut Spot) -> Taker:
+    return Taker:
+        put = to_
 
 
 struct Turn:
-    around: ?*mut Turn
     result: *Type
     into:   *mut Spot // where what it returns is put
     ret:    *mut Exit
-    // Who is given what it yields: the body of a for, or a function.
-    each:   ?*DoEach
-    put:    ?*mut Spot
-    within: Vec<*mut Instance>
-    saved:  Vec<SavedHome>
+    to:     Taker
 
 
 struct Task_:
@@ -2109,9 +2120,11 @@ struct Low:
     texts:       HashMap<Str, u32>
     unionTables: HashMap<*Type, u32>
     named:       HashMap<Str, u32>
-    spots:       HashMap<u32, *mut Spot>
-    lefts:       HashMap<u32, *mut Left_>
-    todo:        Vec<Task_>
+    // Where each local is, and where each block goes that is left, by which
+    // of the program's it is: nowhere before it is said.
+    spots: Vec<*mut Spot>
+    lefts: Vec<*mut Left_>
+    todo:  Vec<Task_>
     // Those whose steps are being put where a for is.
     within: Vec<*mut Instance>
     kept:   *Type // a pointer to any of what new makes
@@ -2122,12 +2135,11 @@ struct Low:
 // ---- what is put in the function that is made now ---------------------------
 
 
-fn made(f: *mut Func, around: ?*mut Made) -> *mut Made:
+fn made(f: *mut Func) -> *mut Made:
     k = &Made:
-        f      = f
-        entry  = f.newBlock()
-        b      = f.newBlock()
-        around = around
+        f     = f
+        entry = f.newBlock()
+        b     = f.newBlock()
 
     f.known = true
 
@@ -2558,27 +2570,25 @@ fn close(w: *mut Low, left: usize) throws:
 fn leave(w: *mut Low, x: *mut Exit) throws:
     k = w.now
 
-    if x.of == k:
-        w.endTo(x.left)
-        w.jump(x.to)
+    // Out of the body of a for that is a function, by a way that is not its
+    // own: it says which way, and that it was enough.
+    if out = k.out if x.of != k:
+        n = u32(0)
+
+        while n < k.outs.size() and k.outs[n] != x block _ n += 1
+
+        if n == k.outs.size():
+            k.outs.pushBack(x)
+
+        w.store(w.reach(out), 0, IN_U32, w.number(n + 1))
+        w.endTo(0)
+        k.b.returns([w.number(1)])
+        w.lost()
 
         return
 
-    // Out of the body of a for that is a function: it says which way, and that
-    // it was enough.
-    out = k.out else fatal("shiton: a way out of a function made in a call")
-
-    n = u32(0)
-
-    while n < k.outs.size() and k.outs[n] != x block _ n += 1
-
-    if n == k.outs.size():
-        k.outs.pushBack(x)
-
-    w.store(w.reach(out), 0, IN_U32, w.number(n + 1))
-    w.endTo(0)
-    k.b.returns([w.number(1)])
-    w.lost()
+    w.endTo(x.left)
+    w.jump(x.to)
 
 
 // ---- functions --------------------------------------------------------------
@@ -2868,6 +2878,7 @@ fn turned(w: *mut Low, result: *Type, away: u32) throws -> *mut Turn:
         result = result
         into   = w.spot(0)
         ret    = w.exit(ret)
+        to     = putTo(w.spot(0))
 
     if away:
         t.into = w.spot(away)
@@ -2904,7 +2915,7 @@ fn count(l: *Lay) -> u32:
 
 fn body(w: *mut Low, of: *Task_) throws:
     x = of.of
-    k = made(of.f, null)
+    k = made(of.f)
 
     w.now = k
 
@@ -2939,7 +2950,7 @@ fn body(w: *mut Low, of: *Task_) throws:
         w.store(put_, 0, IN_U32, k.entry.params[from])
         w.store(put_, 4, IN_PTR, k.entry.params[from + 1])
 
-        w.turn.put = w.spot(put_)
+        w.turn.to = putTo(w.spot(put_))
 
     w.steps(x.body.all())
     w.over(w.turn)
@@ -2957,7 +2968,7 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
 
     m.funcs.clear()
 
-    k   = made(none, null)
+    k   = made(none)
     s   = &Spot(k, 0)
     out = &Exit(k, k.b, 0)
 
@@ -2965,6 +2976,7 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
         result = nothing()
         into   = s
         ret    = out
+        to     = putTo(s)
 
     entry = p.wayIn(name)
 
@@ -2979,6 +2991,14 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
         kept = made_.result
         now  = k
         turn = t
+
+    nowhere = &Left_(out, null)
+
+    while w.spots.size() <= NEXT_VAR_ID:
+        w.spots.pushBack(s)
+
+    while w.lefts.size() <= NEXT_LABEL_ID:
+        w.lefts.pushBack(nowhere)
 
     heap = w.heaped(made_)
 
@@ -3106,7 +3126,7 @@ fn starts(w: *mut Low, of: *mut Instance) throws:
 
     out.shape.gives.clear()
 
-    w.now = made(out, null)
+    w.now = made(out)
 
     w.op(OP_CALL, 0, NOTHING, [w.now.f.const_(W32, 0)], u64(w.m.room))
 
@@ -3194,17 +3214,13 @@ fn null_(w: *mut Low, kind: u32) -> u32 return w.now.f.const_(kind, 0)
 // ---- places -----------------------------------------------------------------
 
 
-fn homeOf(w: *Low, x: *Var) -> *Spot:
-    return w.spots[x.id] else fatal("shiton: a local that is nowhere")
-
-
 // Where what is somewhere is: the checker says that it is, of a local, a
 // global, C's, what a pointer is to, a field, and what is left, an item.
 fn place(w: *mut Low, v: *mut Value) throws -> u32:
     is_ = &v.is
 
     if x = is_.vLocal:
-        return w.reach(w.homeOf(x))
+        return w.reach(w.spots[x.id])
 
     if x = is_.vGlobal:
         return w.global(x)
@@ -3216,10 +3232,9 @@ fn place(w: *mut Low, v: *mut Value) throws -> u32:
         return w.value(v.of[0])
 
     if x = is_.vField:
-        p     = w.where(v.of[0])
-        at, _ = w.fieldIn(v.of[0].t, x)
+        p = w.where(v.of[0])
 
-        return w.past(p, at)
+        return w.past(p, w.lay(v.of[0].t).at[x.index])
 
     return w.item(v)
 
@@ -3557,7 +3572,7 @@ fn onDeref(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn onField(w: *mut Low, _: Str, v: *mut Value, to_: u32) throws -> u32:
+fn onField(w: *mut Low, _: Which, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
@@ -3901,9 +3916,7 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
             from = block if v.t.kind == IS_ARRAY:
                 break which_.index * w.lay(v.t.to()).size
             else:
-                at_, _ = w.fieldIn(v.t, which_.name)
-
-                break at_
+                break w.lay(v.t).at[which_.index]
 
             w.written(d, at + from, v.of[i])
     else if is_.vCast:
@@ -3947,13 +3960,6 @@ fn onList(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return 0
 
 
-fn isBits(w: *mut Low, t: *Type, which_: *Which) -> bool:
-    if layout = w.p.layout(t):
-        return layout.hasBits(which_.name)
-
-    return false
-
-
 // A part of something given what it is.
 fn setting(
     w: *mut Low,
@@ -3962,16 +3968,14 @@ fn setting(
     which_: *Which,
     v: *mut Value
 ) throws:
-    if w.isBits(t, which_):
-        w.setBits(to_, t, which_.name, w.value(v))
+    if b = w.bitsOf(t, which_):
+        w.setBits(to_, b, w.value(v))
     else if t.kind == IS_ARRAY:
         size = w.lay(t.to()).size
 
         w.into(v, w.past(to_, which_.index * size))
     else:
-        at, _ = w.fieldIn(t, which_.name)
-
-        w.into(v, w.past(to_, at))
+        w.into(v, w.past(to_, w.lay(t).at[which_.index]))
 
 
 fn onWhole(w: *mut Low, x: *VWhole, v: *mut Value, to_: u32) throws -> u32:
@@ -4008,9 +4012,10 @@ fn onWhole(w: *mut Low, x: *VWhole, v: *mut Value, to_: u32) throws -> u32:
 // ---- some bits of a struct of C's -------------------------------------------
 
 
-// Which bits a field is: what there is in memory that has them, where, from
-// which, and how many.
+// Which bits a field is: what it is, what there is in memory that has them,
+// where, from which, and how many.
 struct Bits_:
+    t:    *Type
     of:   u32
     at:   u32
     from: u32
@@ -4018,28 +4023,35 @@ struct Bits_:
     size: u32
 
 
-fn bitsOf(w: *mut Low, t: *Type, name: Str) throws -> Bits_:
-    fields = w.p.fieldsOf(t)
-
-    i = fields.which(name) else fatal("shiton: bits of no field")
-
-    layout = w.p.layout(t) else fatal("shiton: bits of no struct of C's")
-
-    of   = w.lay(fields.types[i])
+// The bits of a field of a type that C has from one on, so many.
+fn bitsAs(w: *mut Low, t: *Type, at: u32, wide: u32) throws -> Bits_:
+    of   = w.lay(t)
     size = of.size * 8
-    at   = layout.at[i]
 
-    return Bits_(of.of, at / size * of.size, at % size, layout.wide[i], size)
+    return Bits_(t, of.of, at / size * of.size, at % size, wide, size)
 
 
-fn onBits(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
+// The bits that a part of a struct is, when it is some.
+fn bitsOf(w: *mut Low, t: *Type, which_: *Which) throws -> ?Bits_:
+    layout = w.p.layout(t) else:
+        return null
+
+    if not layout.hasBits(which_.name):
+        return null
+
+    i = which_.index
+
+    return w.bitsAs(w.p.fieldsOf(t).types[i], layout.at[i], layout.wide[i])
+
+
+fn onBits(w: *mut Low, x: VBits, v: *mut Value, _: u32) throws -> u32:
     p = w.where(v.of[0])
-    b = w.bitsOf(v.of[0].t, x)
 
-    return w.bitsAt(p, b, v.t)
+    return w.bitsAt(p, w.bitsAs(v.t, x.at, x.wide))
 
 
-fn bitsAt(w: *mut Low, p: u32, b: Bits_, t: *Type) -> u32:
+fn bitsAt(w: *mut Low, p: u32, b: Bits_) -> u32:
+    t       = b.t
     f       = w.now.f
     kind    = STORED[b.of].kind
     wide    = block if kind == W64 break u32(64) else break 32
@@ -4052,13 +4064,8 @@ fn bitsAt(w: *mut Low, p: u32, b: Bits_, t: *Type) -> u32:
     return w.pure(either(signed_, OP_SAR, OP_SHR), kind, [high, down])
 
 
-fn setBits(w: *mut Low, p: u32, t: *Type, name: Str, v: u32) throws:
-    f      = w.now.f
-    b      = w.bitsOf(t, name)
-    fields = w.p.fieldsOf(t)
-
-    of = fields[name] else fatal("shiton: bits of no field")
-
+fn setBits(w: *mut Low, p: u32, b: Bits_, v: u32):
+    f     = w.now.f
     kind  = STORED[b.of].kind
     ones_ = u64(0xffff_ffff_ffff_ffff) >> 64 - b.wide << b.from
 
@@ -4074,7 +4081,7 @@ fn setBits(w: *mut Low, p: u32, t: *Type, name: Str, v: u32) throws:
 
     w.store(p, b.at, b.of, w.pure(OP_OR, kind, [kept_, new_]))
 
-    is_ = w.pure(OP_EQ, W32, [w.bitsAt(p, b, of), v])
+    is_ = w.pure(OP_EQ, W32, [w.bitsAt(p, b), v])
 
     w.op(OP_SURE, 0, NOTHING, [is_], WHY_FITS)
 
@@ -4114,7 +4121,7 @@ fn thunkOf(w: *mut Low, of: *mut Func, through: bool) -> *mut Func:
 
     was = w.now
 
-    w.now = made(f, null)
+    w.now = made(f)
 
     k    = w.now
     args = Vec<u32>()
@@ -4540,12 +4547,10 @@ fn settingAs(
         size = w.lay(t.to()).size
 
         w.putAs(w.past(p, which_.index * size), of, held)
-    else if w.isBits(t, which_):
-        w.setBits(p, t, which_.name, held)
+    else if b = w.bitsOf(t, which_):
+        w.setBits(p, b, held)
     else:
-        at, _ = w.fieldIn(t, which_.name)
-
-        w.putAs(w.past(p, at), of, held)
+        w.putAs(w.past(p, w.lay(t).at[which_.index]), of, held)
 
 
 // A T of zeros, and what a construct makes of it.
@@ -4792,7 +4797,7 @@ fn inner(
 
     was   = w.now
     turn_ = w.turn
-    k     = made(f, was)
+    k     = made(f)
 
     k.with = k.entry.params[0]
     k.line = was.line
@@ -4813,7 +4818,7 @@ fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
 
     // What a for gives, which has what it puts.
     if puts = of.puts:
-        w.giving(puts.value.t, result, to_, of.escapes) fn():
+        w.giving(puts.value.t, result, to_, of.escapes) fn(_):
             w.steps(of.body.all())
 
         return 0
@@ -4847,7 +4852,7 @@ fn giving(
     result: *Type,
     to_: u32,
     escapes: bool,
-    rule: fn() throws
+    rule: fn(put: u32) throws
 ) throws:
     form = w.formOf(true, iterOf(item).takes(), result, false)
 
@@ -4864,10 +4869,10 @@ fn giving(
         w.store(put_, 0, IN_U32, k.entry.params[from])
         w.store(put_, 4, IN_PTR, k.entry.params[from + 1])
 
-        w.turn     = w.turned(result, away_)
-        w.turn.put = w.spot(put_)
+        w.turn    = w.turned(result, away_)
+        w.turn.to = putTo(w.spot(put_))
 
-        rule()
+        rule(put_)
         w.over(w.turn)
 
 
@@ -4892,7 +4897,7 @@ fn onLater(w: *mut Low, x: *mut VLater, v: *mut Value, to_: u32) throws -> u32:
     else:
         break nothing()
 
-    w.giving(call.t, result, to_, v.escapes) fn():
+    w.giving(call.t, result, to_, v.escapes) fn(put_):
         args = Vec<u32>()
 
         into = block if w.lay(result).size != 0:
@@ -4915,9 +4920,7 @@ fn onLater(w: *mut Low, x: *mut VLater, v: *mut Value, to_: u32) throws -> u32:
             else:
                 w.giveFrom(&args, p, of_)
 
-        put_ = w.turn.put else fatal("shiton: nobody is given what is yielded")
-
-        w.giveFrom(&args, put_.v, w.lay(iterOf(call.t).takes()[0]))
+        w.giveFrom(&args, put_, w.lay(iterOf(call.t).takes()[0]))
 
         // An error or nothing, and neither is one value: it is put where it is
         // to be by who is called.
@@ -4955,8 +4958,8 @@ fn local(w: *mut Low, x: *mut Var) throws -> u32:
 
         break slot
 
-    if w.turn.each != null:
-        w.turn.saved.pushBack(SavedHome(x, w.spots[x.id]))
+    if run = w.turn.to.each:
+        run.saved.pushBack(SavedHome(x, w.spots[x.id]))
 
     w.spots[x.id] = w.spot(p)
 
@@ -5017,10 +5020,9 @@ fn do_(w: *mut Low, s: *DoAssign) throws:
     w.p.covered(s)
 
     if x = s.to.is.vBits:
-        v  = w.value(s.value)
-        of = s.to.of[0]
+        v = w.value(s.value)
 
-        w.setBits(w.where(of), of.t, x, v)
+        w.setBits(w.where(s.to.of[0]), w.bitsAs(s.to.t, x.at, x.wide), v)
 
         return
 
@@ -5143,10 +5145,7 @@ fn do_(w: *mut Low, s: *DoBlock) throws:
     w.jump(out)
     w.go(out)
 
-    if prev = was:
-        w.lefts[label.id] = prev
-    else:
-        _ = w.lefts.remove(label.id)
+    w.lefts[label.id] = was
 
 
 // Where a block goes that is left, and where what it gives is put.
@@ -5181,10 +5180,7 @@ fn onBlock(w: *mut Low, x: *mut VBlock, v: *mut Value, to_: u32) throws -> u32:
 
     w.go(out)
 
-    if prev = was:
-        w.lefts[label.id] = prev
-    else:
-        _ = w.lefts.remove(label.id)
+    w.lefts[label.id] = was
 
     if of.one:
         return w.load(p, 0, of.of)
@@ -5198,7 +5194,7 @@ fn do_(w: *mut Low, s: *DoDefer) throws w.now.ends.pushBack(s)
 
 
 fn do_(w: *mut Low, s: *DoBreak) throws:
-    left_ = w.lefts[s.label.id] else fatal("shiton: a break of no block")
+    left_ = w.lefts[s.label.id]
 
     // What a break gives is of the block's type: who gave the block its type
     // gave it to each of them.
@@ -5444,12 +5440,14 @@ fn do_(w: *mut Low, s: *DoEach) throws:
         for y in w.within:
             again = again or y == x
 
-        if not again:
+        if again:
+            w.givenTo(s, x)
+        else:
             w.gone(s, x)
 
-            return
+        return
 
-    w.givenTo(s)
+    w.givenTo(s, null)
 
 
 // The steps of what yields, here.
@@ -5464,20 +5462,19 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
     around = w.turn
     out    = w.exit(f.newBlock())
     result = x.gives.orElse(nothing())
+    into   = block if err = s.err break w.spots[err.id] else break w.spot(0)
 
-    into = block if err = s.err:
-        break w.spots[err.id] else fatal("shiton: a for error of nowhere")
-    else:
-        break w.spot(0)
+    run = &Run:
+        of     = s
+        around = around
+
+    run.within.append(w.within.all())
 
     t = &Turn:
-        around = around
         result = result
         into   = into
         ret    = out
-        each   = s
-
-    t.within.append(w.within.all())
+        to     = takenBy(run)
 
     w.turn = t
 
@@ -5498,15 +5495,11 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
 
     w.jump(out.to)
 
-    i = t.saved.size()
+    i = run.saved.size()
 
     while i:
-        i -= 1
-
-        if prev = t.saved[i].home:
-            w.spots[t.saved[i].var_.id] = prev
-        else:
-            _ = w.spots.remove(t.saved[i].var_.id)
+        i                             -= 1
+        w.spots[run.saved[i].var_.id]  = run.saved[i].home
 
     w.go(out.to)
 
@@ -5514,81 +5507,68 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
 fn do_(w: *mut Low, s: *DoYield) throws:
     t = w.turn
 
-    if each_ = t.each:
-        around = t.around else fatal("shiton: a yield of nobody")
+    match t.to:
+        run = each:
+            left_ = w.now.ends.size()
+            held  = w.hold(s.value)
+            line  = w.now.line
 
-        left_ = w.now.ends.size()
-        held  = w.hold(s.value)
-        line  = w.now.line
+            w.turn = run.around
 
-        w.turn = around
+            swap(&w.within, &run.within)
+            w.keeps(&run.of.named, s.value.t, held)
+            w.steps(run.of.body.all())
+            w.close(left_)
+            swap(&w.within, &run.within)
 
-        swap(&w.within, &t.within)
-        w.keeps(&each_.named, s.value.t, held)
-        w.steps(each_.body.all())
-        w.close(left_)
-        swap(&w.within, &t.within)
+            w.turn     = t
+            w.now.line = line
 
-        w.turn     = t
-        w.now.line = line
+        put_ = put:
+            p    = w.reach(put_)
+            putT = iterOf(s.value.t).takes()[0]
+            args = Vec<u32>()
 
-        return
+            w.giveFrom(&args, p, w.lay(putT))
+            w.give(&args, s.value)
 
-    put_ = t.put else fatal("shiton: a yield to nobody")
+            form     = w.formOf(true, putT.takes(), boolean(), false)
+            then, on = w.fork(w.through(form, args.all(), boolean(), 0))
 
-    p    = w.reach(put_)
-    putT = iterOf(s.value.t).takes()[0]
-    args = Vec<u32>()
+            w.go(then)
 
-    w.giveFrom(&args, p, w.lay(putT))
-    w.give(&args, s.value)
+            // What is given when enough was taken is that no error was: an
+            // error of nothing, which is not nothing.
+            if stop = s.stop:
+                w.into(stop, w.reach(t.into))
 
-    form     = w.formOf(true, putT.takes(), boolean(), false)
-    then, on = w.fork(w.through(form, args.all(), boolean(), 0))
-
-    w.go(then)
-
-    // What is given when enough was taken is that no error was: an error of
-    // nothing, which is not nothing.
-    if stop = s.stop:
-        w.into(stop, w.reach(t.into))
-
-    w.leave(t.ret)
-    w.go(on)
+            w.leave(t.ret)
+            w.go(on)
 
 
 // The body as a function, given to what the for goes through: it is given an
-// item, and returns whether it was enough.
-fn givenTo(w: *mut Low, s: *DoEach) throws:
+// item, and returns whether it was enough. What the for goes through is the
+// call of a function that yields, or else a value that is given the body.
+fn givenTo(w: *mut Low, s: *DoEach, call: ?*mut Instance) throws:
     v      = s.of
-    given_ = v.t.iterated()
-    t      = given_.orElse(v.t)
+    t      = v.t.iterated().orElse(v.t)
     putT   = iterOf(t).takes()[0]
     body_  = w.now.f.slot("body", 8, 4, w.pointAt(4, 1))
     out    = w.now.f.slot("out", 4, 4)
     result = block if err = s.err break err.t else break nothing()
-
-    into = block if err = s.err:
-        sp = w.spots[err.id] else fatal("shiton: a for error of nowhere")
-
-        break w.reach(sp)
-    else:
-        break u32(0)
-
-    args  = Vec<u32>()
-    from  = u32(0)
+    into = block if err = s.err break w.reach(w.spots[err.id]) else break u32(0)
+    args = Vec<u32>()
+    from = u32(0)
     away_ = u32(0)
-    maker = w.now
     outs  = Vec<*mut Exit>()
-    x     = v.is.vCall
 
-    if given_:
-        from = w.where(v)
-    else:
+    if call:
         away_ = w.away(&args, result, into)
 
         for of in v.of:
             w.give(&args, of)
+    else:
+        from = w.where(v)
 
     w.store(out, 0, IN_U32, w.number(0))
 
@@ -5605,10 +5585,10 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
         k.entry.jumps(k.f.blocks[1], [])
         outs.append(k.outs.all())
 
-    if maker != w.now:
-        fatal("shiton: a body of another")
-
-    if given_:
+    if x = call:
+        w.giveFrom(&args, body_, w.lay(putT))
+        w.called(w.giver(x), args.all(), result, away_)
+    else:
         all = Vec<u32>()
 
         w.giveFrom(&all, from, w.lay(v.t))
@@ -5622,12 +5602,6 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
         // An error or nothing, and neither is one value: it is put where it is
         // to be by who is called.
         w.through(form_, all.all(), result, away_)
-    else:
-        w.giveFrom(&args, body_, w.lay(putT))
-
-        call = x else fatal("shiton: a for of what gives nothing")
-
-        w.called(w.giver(call), args.all(), result, away_)
 
     // It was left by one of these ways.
     n = w.load(out, 0, IN_U32)
@@ -12169,8 +12143,7 @@ struct Saver:
     // What each is as a value now: 0 is the frame.
     now:      HashMap<u32, u32>
     var0:     u32
-    pre:      ?*mut Basic // what is done before the look whether there is room
-    on:       ?*mut Basic
+    start:    ?*mut Start_
     was:      u32
     last:     u32      // the last call here that may have come to a collection
     curMap:   u32      // datum id + 1 of last KeptMap stored at frame[0] in k.b
@@ -12833,8 +12806,8 @@ fn saves(k: *mut Saver) throws -> bool:
 
     k.rewrites()
 
-    if k.framed and not k.alone:
-        k.enters()
+    if start = k.start:
+        k.enters(start.pre, start.on)
 
     return true
 
@@ -13696,11 +13669,10 @@ fn begins(k: *mut Saver):
     pre = f.newBlock()
     on  = f.newBlock()
 
-    k.pre = pre
-    k.on  = on
-    k.b   = pre
-    k.was = k.reads(k.heap(), k.m.heapStack, IN_U32)
-    k.b   = b
+    k.start = &Start_(pre, on)
+    k.b     = pre
+    k.was   = k.reads(k.heap(), k.m.heapStack, IN_U32)
+    k.b     = b
 
     at    = f.pure(OP_SUB, W32, [f.param(on, W32), size], 0)
     frame = f.pure(OP_POINTER, PTR, [at], 0)
@@ -13725,12 +13697,15 @@ fn begins(k: *mut Saver):
     k.isAt(frame)
 
 
+// What is done before the look whether there is room for a frame, and what
+// goes on from there.
+struct Start_:
+    pre: *mut Basic
+    on:  *mut Basic
+
+
 // Before all of it, the look whether there is room.
-fn enters(k: *mut Saver):
-    pre = k.pre else fatal("shiton: a frame with no start")
-
-    on = k.on else fatal("shiton: a frame with no start")
-
+fn enters(k: *mut Saver, pre: *mut Basic, on: *mut Basic):
     f       = k.f
     b       = k.g.order[k.wrapAt]
     noGives = Vec<u32>()

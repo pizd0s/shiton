@@ -361,7 +361,7 @@ fn isStillThere(v: *Value) -> bool:
     if is_.vLocal or is_.vGlobal:
         return true
 
-    if is_.vField:
+    if is_.vField != null:
         return v.of[0].isStillThere()
 
     if is_.vDeref:
@@ -794,12 +794,12 @@ fn onFlip(g: *mut Go, v: *mut Value) throws -> Str:
     return filled("(^%)", [g.go(v.of[0])])
 
 
-fn onField(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
+fn onField(g: *mut Go, x: Which, v: *mut Value) throws -> Str:
     of = v.of[0]
 
     g.goType(of.t)
 
-    return filled("%.%", [g.base(of), g.own(x)])
+    return filled("%.%", [g.base(of), g.own(x.name)])
 
 
 fn onUnit(_: *mut Go, _: *mut Value) throws -> Str return "struct{}{}"
@@ -827,8 +827,8 @@ fn onVariant(g: *mut Go, x: u32, v: *mut Value) throws -> Str:
     return got
 
 
-fn onBits(_: *mut Go, x: Str, v: *mut Value) throws -> Str:
-    throw v.at.no("%, which is some bits", x)
+fn onBits(_: *mut Go, x: VBits, v: *mut Value) throws -> Str:
+    throw v.at.no("%, which is some bits", x.name)
 
 
 fn onIndex(g: *mut Go, v: *mut Value) throws -> Str:

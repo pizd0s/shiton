@@ -629,7 +629,7 @@ fn isCtorSelfPlace(y: *Py, v: *Value, t: *Type) -> bool:
 fn noteMutWrite(y: *mut Py, place: *Value):
     is_ = &place.is
 
-    if is_.vField:
+    if is_.vField != null:
         recv = place.of[0]
 
         if y.isCtorSelfPlace(recv, recv.t):
@@ -2484,8 +2484,8 @@ fn onGlobal(y: *mut Py, x: *mut Global_, _: *mut Value) throws -> Str:
     return filled("G.%", [y.own(x.name)])
 
 
-fn onField(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
-    return filled("%.%", [y.pySub(v.of[0], 100), y.own(x)])
+fn onField(y: *mut Py, x: Which, v: *mut Value) throws -> Str:
+    return filled("%.%", [y.pySub(v.of[0], 100), y.own(x.name)])
 
 
 fn variantTag(y: *Py, t: *Type, idx: u32) throws -> Str:
@@ -2507,8 +2507,8 @@ fn onVariant(y: *mut Py, x: u32, v: *mut Value) throws -> Str:
     return filled("%.get(%)", [y.pySub(of, 100), tag])
 
 
-fn onBits(_: *mut Py, x: Str, v: *mut Value) throws -> Str:
-    throw v.at.noPython("has no %, which is some bits", [x])
+fn onBits(_: *mut Py, x: VBits, v: *mut Value) throws -> Str:
+    throw v.at.noPython("has no %, which is some bits", [x.name])
 
 
 // Checks if v is `vCall(vec.at, [vec, idx])`.
@@ -2548,7 +2548,7 @@ fn whereIs(y: *mut Py, of: *mut Value) throws -> Str:
             return filled("Field_(G, '%')", [y.own(x.name)])
 
         if x = is_.vField:
-            return filled("Field_(%, '%')", [y.py(of.of[0]), y.own(x)])
+            return filled("Field_(%, '%')", [y.py(of.of[0]), y.own(x.name)])
 
         if is_.vDeref:
             return y.py(of.of[0])
@@ -2817,7 +2817,7 @@ fn sameIdleExpr(a: *Value, b: *Value) -> bool:
         xb = ib.vField else:
             return false
 
-        return xa == xb and sameIdleExpr(a.of[0], b.of[0])
+        return xa.name == xb.name and sameIdleExpr(a.of[0], b.of[0])
 
     if ia.vDeref != null and ib.vDeref != null:
         return sameIdleExpr(a.of[0], b.of[0])

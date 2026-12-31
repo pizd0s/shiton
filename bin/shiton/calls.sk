@@ -109,8 +109,8 @@ fn newCall(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         fields = k.p.fieldsOf(t)
         of     = &VNew()
 
-        for name in fields.names:
-            of.which.pushBack(Which(name, 0))
+        for i in range(fields.names.size()):
+            of.which.pushBack(Which(fields.names[i], u32(i)))
 
         got = asValue(kNew(of), pointer(t, true), at)
 
@@ -210,8 +210,12 @@ fn partsOf(
 
             break t.to()
         else:
-            break fields[part.name] else:
+            j = fields.which(part.name) else:
                 throw part.first.error("a % has no %", [said(t), part.name])
+
+            one_.index = u32(j)
+
+            break fields.types[j]
 
         for x in *which if x.name == one_.name and x.index == one_.index:
             throw part.first.error("% is said twice", said(one_))
@@ -230,7 +234,7 @@ fn partsOf(
         break t.count
     ):
         one_ = block if t.kind == IS_STRUCT:
-            break Which(fields.names[i], 0)
+            break Which(fields.names[i], i)
         else:
             break Which("", i)
 

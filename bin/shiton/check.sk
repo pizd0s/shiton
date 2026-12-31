@@ -1676,7 +1676,7 @@ fn address(v: *mut Value, at: *Token) throws -> *mut Value:
         throw at.error("this is nowhere: name it, and then say where it is")
 
     if bits = v.is.vBits:
-        throw at.error("% is some bits: no pointer is to them", bits)
+        throw at.error("% is some bits: no pointer is to them", bits.name)
 
     made = asValue(kAddress(), pointer(v.t, v.changes), at).with(v)
 
@@ -1756,8 +1756,10 @@ fn fieldOf(
     else:
         break &Fields()
 
-    to_ = fields[name] else:
+    i = fields.which(name) else:
         throw at.error("% has no %", [article(t), name])
+
+    to_ = fields.types[i]
 
     if k.p.isClosed(t, at):
         throw at.error(
@@ -1765,18 +1767,14 @@ fn fieldOf(
             [name, said(t)]
         )
 
-    isBits = false
+    got = asValue(kField(name, u32(i)), to_, at)
 
     if layout = k.p.layout(t):
         if layout.hasOverlap(name):
             k.needUnsafe(filled("field % of %", [name, said(t)]), at)
 
-        isBits = layout.hasBits(name)
-
-    got = block if isBits:
-        break asValue(kBits(name), to_, at)
-    else:
-        break asValue(kField(name), to_, at)
+        if layout.hasBits(name):
+            got.is = kBits(name, layout.at[i], layout.wide[i])
 
     got.of.pushBack(v)
 
