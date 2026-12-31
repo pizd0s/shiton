@@ -1,0 +1,473 @@
+// Constructors `fn construct(dst: *mut T, ...)` for built-in integer and
+// boolean types. All `T(x)` conversions and non-`bool` conditions (`if x:`)
+// resolve through these overloads via normal overload resolution.
+
+
+// ---- lossless @intrinsic("widen") -------------------------------------------
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u8, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u16, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u32, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u64, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i8, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i16, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i32, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u16, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u32, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u64, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i16, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i32, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u32, x: u16)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u64, x: u16)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i32, x: u16)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: u16)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u64, x: u32)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: u32)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i16, x: i8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i32, x: i8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: i8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i32, x: i16)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: i16)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: i32)
+
+
+// ---- checked unsigned -> smaller unsigned -----------------------------------
+
+
+@inline
+fn construct(dst: *mut u8, x: u16):
+    if x > 0xff:
+        notFits()
+
+    *dst = wrap<u8>(x)
+
+
+@inline
+fn construct(dst: *mut u8, x: u32):
+    if x > 0xff:
+        notFits()
+
+    *dst = wrap<u8>(x)
+
+
+@inline
+fn construct(dst: *mut u8, x: u64):
+    if x > 0xff:
+        notFits()
+
+    *dst = wrap<u8>(x)
+
+
+@inline
+fn construct(dst: *mut u16, x: u32):
+    if x > 0xffff:
+        notFits()
+
+    *dst = wrap<u16>(x)
+
+
+@inline
+fn construct(dst: *mut u16, x: u64):
+    if x > 0xffff:
+        notFits()
+
+    *dst = wrap<u16>(x)
+
+
+@inline
+fn construct(dst: *mut u32, x: u64):
+    if x > 0xffff_ffff:
+        notFits()
+
+    *dst = wrap<u32>(x)
+
+
+// ---- checked unsigned -> signed ---------------------------------------------
+
+
+@inline
+fn construct(dst: *mut i8, x: u8):
+    if x > 0x7f:
+        notFits()
+
+    *dst = wrap<i8>(x)
+
+
+@inline
+fn construct(dst: *mut i8, x: u16):
+    if x > 0x7f:
+        notFits()
+
+    *dst = wrap<i8>(x)
+
+
+@inline
+fn construct(dst: *mut i8, x: u32):
+    if x > 0x7f:
+        notFits()
+
+    *dst = wrap<i8>(x)
+
+
+@inline
+fn construct(dst: *mut i8, x: u64):
+    if x > 0x7f:
+        notFits()
+
+    *dst = wrap<i8>(x)
+
+
+@inline
+fn construct(dst: *mut i16, x: u16):
+    if x > 0x7fff:
+        notFits()
+
+    *dst = wrap<i16>(x)
+
+
+@inline
+fn construct(dst: *mut i16, x: u32):
+    if x > 0x7fff:
+        notFits()
+
+    *dst = wrap<i16>(x)
+
+
+@inline
+fn construct(dst: *mut i16, x: u64):
+    if x > 0x7fff:
+        notFits()
+
+    *dst = wrap<i16>(x)
+
+
+@inline
+fn construct(dst: *mut i32, x: u32):
+    if x > 0x7fff_ffff:
+        notFits()
+
+    *dst = wrap<i32>(x)
+
+
+@inline
+fn construct(dst: *mut i32, x: u64):
+    if x > 0x7fff_ffff:
+        notFits()
+
+    *dst = wrap<i32>(x)
+
+
+@inline
+fn construct(dst: *mut i64, x: u64):
+    if x > 0x7fff_ffff_ffff_ffff:
+        notFits()
+
+    *dst = wrap<i64>(x)
+
+
+// ---- checked signed -> unsigned ---------------------------------------------
+
+
+@inline
+fn construct(dst: *mut u8, x: i8):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u8>(x)
+
+
+@inline
+fn construct(dst: *mut u16, x: i8):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u16>(x)
+
+
+@inline
+fn construct(dst: *mut u32, x: i8):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u32>(x)
+
+
+@inline
+fn construct(dst: *mut u64, x: i8):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u64>(x)
+
+
+@inline
+fn construct(dst: *mut u8, x: i16):
+    if wrap<u16>(x) > 0xff:
+        notFits()
+
+    *dst = wrap<u8>(x)
+
+
+@inline
+fn construct(dst: *mut u16, x: i16):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u16>(x)
+
+
+@inline
+fn construct(dst: *mut u32, x: i16):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u32>(x)
+
+
+@inline
+fn construct(dst: *mut u64, x: i16):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u64>(x)
+
+
+@inline
+fn construct(dst: *mut u8, x: i32):
+    if wrap<u32>(x) > 0xff:
+        notFits()
+
+    *dst = wrap<u8>(x)
+
+
+@inline
+fn construct(dst: *mut u16, x: i32):
+    if wrap<u32>(x) > 0xffff:
+        notFits()
+
+    *dst = wrap<u16>(x)
+
+
+@inline
+fn construct(dst: *mut u32, x: i32):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u32>(x)
+
+
+@inline
+fn construct(dst: *mut u64, x: i32):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u64>(x)
+
+
+@inline
+fn construct(dst: *mut u8, x: i64):
+    if wrap<u64>(x) > 0xff:
+        notFits()
+
+    *dst = wrap<u8>(x)
+
+
+@inline
+fn construct(dst: *mut u16, x: i64):
+    if wrap<u64>(x) > 0xffff:
+        notFits()
+
+    *dst = wrap<u16>(x)
+
+
+@inline
+fn construct(dst: *mut u32, x: i64):
+    if wrap<u64>(x) > 0xffff_ffff:
+        notFits()
+
+    *dst = wrap<u32>(x)
+
+
+@inline
+fn construct(dst: *mut u64, x: i64):
+    if x < 0:
+        notFits()
+
+    *dst = wrap<u64>(x)
+
+
+// ---- checked signed -> smaller signed ---------------------------------------
+
+
+@inline
+fn construct(dst: *mut i8, x: i16):
+    if x < -0x80 or x > 0x7f:
+        notFits()
+
+    *dst = wrap<i8>(x)
+
+
+@inline
+fn construct(dst: *mut i8, x: i32):
+    if x < -0x80 or x > 0x7f:
+        notFits()
+
+    *dst = wrap<i8>(x)
+
+
+@inline
+fn construct(dst: *mut i8, x: i64):
+    if x < -0x80 or x > 0x7f:
+        notFits()
+
+    *dst = wrap<i8>(x)
+
+
+@inline
+fn construct(dst: *mut i16, x: i32):
+    if x < -0x8000 or x > 0x7fff:
+        notFits()
+
+    *dst = wrap<i16>(x)
+
+
+@inline
+fn construct(dst: *mut i16, x: i64):
+    if x < -0x8000 or x > 0x7fff:
+        notFits()
+
+    *dst = wrap<i16>(x)
+
+
+@inline
+fn construct(dst: *mut i32, x: i64):
+    if x < -0x8000_0000 or x > 0x7fff_ffff:
+        notFits()
+
+    *dst = wrap<i32>(x)
+
+
+// ---- bool constructors (also used by `if cond:`, `while cond:`, `not`) ------
+
+
+@inline
+fn construct(dst: *mut bool, x: u8) *dst = x != u8()
+
+
+@inline
+fn construct(dst: *mut bool, x: u16) *dst = x != u16()
+
+
+@inline
+fn construct(dst: *mut bool, x: u32) *dst = x != u32()
+
+
+@inline
+fn construct(dst: *mut bool, x: u64) *dst = x != u64()
+
+
+@inline
+fn construct(dst: *mut bool, x: i8) *dst = x != i8()
+
+
+@inline
+fn construct(dst: *mut bool, x: i16) *dst = x != i16()
+
+
+@inline
+fn construct(dst: *mut bool, x: i32) *dst = x != i32()
+
+
+@inline
+fn construct(dst: *mut bool, x: i64) *dst = x != i64()
+
+
+@inline
+fn construct(dst: *mut bool, x: ?T) *dst = x != null
+
+
+@inline
+fn construct(dst: *mut bool, x: bool) *dst = x
+
+
+fn construct(_: *mut bool, _: T):
+    assert(false, "a condition is a bool, a number or what may be none")

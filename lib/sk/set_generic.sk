@@ -23,7 +23,7 @@ fn size(s: *Set<T>) -> usize:
     if d = s.data:
         return d.entries.size()
 
-    return 0
+    return u32(0)
 
 
 fn which(d: *SetData<T>, key: Q, h: u32) -> ?usize:
@@ -43,7 +43,10 @@ fn which(d: *SetData<T>, key: Q, h: u32) -> ?usize:
     return null
 
 
-fn which(d: *SetData<T>, key: Q) -> ?usize return d.which(key, hash(key))
+fn which(d: *SetData<T>, key: Q) -> ?usize:
+    assert(T == Int or Q != Int, "a Set takes a key of its own type")
+
+    return d.which(key, hash(key))
 
 
 fn hasBy(s: *Set<T>, key: Q) -> bool:
@@ -54,11 +57,16 @@ fn hasBy(s: *Set<T>, key: Q) -> bool:
 
 
 fn has(s: *Set<T>, key: T) -> bool return s.hasBy(key)
-fn has(s: *Set<T>, key: Q) -> bool return s.hasBy(key)
+
+
+fn has(s: *Set<T>, key: Q) -> bool:
+    assert(T == Int or Q != Int, "a Set takes a key of its own type")
+
+    return s.hasBy(key)
 
 
 fn grow(d: *mut SetData<T>):
-    count = max(d.slots.size() * 2, 8)
+    count = max(d.slots.size() * 2, u32(8))
 
     d.slots.clear()
     d.slots.resize(count)
@@ -116,7 +124,7 @@ fn removeBy(s: *mut Set<T>, key: Q) -> bool:
 
         return true
 
-    d.slots.fill(d.slots.size(), 0)
+    d.slots.fill(d.slots.size(), u32(0))
 
     for k in range(d.entries.size()):
         d.slot(d.entries[k].hash, k)
@@ -125,7 +133,12 @@ fn removeBy(s: *mut Set<T>, key: Q) -> bool:
 
 
 fn remove(s: *mut Set<T>, key: T) -> bool return s.removeBy(key)
-fn remove(s: *mut Set<T>, key: Q) -> bool return s.removeBy(key)
+
+
+fn remove(s: *mut Set<T>, key: Q) -> bool:
+    assert(T == Int or Q != Int, "a Set takes a key of its own type")
+
+    return s.removeBy(key)
 
 
 fn clear(s: *mut Set<T>):

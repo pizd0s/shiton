@@ -13,7 +13,7 @@ fn cBytes(s: []u8) -> Buffer:
 
     b.reserve(s.size() + 1)
     b.append(s)
-    b.pushBack(0)
+    b.pushBack(u8(0))
 
     return b
 

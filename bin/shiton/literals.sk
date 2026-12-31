@@ -1,0 +1,796 @@
+// Pure AST desugaring of numeric, character, string literals and valueless
+// enums into constant pool lookups (`__sk_ints[j]`, `__sk_strs[k]`) and
+// `const` declarations.
+
+
+const INTS_POOL_NAME = "__sk_ints"
+const STRS_POOL_NAME = "__sk_strs"
+
+
+struct LitPools:
+    ints:   Vec<Int>
+    intMap: HashMap<Int, u32>
+    strs:   Vec<Str>
+    strMap: HashMap<Str, u32>
+
+
+fn internInt(lp: *mut LitPools, val: Int) -> u32:
+    if idx = lp.intMap[val]:
+        return idx
+
+    idx = lp.ints.size()
+
+    lp.intMap[val] = idx
+
+    lp.ints.pushBack(val)
+
+    return idx
+
+
+fn internStr(lp: *mut LitPools, val: Str) -> u32:
+    if idx = lp.strMap[val]:
+        return idx
+
+    idx = lp.strs.size()
+
+    lp.strMap[val] = idx
+
+    lp.strs.pushBack(val)
+
+    return idx
+
+
+fn indexLitExpr(idx: u32, at: *Token) -> Expr:
+    tok = &Token:
+        kind   = INDEX_LIT
+        text   = ""
+        path   = at.path
+        line   = at.line
+        column = at.column
+        binds  = idx
+
+    return asExpr(Literal(""), tok)
+
+
+fn poolRefExpr(poolName: Str, idx: u32, at: *Token) -> Expr:
+    base = asExpr(Name(poolName), at)
+
+    return asExpr(&Index(base, indexLitExpr(idx, at)), at)
+
+
+fn bigHexed(n: Int) -> Str:
+    if n == Int():
+        return "0x0"
+
+    hexDigits = "0123456789abcdef".all()
+    rev       = Vec<u8>()
+    left      = n
+    mask      = Int(u32(15))
+
+    while left > Int():
+        nib = usize(left & mask)
+
+        rev.pushBack(hexDigits[nib])
+
+        left >>= u32(4)
+
+    return fmtStr fn(f):
+        _ = f.out("0x")
+        i = rev.size()
+
+        while i > 0:
+            i -= 1
+
+            _ = f.outChar(rev[i])
+
+
+fn bigNumber(at: *Token) throws -> Int:
+    s    = at.text.all()
+    base = u32(10)
+
+    if s.size() > 2 and s[0] == '0':
+        base = block if s[1] == 'x' or s[1] == 'X':
+            break u32(16)
+        else if s[1] == 'b' or s[1] == 'B':
+            break u32(2)
+        else:
+            break u32(10)
+
+    digits  = s.rest(block if base == 10 break usize(0) else break usize(2))
+    small   = u64(0)
+    big     = Int()
+    isBig   = false
+    bBig    = Int(base)
+    octal   = Int()
+    eight   = Int(u32(8))
+    count   = u32(0)
+    isOctal = true
+    check8  = s[0] == '0' and base == 10
+
+    for b in digits if b != '_' step count += 1:
+        x = digit(b)
+
+        if x >= base:
+            throw at.error("% is no number", at.text)
+
+        if not isBig:
+            if small <= (u64(0xffff_ffff_ffff_ffff) - u64(x)) / u64(base):
+                small = small * u64(base) + u64(x)
+            else:
+                isBig = true
+                big   = Int(small) * bBig + Int(x)
+        else:
+            big = big * bBig + Int(x)
+
+        if check8:
+            octal   = octal * eight + Int(x)
+            isOctal = isOctal and x < 8
+
+    if check8 and count > 1:
+        if not isOctal:
+            throw at.error("a number begins with no 0")
+
+        throw at.error(
+            "a number of base 8 is written in hex: %",
+            bigHexed(octal)
+        )
+
+    if isBig:
+        return big
+
+    return Int(small)
+
+
+fn shapeHasArray(s: *Shape) -> bool:
+    match s.is:
+        x = maybeOf:
+            return shapeHasArray(&x.of)
+
+        x = pointerTo:
+            return shapeHasArray(&x.of)
+
+        x = sliceOf:
+            return shapeHasArray(&x.of)
+
+        arrayOf:
+            return true
+
+        x = tupleOf:
+            for it in x.items if shapeHasArray(&it):
+                return true
+
+            return false
+
+        x = fnOf:
+            return headHasArray(x.head)
+
+        x = named:
+            for a in x.args if shapeHasArray(&a):
+                return true
+
+            return false
+
+
+fn headHasArray(h: *Head) -> bool:
+    for prm in h.params if of = prm.of if shapeHasArray(&of):
+        return true
+
+    if r = h.result if shapeHasArray(&r):
+        return true
+
+    return false
+
+
+fn desugarShape(lp: *mut LitPools, s: Shape) throws -> Shape:
+    if not shapeHasArray(&s):
+        return s
+
+    match s.is:
+        x = maybeOf:
+            return asShape(&MaybeOf(lp.desugarShape(x.of)), s.at)
+
+        x = pointerTo:
+            return asShape(&PointerTo(x.changes, lp.desugarShape(x.of)), s.at)
+
+        x = sliceOf:
+            return asShape(&SliceOf(x.changes, lp.desugarShape(x.of)), s.at)
+
+        x = arrayOf:
+            return asShape(
+                &ArrayOf(lp.desugarExpr(x.count), lp.desugarShape(x.of)),
+                s.at
+            )
+
+        x = tupleOf:
+            items = Vec<Shape>()
+
+            for it in x.items:
+                items.pushBack(lp.desugarShape(it))
+
+            return asShape(&TupleOf(items), s.at)
+
+        x = fnOf:
+            return asShape(FnOf(lp.desugarHead(x.head)), s.at)
+
+        x = named:
+            args = Vec<Shape>()
+
+            for a in x.args:
+                args.pushBack(lp.desugarShape(a))
+
+            return asShape(&Named(x.name, args), s.at)
+
+
+fn desugarHead(lp: *mut LitPools, h: *Head) throws -> *Head:
+    if not headHasArray(h):
+        return h
+
+    params = Vec<Param>()
+
+    for prm in h.params:
+        sh = ?Shape()
+
+        if of = prm.of:
+            sh = lp.desugarShape(of)
+
+        params.pushBack(Param(prm.name, sh))
+
+    res = ?Shape()
+
+    if r = h.result:
+        res = lp.desugarShape(r)
+
+    return &Head(params, h.throws_, res)
+
+
+fn desugarArgs(
+    lp: *mut LitPools,
+    a: *Args,
+    skipFirstStr: bool
+) throws -> *mut Args:
+    out = &Args:
+        under  = a.under
+        chains = a.chains
+
+    for i in range(a.of.size()):
+        if i == 0 and skipFirstStr and a.of[i].isString():
+            out.of.pushBack(a.of[i])
+        else:
+            out.of.pushBack(lp.desugarExpr(a.of[i]))
+
+    return out
+
+
+fn desugarParts(lp: *mut LitPools, pts: *Parts) throws -> *Parts:
+    out = &Parts()
+
+    for pt in pts.of:
+        idx = ?Expr()
+
+        if ie = pt.index:
+            idx = lp.desugarExpr(ie)
+
+        out.of.pushBack(Part(pt.first, pt.name, idx, lp.desugarExpr(pt.value)))
+
+    return out
+
+
+fn desugarExpr(lp: *mut LitPools, e: Expr) throws -> Expr:
+    at = e.at
+
+    match e.is:
+        x = binary:
+            return asExpr(
+                &Binary(
+                    x.op,
+                    x.binds,
+                    lp.desugarExpr(x.left),
+                    lp.desugarExpr(x.right)
+                ),
+                at
+            )
+
+        x = unary:
+            if x.op == "-":
+                if x.of.is.literal != null and x.of.at.kind == NUMBER:
+                    val = -bigNumber(x.of.at)
+                    idx = lp.internInt(val)
+
+                    return poolRefExpr(INTS_POOL_NAME, idx, at)
+
+            return asExpr(&Unary(x.op, lp.desugarExpr(x.of)), at)
+
+        x = within:
+            return asExpr(&Within(lp.desugarExpr(x.of)), at)
+
+        x = several:
+            items = Vec<Expr>()
+
+            for it in x.items:
+                items.pushBack(lp.desugarExpr(it))
+
+            return asExpr(&Several(items), at)
+
+        x = listed:
+            items = Vec<Expr>()
+
+            for it in x.items:
+                items.pushBack(lp.desugarExpr(it))
+
+            return asExpr(&Listed(items), at)
+
+        x = gather:
+            heads = Vec<Step>()
+
+            for h in x.heads:
+                heads.pushBack(lp.desugarStep(h))
+
+            return asExpr(&Gather(lp.desugarExpr(x.item), heads), at)
+
+        x = field:
+            return asExpr(&Field(lp.desugarExpr(x.of), x.name), at)
+
+        x = index:
+            return asExpr(
+                &Index(lp.desugarExpr(x.of), lp.desugarExpr(x.index)),
+                at
+            )
+
+        x = call:
+            on = ?Expr()
+
+            if oe = x.on:
+                on = lp.desugarExpr(oe)
+
+            types = Vec<Shape>()
+
+            for t in x.types:
+                types.pushBack(lp.desugarShape(t))
+
+            isEmbed = (
+                x.on == null and x.name == "embed" and x.args.of.size() == 1
+            )
+
+            args = lp.desugarArgs(x.args, isEmbed)
+
+            return asExpr(&Call(on, x.name, types, args), at)
+
+        x = lambda:
+            return asExpr(
+                &Lambda(lp.desugarHead(x.head), lp.desugarBody(x.body)),
+                at
+            )
+
+        x = sizeOf:
+            return asExpr(SizeOf(lp.desugarShape(x.of)), at)
+
+        x = whole:
+            return asExpr(
+                Whole(lp.desugarShape(x.of), lp.desugarParts(x.parts)),
+                at
+            )
+
+        x = name:
+            return asExpr(x, at)
+
+        x = literal:
+            if at.kind == NUMBER:
+                idx = lp.internInt(bigNumber(at))
+
+                return poolRefExpr(INTS_POOL_NAME, idx, at)
+
+            if at.kind == CHAR:
+                s = literal(at)
+
+                if s.all().size() != 1:
+                    throw at.error("a character is one byte")
+
+                idx = lp.internInt(Int(u32(s[0])))
+
+                return poolRefExpr(INTS_POOL_NAME, idx, at)
+
+            if at.kind == STRING:
+                idx = lp.internStr(literal(at))
+
+                return poolRefExpr(STRS_POOL_NAME, idx, at)
+
+            return asExpr(x, at)
+
+        x = giving:
+            sh = ?Shape()
+
+            if of = x.of:
+                sh = lp.desugarShape(of)
+
+            return asExpr(
+                Giving(x.word, x.name, sh, lp.desugarBody(x.body)),
+                at
+            )
+
+        x = make:
+            return asExpr(
+                &Make(lp.desugarShape(x.of), lp.desugarArgs(x.args, false)),
+                at
+            )
+
+
+fn desugarBody(lp: *mut LitPools, b: *Body) throws -> *Body:
+    out = &Body:
+        chains = b.chains
+
+    for st in b.steps:
+        out.steps.pushBack(lp.desugarStep(st))
+
+    return out
+
+
+fn desugarStep(lp: *mut LitPools, s: Step) throws -> Step:
+    at    = s.at
+    first = s.first
+
+    match s.is:
+        x = if_:
+            otherBody = ?Else()
+
+            if ob = x.otherwise:
+                otherBody = Else(ob.word, lp.desugarBody(ob.body))
+
+            return asStep(
+                &If(
+                    x.word,
+                    x.name,
+                    lp.desugarExpr(x.test),
+                    lp.desugarBody(x.body),
+                    otherBody
+                ),
+                at,
+                first
+            )
+
+        x = for_:
+            names = Vec<*Token>()
+
+            names.append(x.names.all())
+
+            return asStep(
+                &For(names, lp.desugarExpr(x.of), lp.desugarBody(x.body)),
+                at,
+                first
+            )
+
+        x = loop_:
+            test = ?Expr()
+
+            if te = x.test:
+                test = lp.desugarExpr(te)
+
+            return asStep(&Loop(test, lp.desugarBody(x.body)), at, first)
+
+        x = stepping:
+            steps = Vec<Step>()
+
+            for st in x.steps:
+                steps.pushBack(lp.desugarStep(st))
+
+            return asStep(&Stepping(steps, lp.desugarBody(x.body)), at, first)
+
+        x = block_:
+            return asStep(Block(x.name, lp.desugarBody(x.body)), at, first)
+
+        x = defer_:
+            return asStep(Deferred(lp.desugarBody(x.body)), at, first)
+
+        x = unsafe_:
+            return asStep(Unsafe(lp.desugarBody(x.body)), at, first)
+
+        x = break_:
+            val = ?Expr()
+
+            if ve = x.value:
+                val = lp.desugarExpr(ve)
+
+            return asStep(Break(x.name, val), at, first)
+
+        x = yield_:
+            return asStep(Yield(lp.desugarExpr(x.value)), at, first)
+
+        x = return_:
+            val = ?Expr()
+
+            if ve = x.value:
+                val = lp.desugarExpr(ve)
+
+            return asStep(Return(val), at, first)
+
+        x = tail_:
+            return asStep(Tail(lp.desugarExpr(x.value)), at, first)
+
+        x = throw_:
+            return asStep(Throw(lp.desugarExpr(x.value)), at, first)
+
+        x = const_:
+            return asStep(&Const(x.name, lp.desugarExpr(x.value)), at, first)
+
+        x = names_:
+            names = Vec<*Token>()
+
+            names.append(x.names.all())
+
+            return asStep(&Names(names, lp.desugarExpr(x.value)), at, first)
+
+        x = assign_:
+            return asStep(
+                &Assign(x.op, lp.desugarExpr(x.to), lp.desugarExpr(x.value)),
+                at,
+                first
+            )
+
+        x = say_:
+            return asStep(Say(lp.desugarExpr(x.value)), at, first)
+
+        x = otherwise_:
+            ofStep  = lp.desugarStep(x.of)
+            valExpr = valueOf(&ofStep).orElse(x.value)
+
+            return asStep(
+                &Otherwise(ofStep, valExpr, x.error, lp.desugarBody(x.body)),
+                at,
+                first
+            )
+
+        x = match_:
+            arms = Vec<Arm>()
+
+            for arm in x.arms:
+                arms.pushBack(
+                    Arm(arm.first, arm.name, arm.kind, lp.desugarBody(arm.body))
+                )
+
+            return asStep(&Match(lp.desugarExpr(x.of), arms), at, first)
+
+
+fn desugarLiterals(items: *Vec<Item>) throws -> (Vec<Item>, *mut LitPools):
+    lp  = &LitPools()
+    out = Vec<Item>()
+
+    for i in range(items.size()):
+        item  = &(*items)[i]
+        at    = item.at
+        first = item.first
+
+        match item.is:
+            x = function:
+                body = ?*Body()
+
+                if bd = x.body:
+                    body = lp.desugarBody(bd)
+
+                types = Vec<Str>()
+
+                types.append(x.types.all())
+
+                out.pushBack(
+                    asItem(
+                        &Function(
+                            types,
+                            lp.desugarHead(x.head),
+                            body,
+                            x.foreign,
+                            x.said
+                        ),
+                        at,
+                        first
+                    )
+                )
+
+            x = struct_:
+                if en = x.said.errorName:
+                    _ = lp.internStr(en)
+
+                fields = Vec<Slot>()
+
+                for fl in x.fields:
+                    fields.pushBack(Slot(fl.name, lp.desugarShape(fl.of)))
+
+                types = Vec<Str>()
+
+                types.append(x.types.all())
+
+                out.pushBack(
+                    asItem(
+                        &Struct(types, fields, x.foreign, x.isUnion, x.said),
+                        at,
+                        first
+                    )
+                )
+
+            x = iface:
+                out.pushBack(asItem(x, at, first))
+
+            x = enum_:
+                prevName = ""
+
+                for j in range(x.members.size()):
+                    m   = &x.members[j]
+                    mAt = m.name
+
+                    valE = block -> Expr:
+                        if given = m.value:
+                            break lp.desugarExpr(given)
+
+                        if j == 0:
+                            zIdx = lp.internInt(Int())
+
+                            break poolRefExpr(INTS_POOL_NAME, zIdx, mAt)
+
+                        oneIdx  = lp.internInt(Int(u32(1)))
+                        oneExpr = poolRefExpr(INTS_POOL_NAME, oneIdx, mAt)
+                        prevRef = asExpr(Name(prevName), mAt)
+
+                        break asExpr(
+                            &Binary("+", u32(0), prevRef, oneExpr),
+                            mAt
+                        )
+
+                    out.pushBack(asItem(&Global(true, valE, Said()), mAt, mAt))
+
+                    prevName = mAt.text
+
+            x = alias:
+                if en = x.said.errorName:
+                    _ = lp.internStr(en)
+
+                types = Vec<Str>()
+
+                types.append(x.types.all())
+
+                out.pushBack(
+                    asItem(
+                        &Alias(types, lp.desugarShape(x.of), x.said),
+                        at,
+                        first
+                    )
+                )
+
+            x = global:
+                out.pushBack(
+                    asItem(
+                        &Global(x.constant, lp.desugarExpr(x.value), x.said),
+                        at,
+                        first
+                    )
+                )
+
+            x = constBlock:
+                out.pushBack(
+                    asItem(&ConstBlock(lp.desugarBody(x.body)), at, first)
+                )
+
+    return (out, lp)
+
+
+fn intOf(p: *mut Program, at: *Token) throws -> *Type:
+    r = p.intRecord[INT_T_INT] else:
+        throw at.error("a number needs @intrinsic(\"int\")")
+
+    t = compound(IS_STRUCT, r.name, [])
+
+    if not p.intOk:
+        if not r.foreign:
+            fields = p.fieldsOf(t)
+
+            ok = block:
+                if fields.types.size() != 1:
+                    break false
+
+                famT = fields.types[0]
+
+                if p.typeIntrinsic(famT) != INT_T_FAM or famT.of.size() != 2:
+                    break false
+
+                if famT.of[1] != int(U32) or not famT.of[0].isRecord():
+                    break false
+
+                hf = p.fieldsOf(famT.of[0])
+
+                break hf.types.size() == 1 and hf.types[0] == int(I32)
+
+            if not ok:
+                throw r.at.error(
+                    "@intrinsic(\"int\") has one field of Fam<H, u32> with H = i32"
+                )
+
+        p.intOk = true
+
+    return t
+
+
+fn makeConstIntValue(
+    p: *mut Program,
+    val: Int,
+    intT: *Type,
+    at: *Token
+) throws -> *mut Value:
+    if p.record(intT.name).foreign:
+        return asValue(kBig(&VBig(val)), intT, at)
+
+    fields = p.fieldsOf(intT)
+    famT   = fields.types[0]
+    headT  = famT.of[0]
+
+    if val == Int():
+        empty = Vec<*mut Value>()
+        famV  = asValue(kFam(&VFam(null, empty)), famT, at)
+
+        return asValue(kMake(), intT, at).with(famV)
+
+    neg   = val < Int()
+    mag   = block if neg break -val else break val
+    mask  = Int(u64(0xffff_ffff))
+    items = Vec<*mut Value>()
+
+    while mag > Int():
+        limb = u64(mag & mask)
+
+        items.pushBack(constant(num(limb), int(U32), at))
+
+        mag >>= u32(32)
+
+    headN   = signed(neg, u64(items.size()))
+    headVal = asValue(kMake(), headT, at).with(constant(headN, int(I32), at))
+    famVal  = asValue(kFam(&VFam(headVal, items)), famT, at)
+
+    return asValue(kMake(), intT, at).with(famVal)
+
+
+fn registerLitPools(p: *mut Program, lp: *mut LitPools):
+    p.litPools = lp
+
+    if lp.ints.size() > 0:
+        at = nowhere(INTS_POOL_NAME)
+
+        p.globals[INTS_POOL_NAME] = &Global_:
+            name  = INTS_POOL_NAME
+            at    = at
+            fixed = true
+
+    if lp.strs.size() > 0:
+        at = nowhere(STRS_POOL_NAME)
+
+        p.globals[STRS_POOL_NAME] = &Global_:
+            name  = STRS_POOL_NAME
+            at    = at
+            fixed = true
+
+
+fn materializeLitPool(p: *mut Program, g: *mut Global_, useAt: *Token) throws:
+    lp = p.litPools else:
+        return
+
+    if g.name == INTS_POOL_NAME:
+        intT = p.intOf(useAt)
+        arrT = array(intT, lp.ints.size())
+        list = asValue(kList(), arrT, g.at)
+
+        for v in lp.ints:
+            list.of.pushBack(p.makeConstIntValue(v, intT, g.at))
+
+        g.t     = arrT
+        g.value = list
+
+        p.sound(arrT, useAt)
+
+        return
+
+    if g.name == STRS_POOL_NAME:
+        strT = p.strOf(useAt)
+        arrT = array(strT, lp.strs.size())
+        list = asValue(kList(), arrT, g.at)
+
+        for s in lp.strs:
+            list.of.pushBack(asValue(kText(s), strT, g.at))
+
+        g.t     = arrT
+        g.value = list
+
+        p.sound(arrT, useAt)

@@ -43,13 +43,13 @@ fn main(args: []Str) -> i32:
 
     v.pushBack(n)
     v.pushBack(n)
-    cutTo(&v, 1)
+    cutTo(&v, u32(1))
     bumped(n)
-    set(&r, 5)
+    set(&r, u32(5))
 
     named = Named(n)
 
     if named.text.all().size() != 4 or named.n != 1:
-        return 1
+        return i32(1)
 
     return i32(v.size()) + i32(r.n) - 6

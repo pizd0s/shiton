@@ -22,6 +22,7 @@ struct Checker:
     count: u32
     // The functions this is in, the one of a name first.
     frames: Vec<*mut Frame>
+    inTail: bool
 
 
 fn frameOf(name: Str, result: ?*Type, throws_: bool) -> *mut Frame:
@@ -200,7 +201,7 @@ fn wholeOf(k: *mut Checker, f: *Fn, name: Str, t: *Type, body: *Body) throws:
                         else:
                             target = *firstArg
 
-                        start = 1
+                        start = u32(1)
 
                     if tgt = target:
                         clean = true
@@ -295,8 +296,6 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
     if given_.kind == IS_NEVER:
         throw at.error("this gives nothing to name %", name)
 
-    // What gives a number says which it is before this: it is no number of no
-    // type.
     k.p.sound(given_, at)
 
     k.count += 1
@@ -368,7 +367,7 @@ fn labelOf(k: *Checker, name: Str) -> ?*mut Label:
 // Who takes the error of a call: nobody, so it is passed on; what is around it;
 // or a for, which takes what a function yields too.
 enum:
-    NOBODY
+    NOBODY = u32(0)
     TAKEN
     BY_FOR
     PENDING
@@ -537,12 +536,7 @@ fn as_(v: *mut Value, t: *Type) -> *mut Value:
 
 
 // A value as one of a type, or none.
-fn fitted(
-    k: *mut Checker,
-    v: *mut Value,
-    t: *Type,
-    widen: bool
-) throws -> ?*mut Value:
+fn fitted(k: *mut Checker, v: *mut Value, t: *Type) throws -> ?*mut Value:
     s = v.t
 
     if s == t:
@@ -557,7 +551,7 @@ fn fitted(
         and s.kind != IS_NULL
         and s.kind != IS_NAME
     ):
-        got_ = k.fitted(v, t.to(), widen)
+        got_ = k.fitted(v, t.to())
 
         got = got_ else:
             return null
@@ -569,7 +563,7 @@ fn fitted(
         if s.throws_ != t.throws_:
             return null
 
-        got_ = k.fitted(puts.value, item, widen)
+        got_ = k.fitted(puts.value, item)
 
         got = got_ else:
             return null
@@ -582,12 +576,6 @@ fn fitted(
 
         return made
 
-    if s.kind == IS_NUMBER:
-        if v.suits(t):
-            return v.numbered(t)
-
-        return null
-
     if s.kind == IS_NULL:
         if t.kind == IS_MAYBE:
             return asValue(kNull(), t, v.at)
@@ -595,7 +583,7 @@ fn fitted(
         return null
 
     if s.kind == IS_LIST:
-        return k.listFitted(v, t, widen)
+        return k.listFitted(v, t)
 
     if of = v.untyped():
         // A type that may be none is one that is there by now.
@@ -623,15 +611,6 @@ fn fitted(
 
             return made
 
-    if s.kind == IS_INT and t.kind == IS_INT:
-        if not widen or not s.widens(t):
-            return null
-
-        if n = v.known():
-            return constant(n, t, v.at)
-
-        return asValue(kWiden(), t, v.at).with(v)
-
     if s.kind == IS_ARRAY and v.place:
         to_ = t.there()
 
@@ -648,15 +627,10 @@ fn fitted(
     return null
 
 
-fn listFitted(
-    k: *mut Checker,
-    v: *mut Value,
-    t: *Type,
-    widen: bool
-) throws -> ?*mut Value:
+fn listFitted(k: *mut Checker, v: *mut Value, t: *Type) throws -> ?*mut Value:
     if t.isSlice() and not t.sliceMut():
         // A list has a place of this block's when who is given it wants one.
-        of_ = k.fitted(v, array(t.to(), v.of.size()), widen)
+        of_ = k.fitted(v, array(t.to(), v.of.size()))
 
         of = of_ else:
             return null
@@ -669,7 +643,7 @@ fn listFitted(
     made = asValue(kList(), t, v.at)
 
     for item in v.of:
-        got_ = k.fitted(item, t.to(), widen)
+        got_ = k.fitted(item, t.to())
 
         got = got_ else:
             return null
@@ -731,19 +705,9 @@ fn given(
     t: *Type,
     at: *Token
 ) throws -> *mut Value:
-    return k.given(v, t, at, true)
-
-
-fn given(
-    k: *mut Checker,
-    v: *mut Value,
-    t: *Type,
-    at: *Token,
-    widen: bool
-) throws -> *mut Value:
     v.some()
 
-    got_ = k.fitted(v, t, widen)
+    got_ = k.fitted(v, t)
 
     return got_ else:
         throw at.error(k.misfit(v, t))
@@ -752,10 +716,10 @@ fn given(
 fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
     s = v.t
 
-    if s.kind == IS_NUMBER and t.kind == IS_INT:
-        return filled("% is no %", [said(v.numbers().leastOut(t)), said(t)])
-
-    if s.kind == IS_INT and t.kind == IS_INT:
+    if (
+        (s.kind == IS_INT or k.p.typeIntrinsic(s) == INT_T_INT)
+        and (t.kind == IS_INT or k.p.typeIntrinsic(t) == INT_T_INT)
+    ):
         return filled(
             "this is a %, and a % is needed: say %(...)",
             [said(s), said(t), said(t)]
@@ -807,122 +771,16 @@ fn saidOf(k: *mut Checker, of: *Lambda) throws -> Str:
     return Str(b.all())
 
 
-// A value as a condition.
-fn truth(v: *mut Value) throws -> *mut Value:
+// A value as a condition: desugars non-bool conditions to `bool(v)`.
+fn truth(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     v.some()
 
     if v.t == boolean():
         return v
 
-    if v.t.isNumeric() or v.t.kind == IS_MAYBE:
-        if n = v.known():
-            return constant(num(not n.isZero()), boolean(), v.at)
+    fns = k.p.constructOverloads(boolean(), null, v.at)
 
-        return asValue(kTruth(), boolean(), v.at).with(v)
-
-    throw v.at.error(
-        "a condition is a bool, a number or what may be none, not %",
-        article(v.t)
-    )
-
-
-// ---- numbers of no type -----------------------------------------------------
-
-
-// The numbers one of no type may be: of what a condition chooses, all.
-fn numbers(v: *Value) throws -> *mut Vec_:
-    all = &Vec_()
-
-    if n = v.known():
-        all.of.pushBack(n)
-
-        return all
-
-    if of = v.is.vBinary:
-        a = v.of[0].numbers()
-        b = v.of[1].numbers()
-
-        for x in a.of for y in b.of:
-            all.of.pushBack(folded(of, x, y, v.at, null))
-
-        return all
-
-    for x in v.ways():
-        got = x.numbers()
-
-        all.of.append(got.of.all())
-
-    return all
-
-
-struct Vec_:
-    of: Vec<Num>
-
-
-// The values one is of: what a block's breaks give.
-fn ways(v: *Value) -> *mut Value:
-    if of = v.is.vBlock for x in of.label.gives if value = x.value:
-        yield value
-
-
-// The least of those that are none of a type; the least of all when all are.
-fn leastOut(all: *Vec_, t: *Type) -> Num:
-    found = ?Num()
-    any_  = ?Num()
-
-    for n in all.of:
-        any_ = lesser(any_, n)
-
-        if not t.holds(n):
-            found = lesser(found, n)
-
-    return found.orElse(any_.orElse(num(0)))
-
-
-fn lesser(a: ?Num, b: Num) -> ?Num:
-    if x = a if x.isLess(b):
-        return x
-
-    return b
-
-
-// Whether a number of no type is one of a type, whichever it is.
-fn suits(v: *Value, t: *Type) throws -> bool:
-    if t.kind != IS_INT:
-        return false
-
-    all = v.numbers()
-
-    for n in all.of if not t.holds(n):
-        return false
-
-    if v.is.vBinary if not v.known():
-        return v.of[0].suits(t) and v.of[1].suits(t)
-
-    return true
-
-
-// A number of no type as one of a type it suits: a block's are so where its
-// breaks give them.
-fn numbered(v: *mut Value, t: *Type) -> *mut Value:
-    if n = v.known():
-        return constant(n, t, v.at)
-
-    made = v.copied()
-
-    made.t = t
-
-    for i in range(made.of.size()) if made.of[i].t.kind == IS_NUMBER:
-        made.of[i] = made.of[i].numbered(t)
-
-    if of = made.is.vBlock for x in of.label.gives if val = x.value:
-        if val.t.kind == IS_NUMBER:
-            x.value = val.numbered(t)
-
-    return made
-
-
-fn isNumber(v: *Value) -> bool return v.t.kind == IS_NUMBER
+    return k.madeOfValues("bool", boolean(), boolean(), fns, [v], v.at)
 
 
 // ---- what is said by one word -----------------------------------------------
@@ -941,24 +799,13 @@ fn valued(
 
 
 fn valued(
-    k: *mut Checker,
+    _: *mut Checker,
     _: *Literal,
     at: *Token,
     _: ?*Type
 ) throws -> *mut Value:
-    if at.kind == NUMBER:
-        return constant(number(at), basic(IS_NUMBER), at)
-
-    if at.kind == CHAR:
-        s = literal(at)
-
-        if s.all().size() != 1:
-            throw at.error("a character is one byte")
-
-        return constant(num(s[0]), basic(IS_NUMBER), at)
-
-    if at.kind == STRING:
-        return asValue(kText(at.string()), k.p.strOf(at), at)
+    if at.kind == INDEX_LIT:
+        return constant(num(at.binds), int(U32), at)
 
     if at.text == "null":
         return asValue(kNull(), basic(IS_NULL), at)
@@ -1002,7 +849,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         return k.ofC(name, at)
 
     if name.all().begins("sk."):
-        return constant(num(isRaised(name.all().rest(3))), boolean(), at)
+        return constant(num(isRaised(name.all().rest(u32(3)))), boolean(), at)
 
     if x = k.find(name):
         x.read = true
@@ -1011,7 +858,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
             return sub
 
         if g = x.global_:
-            t = k.p.knownGlobal(g)
+            t = k.p.knownGlobal(g, at)
 
             if value = g.value if g.fixed if n = value.known():
                 return constant(n, t, at)
@@ -1023,7 +870,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 
             return v
 
-        for i in range(1, k.frames.size()) if x.depth <= k.frames[i].depth:
+        for i in range(u32(1), k.frames.size()) if x.depth <= k.frames[i].depth:
             k.frames[i].closes = true
 
         v = asValue(kLocal(x), x.t, at)
@@ -1035,7 +882,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         return v
 
     if g = k.p.globals[name]:
-        t = k.p.knownGlobal(g)
+        t = k.p.knownGlobal(g, at)
 
         if value = g.value if g.fixed if n = value.known():
             return constant(n, t, at)
@@ -1060,7 +907,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
     names  = k.p.names
     got    = names.value(name, at)
-    short_ = Str(name.all().rest(2))
+    short_ = Str(name.all().rest(u32(2)))
     what   = got.of
 
     if got.group == C_FUNCTIONS:
@@ -1119,7 +966,7 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         return constant(num(bval), t, at)
 
     if t.kind == IS_INT:
-        return constant(value.numeral(), basic(IS_NUMBER), at)
+        return constant(t.wrapped(value.numeral()), t, at)
 
     if s = value.str:
         return asValue(kText(s), k.p.strOf(at), at)
@@ -1206,7 +1053,7 @@ fn callOfC(
 
     k.p.sound(t, at)
 
-    symbol = what.symbolOf(Str(name.all().rest(2)))
+    symbol = what.symbolOf(Str(name.all().rest(u32(2))))
     made   = asValue(kCallOfC(symbol, what), t, at)
 
     made.of.append(given_.all())
@@ -1219,13 +1066,6 @@ fn anything(k: *mut Checker, name: Str, v: *mut Value) throws -> *mut Value:
     v.some()
 
     t = v.t.there()
-
-    if t.kind == IS_NUMBER:
-        for name_ in "i32 u32 i64".all().split(' ') if of = PLAIN[name_]:
-            if v.suits(of):
-                return k.given(v, of, v.at)
-
-        return k.given(v, int(U64), v.at)
 
     if t.kind == IS_NULL:
         return k.given(v, maybe(pointer(int(U8), false)), v.at)
@@ -1288,14 +1128,8 @@ fn valued(
     return made
 
 
-// A value of a type: a number that has none is an i32.
+// A value of a type.
 fn concrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    if v.isNumber():
-        return k.given(v, int(I32), v.at)
-
-    if item = v.t.iterated() if item.kind == IS_NUMBER:
-        return k.given(v, iterOf(int(I32), v.t.throws_), v.at)
-
     if of = v.untyped():
         return k.unplaced(v, of)
 
@@ -1323,9 +1157,6 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         if not there_:
             types.pushBack(item.t)
 
-    if types.size() == 1 and types[0].kind == IS_NUMBER:
-        return k.given(v, array(int(I32), v.of.size()), v.at)
-
     if types.size() == 1 and types[0].kind == IS_LIST:
         first = k.listConcrete(v.of[0])
 
@@ -1335,8 +1166,7 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
     for t in types:
         if (
-            t.kind != IS_NUMBER
-            and t.kind != IS_NULL
+            t.kind != IS_NULL
             and t.kind != IS_LIST
             and t.kind != IS_NAME
             and t.kind != IS_LAMBDA
@@ -1580,7 +1410,7 @@ fn takes(
     count = says_.types.size()
 
     if of.kind == IS_LETTER:
-        if t = letters[of.name] if t.kind != IS_NUMBER:
+        if t = letters[of.name]:
             return k.takes(v, e, t, letters)
 
         all = Vec<*Type>()
@@ -1591,7 +1421,7 @@ fn takes(
         if all.size() < count:
             return false
 
-        t     = function(all[0], all.all().rest(1), e.head.throws_)
+        t     = function(all[0], all.all().rest(u32(1)), e.head.throws_)
         asVal = asValue(kAs(), t, v.at)
 
         return k.matches(asVal, of, letters, null)
@@ -1799,6 +1629,31 @@ fn items(v: *mut Value, at: *Token) throws -> *mut Value:
     return asValue(kItems(), t, at).with(v)
 
 
+fn asIndex(
+    k: *mut Checker,
+    index: *mut Value,
+    indexAt: *Token
+) throws -> *mut Value:
+    index.some()
+
+    if index.t == int(U32):
+        return index
+
+    if fns = k.p.functions["asIndex"]:
+        fit = Vec<*mut Choice>()
+
+        k.fitting(fns, [index], [], false, &fit)
+
+        if fit.size() > 0:
+            return k.given(
+                k.chosenOp("asIndex", indexAt, [index]),
+                int(U32),
+                indexAt
+            )
+
+    return k.given(index, int(U32), indexAt)
+
+
 fn indexed(
     k: *mut Checker,
     v: *mut Value,
@@ -1809,7 +1664,7 @@ fn indexed(
     t = v.t
 
     if t.kind == IS_ARRAY:
-        i = k.given(index, int(U32), indexAt)
+        i = k.asIndex(index, indexAt)
 
         if n = i.known() if n.size >= t.count:
             throw indexAt.error("% of %", [said(n), said(num(t.count))])
@@ -1823,7 +1678,7 @@ fn indexed(
         return made
 
     if t.isSlice():
-        i    = k.given(index, int(U32), indexAt)
+        i    = k.asIndex(index, indexAt)
         made = asValue(kIndex(), t.to(), at).with(v).with(i)
 
         made.place   = true
@@ -1848,7 +1703,7 @@ fn indexed(
     if not fns.of.size():
         throw at.error("% has no index", article(t))
 
-    got = k.chosenFrom("index", at, fns, [index], v, [])
+    got = k.chosenFrom("index", at, fns, [index], v, [], true)
 
     k.resolved(got)
 
@@ -1942,54 +1797,14 @@ fn valued(
         return k.value(&e.of).some().address(at)
 
     if e.op == "not":
-        v = k.value(&e.of).truth()
+        v = k.truth(k.value(&e.of))
 
         if n = v.known():
             return constant(num(n.isZero()), boolean(), at)
 
         return asValue(kNot(), boolean(), at).with(v)
 
-    v = k.settled(k.value(&e.of).numeric(at))
-
-    if e.op == "-":
-        if not v.isNumber() and not v.t.isSigned():
-            throw at.error("a % has no sign", said(v.t))
-
-        if n = v.known():
-            return at.worked(v.t, n.minus())
-
-        zero = constant(num(0), v.t, at)
-
-        return asValue(kBinary("-"), v.t, at).with(zero).with(v)
-
-    if n = v.known():
-        // -1 - n is what has all its bits the other way.
-        all = signed(true, 1).plus(n.minus()).orElse(num(0))
-
-        if v.isNumber():
-            return constant(all, v.t, at)
-
-        return constant(v.t.wrapped(all), v.t, at)
-
-    return asValue(kFlip(), v.t, at).with(v)
-
-
-fn numeric(v: *mut Value, at: *Token) throws -> *mut Value:
-    v.some()
-
-    if not v.t.isNumeric():
-        throw at.error("this is of numbers, not of %", article(v.t))
-
-    return v
-
-
-// A number of no type the compiler does not know is an i32 when it is not given
-// to what says one.
-fn settled(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    if v.isNumber() and not v.known():
-        return k.concrete(v)
-
-    return v
+    return k.mathUnary(e.op, k.value(&e.of).some(), at)
 
 
 // A number the compiler has worked out.
@@ -2000,56 +1815,81 @@ fn worked(at: *Token, t: *Type, n: Num) throws -> *mut Value:
     return constant(n, t, at)
 
 
-struct Pair:
-    a: *mut Value
-    b: *mut Value
+fn mathOpName(op: Str) -> Str:
+    if op == "+":
+        return "add"
+
+    if op == "-":
+        return "sub"
+
+    if op == "*":
+        return "mul"
+
+    if op == "/":
+        return "div"
+
+    if op == "%":
+        return "rem"
+
+    if op == "&":
+        return "bitAnd"
+
+    if op == "|":
+        return "bitOr"
+
+    if op == "^":
+        return "bitXor"
+
+    if op == "<<":
+        return "shl"
+
+    return "shr"
 
 
-// Two numbers as ones of a type that has every value of both.
-fn peers(
+fn checkMathResult(
     k: *mut Checker,
+    res: *mut Value,
+    fnName: Str,
+    op: Str,
+    at: *Token
+) throws -> *mut Value:
+    k.resolved(res)
+
+    if res.isYielding():
+        throw at.error("%() for % cannot yield", [fnName, op])
+
+    if res.throws_:
+        throw at.error("%() for % cannot throw", [fnName, op])
+
+    if res.t == nothing():
+        throw at.error("%() for % gives nothing", [fnName, op])
+
+    return res
+
+
+fn mathUnary(
+    k: *mut Checker,
+    op: Str,
+    v: *mut Value,
+    at: *Token
+) throws -> *mut Value:
+    fnName = block if op == "-" break "neg" else break "bitNot"
+    res    = k.chosenOp(fnName, at, [v])
+
+    return k.checkMathResult(res, fnName, op, at)
+
+
+fn mathBinary(
+    k: *mut Checker,
+    op: Str,
     a: *mut Value,
     b: *mut Value,
     at: *Token
-) throws -> Pair:
-    a.numeric(at)
-    b.numeric(at)
+) throws -> *mut Value:
+    fnName = mathOpName(op)
+    res    = k.chosenOp(fnName, at, [a, b])
 
-    s = a.t
-    t = b.t
-
-    if s == t:
-        return Pair(a, b)
-
-    if a.isNumber() and not a.suits(t):
-        throw a.at.error("%, which it is with here", k.misfit(a, t))
-
-    if b.isNumber() and not b.suits(s):
-        throw b.at.error("%, which it is with here", k.misfit(b, s))
-
-    to_ = block if a.isNumber() or not b.isNumber() and s.widens(t):
-        break t
-    else:
-        break s
-
-    if not a.isNumber() and not b.isNumber():
-        if not s.widens(to_) or not t.widens(to_):
-            throw at.error(
-                [
-                    "a % and a %: neither has every value of the other. Say ",
-                    "which it is, %(...)"
-                ],
-                [said(s), said(t), said(s)]
-            )
-
-    return Pair(k.given(a, to_, a.at), k.given(b, to_, b.at))
-
-
-fn typeKnown(t: *Type) -> ?*Type:
-    if t.kind == IS_NUMBER:
-        return null
-
-    return t
+    return k.checkMathResult(res, fnName, op, at)
 
 
 fn valued(
@@ -2061,8 +1901,8 @@ fn valued(
     op = e.op
 
     if op == "and" or op == "or":
-        a = k.value(&e.left).truth()
-        b = k.value(&e.right).truth()
+        a = k.truth(k.value(&e.left))
+        b = k.truth(k.value(&e.right))
 
         if x = a.known() if y = b.known():
             right = block if op == "and":
@@ -2080,47 +1920,7 @@ fn valued(
     if e.binds == COMPARES:
         return k.comparison(op, a, b, at)
 
-    if a.t == boolean() and b.t == boolean():
-        if op == "&" or op == "|" or op == "^":
-            if x = a.known() if y = b.known():
-                return constant(folded(op, x, y, at, null), boolean(), at)
-
-            return asValue(kBinary(op), boolean(), at).with(a).with(b)
-
-    if op == "<<" or op == ">>":
-        return k.shift(op, a.numeric(at), b.numeric(at), at)
-
-    two = k.peers(a, b, at)
-
-    if x = two.a.known() if y = two.b.known():
-        return at.worked(two.a.t, folded(op, x, y, at, two.a.t.typeKnown()))
-
-    if op == "/" or op == "%":
-        if y = two.b.known() if y.isZero():
-            throw at.error("a division by 0")
-
-        two = k.peers(k.settled(two.a), k.settled(two.b), at)
-
-    return asValue(kBinary(op), two.a.t, at).with(two.a).with(two.b)
-
-
-fn shift(
-    k: *mut Checker,
-    op: Str,
-    a: *mut Value,
-    b: *mut Value,
-    at: *Token
-) throws -> *mut Value:
-    if x = a.known() if y = b.known():
-        return at.worked(a.t, folded(op, x, y, at, a.t.typeKnown()))
-
-    if a.isNumber():
-        throw a.at.error("which type is shifted? Say it, u32(...)")
-
-    if y = b.known() if y.below or y.size >= a.t.count:
-        throw at.error("a shift by % of a %", [said(y), said(a.t)])
-
-    return asValue(kBinary(op), a.t, at).with(a).with(k.concrete(b))
+    return k.mathBinary(op, a, b, at)
 
 
 fn comparison(
@@ -2131,7 +1931,7 @@ fn comparison(
     at: *Token
 ) throws -> *mut Value:
     if op == "==" or op == "!=":
-        res = k.chosen("same", at, [a, b], null, [])
+        res = k.chosenOp("same", at, [a, b])
 
         k.resolved(res)
 
@@ -2155,7 +1955,7 @@ fn comparison(
 
         return asValue(kNot(), boolean(), at).with(res)
 
-    res = k.chosen("compare", at, [a, b], null, [])
+    res = k.chosenOp("compare", at, [a, b])
 
     k.resolved(res)
 

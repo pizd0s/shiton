@@ -50,7 +50,7 @@ fn pickImplLetter(used: []Str) -> Str:
     pool = "IXYZUVWABCDEFGHJKLMNOPQRST".all()
 
     for i in range(pool.size()):
-        cand  = Str(pool.part(i, 1))
+        cand  = Str(pool.part(i, u32(1)))
         taken = false
 
         for u in used if u == cand:
@@ -281,7 +281,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
     if info.state == 1:
         throw info.at.error("interface % embeds itself", info.name)
 
-    info.state = 1
+    info.state = u32(1)
 
     selfArgs = ifaceSelfArgs(info.ast.types.all(), info.at)
     selfSh   = namedShape(info.name, selfArgs.all(), info.at)
@@ -485,7 +485,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
 
         sNames.pushBack(m.head.params[0].name)
 
-        for i in range(1, m.head.params.size()):
+        for i in range(u32(1), m.head.params.size()):
             sParams.pushBack(m.head.params[i].of)
             sNames.pushBack(m.head.params[i].name)
 
@@ -530,7 +530,7 @@ fn resolveIface(infos: *Map<Str, *mut IfaceInfo>, info: *mut IfaceInfo) throws:
             )
         )
 
-    info.state = 2
+    info.state = u32(2)
 
 
 fn buildVTableExpr(

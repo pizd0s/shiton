@@ -59,7 +59,6 @@ struct Frame:
     returns:    Vec<*mut DoReturn>
     yields:     Vec<*mut DoYield>
     tails:      Vec<Tails>
-    inlineTo:   ?*mut Label
     // What is written of a function of no name, while it has no type.
     tree: ?*Lambda
 
@@ -175,16 +174,17 @@ fn copied(v: *Value) -> *mut Value:
 
 
 struct Global_:
-    name:      Str
-    at:        *Token
-    fixed:     bool
-    given:     ?Expr
-    t:         ?*Type
-    value:     ?*mut Value
-    open:      bool
-    initDone:  bool
-    intrinsic: u32
-    called:    ?Str
+    name:        Str
+    at:          *Token
+    fixed:       bool
+    fromArchive: bool
+    given:       ?Expr
+    t:           ?*Type
+    value:       ?*mut Value
+    open:        bool
+    initDone:    bool
+    intrinsic:   u32
+    called:      ?Str
 
 
 struct Aliased:
@@ -207,7 +207,7 @@ struct ErrorVariant:
 
 
 enum:
-    MAKER_NONE
+    MAKER_NONE = u32(0)
     MAKER_FIELDS
     MAKER_ZERO
     MAKER_COPY
@@ -217,22 +217,23 @@ enum:
 // A function as it is written: its types may have letters. Auto constructors
 // of a T (fields, zero, copy) carry maker != MAKER_NONE.
 struct Fn:
-    name:       Str
-    at:         *Token
-    names:      Vec<?*Token>
-    of:         ?*Function
-    letters:    Vec<Str>
-    params:     Vec<*Type>
-    result:     *Type
-    throws_:    bool
-    autoThrows: bool
-    yields:     bool
-    maker:      u32
-    foreign:    bool
-    unsafe_:    bool
-    inferred:   bool
-    intrinsic:  u32
-    instances:  Vec<*mut Instance>
+    name:        Str
+    at:          *Token
+    names:       Vec<?*Token>
+    of:          ?*Function
+    letters:     Vec<Str>
+    params:      Vec<*Type>
+    result:      *Type
+    throws_:     bool
+    autoThrows:  bool
+    yields:      bool
+    maker:       u32
+    foreign:     bool
+    unsafe_:     bool
+    inferred:    bool
+    fromArchive: bool
+    intrinsic:   u32
+    instances:   Vec<*mut Instance>
 
 
 fn isSynthMaker(f: *Fn) -> bool:
@@ -243,31 +244,32 @@ fn isSynthMaker(f: *Fn) -> bool:
     )
 
 
-fn hasIntParam(f: *Fn) -> bool:
-    for t in f.params if t.kind == IS_NUMBER:
-        return true
-
-    return false
-
-
 // Overload quality rank (lower is better): user-written functions and
 // constructs beat auto constructors, and fieldwise beats zero/copy.
 fn autoRank(f: *Fn) -> u32:
     if f.maker == MAKER_NONE:
-        return 0
+        return u32(0)
 
     if f.maker == MAKER_FIELDS:
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 struct Fns:
-    of: Vec<*mut Fn>
+    of:           Vec<*mut Fn>
+    indexedCount: usize
+    exact1:       HashMap<u32, *mut Fn>
+    exact2:       HashMap<u64, *mut Fn>
+    collided1:    HashSet<u32>
+    collided2:    HashSet<u64>
+    other1:       Vec<*mut Fn>
+    other2:       Vec<*mut Fn>
+    otherArity:   Vec<*mut Fn>
 
 
 enum:
-    INST_NONE
+    INST_NONE = u32(0)
     INST_CHECKING
     INST_WAITING
     INST_DONE
@@ -309,7 +311,7 @@ struct Instance:
 
 fn said(f: *Fn) -> Str:
     return fmtStr fn(o):
-        _ = o.out(f.name).outChar('(')
+        _ = o.out(f.name).outChar(u8('('))
 
         for i in range(f.params.size()):
             if i:
@@ -373,6 +375,7 @@ struct Probe:
     zeroKeys:      Vec<*Type>
     knownKeys:     Vec<*Type>
     behindKeys:    Vec<*Type>
+    poolGlobals:   Vec<*mut Global_>
 
 
 struct Program:
@@ -392,25 +395,36 @@ struct Program:
     soundDepth: u32
     within:     Vec<*Type>
     // The types there are functions made in a call of.
-    closures:      HashMap<*Type, bool>
-    intFn:         HashMap<u32, *mut Fn>
-    intRecord:     HashMap<u32, *mut Record>
-    intGlobal:     HashMap<u32, *mut Global_>
-    entry:         ?*mut Fn
-    initActs:      Vec<Act>
-    initVars:      Vec<*mut Var>
-    initFn:        ?*mut Instance
-    all:           Vec<*mut Instance>
-    waiting:       Vec<*mut Waiting>
-    pending:       Vec<PendingCall>
-    pendingThrows: Vec<PendingThrow>
-    probe:         ?*mut Probe
-    checked:       usize // so many of all are
-    count:         u32
-    inlineDepth:   u32
-    spanOk:        bool
-    mspanOk:       bool
-    strOk:         bool
+    closures:           HashMap<*Type, bool>
+    intFn:              HashMap<u32, *mut Fn>
+    intRecord:          HashMap<u32, *mut Record>
+    intGlobal:          HashMap<u32, *mut Global_>
+    entry:              ?*mut Fn
+    initActs:           Vec<Act>
+    initVars:           Vec<*mut Var>
+    initFn:             ?*mut Instance
+    all:                Vec<*mut Instance>
+    waiting:            Vec<*mut Waiting>
+    pending:            Vec<PendingCall>
+    pendingThrows:      Vec<PendingThrow>
+    probe:              ?*mut Probe
+    checked:            usize // so many of all are
+    count:              u32
+    inlineDepth:        u32
+    spanOk:             bool
+    mspanOk:            bool
+    strOk:              bool
+    intOk:              bool
+    madeBaseConstructs: bool
+    litPools:           ?*mut LitPools
+    ctorCacheCount:     usize
+    ctorRecIndexed:     usize
+    ctorGenericZero:    Vec<*mut Fn>
+    ctorByRec:          HashMap<Str, Vec<*mut Fn>>
+    ctorTypeCache:      HashMap<*Type, *mut Fns>
+    ctorRecOpenCache:   HashMap<Str, *mut Fns>
+    ctorRecClosedCache: HashMap<Str, *mut Fns>
+    ctfe:               ?*mut CtfeState
 
 
 fn resetInstance(x: *mut Instance):
@@ -473,6 +487,10 @@ fn endProbe(p: *mut Program, pr: *mut Probe):
     for t in pr.behindKeys:
         _ = p.behind.remove(t)
 
+    for g in pr.poolGlobals:
+        g.t     = null
+        g.value = null
+
     p.all.cut(pr.allLen)
     p.waiting.clear()
     p.waiting.append(pr.waiting.all())
@@ -492,13 +510,16 @@ fn checked(
     names: *mut NamesOfC,
     assets: *HashMap<Str, Str>
 ) throws -> *mut Program:
-    flatIfaces = desugarIfaces(rawItems)
-    flat       = desugarUnions(&flatIfaces)
-    items      = &flat
+    flatIfaces         = desugarIfaces(rawItems)
+    flatUnions         = desugarUnions(&flatIfaces)
+    flatLits, litPools = desugarLiterals(&flatUnions)
+    items              = &flatLits
 
     p = &Program:
         names  = names
         assets = assets
+
+    p.registerLitPools(litPools)
 
     SPAN_NAME     = ""
     MUT_SPAN_NAME = ""
@@ -518,8 +539,7 @@ fn checked(
         ):
             p.named(&item)
 
-    for item in *items if enum_ = item.is.enum_:
-        p.enumerated(enum_)
+    p.synthesizeBaseConstructs()
 
     for item in *items if f = item.is.function:
         p.function(item.at, f)
@@ -534,17 +554,40 @@ fn checked(
     p.checkZeroConstructs()
     p.synthesizeConstructs()
 
+    errType = block -> ?*Type if er = p.hookRecord(INT_HOOK_ERR):
+        break compound(IS_UNION, er.name, [])
+    else:
+        break null
+
     for _, fns in p.functions for f in fns.of:
         if (
             not f.letters.size()
             and not f.foreign
             and not f.isSynthMaker()
-            and not f.hasIntParam()
+            and (
+                not f.fromArchive
+                or f.intrinsic != 0
+                or p.entry == f
+                or COVERING != null
+                or errType != null
+                and f.params.size() == 1
+                and f.params[0] == errType
+            )
         ):
             p.instance(f, &Letters(), null)
 
     for _, g in p.globals:
-        p.knownGlobal(g)
+        if (
+            g.name != INTS_POOL_NAME
+            and g.name != STRS_POOL_NAME
+            and (
+                not g.fromArchive
+                or not g.fixed
+                or g.intrinsic != INT_NONE
+                or COVERING != null
+            )
+        ):
+            p.knownGlobal(g)
 
     if p.initActs.size():
         p.makeInitFn()
@@ -564,6 +607,8 @@ fn checked(
 
     if f = p.entry if f.instances.size() if f.instances[0].result != int(I32):
         throw f.at.error("@entry is fn(args: []Str) -> i32")
+
+    p.foldProgram()
 
     return p
 
@@ -828,7 +873,7 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
                 )
             )
 
-        types.pushBack(block if t.kind == IS_NUMBER break int(I32) else break t)
+        types.pushBack(t)
 
     for i in range(ready.size()):
         w = ready[i]
@@ -896,9 +941,9 @@ fn blamed(x: *Instance, e: Err) -> Err:
 
             _ = o.out(", ")
                 .out(by.path)
-                .outChar(':')
+                .outChar(u8(':'))
                 .out(by.line)
-                .outChar(':')
+                .outChar(u8(':'))
                 .out(by.column)
 
         return Err((block if far break at else break error.at).error(msg))
@@ -937,7 +982,7 @@ fn isUpperSnake(s: []u8) -> bool:
     if not s.size() or s[0] < 'A' or s[0] > 'Z' or s[s.size() - 1] == '_':
         return false
 
-    for i in range(1, s.size()):
+    for i in range(u32(1), s.size()):
         b = s[i]
 
         if b == '_':
@@ -955,7 +1000,7 @@ fn isCamelCase(s: []u8) -> bool:
     if not s.size() or s[0] < 'a' or s[0] > 'z':
         return false
 
-    for i in range(1, s.size()):
+    for i in range(u32(1), s.size()):
         // A name is of letters, digits and _, and here _ is its end only.
         if s[i] == '_' and i + 1 != s.size():
             return false
@@ -1009,6 +1054,7 @@ fn named(p: *mut Program, item: *Item) throws:
         if id = of.foreign:
             if (
                 intId == INT_T_STR
+                or intId == INT_T_INT
                 or intId == INT_T_SPAN
                 or intId == INT_T_MUT_SPAN
             ):
@@ -1045,10 +1091,11 @@ fn named(p: *mut Program, item: *Item) throws:
         at.isGlobalName()
 
         g = &Global_:
-            name  = at.text
-            at    = at
-            fixed = of.constant
-            given = of.value
+            name        = at.text
+            at          = at
+            fixed       = of.constant
+            fromArchive = of.said.fromArchive
+            given       = of.value
 
         if hook = of.said.intrinsic:
             g.intrinsic = p.registerHookGlobal(g, hook)
@@ -1167,7 +1214,7 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
             )
 
     // Deterministic order by variant name.
-    for i in range(1, found.size()):
+    for i in range(u32(1), found.size()):
         cur = found[i]
         j   = i
 
@@ -1201,37 +1248,6 @@ fn synthesizeErr(p: *mut Program, items: *Vec<Item>) throws:
         errRec.fields.pushBack(Column(atNamed(v.at, v.name), typing(v.fieldT)))
 
     emitErrFns(p, errRec)
-
-
-fn enumerated(p: *mut Program, of: *Enum) throws:
-    after = num(0)
-
-    for i in range(of.members.size()):
-        member = &of.members[i]
-
-        p.free(member.name)
-        member.name.isGlobalName()
-
-        if value = member.value:
-            got = p.nobody().value(&value)
-
-            after = block:
-                if n = got.known() if got.t.isNumeric():
-                    break n
-
-                throw value.at.error(
-                    "a member of an enum is a number the compiler knows"
-                )
-
-        g = &Global_:
-            name  = member.name.text
-            at    = member.name
-            fixed = true
-            t     = basic(IS_NUMBER)
-            value = constant(after, basic(IS_NUMBER), member.name)
-
-        p.globals[g.name] = g
-        after             = after.plus(num(1)).orElse(num(0))
 
 
 fn asLetters(types: *Vec<Str>) -> *mut Letters:
@@ -1280,9 +1296,10 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
             break u32(MAKER_AUTO)
         else:
             break u32(MAKER_NONE)
-        foreign  = of.foreign != null
-        unsafe_  = of.said.unsafe_
-        inferred = head.result == null and of.foreign == null
+        foreign     = of.foreign != null
+        unsafe_     = of.said.unsafe_
+        inferred    = head.result == null and of.foreign == null
+        fromArchive = of.said.fromArchive
 
     for param in head.params:
         f.names.pushBack(param.name)
@@ -1338,11 +1355,14 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     if name == "construct":
         right = block:
             if f.params.size() if f.params[0].kind == IS_POINTER:
-                to_ = f.params[0]
+                to_   = f.params[0]
+                selfT = to_.to()
 
                 break (
                     to_.changes
-                    and to_.to().isRecord()
+                    and selfT.kind != IS_LETTER
+                    and selfT.kind != IS_NEVER
+                    and selfT.kind != IS_NULL
                     and f.result == nothing()
                     and gives == null
                 )
@@ -1610,7 +1630,19 @@ fn typeOf(
     auto: ?*mut Vec<Str>
 ) throws -> *Type:
     of    = p.typeOf(&s.of, letters, auto)
-    count = p.nobody().value(&s.count)
+    nb    = p.nobody()
+    count = p.foldConst(nb.value(&s.count), true)
+
+    if not count.t.isNumeric() if fns = p.functions["asIndex"]:
+        fit = Vec<*mut Choice>()
+
+        nb.fitting(fns, [count], [], false, &fit)
+
+        if fit.size() > 0:
+            idxVal = nb.chosenOp("asIndex", s.count.at, [count]) else:
+                throw at.error("an array is of a number the compiler knows")
+
+            count = p.foldConst(idxVal, true)
 
     if n = count.known() if count.t.isNumeric():
         if not n.below and n.size and n.size < 0x8000_0000:
@@ -1975,7 +2007,6 @@ fn defaultCtor(p: *mut Program, t: *Type, at: ?*Token) throws -> ?*mut Instance:
             and not f.throws_
             and not f.unsafe_
             and not f.foreign
-            and f.params[0].to().name == t.name
         ):
             letters = &Letters()
 
@@ -2090,10 +2121,12 @@ fn addRecordConstructs(p: *mut Program, record: *mut Record) throws:
     p.addAutoConstruct(copy_)
 
 
-// Registers compiler-synthesized auto constructors directly as normal
-// `construct` overloads: a generic empty 0-arg constructor `construct(*mut T)`
-// for all types plus fieldwise and copy constructors for each record.
-fn synthesizeConstructs(p: *mut Program) throws:
+fn synthesizeBaseConstructs(p: *mut Program):
+    if p.madeBaseConstructs:
+        return
+
+    p.madeBaseConstructs = true
+
     fns   = p.constructFns()
     tType = named(IS_LETTER, "T")
 
@@ -2108,40 +2141,137 @@ fn synthesizeConstructs(p: *mut Program) throws:
     zero.params.pushBack(pointer(tType, true))
     fns.of.pushBack(zero)
 
+    copy_ = &Fn:
+        name   = "construct"
+        at     = nowhere("construct")
+        result = nothing()
+        maker  = MAKER_COPY
+
+    copy_.letters.pushBack("T")
+    copy_.names.pushBack(null)
+    copy_.names.pushBack(null)
+    copy_.params.pushBack(pointer(tType, true))
+    copy_.params.pushBack(tType)
+    fns.of.pushBack(copy_)
+
+
+// Registers compiler-synthesized auto constructors directly as normal
+// `construct` overloads: universal 0-arg zero and 1-arg copy constructors
+// plus fieldwise and copy constructors for each record.
+fn synthesizeConstructs(p: *mut Program) throws:
+    p.synthesizeBaseConstructs()
+
     for _, record in p.records:
         p.addRecordConstructs(record)
 
 
-// Returns the `construct` overloads applicable to `recName` (or to non-record
-// types when `recName` is null), filtering out private fieldwise constructors
-// for @opaque records outside their defining file.
+fn syncConstructCaches(p: *mut Program):
+    all = p.constructFns()
+
+    if p.ctorCacheCount != all.of.size():
+        p.ctorTypeCache.clear()
+        p.ctorRecOpenCache.clear()
+        p.ctorRecClosedCache.clear()
+
+        p.ctorCacheCount = all.of.size()
+
+    if all.of.size() < p.ctorRecIndexed:
+        p.ctorGenericZero.clear()
+        p.ctorByRec.clear()
+
+        p.ctorRecIndexed = usize(0)
+
+    while p.ctorRecIndexed < all.of.size() step p.ctorRecIndexed += 1:
+        f     = all.of[p.ctorRecIndexed]
+        selfT = f.params[0].to()
+
+        if selfT.kind == IS_LETTER and f.maker == MAKER_ZERO:
+            p.ctorGenericZero.pushBack(f)
+        else if selfT.isRecord():
+            bucket = p.ctorByRec[selfT.name].orElse(Vec<*mut Fn>())
+
+            bucket.pushBack(f)
+
+            p.ctorByRec[selfT.name] = bucket
+
+
+// Returns the `construct` overloads applicable to `target` (or to `recName`
+// when constructing an unparameterized generic record), filtering out private
+// fieldwise constructors for @opaque records outside their defining file.
 fn constructOverloads(
     p: *mut Program,
+    target: ?*Type,
     recName: ?Str,
     at: *Token
-) throws -> *Fns:
-    closed = false
+) throws -> *mut Fns:
+    p.synthesizeBaseConstructs()
 
-    if name = recName:
+    rName = block -> ?Str if n = recName:
+        break n
+    else if t = target:
+        if t.isRecord():
+            break t.name
+
+        break null
+    else:
+        break null
+
+    if name = rName:
         rec = p.record(name)
 
         p.addRecordConstructs(rec)
+        p.syncConstructCaches()
 
-        kind_ = u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
-
+        kind_  = u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
         closed = p.isClosed(compound(kind_, name, []), at)
+
+        if closed:
+            if hit = p.ctorRecClosedCache[name]:
+                return hit
+        else if hit = p.ctorRecOpenCache[name]:
+            return hit
+
+        of = &Fns()
+
+        of.of.append(p.ctorGenericZero.all())
+
+        if bucket = p.ctorByRec[name] for f in bucket:
+            if f.maker != MAKER_FIELDS or not closed:
+                of.of.pushBack(f)
+
+        if closed:
+            p.ctorRecClosedCache[name] = of
+        else:
+            p.ctorRecOpenCache[name] = of
+
+        return of
+
+    p.syncConstructCaches()
+
+    if t = target:
+        if hit = p.ctorTypeCache[t]:
+            return hit
+
+        of  = &Fns()
+        all = p.constructFns()
+
+        for f in all.of:
+            selfT = f.params[0].to()
+
+            if selfT.kind == IS_LETTER:
+                of.of.pushBack(f)
+            else if not selfT.isRecord() and t.unified(selfT, &Letters()):
+                of.of.pushBack(f)
+
+        p.ctorTypeCache[t] = of
+
+        return of
 
     of  = &Fns()
     all = p.constructFns()
 
-    for f in all.of:
-        selfT = f.params[0].to()
-
-        if selfT.kind == IS_LETTER:
-            of.of.pushBack(f)
-        else if name = recName if selfT.name == name:
-            if f.maker != MAKER_FIELDS or not closed:
-                of.of.pushBack(f)
+    for f in all.of if f.maker != MAKER_FIELDS:
+        of.of.pushBack(f)
 
     return of
 
@@ -2159,7 +2289,7 @@ fn fillAutoInstance(p: *mut Program, made: *mut Instance):
         else:
             break filled("p_%", [said(num(i))])
 
-        vr = variable(vName, made.params[i], at, 0)
+        vr = variable(vName, made.params[i], at, u32(0))
 
         vr.param = true
 
@@ -2177,7 +2307,7 @@ fn fillAutoInstance(p: *mut Program, made: *mut Instance):
         lhs = asValue(kDeref(), selfT, at).with(selfRef)
         rhs = asValue(kMake(), selfT, at)
 
-        for i in range(1, made.vars.size()):
+        for i in range(u32(1), made.vars.size()):
             rhs.of.pushBack(asValue(kLocal(made.vars[i]), made.params[i], at))
 
         made.body.pushBack(asAct(DoAssign(lhs, rhs), at))
@@ -2236,9 +2366,6 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
 
 fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
-    if t.kind == IS_NUMBER:
-        throw at.error("Int is only a compile-time parameter type")
-
     if layout = p.layout(t):
         if layout.opaque and not behind:
             throw at.error(
@@ -2252,7 +2379,7 @@ fn soundBody(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
         if t.kind == IS_FUNCTION:
             p.sound(t.of[0], at, true)
 
-            for i in range(1, t.of.size()):
+            for i in range(u32(1), t.of.size()):
                 if t.of[i].kind == IS_NEVER:
                     throw at.error("nothing is a Never")
 
@@ -2324,6 +2451,17 @@ fn isClosed(p: *mut Program, t: *Type, at: *Token) -> bool:
 
 // A global with its type, and its value when it is given one.
 fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
+    return p.knownGlobal(g, g.at)
+
+
+fn knownGlobal(p: *mut Program, g: *mut Global_, useAt: *Token) throws -> *Type:
+    if g.t == null and g.given == null:
+        if g.name == INTS_POOL_NAME or g.name == STRS_POOL_NAME:
+            if pr = p.probe:
+                pr.poolGlobals.pushBack(g)
+
+            p.materializeLitPool(g, useAt)
+
     if t = g.t if g.value != null or g.initDone or not g.given:
         return t
 
@@ -2344,14 +2482,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         if g.t == null if name = got.fnName():
             got = checker.functionOf(got, name)
 
-        if (
-            g.t == null
-            and (
-                got.t.kind == IS_LIST
-                or not g.fixed and got.t.kind == IS_NUMBER
-                or got.t.kind == IS_LAMBDA
-            )
-        ):
+        if g.t == null and (got.t.kind == IS_LIST or got.t.kind == IS_LAMBDA):
             got = checker.concrete(got)
 
         t = g.t.orElse(got.t)
@@ -2360,6 +2491,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         checker.leave()
 
         g.t = t
+        v   = p.foldConst(v, g.fixed)
 
         if v.isConstant():
             g.value = v
@@ -2393,8 +2525,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
             [g.name, g.name]
         )
 
-    if not (g.fixed and t.kind == IS_NUMBER):
-        p.sound(t, g.at)
+    p.sound(t, g.at)
 
     g.open = false
 
@@ -2410,9 +2541,19 @@ fn isConstant(v: *Value) -> bool:
         or is_.vNull != null
         or is_.vText != null
         or is_.vEmbed != null
+        or is_.vBig != null
         or is_.vFunction != null
         or is_.vOfC != null
     ):
+        return true
+
+    if fam = is_.vFam:
+        if h = fam.head if not h.isConstant():
+            return false
+
+        for item in fam.items if not item.isConstant():
+            return false
+
         return true
 
     if (

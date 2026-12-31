@@ -11,7 +11,7 @@ fn main(args: []Str) -> i32:
     yes = n == 1
 
     if u32(yes) != 1 or u8(not yes) != 0 or i64(yes) + 1 != 2:
-        return 1
+        return i32(1)
 
     m = n
     p = &m
@@ -22,11 +22,11 @@ fn main(args: []Str) -> i32:
         *same += 1
 
         if *cast<*u32>(p) != 2 or m != 2:
-            return 3
+            return i32(3)
 
     text = &Str("abc".all())
 
     if sized(text) != 3 or text.all()[0] != 'a':
-        return 4
+        return i32(4)
 
-    return 0
+    return i32(0)

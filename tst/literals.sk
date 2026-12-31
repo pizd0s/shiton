@@ -1,0 +1,174 @@
+// sk:flags coverage
+
+
+// First-class arbitrary-precision Int, pool-desugared numeric/char/string
+// literals (&5, &-5, &"qw", > 2^64 literals), enum-to-const desugaring, and
+// compile-time pool compaction.
+
+
+enum:
+    ENUM_ZERO
+    ENUM_ONE
+    ENUM_JUMP = 100
+    ENUM_AFTER
+    ENUM_HUGE = 0x1_0000_0000_0000_0000_0000
+    ENUM_HUGE_NEXT
+
+
+// Pure compile-time uses: ConstLoadFold + CTFE fold these completely, and
+// CompactConstArrays strips their __sk_ints / __sk_strs entries from the
+// binary.
+const FOLDED_ZERO = u32(0x54d0_7777) ^ u32(0x54d0_7777)
+
+
+const FOLDED_HUGE_OK = (
+    0x55e0_9999_aaaa_bbbb_cccc_dddd_eeee_ffff >> 96 == 0x55e0_9999
+)
+
+
+const FOLDED_STR_LEN = "CT_ONLY_STR_SENTINEL".size()
+const HUGE_DEC = 1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890
+const HUGE_HEX     = 0x1_0000_0000_0000_0000_0000_0000_0000_0005
+const HUGE_HEX_NEG = -0x1_0000_0000_0000_0000_0000_0000_0000_0005
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+fn readIntPtr(p: *Int) -> Int return *p
+fn readStrPtr(p: *Str) -> Str return *p
+fn mutIntPtr(p: *mut Int) *p = 0
+fn mutStrPtr(p: *mut Str) *p = ""
+
+
+const:
+    assert(FOLDED_ZERO == 0, "folded u32 xor")
+    assert(FOLDED_HUGE_OK, "folded >64-bit shift")
+    assert(FOLDED_STR_LEN == 20, "folded string size")
+    assert(not compiles(mutIntPtr(&5)), "&5 cannot pass as *mut Int")
+    assert(not compiles(mutIntPtr(&-5)), "&-5 cannot pass as *mut Int")
+    assert(not compiles(mutStrPtr(&"qw")), "&\"qw\" cannot pass as *mut Str")
+
+
+fn testLiteralPointers():
+    p5    = &5
+    pm5   = &-5
+    p0    = &0
+    pChar = &'A'
+    pSent = &0x53c0_8888
+    pHuge = &0x1_0000_0000_0000_0000_0000_0000_0000_0005
+
+    need(*p5 == 5 and readIntPtr(&5) == 5, "*&5 == 5")
+    need(*pm5 == -5 and readIntPtr(&-5) == -5, "*&-5 == -5")
+    need(*p0 == 0 and *pChar == 65, "*&0 and *&'A'")
+    need(*pSent == 0x53c0_8888, "address-taken Int sentinel")
+    need(*pHuge == HUGE_HEX, "address-taken >64-bit Int literal")
+
+    // Pool deduplication: identical literals share one const pool slot.
+    need(p5 == &5 and pm5 == &-5 and p5 != pm5, "Int pool pointer identity")
+
+    sQw   = &"qw"
+    sZero = &""
+    sNul  = &"a\0b"
+    sLive = &"LIVE_LITERAL_ADDR_SENTINEL"
+
+    need(*sQw == "qw" and readStrPtr(&"qw") == "qw", "*&\"qw\" == \"qw\"")
+    need(*sZero == "" and (*sNul).size() == 3, "*&\"\" and embedded NUL")
+    need(*sLive == "LIVE_LITERAL_ADDR_SENTINEL", "address-taken Str sentinel")
+    need(sQw == &"qw" and sQw != &"xy", "Str pool pointer identity")
+
+    intPtrs = [&10, &-20, &30]
+    strPtrs = [&"one", &"two"]
+
+    need(
+        *intPtrs[0] + *intPtrs[1] + *intPtrs[2] == 20,
+        "slice of *Int literal pointers"
+    )
+
+    need(
+        *strPtrs[0] == "one" and *strPtrs[1] == "two",
+        "slice of *Str literal pointers"
+    )
+
+
+fn testHugeLiteralsAndInference():
+    // Untyped locals and array literals default to arbitrary-precision Int.
+    x = 0
+
+    for i in irange(10):
+        x = (x << 12) + Int(u32(i) + u32(1))
+
+    need(x > 0xffff_ffff_ffff_ffff, "local inferred as Int grows past 64 bits")
+
+    xs = [1, 2, 3]
+
+    xs[0] = 1 << 100
+    xs[1] = -(1 << 100)
+
+    need(xs[0] + xs[1] + xs[2] == 3, "[1, 2, 3] inferred as [3]Int")
+
+    // 100-digit decimal literal round-trip and arithmetic.
+    wantDec = "1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"
+
+    need(toStr(HUGE_DEC) == wantDec, "100-digit decimal toStr")
+    need((HUGE_DEC * 7 + 3) / 7 == HUGE_DEC, "100-digit mul/div")
+    need((HUGE_DEC * 7 + 3) % 7 == 3, "100-digit rem")
+    need(HUGE_HEX + HUGE_HEX_NEG == 0, "129-bit signed cancellation")
+    need(HUGE_HEX >> 128 == 1 and (HUGE_HEX & 0xff) == 5, "129-bit shift/mask")
+
+    // Enum members desugared to const Int (including > 2^64).
+    need(
+        ENUM_ZERO == 0
+        and ENUM_ONE == 1
+        and ENUM_JUMP == 100
+        and ENUM_AFTER == 101,
+        "enum Int sequence"
+    )
+
+    need(
+        ENUM_HUGE_NEXT - ENUM_HUGE == 1 and (ENUM_HUGE >> 80) == 1,
+        "enum > 2^64 sequence"
+    )
+
+    // Int keys in Map, HashMap, and HashSet across small and >64-bit values.
+    hm = HashMap<Int, Str>()
+
+    hm[5]            = "five"
+    hm[-5]           = "minus-five"
+    hm[HUGE_DEC]     = "hundred-digits"
+    hm[HUGE_HEX_NEG] = "neg-hex"
+
+    need(
+        hm[5].orElse("") == "five"
+        and hm[-5].orElse("") == "minus-five"
+        and hm[HUGE_DEC].orElse("") == "hundred-digits"
+        and hm[HUGE_HEX_NEG].orElse("") == "neg-hex",
+        "HashMap<Int, Str>"
+    )
+
+    hs = HashSet<Int>()
+
+    hs.add(HUGE_HEX)
+    hs.add(-999999999999999999999999999999)
+
+    need(
+        hs.has(HUGE_HEX)
+        and hs.has(-999999999999999999999999999999)
+        and not hs.has(HUGE_HEX + 1),
+        "HashSet<Int>"
+    )
+
+
+@entry
+fn main(_: []Str) -> i32:
+    need(
+        FOLDED_ZERO == 0 and FOLDED_HUGE_OK and FOLDED_STR_LEN == 20,
+        "CTFE folded constants"
+    )
+
+    testLiteralPointers()
+    testHugeLiteralsAndInference()
+
+    return i32(0)

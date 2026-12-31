@@ -84,6 +84,22 @@ struct HashSet<T>
 fn size(s: *HashSet<T>) -> usize
 
 
+@intrinsic(\"eq\")
+fn eq(a: u32, b: u32) -> bool
+
+
+@intrinsic(\"eq\")
+fn eq(a: u8, b: u8) -> bool
+
+
+@intrinsic(\"widen\")
+fn construct(dst: *mut i32, x: bool)
+
+
+fn construct(dst: *mut bool, x: u32) *dst = not eq(x, u32())
+fn construct(dst: *mut bool, x: u8) *dst = not eq(x, u8())
+
+
 """
 
 ODD_GO = """@entry
@@ -101,9 +117,9 @@ fn start(_: []Str) -> i32 unsafe:
     _    = time
 
     if held.size() or stat.name_len:
-        return 1
+        return i32(true)
 
-    return 0
+    return i32()
 """
 
 ODD_BITS = """@entry
@@ -111,9 +127,9 @@ fn start(_: []Str) -> i32 unsafe:
     stat = c.wasi_prestat()
 
     if stat.tag:
-        return 1
+        return i32(true)
 
-    return 0
+    return i32()
 """
 
 # What a program does with a name of those, and what the compiler says of it: None where it takes it.
@@ -126,7 +142,7 @@ USES = (
     ("    _ = c.N", "shiton: expected JSON number"),
     ("    _ = c.M", "shiton: a type of C's nobody knows"),
     # A bool of C's is true or false, or a number that is 1 or is not.
-    ("    if not c.YES or not c.ONE or c.NO:\n        return 1", None),
+    ("    if not c.YES or not c.ONE or c.NO:\n        return i32(1)", None),
     ("    unsafe:\n        _ = c.V", "shiton: empty JSON object"),
     ("    unsafe:\n        _ = c.W", "shiton: expected JSON string"),
     ("    _ = c.S()", "fields"),
@@ -157,7 +173,7 @@ def test_names(args, td):
     cc = ["cc", "-o", "uses.wasm", "--flag", "wasi", "--c", args.wasi, "--c", "names.json", args.libsk, "uses.sk"]
 
     for use, want in USES:
-        (td / "uses.sk").write_text(f"@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n{use}\n\n    return 0\n")
+        (td / "uses.sk").write_text(f"@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n{use}\n\n    return i32(0)\n")
         code, said = compiled(args, td, "fmt", "uses.sk")
         assert code == 0, said
         code, said = compiled(args, td, *cc)
@@ -201,7 +217,7 @@ def test_go_of_other_names(args, td):
     (td / "bits.sk").write_text(ALONE + ODD_BITS)
     refused(
         args, td, "bits in Go", ["cc", "-o", "bits.go", "--c", "odd.json", "bits.sk"],
-        "bits.sk:26:13: the Go has no tag, which is some bits",
+        "bits.sk:42:13: the Go has no tag, which is some bits",
     )
 
 
@@ -301,7 +317,7 @@ def test_ar(args, td):
 def test_made_to_make_less(args, td):
     """What is counted with no library, and a compiler that makes Go only."""
     # A file asks for the flag, and none says where what is counted is kept.
-    (td / "asks.sk").write_text("fn asked() -> i32:\n    when sk.coverage:\n        return 1\n\n    return 0\n")
+    (td / "asks.sk").write_text("fn asked() -> i32:\n    when sk.coverage:\n        return i32()\n\n    return i32()\n")
     refused(
         args, td, "counted with no library", ["cc", "--flag", "coverage", "-o", "x.wasm", "asks.sk"],
         'no file says what @intrinsic("cover.hits") is: lib/sk does',
@@ -309,10 +325,12 @@ def test_made_to_make_less(args, td):
 
     # The file that says where what is counted is kept, alone: there is a byte for no statement at all,
     # and no library to say what the text of a name is.
-    (td / "hits.sk").write_text('// sk:build coverage\n\n\n@intrinsic("cover.hits")\nvar COVER_HITS = [COVER_COUNT]u8()\n')
+    (td / "hits.sk").write_text(
+        '// sk:build coverage\n\n\n@intrinsic("cover.hits")\nvar COVER_HITS = [COVER_COUNT]u8()\n'
+    )
     refused(
         args, td, "counted alone", ["check", "--flag", "coverage", "hits.sk"],
-        'coverage:3:20: a string needs @intrinsic("str")',
+        'coverage:1:20: a string needs @intrinsic("str")',
     )
 
     # Looked at and not made: there is no name for what is counted to be told by.

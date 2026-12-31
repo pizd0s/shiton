@@ -81,7 +81,7 @@ fn no(at: *Token, what: Str, of: Str) -> Wrong:
 
 
 fn say(g: *mut Go, what: Str):
-    g.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat('\t', g.deep).out(what)))
+    g.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(u8('\t'), g.deep).out(what)))
 
 
 fn say(g: *mut Go, what: Str, of: Str) g.say(filled(what, [of]))
@@ -103,7 +103,7 @@ fn namedText(g: *mut Go, name: Str) -> Str:
 
 // The name of what there is one of, of all that have this one.
 fn once(g: *mut Go, name: Str) -> Str:
-    count = g.counts[name].orElse(0) + 1
+    count = g.counts[name].orElse(u32(0)) + 1
 
     g.counts[name] = count
 
@@ -141,7 +141,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
         )
 
     if kind == IS_FLOAT:
-        return filled("float%", t.name.all().rest(1))
+        return filled("float%", t.name.all().rest(u32(1)))
 
     if kind == IS_BOOL:
         return "bool"
@@ -177,10 +177,10 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
         for i in range(t.of.size()):
             _ = o.out(block if i == 0 break "a" else break "; a")
                 .out(i)
-                .outChar(' ')
+                .outChar(u8(' '))
                 .out(g.goType(t.of[i]))
 
-        _ = o.outChar('}')
+        _ = o.outChar(u8('}'))
 
         return Str(b.all())
 
@@ -248,7 +248,7 @@ fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
     if kind == IS_STRUCT:
         ti = g.p.typeIntrinsic(t)
 
-        if ti == INT_T_STR:
+        if ti == INT_T_STR or ti == INT_T_INT:
             return true
 
         if (
@@ -278,6 +278,9 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
     if ti == INT_T_STR:
         return "string"
 
+    if ti == INT_T_INT:
+        return "bigInt__"
+
     if ti == INT_T_VEC:
         return filled("[]%", [g.goType(t.to())])
 
@@ -300,7 +303,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
         return filled("map[%]struct{}", [g.goType(t.of[0])])
 
     if g.p.layout(t):
-        cname = t.name.all().rest(2)
+        cname = t.name.all().rest(u32(2))
 
         if g.cStructs.has(cname):
             name = filled("c__%", [Str(cname)])
@@ -397,14 +400,15 @@ fn isCall(v: *Value) -> bool:
 
 
 fn piece(g: *mut Go, v: *mut Value) throws -> *mut GoPiece:
+    start = g.lines.size()
+    text  = g.go(v)
+
     made = &GoPiece:
-        text = ""
+        text = text
 
-    swap(&made.lines, &g.lines)
-
-    made.text = g.go(v)
-
-    swap(&made.lines, &g.lines)
+    if g.lines.size() > start:
+        made.lines.append(g.lines.part(start, g.lines.size() - start))
+        g.lines.cut(start)
 
     return made
 
@@ -556,20 +560,57 @@ fn onEmbed(_: *mut Go, x: Str, _: *mut Value) throws -> Str:
     return filled("bytesOf__(%)", [inGo(x.all())])
 
 
+fn onFam(_: *mut Go, _: *VFam, _: *mut Value) throws -> Str:
+    fatal("shiton: VFam in Go")
+
+
+fn onBig(_: *mut Go, x: *VBig, _: *mut Value) throws -> Str:
+    val    = x.val
+    minI64 = Int(wrap<i64>(u64(1) << 63))
+    maxI64 = Int(i64(0x7fff_ffff_ffff_ffff))
+
+    if val >= minI64 and val <= maxI64:
+        iv = i64(val)
+
+        if iv == 0:
+            return "bigInt__{}"
+
+        return filled("bigInt__{small: %}", [toStr(iv)])
+
+    signStr = block if val < Int() break "-1" else break "1"
+    mag     = abs(val)
+    le      = Vec<u8>()
+
+    while mag > Int():
+        le.pushBack(u8(mag & Int(u32(0xff))))
+
+        mag >>= u32(8)
+
+    be = Vec<u8>()
+    i  = le.size()
+
+    while i > 0:
+        i -= 1
+
+        be.pushBack(le[i])
+
+    return filled("bigInt__{small: %, big: %}", [signStr, inGo(be.all())])
+
+
 // A string as Go has it: a byte that is no letter of ASCII is \xNN there.
 fn inGo(s: []u8) -> Str:
     return fmtStr fn(o):
-        _ = o.outChar('"')
+        _ = o.outChar(u8('"'))
 
         for x in s:
             if x == '"' or x == '\\':
-                _ = o.outChar('\\').outChar(x)
+                _ = o.outChar(u8('\\')).outChar(x)
             else if x >= ' ' and x < 127:
                 _ = o.outChar(x)
             else:
-                _ = o.out("\\x").outHex(x, 2)
+                _ = o.out("\\x").outHex(x, u32(2))
 
-        _ = o.outChar('"')
+        _ = o.outChar(u8('"'))
 
 
 fn onFunction(g: *mut Go, x: *mut Instance, _: *mut Value) throws -> Str:
@@ -629,7 +670,7 @@ fn onGlobal(g: *mut Go, x: *mut Global_, _: *mut Value) throws -> Str:
     t = g.p.knownGlobal(of)
     b = Buffer()
     o = Fmt(&b)
-    _ = o.out("var ").out(name).outChar(' ').out(g.goType(t))
+    _ = o.out("var ").out(name).outChar(u8(' ')).out(g.goType(t))
 
     if v = of.value:
         val = g.go(v)
@@ -657,18 +698,10 @@ fn onAs(g: *mut Go, v: *mut Value) throws -> Str:
     return filled("some__[%](%)", [g.goType(t.to()), of])
 
 
-fn onWiden(g: *mut Go, v: *mut Value) throws -> Str:
-    return filled("%(%)", [g.goType(v.t), g.go(v.of[0])])
-
-
 fn onWrap(g: *mut Go, v: *mut Value) throws -> Str:
     form = block if v.of[0].t == boolean() break "bit__[%](%)" else break "%(%)"
 
     return filled(form, [g.goType(v.t), g.go(v.of[0])])
-
-
-fn onTo(g: *mut Go, v: *mut Value) throws -> Str:
-    return filled("to__[%](%)", [g.goType(v.t), g.go(v.of[0])])
 
 
 fn onCast(g: *mut Go, v: *mut Value) throws -> Str:
@@ -683,18 +716,6 @@ fn onCast(g: *mut Go, v: *mut Value) throws -> Str:
         return filled("(%)(unsafe.Pointer(%))", [g.goType(t), of])
 
     throw v.at.no("cast of % so", article(v.of[0].t))
-
-
-fn onTruth(g: *mut Go, v: *mut Value) throws -> Str:
-    of = v.of[0]
-
-    if of.t.isNil():
-        return filled("(% != nil)", [g.go(of)])
-
-    if of.t.kind == IS_MAYBE:
-        return filled("%.ok", [g.go(of).within()])
-
-    return filled("(% != 0)", [g.go(of)])
 
 
 fn onNot(g: *mut Go, v: *mut Value) throws -> Str:
@@ -812,8 +833,24 @@ fn onVariant(g: *mut Go, x: u32, v: *mut Value) throws -> Str:
 
     fields = g.p.fieldsOf(of.t)
     fname  = g.own(fields.names[x])
-    u      = g.kept(g.go(of))
-    got    = g.named("t")
+
+    u = block if of.place:
+        if of.isStillThere():
+            break g.base(of)
+
+        if of.is.vDeref:
+            break g.kept(g.go(of.of[0]))
+
+        if of.is.vIndex and of.of[0].t.isSlice():
+            two = g.several(of.of.all())
+
+            break g.kept(filled("at__(%, %)", [two.of[0], two.of[1]]))
+
+        break g.kept(filled("&%", [g.base(of)]))
+    else:
+        break g.kept(g.go(of))
+
+    got = g.named("t")
 
     g.say("var % %", [got, g.goType(v.t)])
     g.say("if %.tag__ == % {", [u, said(num(x))])
@@ -929,7 +966,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
 
     b = Buffer()
     o = Fmt(&b)
-    _ = o.out(g.goType(t)).outChar('{')
+    _ = o.out(g.goType(t)).outChar(u8('{'))
 
     if t.kind == IS_UNION:
         if which.size():
@@ -940,7 +977,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
                 .out(": ")
                 .out(all.of[0])
 
-        _ = o.outChar('}')
+        _ = o.outChar(u8('}'))
 
         return Str(b.all())
 
@@ -957,7 +994,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
 
         _ = o.out(": ").out(all.of[i])
 
-    _ = o.outChar('}')
+    _ = o.outChar(u8('}'))
 
     return Str(b.all())
 
@@ -1056,7 +1093,7 @@ fn called(
 
 // A call of a value that is a function: it is the first of what is given.
 fn through(args: []Str) -> Str:
-    return filled("%(%)", [args[0].within(), args.rest(1).listed()])
+    return filled("%(%)", [args[0].within(), args.rest(u32(1)).listed()])
 
 
 // A T of zeros, and what a construct makes of it.
@@ -1067,6 +1104,24 @@ fn constructed(
     args: []Str,
     form: Str
 ) throws -> Str:
+    if not of.fn_.throws_ and args.size() <= 2:
+        fnName = g.function(of)
+        isNew  = form == "madeNew__(%)"
+
+        if args.size() == 0:
+            helper = block if isNew break "madeNew0__" else break "made0__"
+
+            return filled("%(%)", [helper, fnName])
+
+        if args.size() == 1:
+            helper = block if isNew break "madeNew1__" else break "made1__"
+
+            return filled("%(%, %)", [helper, fnName, args[0]])
+
+        helper = block if isNew break "madeNew2__" else break "made2__"
+
+        return filled("%(%, %, %)", [helper, fnName, args[0], args[1]])
+
     all = Vec<Str>()
 
     all.pushBack("x__")
@@ -1244,6 +1299,14 @@ fn foreign(
     if id == INT_CMP:
         return filled("cmp__(%, %)", [args[0], args[1]])
 
+    if id == INT_WIDEN:
+        form = block if v.of[0].t == boolean():
+            break "bit__[%](%)"
+        else:
+            break "%(%)"
+
+        return filled(form, [g.goType(of.params[0].to()), args[0]])
+
     helper = block:
         if id == INT_SWAP:
             break "swap"
@@ -1293,8 +1356,62 @@ fn foreign(
         if id == INT_FS_READ_DIR:
             break "fsReadDir"
 
+        if id == INT_OS_GET_ENV:
+            break "osGetEnv"
+
+        if id == INT_INT_FROM_U64:
+            break "bigFromU64"
+
+        if id == INT_INT_FROM_I64:
+            break "bigFromI64"
+
+        if id == INT_INT_TO_U64:
+            break "bigToU64"
+
+        if id == INT_INT_TO_I64:
+            break "bigToI64"
+
+        if id == INT_INT_NEG:
+            break "bigNeg"
+
+        if id == INT_INT_BIT_NOT:
+            break "bigBitNot"
+
+        if id == INT_INT_ADD:
+            break "bigAdd"
+
+        if id == INT_INT_SUB:
+            break "bigSub"
+
+        if id == INT_INT_MUL:
+            break "bigMul"
+
+        if id == INT_INT_DIV:
+            break "bigDiv"
+
+        if id == INT_INT_REM:
+            break "bigRem"
+
+        if id == INT_INT_BIT_AND:
+            break "bigBitAnd"
+
+        if id == INT_INT_BIT_OR:
+            break "bigBitOr"
+
+        if id == INT_INT_BIT_XOR:
+            break "bigBitXor"
+
+        if id == INT_INT_SHL:
+            break "bigShl"
+
+        if id == INT_INT_SHR:
+            break "bigShr"
+
+        if id == INT_INT_CMP:
+            break "bigCmp"
+
         // What is left is the last of what the runtime has by a name.
-        break "osGetEnv"
+        break "bigHash"
 
     return filled("%__(%)", [helper, args.listed()])
 
@@ -1326,12 +1443,12 @@ fn made(g: *mut Go, head: Str, steps: []Act, t: *Type) throws -> Str:
     g.inlineEach = wasInl
 
     return fmtStr fn(o):
-        _ = o.outChar('(').out(head).out(" {\n")
+        _ = o.outChar(u8('(')).out(head).out(" {\n")
 
         for line in was:
             _ = o.out(line).nl()
 
-        _ = o.outRepeat('\t', g.deep).out("})")
+        _ = o.outRepeat(u8('\t'), g.deep).out("})")
 
 
 // Go is told that the end of a function that gives something is never come to.
@@ -1368,7 +1485,7 @@ fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> Str:
         if x = vars[i]:
             name = g.local(x)
 
-        _ = o.out(name).outChar(' ').out(g.goType(types[i]))
+        _ = o.out(name).outChar(u8(' ')).out(g.goType(types[i]))
 
     return Str(b.all())
 
@@ -2125,11 +2242,11 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
 
     words(&g.words, GO_WORDS.all())
 
-    for line in GO_RUNTIME.split('\n'):
+    for line in GO_RUNTIME.split(u8('\n')):
         if of = line.after("func c__"):
-            g.cs[Str(of.upTo('('))] = true
+            g.cs[Str(of.upTo(u8('(')))] = true
         else if of = line.after("type c__"):
-            g.cStructs[Str(of.upTo(' '))] = true
+            g.cStructs[Str(of.upTo(u8(' ')))] = true
 
     initName = ?Str()
 
@@ -2181,7 +2298,7 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
             for line in g.inits:
                 _ = o.out(line).nl()
 
-            _ = o.outChar('}').nl()
+            _ = o.outChar(u8('}')).nl()
 
 
 fn structOf(g: *mut Go, t: *Type, name: Str) throws:

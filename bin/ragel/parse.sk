@@ -26,14 +26,14 @@ fn what(e: *RagelError) -> Str:
             _ = f.out(e.path)
 
             if e.line:
-                _ = f.outChar(':').out(e.line)
+                _ = f.outChar(u8(':')).out(e.line)
 
             _ = f.out(": ")
 
         _ = f.out(e.msg)
 
 
-fn ragelErr(msg: Str) -> RagelError return RagelError("", 0, msg)
+fn ragelErr(msg: Str) -> RagelError return RagelError("", u32(0), msg)
 
 
 fn parseFail(p: *RagelParser, msg: Str) -> RagelError:
@@ -71,14 +71,14 @@ fn hexVal(ch: u8) -> u32:
 
 fn peekAt(p: *RagelParser, off: usize) -> u8:
     if p.at + off >= p.src.size():
-        return 0
+        return u8(0)
 
     return p.src[p.at + off]
 
 
 fn bump(p: *mut RagelParser) -> u8:
     if p.at >= p.src.size():
-        return 0
+        return u8(0)
 
     ch = p.src[p.at]
 
@@ -140,8 +140,8 @@ fn parseRagelFile(
 
     p = RagelParser:
         src      = src
-        at       = 0
-        line     = 1
+        at       = u32(0)
+        line     = u32(1)
         path     = path
         incDirs  = incDirs
         spec     = spec
@@ -156,7 +156,7 @@ fn appendHostChunk(spec: *mut MachineSpec, buf: *mut Buffer):
     if not buf.size():
         return
 
-    spec.chunks.pushBack(Chunk(false, 0, "", Str(buf.all())))
+    spec.chunks.pushBack(Chunk(false, u32(0), "", Str(buf.all())))
     buf.clear()
 
 
@@ -222,7 +222,7 @@ fn parseHost(p: *mut RagelParser, emitHost: bool) throws:
                 else if stmt.size():
                     sub = RagelParser:
                         src      = stmt
-                        at       = 0
+                        at       = u32(0)
                         line     = p.line
                         path     = p.path
                         incDirs  = p.incDirs
@@ -246,7 +246,7 @@ fn parseHost(p: *mut RagelParser, emitHost: bool) throws:
 
 
 fn parseWriteDirective(p: *mut RagelParser, stmt: []u8, indent: Str) throws:
-    rest = stmt.rest(5).lstrip()
+    rest = stmt.rest(u32(5)).lstrip()
 
     if rest.begins("data"):
         p.spec.chunks.pushBack(Chunk(true, WRITE_DATA, indent, ""))
@@ -316,14 +316,14 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool) throws:
 
             p.skipWs()
 
-            if p.peekAt(0) == ';':
+            if p.peekAt(u32(0)) == ';':
                 _ = p.bump()
         else if word == "write":
             _ = p.readUntilSemi()
         else if word == "prepush" or word == "postpop" or word == "getkey":
             p.skipWs()
 
-            if p.peekAt(0) == '{':
+            if p.peekAt(u32(0)) == '{':
                 _ = p.readActionBody()
             else:
                 p.skipUntilSemi()
@@ -339,7 +339,7 @@ fn parseBlock(p: *mut RagelParser, singleLine: bool) throws:
                 p.spec.entries.pushBack(DefEntry(word, expr))
 
                 p.spec.defs[word] = expr
-            else if p.peekAt(0) == '=':
+            else if p.peekAt(u32(0)) == '=':
                 _    = p.bump()
                 expr = p.parseExpr()
 
@@ -388,12 +388,12 @@ fn parseInclude(p: *mut RagelParser) throws:
     p.skipWs()
 
     // Optional machine name before quoted filename.
-    if isIdentStart(p.peekAt(0)):
+    if isIdentStart(p.peekAt(u32(0))):
         _ = p.readIdent()
 
         p.skipWs()
 
-    q = p.peekAt(0)
+    q = p.peekAt(u32(0))
 
     if q != '"' and q != '\'':
         p.skipUntilSemi()
@@ -416,8 +416,8 @@ fn parseInclude(p: *mut RagelParser) throws:
 
     sub = RagelParser:
         src      = raw.all()
-        at       = 0
-        line     = 1
+        at       = u32(0)
+        line     = u32(1)
         path     = full
         incDirs  = p.incDirs
         spec     = p.spec
@@ -459,7 +459,7 @@ fn readIdent(p: *mut RagelParser) -> Str:
 fn expectSemi(p: *mut RagelParser) throws:
     p.skipWs()
 
-    if p.peekAt(0) != ';':
+    if p.peekAt(u32(0)) != ';':
         throw p.parseFail("expected ';'")
 
     _ = p.bump()
@@ -533,7 +533,7 @@ fn trimActionBody(raw: []u8) -> Str:
 
 
 fn readActionBody(p: *mut RagelParser) throws -> Str:
-    if p.peekAt(0) != '{':
+    if p.peekAt(u32(0)) != '{':
         throw p.parseFail("expected '{' for action body")
 
     _     = p.bump()
@@ -567,14 +567,14 @@ fn readActionBody(p: *mut RagelParser) throws -> Str:
                     _ = p.bump()
                 else if sc == q:
                     break strDone
-        else if ch == '/' and p.peekAt(1) == '/':
+        else if ch == '/' and p.peekAt(u32(1)) == '/':
             while p.at < p.src.size() and p.src[p.at] != '\n':
                 _ = p.bump()
-        else if ch == '/' and p.peekAt(1) == '*':
+        else if ch == '/' and p.peekAt(u32(1)) == '*':
             p.at += 2
 
             block cmtDone while p.at < p.src.size():
-                if p.src[p.at] == '*' and p.peekAt(1) == '/':
+                if p.src[p.at] == '*' and p.peekAt(u32(1)) == '/':
                     p.at += 2
 
                     break cmtDone
@@ -633,7 +633,7 @@ fn parseScanner(p: *mut RagelParser) throws -> *Expr:
 
             p.skipWs()
 
-            if p.peekAt(0) == '{':
+            if p.peekAt(u32(0)) == '{':
                 body = p.readActionBody()
 
                 act = p.spec.addAction("", body)
@@ -661,7 +661,7 @@ fn parseUnion(p: *mut RagelParser) throws -> *Expr:
         if p.startsAt("|*") or p.startsAt("*|"):
             return left
 
-        ch = p.peekAt(0)
+        ch = p.peekAt(u32(0))
 
         if ch == '|':
             _ = p.bump()
@@ -719,7 +719,7 @@ fn parseConcat(p: *mut RagelParser) throws -> *Expr:
         else if p.startsAt("<:"):
             p.at += 2
             left  = mkPrio(PRIO_LEFT, left, p.parseActioned())
-        else if p.peekAt(0) == '.' and p.peekAt(1) != '.':
+        else if p.peekAt(u32(0)) == '.' and p.peekAt(u32(1)) != '.':
             _ = p.bump()
 
             left = mkBin(EXPR_CONCAT, left, p.parseActioned())
@@ -732,7 +732,7 @@ fn parseConcat(p: *mut RagelParser) throws -> *Expr:
 fn parseActionRef(p: *mut RagelParser) throws -> u32:
     p.skipWs()
 
-    if p.peekAt(0) == '{':
+    if p.peekAt(u32(0)) == '{':
         body = p.readActionBody()
 
         return p.spec.addAction("", body)
@@ -755,8 +755,8 @@ fn parseActioned(p: *mut RagelParser) throws -> *Expr:
         if p.startsAt("=>") or p.startsAt("}%%") or p.startsAt("*|"):
             return node
 
-        ch = p.peekAt(0)
-        c1 = p.peekAt(1)
+        ch = p.peekAt(u32(0))
+        c1 = p.peekAt(u32(1))
 
         if ch == '>' and c1 == 'e' and p.startsAt(">eof"):
             p.at += 4
@@ -829,7 +829,7 @@ fn parseActioned(p: *mut RagelParser) throws -> *Expr:
 fn wrapParenAction(p: *mut RagelParser, node: *Expr, kind: u32) throws -> *Expr:
     p.skipWs()
 
-    if p.peekAt(0) != '(':
+    if p.peekAt(u32(0)) != '(':
         throw p.parseFail("expected '(' after eof/err action operator")
 
     _   = p.bump()
@@ -837,7 +837,7 @@ fn wrapParenAction(p: *mut RagelParser, node: *Expr, kind: u32) throws -> *Expr:
 
     p.skipWs()
 
-    if p.peekAt(0) != ')':
+    if p.peekAt(u32(0)) != ')':
         throw p.parseFail("expected ')' after action reference")
 
     _ = p.bump()
@@ -848,7 +848,7 @@ fn wrapParenAction(p: *mut RagelParser, node: *Expr, kind: u32) throws -> *Expr:
 fn parseFactor(p: *mut RagelParser) throws -> *Expr:
     p.skipWs()
 
-    ch = p.peekAt(0)
+    ch = p.peekAt(u32(0))
 
     if ch == '!' or ch == '^':
         _ = p.bump()
@@ -863,7 +863,7 @@ fn parseFactor(p: *mut RagelParser) throws -> *Expr:
         if p.startsAt("*|"):
             return node
 
-        q = p.peekAt(0)
+        q = p.peekAt(u32(0))
 
         if q == '*':
             _ = p.bump()
@@ -891,7 +891,7 @@ fn parseBraceRep(p: *mut RagelParser, inner: *Expr) throws -> *Expr:
     lo = u32(0)
     hi = u32(0xffff_ffff)
 
-    if p.peekAt(0) == ',':
+    if p.peekAt(u32(0)) == ',':
         _ = p.bump()
 
         p.skipWs()
@@ -902,19 +902,19 @@ fn parseBraceRep(p: *mut RagelParser, inner: *Expr) throws -> *Expr:
 
         p.skipWs()
 
-        if p.peekAt(0) == ',':
+        if p.peekAt(u32(0)) == ',':
             _ = p.bump()
 
             p.skipWs()
 
-            if p.peekAt(0) != '}':
+            if p.peekAt(u32(0)) != '}':
                 hi = p.readUint()
         else:
             hi = lo
 
     p.skipWs()
 
-    if p.peekAt(0) != '}':
+    if p.peekAt(u32(0)) != '}':
         throw p.parseFail("expected '}' in repetition")
 
     _ = p.bump()
@@ -926,22 +926,22 @@ fn readUint(p: *mut RagelParser) throws -> u32:
     if p.startsAt("0x") or p.startsAt("0X"):
         p.at += 2
 
-        if not isHexCh(p.peekAt(0)):
+        if not isHexCh(p.peekAt(u32(0))):
             throw p.parseFail("expected hex digits")
 
         val = u32(0)
 
-        while isHexCh(p.peekAt(0)):
+        while isHexCh(p.peekAt(u32(0))):
             val = val * 16 + hexVal(p.bump())
 
         return val
 
-    if not isDigitCh(p.peekAt(0)):
+    if not isDigitCh(p.peekAt(u32(0))):
         throw p.parseFail("expected integer")
 
     val = u32(0)
 
-    while isDigitCh(p.peekAt(0)):
+    while isDigitCh(p.peekAt(u32(0))):
         val = val * 10 + u32(p.bump() - '0')
 
     return val
@@ -954,31 +954,31 @@ fn decodeEscape(p: *mut RagelParser) throws -> u8:
     ch = p.bump()
 
     if ch == 'a':
-        return 0x07
+        return u8(0x07)
 
     if ch == 'b':
-        return 0x08
+        return u8(0x08)
 
     if ch == 'f':
-        return 0x0c
+        return u8(0x0c)
 
     if ch == 'n':
-        return 0x0a
+        return u8(0x0a)
 
     if ch == 'r':
-        return 0x0d
+        return u8(0x0d)
 
     if ch == 't':
-        return 0x09
+        return u8(0x09)
 
     if ch == 'v':
-        return 0x0b
+        return u8(0x0b)
 
     if ch == '0':
-        return 0x00
+        return u8(0x00)
 
     if ch == 'x':
-        if not isHexCh(p.peekAt(0)) or not isHexCh(p.peekAt(1)):
+        if not isHexCh(p.peekAt(u32(0))) or not isHexCh(p.peekAt(u32(1))):
             throw p.parseFail("invalid \\x escape")
 
         hi = hexVal(p.bump())
@@ -999,7 +999,7 @@ fn readStringBytes(p: *mut RagelParser) throws -> (Buffer, bool):
         if ch == q:
             ci = false
 
-            if p.peekAt(0) == 'i' and not isIdentCont(p.peekAt(1)):
+            if p.peekAt(u32(0)) == 'i' and not isIdentCont(p.peekAt(u32(1))):
                 _ = p.bump()
 
                 ci = true
@@ -1017,7 +1017,7 @@ fn readStringBytes(p: *mut RagelParser) throws -> (Buffer, bool):
 fn parseAtom(p: *mut RagelParser) throws -> *Expr:
     p.skipWs()
 
-    ch = p.peekAt(0)
+    ch = p.peekAt(u32(0))
 
     if ch == '(':
         _     = p.bump()
@@ -1025,7 +1025,7 @@ fn parseAtom(p: *mut RagelParser) throws -> *Expr:
 
         p.skipWs()
 
-        if p.peekAt(0) != ')':
+        if p.peekAt(u32(0)) != ')':
             throw p.parseFail("expected ')'")
 
         _ = p.bump()
@@ -1086,7 +1086,7 @@ fn parseAtom(p: *mut RagelParser) throws -> *Expr:
 
 
 fn parseByteEndpoint(p: *mut RagelParser) throws -> u8:
-    ch = p.peekAt(0)
+    ch = p.peekAt(u32(0))
 
     if ch == '\'' or ch == '"':
         bytes, _ = p.readStringBytes()
@@ -1110,7 +1110,7 @@ fn bytesToExpr(bytes: []u8, ci: bool) -> *Expr:
 
     res = byteAtom(bytes[0], ci)
 
-    for i in range(1, bytes.size()):
+    for i in range(u32(1), bytes.size()):
         res = mkBin(EXPR_CONCAT, res, byteAtom(bytes[i], ci))
 
     return res
@@ -1132,7 +1132,7 @@ fn parseCharClass(p: *mut RagelParser) throws -> ByteSet:
     _   = p.bump() // '['
     neg = false
 
-    if p.peekAt(0) == '^':
+    if p.peekAt(u32(0)) == '^':
         neg = true
 
         _ = p.bump()
@@ -1141,7 +1141,7 @@ fn parseCharClass(p: *mut RagelParser) throws -> ByteSet:
     first = true
 
     while p.at < p.src.size():
-        if not first and p.peekAt(0) == ']':
+        if not first and p.peekAt(u32(0)) == ']':
             _ = p.bump()
 
             if neg:
@@ -1153,7 +1153,7 @@ fn parseCharClass(p: *mut RagelParser) throws -> ByteSet:
 
         lo = p.readClassChar()
 
-        if p.peekAt(0) == '-' and p.peekAt(1) != ']':
+        if p.peekAt(u32(0)) == '-' and p.peekAt(u32(1)) != ']':
             _  = p.bump()
             hi = p.readClassChar()
 
@@ -1183,7 +1183,7 @@ fn parseRegexLiteral(p: *mut RagelParser) throws -> *Expr:
         if ch == '/':
             ci = false
 
-            if p.peekAt(0) == 'i' and not isIdentCont(p.peekAt(1)):
+            if p.peekAt(u32(0)) == 'i' and not isIdentCont(p.peekAt(u32(1))):
                 _ = p.bump()
 
                 ci = true
@@ -1191,10 +1191,10 @@ fn parseRegexLiteral(p: *mut RagelParser) throws -> *Expr:
             return parseRegexInner(p, raw.all(), ci)
 
         if ch == '\\' and p.at < p.src.size():
-            raw.pushBack('\\')
+            raw.pushBack(u8('\\'))
             raw.pushBack(p.bump())
         else if ch == '[':
-            raw.pushBack('[')
+            raw.pushBack(u8('['))
 
             ccFirst = true
 
@@ -1225,7 +1225,7 @@ struct RegexReader:
 
 
 fn parseRegexInner(p: *RagelParser, src: []u8, ci: bool) throws -> *Expr:
-    r   = RegexReader(src, 0, ci)
+    r   = RegexReader(src, u32(0), ci)
     res = r.reUnion(p)
 
     if r.at < r.src.size():
@@ -1353,61 +1353,78 @@ fn builtinExpr(name: Str) -> ?*Expr:
         return mkBytes(byteSetAll())
 
     if name == "ascii":
-        return mkBytes(byteSetRange(0x00, 0x7f))
+        return mkBytes(byteSetRange(u8(0x00), u8(0x7f)))
 
     if name == "digit":
-        return mkBytes(byteSetRange('0', '9'))
+        return mkBytes(byteSetRange(u8('0'), u8('9')))
 
     if name == "lower":
-        return mkBytes(byteSetRange('a', 'z'))
+        return mkBytes(byteSetRange(u8('a'), u8('z')))
 
     if name == "upper":
-        return mkBytes(byteSetRange('A', 'Z'))
+        return mkBytes(byteSetRange(u8('A'), u8('Z')))
 
     if name == "alpha":
-        return mkBytes(united(byteSetRange('a', 'z'), byteSetRange('A', 'Z')))
+        return mkBytes(
+            united(
+                byteSetRange(u8('a'), u8('z')),
+                byteSetRange(u8('A'), u8('Z'))
+            )
+        )
 
     if name == "alnum":
         return mkBytes(
             united(
-                byteSetRange('0', '9'),
-                united(byteSetRange('a', 'z'), byteSetRange('A', 'Z'))
+                byteSetRange(u8('0'), u8('9')),
+                united(
+                    byteSetRange(u8('a'), u8('z')),
+                    byteSetRange(u8('A'), u8('Z'))
+                )
             )
         )
 
     if name == "xdigit":
         return mkBytes(
             united(
-                byteSetRange('0', '9'),
-                united(byteSetRange('a', 'f'), byteSetRange('A', 'F'))
+                byteSetRange(u8('0'), u8('9')),
+                united(
+                    byteSetRange(u8('a'), u8('f')),
+                    byteSetRange(u8('A'), u8('F'))
+                )
             )
         )
 
     if name == "cntrl":
-        bs = byteSetRange(0x00, 0x1f)
+        bs = byteSetRange(u8(0x00), u8(0x1f))
 
-        bs.add(0x7f)
+        bs.add(u8(0x7f))
 
         return mkBytes(bs)
 
     if name == "graph":
-        return mkBytes(byteSetRange(0x21, 0x7e))
+        return mkBytes(byteSetRange(u8(0x21), u8(0x7e)))
 
     if name == "print":
-        return mkBytes(byteSetRange(0x20, 0x7e))
+        return mkBytes(byteSetRange(u8(0x20), u8(0x7e)))
 
     if name == "punct":
         return mkBytes(
             united(
-                united(byteSetRange(0x21, 0x2f), byteSetRange(0x3a, 0x40)),
-                united(byteSetRange(0x5b, 0x60), byteSetRange(0x7b, 0x7e))
+                united(
+                    byteSetRange(u8(0x21), u8(0x2f)),
+                    byteSetRange(u8(0x3a), u8(0x40))
+                ),
+                united(
+                    byteSetRange(u8(0x5b), u8(0x60)),
+                    byteSetRange(u8(0x7b), u8(0x7e))
+                )
             )
         )
 
     if name == "space":
-        bs = byteSetRange(0x09, 0x0d)
+        bs = byteSetRange(u8(0x09), u8(0x0d))
 
-        bs.add(0x20)
+        bs.add(u8(0x20))
 
         return mkBytes(bs)
 

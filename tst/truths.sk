@@ -151,81 +151,81 @@ fn plain(a: u32, b: u32) -> bool:
 @cold
 fn empty(v: *Vec<u32>) -> u32:
     if v.size() == 0:
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn emptyBy(v: *Vec<u32>) -> u32:
     if 0 == v.size():
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn some(v: *Vec<u32>) -> u32:
     if v.size() != 0:
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn someBy(v: *Vec<u32>) -> u32:
     if 0 != v.size():
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn many(v: *Vec<u32>) -> u32:
     if v.size() > 0:
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn manyBy(v: *Vec<u32>) -> u32:
     if 0 < v.size():
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn notSome(v: *Vec<u32>) -> u32:
     if not v.size():
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn notEmpty(v: *Vec<u32>) -> u32:
     if not (v.size() == 0):
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn notEmptyBy(v: *Vec<u32>) -> u32:
     if not (0 == v.size()):
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @cold
 fn sized(v: *Vec<u32>) -> u32:
     if v.size():
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 @entry
@@ -233,16 +233,16 @@ fn main(args: []Str) -> i32:
     n = u32(args.size())
     a = Str("a")
     b = Str("b")
-    p = &Point(n, 2)
-    q = &Point(n, 2)
+    p = &Point(n, u32(2))
+    q = &Point(n, u32(2))
     m = Map<u32, u32>()
     w = Map<[]u8, u32>()
     s = Set<u32>([n])
     v = Vec<u32>()
     f = Vec<u32>([n])
 
-    m[n]       = 1
-    w[a.all()] = 2
+    m[n]       = u32(1)
+    w[a.all()] = u32(2)
 
     one = &Either:
         one = n
@@ -250,54 +250,54 @@ fn main(args: []Str) -> i32:
     two = &Either:
         two = *p
 
-    if notNot(0) or not notNot(n):
-        return 1
+    if notNot(u32(0)) or not notNot(n):
+        return i32(1)
 
     if less(a, b) or not less(b, a) or lessEq(a, a) or not lessEq(b, a):
-        return 2
+        return i32(2)
 
     if more(b, a) or not more(a, b) or moreEq(a, a) or not moreEq(a, b):
-        return 3
+        return i32(3)
 
     if same_(a, a) or not same_(a, b) or other(a, b) or not other(a, a):
-        return 4
+        return i32(4)
 
     if none(null) or not none(p) or variant(two) or not variant(one):
-        return 5
+        return i32(5)
 
-    if equal(n, n) or not equal(n, 2) or isSame(p, p) or not isSame(p, q):
-        return 6
+    if equal(n, n) or not equal(n, u32(2)) or isSame(p, p) or not isSame(p, q):
+        return i32(6)
 
     if bytes(a.all(), a.all()) or not bytes(a.all(), b.all()):
-        return 7
+        return i32(7)
 
     if (
         hasKey(&m, n)
-        or not hasKey(&m, 9)
+        or not hasKey(&m, u32(9))
         or hasBytes(&w, a.all())
         or not hasBytes(&w, b.all())
     ):
-        return 8
+        return i32(8)
 
     if (
         inSet(&s, n)
-        or not inSet(&s, 9)
-        or inSlice(a.all(), 'a')
-        or not inSlice(a.all(), 'b')
+        or not inSet(&s, u32(9))
+        or inSlice(a.all(), u8('a'))
+        or not inSlice(a.all(), u8('b'))
     ):
-        return 9
+        return i32(9)
 
-    if plain(n, 1) or not plain(n, 2):
-        return 10
+    if plain(n, u32(1)) or not plain(n, u32(2)):
+        return i32(10)
 
     if empty(&v) != 1 or empty(&f) != 2 or emptyBy(&v) != 1 or emptyBy(&f) != 2:
-        return 11
+        return i32(11)
 
     if some(&v) != 2 or some(&f) != 1 or someBy(&v) != 2 or someBy(&f) != 1:
-        return 12
+        return i32(12)
 
     if many(&v) != 2 or many(&f) != 1 or manyBy(&v) != 2 or manyBy(&f) != 1:
-        return 13
+        return i32(13)
 
     if (
         notSome(&v) != 1
@@ -305,12 +305,12 @@ fn main(args: []Str) -> i32:
         or notEmpty(&v) != 2
         or notEmpty(&f) != 1
     ):
-        return 14
+        return i32(14)
 
     if notEmptyBy(&v) != 2 or notEmptyBy(&f) != 1:
-        return 15
+        return i32(15)
 
     if sized(&v) != 2 or sized(&f) != 1:
-        return 16
+        return i32(16)
 
-    return 0
+    return i32(0)

@@ -73,10 +73,10 @@ def spoiled(text, seed):
 # Programs that are right, and that the Go has nothing for, or that are not in the
 # style, which is an error of one that is to be made.
 WRONG_GO = {
-    "fn f():\n    n = node(1)\n\n    n.next = n": None,
+    "fn f():\n    n = node(u64(1))\n\n    n.next = n": None,
     "fn f() unsafe c.fork()": "text:1:15: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f() unsafe:\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
+    "fn f():\n    n = node(u64(1))\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
     "fn f():\n    x = u8(1)\n\n    unsafe need(cast<usize>(&x) > 0)": "text:4:17: the Go has no cast of a *mut u8 so",
     "fn f():\n    s = c.stat()\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
     "fn f() need(embed(\"told.bin\").size() == 8)": None,
@@ -95,20 +95,20 @@ WRONG_GO = {
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and not sk.wasm unsafe c.fork()": "text:2:39: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    when not sk.go or sk.python or sk.wasm unsafe c.fork()": None,
-    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m = HashMap<CustomKey, u32>()\n\n    m.put(CustomKey(1), 2)": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
-    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    s = HashSet<CustomKey>()\n\n    s.add(CustomKey(1))": "text:10:5: the Go has no HashSet of CustomKey, which Go cannot compare as a key: use Set",
+    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m = HashMap<CustomKey, u32>()\n\n    m.put(CustomKey(u32(1)), u32(2))": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
+    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    s = HashSet<CustomKey>()\n\n    s.add(CustomKey(u32(1)))": "text:10:5: the Go has no HashSet of CustomKey, which Go cannot compare as a key: use Set",
     # A list is made longer with zeros, of what has some or makes itself; and what the compiler makes is there once.
-    "fn f():\n    v = Vec<*u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no *u32 of zeros, *u32 is one",
-    "fn f():\n    v = Vec<Never>()\n\n    v.resize(3)": "text:2:9: nothing is a Never",
-    "fn f():\n    v = Vec<fn() -> u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no fn() -> u32 of zeros, fn() -> u32 is one",
-    "struct Held:\n    at: *u32\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": "text:8:7: resize makes zeros: there is no Held of zeros, Held.at is *u32",
-    "var ONE = u32(1)\n\n\nstruct Held:\n    at: *u32\n\n\nfn construct(h: *mut Held) h.at = &ONE\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": None,
+    "fn f():\n    v = Vec<*u32>()\n\n    v.resize(u32(3))": "text:4:7: resize makes zeros: there is no *u32 of zeros, *u32 is one",
+    "fn f():\n    v = Vec<Never>()\n\n    v.resize(u32(3))": "text:2:9: nothing is a Never",
+    "fn f():\n    v = Vec<fn() -> u32>()\n\n    v.resize(u32(3))": "text:4:7: resize makes zeros: there is no fn() -> u32 of zeros, fn() -> u32 is one",
+    "struct Held:\n    at: *u32\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(u32(3))": "text:8:7: resize makes zeros: there is no Held of zeros, Held.at is *u32",
+    "var ONE = u32(1)\n\n\nstruct Held:\n    at: *u32\n\n\nfn construct(h: *mut Held) h.at = &ONE\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(u32(3))": None,
     "@intrinsic(\"str\")\nstruct Text\n\n\nfn f() return": "text:2:8: @intrinsic(\"str\") is already defined",
     "@intrinsic(\"span\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"span\") is already defined",
     "@intrinsic(\"mutSpan\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"mutSpan\") is already defined",
     # What is C's and somewhere, keys the Go does not compare by itself, and a map asked by what is not its key.
     "fn f() unsafe need(c.Opaque == 0)": "text:1:20: the Go has no c.Opaque",
-    "fn at(n: u32) -> u32 return n\nfn f() unsafe need(c.words[at(1)] == null)": "text:2:20: the Go has no c.words",
+    "fn at(n: u32) -> u32 return n\nfn f() unsafe need(c.words[at(u32(1))] == null)": "text:2:20: the Go has no c.words",
     "struct Key:\n    a: u32\n    b: Vec<u8>\n\n\nfn hash(k: Key) -> u32 return k.a\n\n\nfn f():\n    m = HashSet<Key>()\n\n    need(m.size() == 0)": "text:10:5: the Go has no HashSet of Key, which Go cannot compare as a key: use Set",
     "struct Key:\n    a: u32\n\n\nfn hash(k: Key) -> u32 return k.a\nfn same(a: *Key, b: *Key) -> bool return a.a == b.a\n\n\nfn f():\n    m = HashSet<Key>()\n\n    need(m.size() == 0)": "text:10:5: the Go has no HashSet of Key, which Go cannot compare as a key: use Set",
     "fn f():\n    m = HashSet<Vec<u8>>()\n\n    need(m.size() == 0)": "text:2:5: the Go has no HashSet of Vec<u8>, which Go cannot compare as a key: use Set",
@@ -117,49 +117,49 @@ WRONG_GO = {
     "var HELD = HashSet<(u32, []u8)>()\n\nfn f() need(true)": None,
     "struct Held:\n    of: c.Both\n\n\nvar HELD = Vec<Held>()\n\nfn f() need(HELD.size() == 0)": "text:7:8: the Go has no c.Both, a struct of C's",
     "struct Held:\n    of: HashSet<[]u8>\n\n\nvar HELD = Vec<Held>()\n\nfn f() need(HELD.size() == 0)": "text:7:8: the Go has no HashSet of []u8, which Go cannot compare as a key: use Set",
-    "fn f():\n    m = HashMap<u64, u32>()\n\n    m[1] = 2\n\n    need(m.has(u32(1)))": "text:6:12: the Go has no HashMap lookup of u64 with u32",
+    "fn f():\n    m = HashMap<u64, u32>()\n\n    m[u64(1)] = u32(2)\n\n    need(m.has(u32(1)))": "text:6:12: the Go has no HashMap lookup of u64 with u32",
     "fn f():\n    m = HashSet<Str>()\n\n    m.add(\"ab\")\n    need(m.has(\"ab\".all()))\n    need(not m.has(Buffer()))": "text:6:16: the Go has no HashSet lookup of Str with Vec<u8>",
-    "fn f():\n    m = HashMap<Str, u32>()\n\n    m[\"ab\"] = 1\n\n    need(m.has(\"ab\".all()))\n    m.remove(\"ab\".all())\n    need(m[\"ab\".all()] == null)": None,
+    "fn f():\n    m = HashMap<Str, u32>()\n\n    m[\"ab\"] = u32(1)\n\n    need(m.has(\"ab\".all()))\n    m.remove(\"ab\".all())\n    need(m[\"ab\".all()] == null)": None,
 }
 WRONG_PYTHON = {
-    "fn f():\n    n = node(1)\n\n    n.next = n": None,
+    "fn f():\n    n = node(u64(1))\n\n    n.next = n": None,
     "@intrinsic(\"vec.only\")\nfn onlyOf(a: u32, b: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"vec.only\") does not match onlyOf(a: u32, b: u32)",
     "@intrinsic(\"map.each\")\nfn eachOf(a: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"map.each\") does not match eachOf(a: u32)",
     "fn f() unsafe c.fork()": "text:1:15: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when sk.python and not sk.wasm unsafe c.fork()": "text:2:43: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f() unsafe:\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f() unsafe need(c.words[0] != null)": "text:1:20: the Python has no c.words: bin/shiton/rt.py is where it would be",
-    "fn f():\n    each = fn(put: fn(x: u32) -> bool):\n        _ = put(1)\n\n    each fn(x: u32) -> bool return x > 0": "text:2:12: the Python goes through what yields, and x for x in y: not through a function that is given put",
+    "fn f():\n    each = fn(put: fn(x: u32) -> bool):\n        _ = put(u32(1))\n\n    each fn(x: u32) -> bool return x > 0": "text:2:12: the Python goes through what yields, and x for x in y: not through a function that is given put",
     "fn f():\n    when not sk.python or sk.go or sk.wasm unsafe c.fork()": None,
-    "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
+    "fn f():\n    n = node(u64(1))\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
     "fn f():\n    x = u8(1)\n\n    unsafe need(cast<usize>(&x) > 0)": "text:4:17: the Python has no cast of a *mut u8 to a u32",
     "fn f():\n    s = c.stat()\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
     "struct Two:\n    a: u32\n\n\nfn f():\n    row = [2]Two()\n\n    need(row.all().items() != null)": "text:8:20: the Python has no pointer to several Two",
     (
         "fn f():\n"
         "    m = Map<u32, u32>()\n\n"
-        "    m.put(1, 42)\n"
-        "    m.put(2, 99)\n\n"
+        "    m.put(u32(1), u32(42))\n"
+        "    m.put(u32(2), u32(99))\n\n"
         "    if p = m.find(u32(1)):\n"
         "        *p += 8\n\n"
         "    v1 = m.get(u32(1)) else abort()\n\n"
         "    v2 = m.get(u32(2)) else abort()\n\n"
         "    need(v1 == 50 and v2 == 99 and m.find(u32(3)) == null)\n\n"
         "    v = Vec<u32>()\n\n"
-        "    v.fill(4, 7)\n"
+        "    v.fill(u32(4), u32(7))\n"
         "    need(v.size() == 4 and v.room() >= 4 and v[3] == 7)\n\n"
         "    sv1 = Vec<u32>()\n"
         "    sv2 = sv1\n\n"
-        "    sv2.pushBack(11)\n"
+        "    sv2.pushBack(u32(11))\n"
         "    need(sv1.size() == 0 and sv2.size() == 1 and sv2[0] == 11)\n\n"
         "    sm1 = Map<u32, u32>()\n\n"
-        "    sm1.put(0, 1)\n\n"
+        "    sm1.put(u32(0), u32(1))\n\n"
         "    sm2 = sm1\n\n"
-        "    sm2.put(1, 5)\n\n"
+        "    sm2.put(u32(1), u32(5))\n\n"
         "    smv1 = sm1.get(u32(1)) else abort()\n\n"
         "    need(sm1.size() == 2 and smv1 == 5)\n"
         "    sm2.clear()\n"
-        "    sm2.put(2, 6)\n\n"
+        "    sm2.put(u32(2), u32(6))\n\n"
         "    smv2 = sm1.get(u32(2)) else abort()\n\n"
         "    need(sm1.size() == 1 and smv2 == 6)\n\n"
         "    ev = Vec<u32>()\n"
@@ -182,7 +182,7 @@ WRONG_PYTHON = {
         "    buf = Buffer()\n\n"
         "    buf.append(\"hello\")\n\n"
         "    s1 = Str(buf.all())\n\n"
-        "    buf[0] = 'X'\n\n"
+        "    buf[0] = u8('X')\n\n"
         "    need(s1 == \"hello\" and s1 != \"Xello\" and s1.size() == 5)\n"
         "    need(s1 == \"hello\".all() and \"hello\".all() == s1)\n"
         "    need(s1 != buf.all() and s1.hash() == \"hello\".hash())\n\n"
@@ -194,7 +194,7 @@ WRONG_PYTHON = {
         "        need(g.size() == 0 and g == \"\")\n"
         "    else abort()\n\n"
         "    sm = Map<Str, u32>()\n\n"
-        "    sm.put(s1, 7)\n\n"
+        "    sm.put(s1, u32(7))\n\n"
         "    sv = sm.get(\"hello\".all()) else abort()\n\n"
         "    need(sm.has(\"hello\".all()) and sv == 7)\n\n"
         "    out = Buffer()\n\n"
@@ -202,8 +202,8 @@ WRONG_PYTHON = {
         "    out.append(\"!\")\n"
         "    need(out.all() == \"hello!\")\n\n"
         "    hm = HashMap<Str, u32>()\n\n"
-        "    hm.put(\"a\", 1)\n"
-        "    hm.put(\"b\", 2)\n"
+        "    hm.put(\"a\", u32(1))\n"
+        "    hm.put(\"b\", u32(2))\n"
         "    need(hm.size() == 2 and hm.has(\"a\".all()) and not hm.has(\"c\".all()))\n\n"
         "    hv = hm.get(\"a\".all()) else abort()\n\n"
         "    need(hv == 1 and hm.remove(\"a\".all()) and not hm.remove(\"a\".all()))\n"
@@ -211,32 +211,32 @@ WRONG_PYTHON = {
         "    hm.clear()\n"
         "    need(hm.size() == 0)\n\n"
         "    optHm = HashMap<u32, ?u32>()\n\n"
-        "    optHm.put(1, null)\n"
-        "    optHm.put(2, 9)\n"
+        "    optHm.put(u32(1), null)\n"
+        "    optHm.put(u32(2), u32(9))\n"
         "    need(optHm.remove(u32(1)) and not optHm.has(u32(1)) and optHm.size() == 1)\n\n"
-        "    nums = [u32(4), 1, 3, 2]\n"
+        "    nums = [u32(4), u32(1), u32(3), u32(2)]\n"
         "    ord_ = sorted(nums.all())\n\n"
         "    need(all(x > 0 for x in nums) and any(x == 3 for x in nums))\n"
-        "    need(sum(nums.all()) == 10 and min(nums.all()).orElse(0) == 1)\n"
-        "    need(max(nums.all()).orElse(0) == 4)\n"
+        "    need(sum(nums.all()) == 10 and min(nums.all()).orElse(u32(0)) == 1)\n"
+        "    need(max(nums.all()).orElse(u32(0)) == 4)\n"
         "    need(\", \".join(toStr(x) for x in ord_) == \"1, 2, 3, 4\")\n"
         "    need(\"  hi \".strip().replace(\"i\", \"ey\") == \"hey\")"
     ): None,
     # A list is made longer with zeros, of what has some or makes itself; and what the compiler makes is there once.
-    "fn f():\n    v = Vec<*u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no *u32 of zeros, *u32 is one",
-    "fn f():\n    v = Vec<Never>()\n\n    v.resize(3)": "text:2:9: nothing is a Never",
-    "fn f():\n    v = Vec<fn() -> u32>()\n\n    v.resize(3)": "text:4:7: resize makes zeros: there is no fn() -> u32 of zeros, fn() -> u32 is one",
-    "struct Held:\n    at: *u32\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": "text:8:7: resize makes zeros: there is no Held of zeros, Held.at is *u32",
-    "var ONE = u32(1)\n\n\nstruct Held:\n    at: *u32\n\n\nfn construct(h: *mut Held) h.at = &ONE\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(3)": None,
+    "fn f():\n    v = Vec<*u32>()\n\n    v.resize(u32(3))": "text:4:7: resize makes zeros: there is no *u32 of zeros, *u32 is one",
+    "fn f():\n    v = Vec<Never>()\n\n    v.resize(u32(3))": "text:2:9: nothing is a Never",
+    "fn f():\n    v = Vec<fn() -> u32>()\n\n    v.resize(u32(3))": "text:4:7: resize makes zeros: there is no fn() -> u32 of zeros, fn() -> u32 is one",
+    "struct Held:\n    at: *u32\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(u32(3))": "text:8:7: resize makes zeros: there is no Held of zeros, Held.at is *u32",
+    "var ONE = u32(1)\n\n\nstruct Held:\n    at: *u32\n\n\nfn construct(h: *mut Held) h.at = &ONE\n\n\nfn f():\n    v = Vec<Held>()\n\n    v.resize(u32(3))": None,
     "@intrinsic(\"str\")\nstruct Text\n\n\nfn f() return": "text:2:8: @intrinsic(\"str\") is already defined",
     "@intrinsic(\"span\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"span\") is already defined",
     "@intrinsic(\"mutSpan\")\nstruct Sp<T>\n\n\nfn f() return": "text:2:8: @intrinsic(\"mutSpan\") is already defined",
 }
 WRONG_WASM = {
-    "@entry\nfn start() -> i32 return 0": "text:2:4: @entry is fn(args: []Str) -> i32",
-    "fn main(args: []Str) -> i32 return 0": "it:1:1: no way in: a program has an @entry fn(args: []Str) -> i32",
+    "@entry\nfn start() -> i32 return i32()": "text:2:4: @entry is fn(args: []Str) -> i32",
+    "fn main(args: []Str) -> i32 return i32()": "it:1:1: no way in: a program has an @entry fn(args: []Str) -> i32",
     "fn f() return": "it:1:1: no way in: a program has an @entry fn(args: []Str) -> i32",
-    "@entry\nfn start(args: []Str) -> i32 return 0": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
+    "@entry\nfn start(args: []Str) -> i32 return i32()": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
     "@entry\nfn start(args: []Str) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.size())": "text:4:9: no function is named nobody",
 }
 WRONG_WASM_IN = {
@@ -256,7 +256,7 @@ fn need(right: bool):
 fn startApp(args: []Str) -> i32:
     f()
 
-    return 0
+    return i32(0)
 """
 
 
@@ -512,7 +512,7 @@ def fewer(compiled, seed, library):
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
         Path(where, "str_host").write_text("// sk:build go or python\n@intrinsic(\"str\")\n@zero\nstruct Str\n@intrinsic(\"span\")\n@zero\nstruct Span<T>\n")
         Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\n@zero\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n")
-        Path(where, "loose").write_text("@entry\nfn startApp(args:[]Str)->i32 return 0\n")
+        Path(where, "loose").write_text("@entry\nfn startApp(args:[]Str)->i32 return i32()\n")
         want = {
             "it.go": (0, ""),
             "it.py": (1, "it.py: this compiler has no such output\n"),
@@ -579,7 +579,7 @@ def archives(compiled, of_python, seed, paths, parse_scans):
 
         # 2. Default WASI cc with libsk.a matches raw sources; bundled --c in .a matches explicit --c.
         app = w / "app.sk"
-        app.write_text("@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    return 0\n")
+        app.write_text("@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    return i32(0)\n")
         c_ar = run(where, compiled, "cc", "-o", "app.wasm", "libsk_go.a", "libsk_go.a", "app.sk")
         c_raw = run(where, compiled, "cc", "-o", "raw.wasm", "--name", "app", *(str(p) for p in core), "app.sk")
 
@@ -594,7 +594,7 @@ def archives(compiled, of_python, seed, paths, parse_scans):
             return ["ar libmock.a failed: %r" % (rk,)]
 
         app_c = w / "app_c.sk"
-        app_c.write_text("@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    unsafe:\n        return c.abs(-3) - 3\n")
+        app_c.write_text("@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    unsafe:\n        return c.abs(i32(-3)) - 3\n")
         cc_ar = run(where, compiled, "cc", "-o", "app_c.wasm", "--flag", "wasi", "--c", paths[0], "libmock.a", "libsk_go.a", "app_c.sk")
         cc_raw = run(where, compiled, "cc", "-o", "raw_c.wasm", "--name", "app_c", "--flag", "wasi", "--c", paths[0], "--c", paths[1], *(str(p) for p in core), "app_c.sk")
 
@@ -628,7 +628,7 @@ def archives(compiled, of_python, seed, paths, parse_scans):
 
         # 4. ar enforces style on .sk files; cc does not re-check style inside .a.
         bad = w / "bad.sk"
-        bad.write_text("fn looseHelper() -> u32 return 1  + 2\n")
+        bad.write_text("fn looseHelper() -> u32 return u32(1)  + 2\n")
         rb = run(where, compiled, "ar", "-o", "bad.a", "bad.sk")
 
         if rb[0] != 1 or "shiton fmt writes it" not in rb[2] or (w / "bad.a").exists():
@@ -712,55 +712,55 @@ fn main(args: []Str) -> i32:
     _ = args
 
     v1 = getEnv("SHITON_TEST_ENV") else:
-        return 1
+        return i32(1)
 
     if v1 != "hello":
-        return 2
+        return i32(2)
 
     v2 = getEnv("SHITON_TEST_EMPTY") else:
-        return 3
+        return i32(3)
 
     if v2 != "":
-        return 4
+        return i32(4)
 
     if getEnv("SHITON_TEST_ABSENT") != null:
-        return 5
+        return i32(5)
 
     dir = tempDir("sk_host_") else:
-        return 6
+        return i32(6)
 
     defer:
         removeAll(dir) else:
             _ = 0
 
     if not exists(dir) or not fsIsDir(dir):
-        return 7
+        return i32(7)
 
     sub = pathJoin(dir, "sub")
 
     mkdirAll(sub) else:
-        return 8
+        return i32(8)
 
     f1 = pathJoin(dir, "b.txt")
     f2 = pathJoin(dir, "a.txt")
 
     writeFile(f1, "beta".all()) else:
-        return 9
+        return i32(9)
 
     writeFile(f2, "alpha".all()) else:
-        return 10
+        return i32(10)
 
     if not exists(f1) or fsIsDir(f1) or exists(pathJoin(dir, "nope")):
-        return 11
+        return i32(11)
 
     got = readFile(f2) else:
-        return 12
+        return i32(12)
 
     if got.all() != "alpha":
-        return 13
+        return i32(13)
 
     names = readDir(dir) else:
-        return 14
+        return i32(14)
 
     if (
         names.size() != 3
@@ -768,9 +768,9 @@ fn main(args: []Str) -> i32:
         or names[1] != "b.txt"
         or names[2] != "sub"
     ):
-        return 15
+        return i32(15)
 
-    return 0
+    return i32(0)
 """
     lib = [str(library)]
     failed = []

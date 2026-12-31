@@ -59,7 +59,7 @@ fn thrown(which: u32, n: *u32) throws:
         throw Opt(n)
 
     if which == 2:
-        throw Four([1, 2, 3, u8(*n)])
+        throw Four([u8(1), u8(2), u8(3), u8(*n)])
 
     if which == 3:
         throw Does(twice)
@@ -79,27 +79,31 @@ fn caught(which: u32, n: u32) -> u32:
             return 10 + *at
 
         if f = e.four:
-            return 20 + f[0] + f[3]
+            return u32(20) + f[0] + f[3]
 
         if d = e.does:
             return 30 + d(n)
 
         if a = e.acts:
             a(n) else inner:
-                return 40 + u32(inner.code.orElse(0))
+                return 40 + u32(inner.code.orElse(i32(0)))
 
-    return 0
+    return u32(0)
 
 
 @entry
 fn main(args: []Str) -> i32:
     n = u32(args.size()) + 2
 
-    if caught(0, n) != 7 or caught(1, n) != 13 or caught(2, n) != 24:
-        return 1
+    if (
+        caught(u32(0), n) != 7
+        or caught(u32(1), n) != 13
+        or caught(u32(2), n) != 24
+    ):
+        return i32(1)
 
-    if caught(3, n) != 36 or caught(4, n) != 43:
-        return 2
+    if caught(u32(3), n) != 36 or caught(u32(4), n) != 43:
+        return i32(2)
 
     said = Vec<Str>()
 
@@ -108,12 +112,12 @@ fn main(args: []Str) -> i32:
             said.pushBack(e.what())
 
     if " ".join(said.all()) != "pair opt four does acts":
-        return 3
+        return i32(3)
 
     one = made(n) else:
-        return 4
+        return i32(4)
 
-    two = made(200) else e:
-        return e.code.orElse(0) - 201 + i32(one.n) - 4
+    two = made(u32(200)) else e:
+        return e.code.orElse(i32(0)) - 201 + i32(one.n) - 4
 
     return i32(two.n)

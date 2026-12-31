@@ -1,0 +1,5014 @@
+// Honest compile-time passes over Typed-IR (zero hardcoded variable or type
+// names):
+//   1. ConstLoadFold: folds reads of any immutable `const` global (`G`, `G[c]`,
+//      `G.field`, `G.variant`) when its address is not taken.
+//   2. Memoized CTFE: evaluates pure `.sk` functions, constructors, loops,
+//      generators, `Fam<H, T>` blocks, slices, strings, and primitive/int
+//      intrinsics on constant arguments; compile-time trap hooks (`notFits`,
+//      `byZero`, `pastShift`, `outside`) become compile-time errors.
+//   3. CompactConstArrays: compacts any non-escaping `const A: [N]T` down to
+//      indices still referenced by surviving `A[c]` or `&A[c]` in reachable
+//      code, deleting `A` completely when no indices survive.
+
+
+enum:
+    PURITY_UNKNOWN = u32(0)
+    PURITY_CHECKING
+    PURITY_PURE
+    PURITY_IMPURE
+
+
+enum:
+    CT_STEP_FIELD = u32(0)
+    CT_STEP_INDEX
+
+
+enum:
+    TRAP_NONE = u32(0)
+    TRAP_NOT_FITS
+    TRAP_BY_ZERO
+    TRAP_PAST_SHIFT
+    TRAP_OUTSIDE
+
+
+struct CtMemo:
+    done:     bool
+    val:      ?*mut Value
+    trapKind: u32
+    trapMsg:  Str
+
+
+struct CtfeState:
+    purity:   HashMap<u32, u32>
+    memo:     HashMap<Str, CtMemo>
+    fastMemo: HashMap<u64, CtMemo>
+
+
+struct CtNum:
+    n: Num
+    t: *Type
+
+
+struct CtBytes:
+    data: Str
+    t:    *Type
+
+
+struct CtBigVal:
+    val: Int
+    t:   *Type
+
+
+struct CtStep:
+    kind: u32
+    idx:  u32
+
+
+struct CtPtr:
+    slot:   u32
+    path:   Vec<CtStep>
+    isNull: bool
+
+
+struct CtStruct:
+    t:      *Type
+    fields: Vec<CtVal>
+
+
+struct CtTuple:
+    t:     *Type
+    items: Vec<CtVal>
+
+
+struct CtArray:
+    t:     *Type
+    items: Vec<CtVal>
+
+
+struct CtUnion:
+    t:       *Type
+    tag:     u32
+    payload: CtVal
+
+
+struct CtMaybe:
+    t:   *Type
+    has: bool
+    val: CtVal
+
+
+struct CtFam:
+    t:         *Type
+    headSlot:  u32
+    itemsSlot: u32
+    count:     u32
+    empty:     bool
+
+
+struct CtSpan:
+    t:   *Type
+    ptr: CtPtr
+    len: u32
+
+
+struct CtVec:
+    t:     *Type
+    items: Vec<CtVal>
+
+
+union CtKind:
+    ctUnit:   Unit
+    ctNull:   *Type
+    ctNum:    CtNum
+    ctBytes:  CtBytes
+    ctBig:    CtBigVal
+    ctPtr:    CtPtr
+    ctStruct: *mut CtStruct
+    ctTuple:  *mut CtTuple
+    ctArray:  *mut CtArray
+    ctUnion:  *mut CtUnion
+    ctMaybe:  *mut CtMaybe
+    ctFam:    *mut CtFam
+    ctSpan:   *mut CtSpan
+    ctVec:    *mut CtVec
+    ctFn:     *mut Instance
+
+
+struct CtVal:
+    is: CtKind
+
+
+struct CtYieldSink:
+    named:           []*mut Var
+    body:            []Act
+    callerLocals:    HashMap<u32, u32>
+    outerSink:       ?*mut CtYieldSink
+    callerReturning: bool
+    callerRetVal:    ?CtVal
+    callerBreaking:  ?*mut Label
+    callerBreakVal:  ?CtVal
+    callerStopped:   bool
+
+
+struct CtGotPair:
+    told: *VGot
+    val:  CtVal
+
+
+struct CtMachine:
+    p:            *mut Program
+    slots:        Vec<CtVal>
+    readOnly:     Vec<bool>
+    constGlobals: HashMap<Str, u32>
+    locals:       HashMap<u32, u32>
+    gots:         Vec<CtGotPair>
+    steps:        u32
+    callDepth:    u32
+    aborted:      bool
+    trapKind:     u32
+    trapMsg:      Str
+    returning:    bool
+    retVal:       ?CtVal
+    breaking:     ?*mut Label
+    breakVal:     ?CtVal
+    thrown:       ?CtVal
+    stopYield:    bool
+    coverHits:    Vec<u32>
+
+
+fn findGot(m: *CtMachine, told: *VGot) -> ?CtVal:
+    i = m.gots.size()
+
+    while i > 0:
+        i -= 1
+
+        if m.gots[i].told == told:
+            return copyCt(m.gots[i].val)
+
+    return null
+
+
+fn tryFieldsOf(p: *mut Program, t: *Type) -> ?*Fields:
+    got = p.fieldsOf(t) else:
+        return null
+
+    return got
+
+
+fn tryZeroOk(p: *mut Program, t: *Type) -> bool:
+    why = p.lacks(t) else:
+        return false
+
+    return why == null
+
+
+fn tryKnownGlobal(p: *mut Program, g: *mut Global_) -> bool:
+    _ = p.knownGlobal(g) else:
+        return false
+
+    return true
+
+
+fn tryEnsureInst(p: *mut Program, inst: *mut Instance) -> bool:
+    if inst.fn_.foreign:
+        return true
+
+    if inst.state == INST_NONE:
+        p.ensure(inst) else:
+            return false
+
+    return inst.state == INST_DONE
+
+
+fn ctIsMore(t: *Type, inner: *Type) -> bool:
+    cur = t
+
+    while cur.kind == IS_MAYBE:
+        cur = cur.to()
+
+        if cur == inner:
+            return true
+
+    return false
+
+
+fn ctfeState(p: *mut Program) -> *mut CtfeState:
+    if st = p.ctfe:
+        return st
+
+    made = &CtfeState()
+
+    p.ctfe = made
+
+    return made
+
+
+fn ctVal(k: CtKind) -> CtVal return CtVal(k)
+
+
+fn ctUnitVal() -> CtVal:
+    return ctVal:
+        CtKind:
+            ctUnit = Unit()
+
+
+fn ctNullVal(t: *Type) -> CtVal:
+    return ctVal:
+        CtKind:
+            ctNull = t
+
+
+fn ctNumVal(n: Num, t: *Type) -> CtVal:
+    return ctVal:
+        CtKind:
+            ctNum = CtNum(n, t)
+
+
+fn ctBytesVal(s: Str, t: *Type) -> CtVal:
+    return ctVal:
+        CtKind:
+            ctBytes = CtBytes(s, t)
+
+
+fn ctBigVal(b: Int, t: *Type) -> CtVal:
+    return ctVal:
+        CtKind:
+            ctBig = CtBigVal(b, t)
+
+
+fn ctPtrVal(ptr: CtPtr) -> CtVal:
+    return ctVal:
+        CtKind:
+            ctPtr = ptr
+
+
+fn ctNullPtr() -> CtPtr return CtPtr(u32(0), Vec<CtStep>(), true)
+
+
+fn copyPtr(p: *CtPtr) -> CtPtr:
+    path = Vec<CtStep>()
+
+    path.append(p.path.all())
+
+    return CtPtr(p.slot, path, p.isNull)
+
+
+fn ptrWithStep(p: *CtPtr, kind: u32, idx: u32) -> CtPtr:
+    path = Vec<CtStep>()
+
+    path.append(p.path.all())
+    path.pushBack(CtStep(kind, idx))
+
+    return CtPtr(p.slot, path, p.isNull)
+
+
+fn offsetCtPtr(p: *CtPtr, delta: u32) -> ?CtPtr:
+    if p.isNull:
+        if delta == 0:
+            return copyPtr(p)
+
+        return null
+
+    path = Vec<CtStep>()
+
+    path.append(p.path.all())
+
+    if not path.size():
+        path.pushBack(CtStep(CT_STEP_INDEX, delta))
+    else:
+        last = path.size() - 1
+
+        if path[last].kind != CT_STEP_INDEX:
+            return null
+
+        path[last] = CtStep(CT_STEP_INDEX, path[last].idx + delta)
+
+    return CtPtr(p.slot, path, false)
+
+
+fn copyCt(v: CtVal) -> CtVal:
+    match v.is:
+        ctUnit:
+            return v
+
+        ctNull:
+            return v
+
+        ctNum:
+            return v
+
+        ctBytes:
+            return v
+
+        ctBig:
+            return v
+
+        p = ctPtr:
+            return ctPtrVal(copyPtr(&p))
+
+        cs = ctStruct:
+            fs = Vec<CtVal>()
+
+            for x in cs.fields:
+                fs.pushBack(copyCt(x))
+
+            return ctVal:
+                CtKind:
+                    ctStruct = &CtStruct(cs.t, fs)
+
+        ct = ctTuple:
+            xs = Vec<CtVal>()
+
+            for x in ct.items:
+                xs.pushBack(copyCt(x))
+
+            return ctVal:
+                CtKind:
+                    ctTuple = &CtTuple(ct.t, xs)
+
+        ca = ctArray:
+            xs = Vec<CtVal>()
+
+            for x in ca.items:
+                xs.pushBack(copyCt(x))
+
+            return ctVal:
+                CtKind:
+                    ctArray = &CtArray(ca.t, xs)
+
+        cu = ctUnion:
+            return ctVal:
+                CtKind:
+                    ctUnion = &CtUnion(cu.t, cu.tag, copyCt(cu.payload))
+
+        cm = ctMaybe:
+            inner = block if cm.has break copyCt(cm.val) else break ctUnitVal()
+
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(cm.t, cm.has, inner)
+
+        cf = ctFam:
+            return ctVal:
+                CtKind:
+                    ctFam = &CtFam(
+                        cf.t,
+                        cf.headSlot,
+                        cf.itemsSlot,
+                        cf.count,
+                        cf.empty
+                    )
+
+        sp = ctSpan:
+            return ctVal:
+                CtKind:
+                    ctSpan = &CtSpan(sp.t, copyPtr(&sp.ptr), sp.len)
+
+        cv = ctVec:
+            xs = Vec<CtVal>()
+
+            for x in cv.items:
+                xs.pushBack(copyCt(x))
+
+            return ctVal:
+                CtKind:
+                    ctVec = &CtVec(cv.t, xs)
+
+        ctFn:
+            return v
+
+
+fn retypeCt(v: CtVal, t: *Type) -> CtVal:
+    if n = v.is.ctNum:
+        return ctNumVal(n.n, t)
+
+    if b = v.is.ctBytes:
+        return ctBytesVal(b.data, t)
+
+    if bg = v.is.ctBig:
+        return ctBigVal(bg.val, t)
+
+    if v.is.ctStruct != null:
+        copied = copyCt(v)
+
+        if s2 = copied.is.ctStruct:
+            s2.t = t
+
+        return copied
+
+    return copyCt(v)
+
+
+fn allocSlot(m: *mut CtMachine, val: CtVal, ro: bool) -> u32:
+    id = m.slots.size()
+
+    m.slots.pushBack(val)
+    m.readOnly.pushBack(ro)
+
+    return id
+
+
+fn zeroCtVal(m: *mut CtMachine, t: *Type) -> ?CtVal:
+    if t == nothing():
+        return ctUnitVal()
+
+    if t.kind == IS_INT or t.kind == IS_BOOL:
+        return ctNumVal(num(0), t)
+
+    if t.kind == IS_MAYBE:
+        return ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(t, false, ctUnitVal())
+
+    if t.kind == IS_ARRAY:
+        items = Vec<CtVal>()
+
+        elem0 = m.zeroCtVal(t.to()) else:
+            return null
+
+        for _ in range(t.count):
+            items.pushBack(copyCt(elem0))
+
+        return ctVal:
+            CtKind:
+                ctArray = &CtArray(t, items)
+
+    if t.kind == IS_TUPLE:
+        items = Vec<CtVal>()
+
+        for sub in t.of:
+            z = m.zeroCtVal(sub) else:
+                return null
+
+            items.pushBack(z)
+
+        return ctVal:
+            CtKind:
+                ctTuple = &CtTuple(t, items)
+
+    if t.isSlice():
+        return m.makeSliceCt(t, ctNullPtr(), u32(0))
+
+    if t.isRecord():
+        intId = m.p.typeIntrinsic(t)
+        rec   = m.p.record(t.name)
+
+        if intId == INT_T_FAM:
+            return ctVal:
+                CtKind:
+                    ctFam = &CtFam(t, u32(0), u32(0), u32(0), true)
+
+        if rec.foreign:
+            if intId == INT_T_STR:
+                return ctBytesVal("", t)
+
+            if intId == INT_T_INT:
+                return ctBigVal(Int(), t)
+
+            if intId == INT_T_SPAN or intId == INT_T_MUT_SPAN:
+                return ctVal:
+                    CtKind:
+                        ctSpan = &CtSpan(t, ctNullPtr(), u32(0))
+
+            if intId == INT_T_VEC:
+                return ctVal:
+                    CtKind:
+                        ctVec = &CtVec(t, Vec<CtVal>())
+
+            return null
+
+        fields = tryFieldsOf(m.p, t) else:
+            return null
+
+        if t.kind == IS_UNION:
+            if not fields.types.size():
+                return null
+
+            pay = m.zeroCtVal(fields.types[0]) else:
+                return null
+
+            return ctVal:
+                CtKind:
+                    ctUnion = &CtUnion(t, u32(0), pay)
+
+        vals = Vec<CtVal>()
+
+        for ft in fields.types:
+            fv = m.zeroCtVal(ft) else:
+                return null
+
+            vals.pushBack(fv)
+
+        return ctVal:
+            CtKind:
+                ctStruct = &CtStruct(t, vals)
+
+    return null
+
+
+fn zeroConstValue(p: *mut Program, t: *Type, at: *Token) -> ?*mut Value:
+    if t == nothing():
+        return asValue(kUnit(), t, at)
+
+    if t.kind == IS_INT or t.kind == IS_BOOL:
+        return constant(num(0), t, at)
+
+    if t.kind == IS_MAYBE:
+        return asValue(kNull(), t, at)
+
+    if not tryZeroOk(p, t):
+        return null
+
+    intId = p.typeIntrinsic(t)
+
+    if intId == INT_T_STR:
+        return asValue(kText(""), t, at)
+
+    if intId == INT_T_FAM:
+        return asValue(kFam(&VFam(null, Vec<*mut Value>())), t, at)
+
+    if intId == INT_T_INT and p.record(t.name).foreign:
+        return asValue(kBig(&VBig(Int())), t, at)
+
+    return asValue(kWhole(&VWhole()), t, at)
+
+
+fn readAtCt(val: CtVal, path: []CtStep) -> ?CtVal:
+    if not path.size():
+        return copyCt(val)
+
+    st   = path[0]
+    rest = path.rest(u32(1))
+
+    if st.kind == CT_STEP_FIELD:
+        if cs = val.is.ctStruct:
+            if st.idx >= cs.fields.size():
+                return null
+
+            return readAtCt(cs.fields[st.idx], rest)
+
+        if ct = val.is.ctTuple:
+            if st.idx >= ct.items.size():
+                return null
+
+            return readAtCt(ct.items[st.idx], rest)
+
+        return null
+
+    if ca = val.is.ctArray:
+        if st.idx >= ca.items.size():
+            return null
+
+        return readAtCt(ca.items[st.idx], rest)
+
+    return null
+
+
+fn writeAtCt(val: CtVal, path: []CtStep, next: CtVal) -> ?CtVal:
+    if not path.size():
+        return copyCt(next)
+
+    st   = path[0]
+    rest = path.rest(u32(1))
+
+    if st.kind == CT_STEP_FIELD:
+        if cs = val.is.ctStruct:
+            if st.idx >= cs.fields.size():
+                return null
+
+            sub = writeAtCt(cs.fields[st.idx], rest, next) else:
+                return null
+
+            cs.fields[st.idx] = sub
+
+            return val
+
+        if ct = val.is.ctTuple:
+            if st.idx >= ct.items.size():
+                return null
+
+            sub = writeAtCt(ct.items[st.idx], rest, next) else:
+                return null
+
+            ct.items[st.idx] = sub
+
+            return val
+
+        return null
+
+    if ca = val.is.ctArray:
+        if st.idx >= ca.items.size():
+            return null
+
+        sub = writeAtCt(ca.items[st.idx], rest, next) else:
+            return null
+
+        ca.items[st.idx] = sub
+
+        return val
+
+    return null
+
+
+fn readPtr(m: *mut CtMachine, ptr: *CtPtr) -> ?CtVal:
+    if ptr.isNull or ptr.slot >= m.slots.size():
+        m.aborted = true
+
+        return null
+
+    got = readAtCt(m.slots[ptr.slot], ptr.path.all())
+
+    if got == null:
+        m.aborted = true
+
+    return got
+
+
+fn writePtr(m: *mut CtMachine, ptr: *CtPtr, next: CtVal) -> bool:
+    if ptr.isNull or ptr.slot >= m.slots.size() or m.readOnly[ptr.slot]:
+        m.aborted = true
+
+        return false
+
+    updated = writeAtCt(m.slots[ptr.slot], ptr.path.all(), next) else:
+        m.aborted = true
+
+        return false
+
+    m.slots[ptr.slot] = updated
+
+    return true
+
+
+fn makeSliceCt(
+    m: *mut CtMachine,
+    sliceT: *Type,
+    ptr: CtPtr,
+    len: u32
+) -> ?CtVal:
+    rec = m.p.intRecord[
+        block
+        if sliceT.sliceMut()
+        break u32(INT_T_MUT_SPAN)
+        else
+        break u32(INT_T_SPAN)
+    ] else:
+        return null
+
+    if rec.foreign:
+        return ctVal:
+            CtKind:
+                ctSpan = &CtSpan(sliceT, ptr, len)
+
+    structT = compound(IS_STRUCT, rec.name, [sliceT.to()])
+
+    fields = tryFieldsOf(m.p, structT) else:
+        return null
+
+    ptrT = fields.types[0]
+
+    optPtr = block if ptr.isNull:
+        break ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(ptrT, false, ctUnitVal())
+    else:
+        break ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(ptrT, true, ctPtrVal(ptr))
+
+    fs = Vec<CtVal>()
+
+    fs.pushBack(optPtr)
+    fs.pushBack(ctNumVal(num(len), int(U32)))
+
+    return ctVal:
+        CtKind:
+            ctStruct = &CtStruct(sliceT, fs)
+
+
+fn unpackSliceCt(val: CtVal) -> ?(CtPtr, u32):
+    if sp = val.is.ctSpan:
+        return (copyPtr(&sp.ptr), sp.len)
+
+    if cs = val.is.ctStruct if cs.fields.size() == 2:
+        cm = cs.fields[0].is.ctMaybe else:
+            return null
+
+        ln = cs.fields[1].is.ctNum else:
+            return null
+
+        if not cm.has:
+            return (ctNullPtr(), u32(ln.n.size))
+
+        p = cm.val.is.ctPtr else:
+            return null
+
+        return (copyPtr(&p), u32(ln.n.size))
+
+    return null
+
+
+fn sliceToBytes(m: *mut CtMachine, sliceVal: CtVal) -> ?Vec<u8>:
+    ptr, len = unpackSliceCt(sliceVal) else:
+        return null
+
+    out = Vec<u8>()
+
+    for i in range(len):
+        ep = offsetCtPtr(&ptr, i) else:
+            return null
+
+        ev = m.readPtr(&ep) else:
+            return null
+
+        cn = ev.is.ctNum else:
+            return null
+
+        out.pushBack(u8(cn.n.size))
+
+    return out
+
+
+fn bytesToSliceCt(m: *mut CtMachine, bytes: []u8, sliceT: *Type) -> ?CtVal:
+    items = Vec<CtVal>()
+
+    for b in bytes:
+        items.pushBack(ctNumVal(num(b), int(U8)))
+
+    arrT = array(int(U8), bytes.size())
+
+    arrVal = ctVal:
+        CtKind:
+            ctArray = &CtArray(arrT, items)
+
+    slot = m.allocSlot(arrVal, true)
+
+    ptr = block if bytes.size() > 0:
+        path = Vec<CtStep>()
+
+        path.pushBack(CtStep(CT_STEP_INDEX, u32(0)))
+
+        break CtPtr(slot, path, false)
+    else:
+        break ctNullPtr()
+
+    return m.makeSliceCt(sliceT, ptr, bytes.size())
+
+
+fn valueToCt(m: *mut CtMachine, v: *Value) -> ?CtVal:
+    if n = v.known():
+        return ctNumVal(n, v.t)
+
+    is_ = &v.is
+
+    if is_.vIndex != null or is_.vField != null or is_.vGlobal != null:
+        if isInlineFoldableConst(m.p, v.t) if cv = resolveConstValue(m.p, v):
+            return m.valueToCt(cv)
+
+    if is_.vUnit != null:
+        return ctUnitVal()
+
+    if is_.vNull != null:
+        if v.t.kind == IS_MAYBE:
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(v.t, false, ctUnitVal())
+
+        return ctNullVal(v.t)
+
+    if s = is_.vText:
+        rec = m.p.record(v.t.name)
+
+        if rec.foreign:
+            return ctBytesVal(s, v.t)
+
+        fields = tryFieldsOf(m.p, v.t) else:
+            return null
+
+        famT = fields.types[0]
+        raw  = s.all()
+
+        if not raw.size():
+            emptyFam = ctVal:
+                CtKind:
+                    ctFam = &CtFam(famT, u32(0), u32(0), u32(0), true)
+
+            fs = Vec<CtVal>()
+
+            fs.pushBack(emptyFam)
+
+            return ctVal:
+                CtKind:
+                    ctStruct = &CtStruct(v.t, fs)
+
+        headT  = famT.of[0]
+        headFs = Vec<CtVal>()
+
+        headFs.pushBack(ctNumVal(num(raw.size()), int(U32)))
+
+        headVal = ctVal:
+            CtKind:
+                ctStruct = &CtStruct(headT, headFs)
+
+        items = Vec<CtVal>()
+
+        for b in raw:
+            items.pushBack(ctNumVal(num(b), int(U8)))
+
+        itemsVal = ctVal:
+            CtKind:
+                ctArray = &CtArray(array(int(U8), raw.size()), items)
+
+        hSlot = m.allocSlot(headVal, true)
+        iSlot = m.allocSlot(itemsVal, true)
+
+        famVal = ctVal:
+            CtKind:
+                ctFam = &CtFam(famT, hSlot, iSlot, raw.size(), false)
+
+        fs = Vec<CtVal>()
+
+        fs.pushBack(famVal)
+
+        return ctVal:
+            CtKind:
+                ctStruct = &CtStruct(v.t, fs)
+
+    if s = is_.vEmbed:
+        return m.bytesToSliceCt(s.all(), v.t)
+
+    if b = is_.vBig:
+        return ctBigVal(b.val, v.t)
+
+    if fam = is_.vFam:
+        hVal = fam.head else:
+            return ctVal:
+                CtKind:
+                    ctFam = &CtFam(v.t, u32(0), u32(0), u32(0), true)
+
+        hCt = m.valueToCt(hVal) else:
+            return null
+
+        items = Vec<CtVal>()
+
+        for item in fam.items:
+            ic = m.valueToCt(item) else:
+                return null
+
+            items.pushBack(ic)
+
+        itemsVal = ctVal:
+            CtKind:
+                ctArray = &CtArray(array(v.t.of[1], items.size()), items)
+
+        hSlot = m.allocSlot(hCt, true)
+        iSlot = m.allocSlot(itemsVal, true)
+
+        return ctVal:
+            CtKind:
+                ctFam = &CtFam(v.t, hSlot, iSlot, items.size(), false)
+
+    if fnInst = is_.vFunction:
+        return ctVal:
+            CtKind:
+                ctFn = fnInst
+
+    if is_.vAs != null:
+        inner = m.valueToCt(v.of[0]) else:
+            return null
+
+        curT = v.of[0].t
+
+        if ctIsMore(v.t, curT):
+            stack = Vec<*Type>()
+            wt    = v.t
+
+            while ctIsMore(wt, curT) step wt = wt.to():
+                stack.pushBack(wt)
+
+            acc = inner
+            k   = stack.size()
+
+            while k > 0:
+                k -= 1
+
+                acc = ctVal:
+                    CtKind:
+                        ctMaybe = &CtMaybe(stack[k], true, acc)
+
+            return acc
+
+        return retypeCt(inner, v.t)
+
+    if is_.vMake != null:
+        fs = Vec<CtVal>()
+
+        for part in v.of:
+            pc = m.valueToCt(part) else:
+                return null
+
+            fs.pushBack(pc)
+
+        return ctVal:
+            CtKind:
+                ctStruct = &CtStruct(v.t, fs)
+
+    if is_.vTuple != null:
+        xs = Vec<CtVal>()
+
+        for part in v.of:
+            pc = m.valueToCt(part) else:
+                return null
+
+            xs.pushBack(pc)
+
+        return ctVal:
+            CtKind:
+                ctTuple = &CtTuple(v.t, xs)
+
+    if is_.vList != null:
+        xs = Vec<CtVal>()
+
+        for part in v.of:
+            pc = m.valueToCt(part) else:
+                return null
+
+            xs.pushBack(pc)
+
+        return ctVal:
+            CtKind:
+                ctArray = &CtArray(v.t, xs)
+
+    if w = is_.vWhole:
+        if v.t.kind == IS_UNION:
+            if not v.of.size():
+                return m.zeroCtVal(v.t)
+
+            pay = m.valueToCt(v.of[0]) else:
+                return null
+
+            return ctVal:
+                CtKind:
+                    ctUnion = &CtUnion(v.t, w.which[0].index, pay)
+
+        base = m.zeroCtVal(v.t) else:
+            return null
+
+        if v.t.kind == IS_ARRAY:
+            ca = base.is.ctArray else:
+                return null
+
+            for i in range(v.of.size()):
+                elem = m.valueToCt(v.of[i]) else:
+                    return null
+
+                ca.items[w.which[i].index] = elem
+
+            return base
+
+        if v.t.kind == IS_STRUCT:
+            if not v.of.size():
+                return base
+
+            cs = base.is.ctStruct else:
+                return null
+
+            fields = tryFieldsOf(m.p, v.t) else:
+                return null
+
+            for i in range(v.of.size()):
+                fIdx = fields.which(w.which[i].name) else:
+                    return null
+
+                fv = m.valueToCt(v.of[i]) else:
+                    return null
+
+                cs.fields[fIdx] = fv
+
+            return base
+
+    return null
+
+
+fn ctToValue(m: *mut CtMachine, val: CtVal, at: *Token) -> ?*mut Value:
+    match val.is:
+        ctUnit:
+            return asValue(kUnit(), nothing(), at)
+
+        t = ctNull:
+            return asValue(kNull(), t, at)
+
+        cn = ctNum:
+            return constant(cn.n, cn.t, at)
+
+        cb = ctBytes:
+            if cb.t.isSlice():
+                return asValue(kEmbed(cb.data), cb.t, at)
+
+            return asValue(kText(cb.data), cb.t, at)
+
+        bg = ctBig:
+            return asValue(kBig(&VBig(bg.val)), bg.t, at)
+
+        ctPtr:
+            return null
+
+        ctSpan:
+            return null
+
+        ctVec:
+            return null
+
+        fnInst = ctFn:
+            fnT = function(fnInst.result, fnInst.params.all(), fnInst.throws_)
+
+            return asValue(kFunction(fnInst), fnT, at)
+
+        cm = ctMaybe:
+            if not cm.has:
+                return asValue(kNull(), cm.t, at)
+
+            inner = m.ctToValue(cm.val, at) else:
+                return null
+
+            return asValue(kAs(), cm.t, at).with(inner)
+
+        ct = ctTuple:
+            out = asValue(kTuple(), ct.t, at)
+
+            for item in ct.items:
+                iv = m.ctToValue(item, at) else:
+                    return null
+
+                out.of.pushBack(iv)
+
+            return out
+
+        ca = ctArray:
+            out = asValue(kList(), ca.t, at)
+
+            for item in ca.items:
+                iv = m.ctToValue(item, at) else:
+                    return null
+
+                out.of.pushBack(iv)
+
+            return out
+
+        cu = ctUnion:
+            fields = tryFieldsOf(m.p, cu.t) else:
+                return null
+
+            if cu.tag >= fields.names.size():
+                return null
+
+            pay = m.ctToValue(cu.payload, at) else:
+                return null
+
+            wh = &VWhole()
+
+            wh.which.pushBack(Which(fields.names[cu.tag], cu.tag))
+
+            return asValue(kWhole(wh), cu.t, at).with(pay)
+
+        cf = ctFam:
+            if cf.empty:
+                return asValue(kFam(&VFam(null, Vec<*mut Value>())), cf.t, at)
+
+            if cf.headSlot >= m.slots.size() or cf.itemsSlot >= m.slots.size():
+                return null
+
+            hVal = m.ctToValue(m.slots[cf.headSlot], at) else:
+                return null
+
+            arr = m.slots[cf.itemsSlot].is.ctArray else:
+                return null
+
+            items = Vec<*mut Value>()
+
+            for i in range(cf.count):
+                if i >= arr.items.size():
+                    return null
+
+                iv = m.ctToValue(arr.items[i], at) else:
+                    return null
+
+                items.pushBack(iv)
+
+            return asValue(kFam(&VFam(hVal, items)), cf.t, at)
+
+        cs = ctStruct:
+            if cs.t.isSlice():
+                // Read-only constant byte slices can serialize as kEmbed!
+                if cs.t.to() == int(U8) and not cs.t.sliceMut():
+                    bytes = m.sliceToBytes(val) else:
+                        return null
+
+                    return asValue(kEmbed(Str(bytes.all())), cs.t, at)
+
+                return null
+
+            if m.p.typeIntrinsic(cs.t) == INT_T_STR and cs.fields.size() == 1:
+                cf = cs.fields[0].is.ctFam else:
+                    return null
+
+                if cf.empty:
+                    return asValue(kText(""), cs.t, at)
+
+                arr = m.slots[cf.itemsSlot].is.ctArray else:
+                    return null
+
+                bytes = Vec<u8>()
+
+                for i in range(cf.count):
+                    cn = arr.items[i].is.ctNum else:
+                        return null
+
+                    bytes.pushBack(u8(cn.n.size))
+
+                return asValue(kText(Str(bytes.all())), cs.t, at)
+
+            out = asValue(kMake(), cs.t, at)
+
+            for fv in cs.fields:
+                iv = m.ctToValue(fv, at) else:
+                    return null
+
+                out.of.pushBack(iv)
+
+            return out
+
+
+fn recordTrap(m: *mut CtMachine, kind: u32, msg: Str):
+    if m.trapKind == TRAP_NONE:
+        m.trapKind = kind
+        m.trapMsg  = msg
+
+    m.aborted = true
+
+
+fn constGlobalSlot(m: *mut CtMachine, g: *mut Global_) -> ?u32:
+    if not g.fixed or g.open:
+        return null
+
+    if slot = m.constGlobals[g.name]:
+        return slot
+
+    if not tryKnownGlobal(m.p, g):
+        return null
+
+    gv = g.value else:
+        return null
+
+    cv = m.valueToCt(gv) else:
+        return null
+
+    slot = m.allocSlot(cv, true)
+
+    m.constGlobals[g.name] = slot
+
+    return slot
+
+
+fn tupleFieldIndex(name: Str) -> ?u32:
+    s = name.all()
+
+    if not s.size():
+        return null
+
+    acc = u32(0)
+
+    for b in s:
+        if b < '0' or b > '9':
+            return null
+
+        acc = acc * 10 + u32(b - '0')
+
+    return acc
+
+
+fn structOrTupleIdx(p: *mut Program, t: *Type, name: Str) -> ?u32:
+    if t.kind == IS_TUPLE:
+        return tupleFieldIndex(name)
+
+    if t.kind == IS_STRUCT:
+        fields = tryFieldsOf(p, t) else:
+            return null
+
+        return fields.which(name)
+
+    return null
+
+
+fn evalPlace(m: *mut CtMachine, v: *Value) -> ?CtPtr:
+    is_ = &v.is
+
+    if loc = is_.vLocal:
+        slot = m.locals[loc.id] else:
+            m.aborted = true
+
+            return null
+
+        return CtPtr(slot, Vec<CtStep>(), false)
+
+    if g = is_.vGlobal:
+        slot = m.constGlobalSlot(g) else:
+            m.aborted = true
+
+            return null
+
+        return CtPtr(slot, Vec<CtStep>(), false)
+
+    if is_.vDeref != null:
+        pv = m.evalExpr(v.of[0]) else:
+            return null
+
+        p = pv.is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        if p.isNull:
+            m.aborted = true
+
+            return null
+
+        return copyPtr(&p)
+
+    if wf = is_.vField:
+        base = m.evalPlace(v.of[0]) else:
+            return null
+
+        return ptrWithStep(&base, CT_STEP_FIELD, wf.index)
+
+    if is_.vIndex != null:
+        baseT = v.of[0].t
+
+        iv = m.evalExpr(v.of[1]) else:
+            return null
+
+        cn = iv.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        idx = u32(cn.n.size)
+
+        if baseT.kind == IS_ARRAY:
+            if cn.n.below or cn.n.size >= baseT.count:
+                m.recordTrap(
+                    TRAP_OUTSIDE,
+                    filled("% of %", [said(cn.n), said(num(baseT.count))])
+                )
+
+                return null
+
+            base = m.evalPlace(v.of[0]) else:
+                return null
+
+            return ptrWithStep(&base, CT_STEP_INDEX, idx)
+
+        if baseT.isSlice():
+            sv = m.evalExpr(v.of[0]) else:
+                return null
+
+            sPtr, sLen = unpackSliceCt(sv) else:
+                m.aborted = true
+
+                return null
+
+            if cn.n.below or idx >= sLen:
+                m.recordTrap(
+                    TRAP_OUTSIDE,
+                    filled("% of %", [said(cn.n), said(num(sLen))])
+                )
+
+                return null
+
+            ep = offsetCtPtr(&sPtr, idx) else:
+                m.aborted = true
+
+                return null
+
+            return ep
+
+    m.aborted = true
+
+    return null
+
+
+fn evalBinaryNum(
+    m: *mut CtMachine,
+    op: Str,
+    na: Num,
+    nb: Num,
+    resT: *Type,
+    at: *Token
+) -> ?CtVal:
+    if (op == "/" or op == "%") and nb.isZero():
+        m.recordTrap(TRAP_BY_ZERO, "a division by 0")
+
+        return null
+
+    if op == "<<" or op == ">>":
+        if resT.kind == IS_INT and (nb.below or nb.size >= resT.count):
+            m.recordTrap(
+                TRAP_PAST_SHIFT,
+                filled("a shift by % of a %", [said(nb), said(resT)])
+            )
+
+            return null
+
+    if resT == boolean():
+        bf = folded(op, na, nb, at, null) else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(bf, resT)
+
+    got = folded(op, na, nb, at, resT) else:
+        m.recordTrap(TRAP_NOT_FITS, "a number does not fit")
+
+        return null
+
+    if resT.kind == IS_INT and not resT.holds(got):
+        m.recordTrap(
+            TRAP_NOT_FITS,
+            filled("% is no %", [said(got), said(resT)])
+        )
+
+        return null
+
+    return ctNumVal(got, resT)
+
+
+fn ctPtrSame(a: *CtPtr, b: *CtPtr) -> bool:
+    if a.isNull and b.isNull:
+        return true
+
+    if (
+        a.isNull != b.isNull
+        or a.slot != b.slot
+        or a.path.size() != b.path.size()
+    ):
+        return false
+
+    for i in range(a.path.size()):
+        if a.path[i].kind != b.path[i].kind or a.path[i].idx != b.path[i].idx:
+            return false
+
+    return true
+
+
+fn evalIntrinsicCall(
+    m: *mut CtMachine,
+    inst: *mut Instance,
+    args: []CtVal,
+    resT: *Type,
+    at: *Token
+) -> ?CtVal:
+    id = inst.fn_.intrinsic
+
+    if id == INT_HOOK_NOT_FITS:
+        m.recordTrap(TRAP_NOT_FITS, "a number does not fit")
+
+        return null
+
+    if id == INT_HOOK_BY_ZERO:
+        m.recordTrap(TRAP_BY_ZERO, "a division by 0")
+
+        return null
+
+    if id == INT_HOOK_PAST_SHIFT:
+        m.recordTrap(TRAP_PAST_SHIFT, "a shift by more than there is")
+
+        return null
+
+    if id == INT_HOOK_OUTSIDE:
+        if args.size() == 2 if a0 = args[0].is.ctNum if a1 = args[1].is.ctNum:
+            m.recordTrap(
+                TRAP_OUTSIDE,
+                filled("% of %", [said(a0.n), said(a1.n)])
+            )
+
+            return null
+
+        m.recordTrap(TRAP_OUTSIDE, "index out of bounds")
+
+        return null
+
+    if id == INT_HOOK_INSIDE_PART:
+        return ctUnitVal()
+
+    if id == INT_EQ:
+        if a = args[0].is.ctNum if b = args[1].is.ctNum:
+            return ctNumVal(num(a.n == b.n), boolean())
+
+        if a = args[0].is.ctBig if b = args[1].is.ctBig:
+            return ctNumVal(num(a.val == b.val), boolean())
+
+        if a = args[0].is.ctPtr if b = args[1].is.ctPtr:
+            return ctNumVal(num(ctPtrSame(&a, &b)), boolean())
+
+        if a = args[0].is.ctMaybe if b = args[1].is.ctMaybe:
+            if not a.has and not b.has:
+                return ctNumVal(num(true), boolean())
+
+            if a.has != b.has:
+                return ctNumVal(num(false), boolean())
+
+            if pa = a.val.is.ctPtr if pb = b.val.is.ctPtr:
+                return ctNumVal(num(ctPtrSame(&pa, &pb)), boolean())
+
+        m.aborted = true
+
+        return null
+
+    if id == INT_CMP:
+        if a = args[0].is.ctNum if b = args[1].is.ctNum:
+            r = block if a.n.isLess(b.n):
+                break signed(true, u64(1))
+            else if b.n.isLess(a.n):
+                break num(1)
+            else:
+                break num(0)
+
+            return ctNumVal(r, int(I32))
+
+        if a = args[0].is.ctBig if b = args[1].is.ctBig:
+            cmpVal = compare(a.val, b.val)
+
+            r = block if cmpVal < 0:
+                break signed(true, u64(1))
+            else if cmpVal > 0:
+                break num(1)
+            else:
+                break num(0)
+
+            return ctNumVal(r, int(I32))
+
+        m.aborted = true
+
+        return null
+
+    if (
+        id == INT_MATH_WRAP_ADD
+        or id == INT_MATH_WRAP_SUB
+        or id == INT_MATH_WRAP_MUL
+    ):
+        a = args[0].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        b = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        raw = block if id == INT_MATH_WRAP_ADD:
+            break wrapAdd(a.n.bitsOf(), b.n.bitsOf())
+        else if id == INT_MATH_WRAP_SUB:
+            break wrapSub(a.n.bitsOf(), b.n.bitsOf())
+        else:
+            break wrapMul(a.n.bitsOf(), b.n.bitsOf())
+
+        return ctNumVal(resT.wrapped(num(raw)), resT)
+
+    if id == INT_MATH_MIN or id == INT_MATH_MAX:
+        a = args[0].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        b = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        takeA = block if id == INT_MATH_MIN:
+            break a.n.isLess(b.n)
+        else:
+            break b.n.isLess(a.n)
+
+        return ctNumVal((block if takeA break a.n else break b.n), resT)
+
+    if id == INT_SWAP:
+        p1 = args[0].is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        p2 = args[1].is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        v1 = m.readPtr(&p1) else:
+            return null
+
+        v2 = m.readPtr(&p2) else:
+            return null
+
+        if not m.writePtr(&p1, v2) or not m.writePtr(&p2, v1):
+            return null
+
+        return ctUnitVal()
+
+    if id == INT_COPY:
+        dPtr, dLen = unpackSliceCt(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        sPtr, sLen = unpackSliceCt(args[1]) else:
+            m.aborted = true
+
+            return null
+
+        n    = min(dLen, sLen)
+        vals = Vec<CtVal>()
+
+        for i in range(n):
+            sp = offsetCtPtr(&sPtr, i) else:
+                m.aborted = true
+
+                return null
+
+            sv = m.readPtr(&sp) else:
+                return null
+
+            vals.pushBack(sv)
+
+        for i in range(n):
+            dp = offsetCtPtr(&dPtr, i) else:
+                m.aborted = true
+
+                return null
+
+            if not m.writePtr(&dp, vals[i]):
+                return null
+
+        return ctUnitVal()
+
+    if id == INT_PTR_OFFSET:
+        p = args[0].is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        off = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        ep = offsetCtPtr(&p, u32(off.n.size)) else:
+            m.aborted = true
+
+            return null
+
+        return ctPtrVal(ep)
+
+    if id == INT_FAM_HEAD:
+        fPtr = args[0].is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        fv = m.readPtr(&fPtr) else:
+            return null
+
+        cf = fv.is.ctFam else:
+            m.aborted = true
+
+            return null
+
+        if cf.empty:
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(resT, false, ctUnitVal())
+
+        hp = CtPtr(cf.headSlot, Vec<CtStep>(), false)
+
+        return ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(resT, true, ctPtrVal(hp))
+
+    if id == INT_FAM_ITEMS:
+        fPtr = args[0].is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        fv = m.readPtr(&fPtr) else:
+            return null
+
+        cf = fv.is.ctFam else:
+            m.aborted = true
+
+            return null
+
+        cnt = args[2].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        n = u32(cnt.n.size)
+
+        if n == 0:
+            return m.makeSliceCt(resT, ctNullPtr(), u32(0))
+
+        if cf.empty or n > cf.count:
+            m.aborted = true
+
+            return null
+
+        path = Vec<CtStep>()
+
+        path.pushBack(CtStep(CT_STEP_INDEX, u32(0)))
+
+        return m.makeSliceCt(resT, CtPtr(cf.itemsSlot, path, false), n)
+
+    if id == INT_FAM_RESIZE_RAW or id == INT_FAM_GROWN:
+        fPtr = args[0].is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        fv = m.readPtr(&fPtr) else:
+            return null
+
+        oldFam = fv.is.ctFam else:
+            m.aborted = true
+
+            return null
+
+        hadN = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        cntN = args[2].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        had   = u32(hadN.n.size)
+        count = u32(cntN.n.size)
+
+        if id == INT_FAM_RESIZE_RAW and count == 0:
+            emptyFam = ctVal:
+                CtKind:
+                    ctFam = &CtFam(oldFam.t, u32(0), u32(0), u32(0), true)
+
+            if not m.writePtr(&fPtr, emptyFam):
+                return null
+
+            return ctUnitVal()
+
+        headT = oldFam.t.of[0]
+        elemT = oldFam.t.of[1]
+
+        newHead = block -> ?CtVal if not oldFam.empty:
+            break copyCt(m.slots[oldFam.headSlot])
+        else:
+            break m.zeroCtVal(headT)
+
+        headVal = newHead else:
+            m.aborted = true
+
+            return null
+
+        elemZero = m.zeroCtVal(elemT) else:
+            m.aborted = true
+
+            return null
+
+        newItems = Vec<CtVal>()
+
+        copyN = block if not oldFam.empty:
+            break min(min(had, count), oldFam.count)
+        else:
+            break u32(0)
+
+        if copyN > 0:
+            oldArr = m.slots[oldFam.itemsSlot].is.ctArray else:
+                m.aborted = true
+
+                return null
+
+            for i in range(copyN):
+                newItems.pushBack(copyCt(oldArr.items[i]))
+
+        for _ in range(copyN, count):
+            newItems.pushBack(copyCt(elemZero))
+
+        itemsVal = ctVal:
+            CtKind:
+                ctArray = &CtArray(array(elemT, count), newItems)
+
+        hSlot = m.allocSlot(headVal, false)
+        iSlot = m.allocSlot(itemsVal, false)
+
+        newFam = ctVal:
+            CtKind:
+                ctFam = &CtFam(oldFam.t, hSlot, iSlot, count, false)
+
+        if not m.writePtr(&fPtr, newFam):
+            return null
+
+        if id == INT_FAM_GROWN:
+            return ctPtrVal(CtPtr(hSlot, Vec<CtStep>(), false))
+
+        return ctUnitVal()
+
+    // ---- Str intrinsics (Go / Python) ---------------------------------------
+    if id == INT_STR_SIZE:
+        s = args[0].is.ctBytes else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(num(s.data.all().size()), int(U32))
+
+    if id == INT_STR_ALL:
+        s = args[0].is.ctBytes else:
+            m.aborted = true
+
+            return null
+
+        return m.bytesToSliceCt(s.data.all(), resT)
+
+    if id == INT_STR_SAME:
+        s = args[0].is.ctBytes else:
+            m.aborted = true
+
+            return null
+
+        if s2 = args[1].is.ctBytes:
+            return ctNumVal(num(s.data == s2.data), boolean())
+
+        b2 = m.sliceToBytes(args[1]) else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(num(s.data.all() == b2.all()), boolean())
+
+    // ---- Span intrinsics (Go / Python) --------------------------------------
+    if id == INT_SPAN_SIZE:
+        _, len = unpackSliceCt(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(num(len), int(U32))
+
+    if id == INT_SPAN_ITEMS:
+        ptr, _ = unpackSliceCt(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        if ptr.isNull:
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(resT, false, ctUnitVal())
+
+        return ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(resT, true, ctPtrVal(ptr))
+
+    if id == INT_SPAN_PART:
+        ptr, len = unpackSliceCt(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        offN = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        cntN = args[2].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        off = u32(offN.n.size)
+        cnt = u32(cntN.n.size)
+
+        if off > len or cnt > len - off:
+            m.recordTrap(
+                TRAP_OUTSIDE,
+                filled("% of %", [said(num(wrapAdd(off, cnt))), said(num(len))])
+            )
+
+            return null
+
+        if cnt == 0:
+            return m.makeSliceCt(resT, ctNullPtr(), u32(0))
+
+        ep = offsetCtPtr(&ptr, off) else:
+            m.aborted = true
+
+            return null
+
+        return m.makeSliceCt(resT, ep, cnt)
+
+    if id == INT_SPAN_REST:
+        ptr, len = unpackSliceCt(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        offN = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        off = u32(offN.n.size)
+
+        if off > len:
+            m.recordTrap(
+                TRAP_OUTSIDE,
+                filled("% of %", [said(num(off)), said(num(len))])
+            )
+
+            return null
+
+        cnt = len - off
+
+        if cnt == 0:
+            return m.makeSliceCt(resT, ctNullPtr(), u32(0))
+
+        ep = offsetCtPtr(&ptr, off) else:
+            m.aborted = true
+
+            return null
+
+        return m.makeSliceCt(resT, ep, cnt)
+
+    if id == INT_SPAN_ALL:
+        ptr, len = unpackSliceCt(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        return m.makeSliceCt(resT, ptr, len)
+
+    if id == INT_SPAN_SAME or id == INT_SPAN_BEGINS or id == INT_SPAN_ENDS:
+        b1 = m.sliceToBytes(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        b2 = m.sliceToBytes(args[1]) else:
+            m.aborted = true
+
+            return null
+
+        ok = block if id == INT_SPAN_SAME:
+            break b1.all() == b2.all()
+        else if id == INT_SPAN_BEGINS:
+            break b1.all().begins(b2.all())
+        else:
+            break b1.all().ends(b2.all())
+
+        return ctNumVal(num(ok), boolean())
+
+    if id == INT_SPAN_HAS:
+        b1 = m.sliceToBytes(args[0]) else:
+            m.aborted = true
+
+            return null
+
+        ch = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(num(b1.all().has(u8(ch.n.size))), boolean())
+
+    // ---- Int intrinsics (Go / Python) ---------------------------------------
+    if id == INT_INT_FROM_U64:
+        cn = args[0].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        return ctBigVal(Int(cn.n.size), resT)
+
+    if id == INT_INT_FROM_I64:
+        cn = args[0].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        iv = wrap<i64>(cn.n.bitsOf())
+
+        return ctBigVal(Int(iv), resT)
+
+    if id == INT_INT_TO_U64:
+        bg = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        maxU = Int(u64(0xffff_ffff_ffff_ffff))
+
+        if bg.val < Int() or bg.val > maxU:
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(resT, false, ctUnitVal())
+
+        return ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(
+                    resT,
+                    true,
+                    ctNumVal(num(u64(bg.val)), int(U64))
+                )
+
+    if id == INT_INT_TO_I64:
+        bg = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        minI = Int(wrap<i64>(u64(1) << 63))
+        maxI = Int(i64(0x7fff_ffff_ffff_ffff))
+
+        if bg.val < minI or bg.val > maxI:
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(resT, false, ctUnitVal())
+
+        iv = i64(bg.val)
+
+        nVal = block if iv < 0:
+            break signed(true, wrapSub(u64(0), wrap<u64>(iv)))
+        else:
+            break num(u64(iv))
+
+        return ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(resT, true, ctNumVal(nVal, int(I64)))
+
+    if id == INT_INT_NEG:
+        bg = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        return ctBigVal(-bg.val, resT)
+
+    if id == INT_INT_BIT_NOT:
+        bg = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        return ctBigVal(~bg.val, resT)
+
+    if (
+        id == INT_INT_ADD
+        or id == INT_INT_SUB
+        or id == INT_INT_MUL
+        or id == INT_INT_DIV
+        or id == INT_INT_REM
+        or id == INT_INT_BIT_AND
+        or id == INT_INT_BIT_OR
+        or id == INT_INT_BIT_XOR
+    ):
+        a = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        b = args[1].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        if (id == INT_INT_DIV or id == INT_INT_REM) and b.val == Int():
+            m.recordTrap(TRAP_BY_ZERO, "a division by 0")
+
+            return null
+
+        out = block if id == INT_INT_ADD:
+            break a.val + b.val
+        else if id == INT_INT_SUB:
+            break a.val - b.val
+        else if id == INT_INT_MUL:
+            break a.val * b.val
+        else if id == INT_INT_DIV:
+            break a.val / b.val
+        else if id == INT_INT_REM:
+            break a.val % b.val
+        else if id == INT_INT_BIT_AND:
+            break a.val & b.val
+        else if id == INT_INT_BIT_OR:
+            break a.val | b.val
+        else:
+            break a.val ^ b.val
+
+        return ctBigVal(out, resT)
+
+    if id == INT_INT_SHL or id == INT_INT_SHR:
+        a = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        bits = args[1].is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        by = u32(bits.n.size)
+
+        if by > u32(0x3fff_ffff):
+            m.recordTrap(TRAP_PAST_SHIFT, "a shift by more than there is")
+
+            return null
+
+        out = block if id == INT_INT_SHL:
+            break a.val << by
+        else:
+            break a.val >> by
+
+        return ctBigVal(out, resT)
+
+    if id == INT_INT_CMP:
+        a = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        b = args[1].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        cmpVal = compare(a.val, b.val)
+
+        r = block if cmpVal < 0:
+            break signed(true, u64(1))
+        else if cmpVal > 0:
+            break num(1)
+        else:
+            break num(0)
+
+        return ctNumVal(r, int(I32))
+
+    // ---- Vec intrinsics (Go / Python) ---------------------------------------
+    if (
+        id == INT_VEC_SIZE
+        or id == INT_VEC_AT
+        or id == INT_VEC_PUSH_BACK
+        or id == INT_VEC_POP
+        or id == INT_VEC_RESIZE
+        or id == INT_VEC_CUT
+        or id == INT_VEC_CLEAR
+        or id == INT_VEC_ALL
+    ):
+        vPtr = args[0].is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        vv = m.readPtr(&vPtr) else:
+            return null
+
+        cv = vv.is.ctVec else:
+            m.aborted = true
+
+            return null
+
+        elemT = cv.t.of[0]
+
+        if id == INT_VEC_SIZE:
+            return ctNumVal(num(cv.items.size()), int(U32))
+
+        if id == INT_VEC_CLEAR:
+            cv.items.clear()
+
+            if not m.writePtr(&vPtr, vv):
+                return null
+
+            return ctUnitVal()
+
+        if id == INT_VEC_PUSH_BACK:
+            cv.items.pushBack(copyCt(args[1]))
+
+            if not m.writePtr(&vPtr, vv):
+                return null
+
+            return ctUnitVal()
+
+        if id == INT_VEC_POP:
+            if not cv.items.size():
+                return ctVal:
+                    CtKind:
+                        ctMaybe = &CtMaybe(resT, false, ctUnitVal())
+
+            last = cv.items.pop() else:
+                return null
+
+            if not m.writePtr(&vPtr, vv):
+                return null
+
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(resT, true, last)
+
+        if id == INT_VEC_RESIZE or id == INT_VEC_CUT:
+            cntN = args[1].is.ctNum else:
+                m.aborted = true
+
+                return null
+
+            n = u32(cntN.n.size)
+
+            if id == INT_VEC_CUT:
+                if n < cv.items.size():
+                    cv.items.cut(n)
+            else if n < cv.items.size():
+                cv.items.cut(n)
+            else if n > cv.items.size():
+                z = m.zeroCtVal(elemT) else:
+                    m.aborted = true
+
+                    return null
+
+                for _ in range(cv.items.size(), n):
+                    cv.items.pushBack(copyCt(z))
+
+            if not m.writePtr(&vPtr, vv):
+                return null
+
+            return ctUnitVal()
+
+        if id == INT_VEC_AT:
+            idxN = args[1].is.ctNum else:
+                m.aborted = true
+
+                return null
+
+            idx = u32(idxN.n.size)
+
+            if idx >= cv.items.size():
+                m.recordTrap(
+                    TRAP_OUTSIDE,
+                    filled("% of %", [said(idxN.n), said(num(cv.items.size()))])
+                )
+
+                return null
+
+            // Materialize backing array slot so *vec.at(i) mutations sync!
+            // (On Go/Python Vec.at returns *T / *mut T; bail if mutating
+            // pointer is taken, or read element for non-mut *T!)
+            if resT.changes:
+                m.aborted = true
+
+                return null
+
+            tmpSlot = m.allocSlot(copyCt(cv.items[idx]), true)
+
+            return ctPtrVal(CtPtr(tmpSlot, Vec<CtStep>(), false))
+
+        if id == INT_VEC_ALL:
+            if resT.sliceMut():
+                m.aborted = true
+
+                return null
+
+            n = cv.items.size()
+
+            if n == 0:
+                return m.makeSliceCt(resT, ctNullPtr(), u32(0))
+
+            xs = Vec<CtVal>()
+
+            for it in cv.items:
+                xs.pushBack(copyCt(it))
+
+            arrVal = ctVal:
+                CtKind:
+                    ctArray = &CtArray(array(elemT, n), xs)
+
+            aSlot = m.allocSlot(arrVal, true)
+            path  = Vec<CtStep>()
+
+            path.pushBack(CtStep(CT_STEP_INDEX, u32(0)))
+
+            return m.makeSliceCt(resT, CtPtr(aSlot, path, false), n)
+
+    m.aborted = true
+
+    return null
+
+
+fn evalInstance(
+    m: *mut CtMachine,
+    inst: *mut Instance,
+    args: []CtVal,
+    sink: ?*mut CtYieldSink
+) -> ?CtVal:
+    if m.aborted or m.callDepth >= 64:
+        m.aborted = true
+
+        return null
+
+    if not tryEnsureInst(m.p, inst):
+        m.aborted = true
+
+        return null
+
+    m.callDepth += 1
+
+    defer m.callDepth -= 1
+
+    savedLocals    = m.locals
+    savedGotsLen   = m.gots.size()
+    savedReturning = m.returning
+    savedRetVal    = m.retVal
+    savedBreaking  = m.breaking
+    savedBreakVal  = m.breakVal
+
+    defer m.gots.cut(savedGotsLen)
+
+    m.locals    = HashMap<u32, u32>()
+    m.returning = false
+    m.retVal    = null
+    m.breaking  = null
+    m.breakVal  = null
+
+    for i in range(args.size()) if pv = inst.given(i):
+        slot = m.allocSlot(copyCt(args[i]), false)
+
+        m.locals[pv.id] = slot
+
+    defers = Vec<*Vec<Act>>()
+    ok     = m.evalActs(inst.body.all(), &defers, sink)
+
+    // Run defers in LIFO order when leaving without abort/trap.
+    if ok and not m.aborted:
+        savedRet  = m.returning
+        savedVal  = m.retVal
+        savedStop = m.stopYield
+
+        m.returning = false
+        m.retVal    = null
+        m.stopYield = false
+
+        di = defers.size()
+
+        while di > 0 and ok and not m.aborted:
+            di -= 1
+
+            unused = Vec<*Vec<Act>>()
+
+            ok = m.evalActs(defers[di].all(), &unused, null)
+
+        m.returning = savedRet
+        m.retVal    = savedVal
+        m.stopYield = savedStop
+
+    out = block -> ?CtVal:
+        if not ok or m.aborted or m.thrown != null:
+            break null
+
+        if r = m.retVal:
+            break r
+
+        break ctUnitVal()
+
+    m.locals    = savedLocals
+    m.returning = savedReturning
+    m.retVal    = savedRetVal
+    m.breaking  = savedBreaking
+    m.breakVal  = savedBreakVal
+
+    return out
+
+
+fn bindEachVars(m: *mut CtMachine, named: []*mut Var, item: CtVal) -> bool:
+    if named.size() == 1:
+        slot = m.allocSlot(copyCt(item), false)
+
+        m.locals[named[0].id] = slot
+
+        return true
+
+    tup = item.is.ctTuple else:
+        m.aborted = true
+
+        return false
+
+    if tup.items.size() != named.size():
+        m.aborted = true
+
+        return false
+
+    for i in range(named.size()):
+        slot = m.allocSlot(copyCt(tup.items[i]), false)
+
+        m.locals[named[i].id] = slot
+
+    return true
+
+
+fn runEachStep(
+    m: *mut CtMachine,
+    named: []*mut Var,
+    body: []Act,
+    item: CtVal,
+    sink: ?*mut CtYieldSink
+) -> bool:
+    if not m.bindEachVars(named, item):
+        return false
+
+    defers = Vec<*Vec<Act>>()
+
+    if not m.evalActs(body, &defers, sink):
+        return false
+
+    di = defers.size()
+
+    while di > 0:
+        di -= 1
+
+        unused = Vec<*Vec<Act>>()
+
+        if not m.evalActs(defers[di].all(), &unused, null):
+            return false
+
+    return true
+
+
+fn evalActs(
+    m: *mut CtMachine,
+    acts: []Act,
+    defers: *mut Vec<*Vec<Act>>,
+    sink: ?*mut CtYieldSink
+) -> bool:
+    for i in range(acts.size()):
+        if (
+            m.aborted
+            or m.returning
+            or m.breaking != null
+            or m.thrown != null
+            or m.stopYield
+        ):
+            return not m.aborted
+
+        m.steps += 1
+
+        if m.steps > 100000:
+            m.aborted = true
+
+            return false
+
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            init = block -> ?CtVal if v = s.value:
+                break m.evalExpr(v)
+            else:
+                break m.zeroCtVal(s.named.t)
+
+            cv = init else:
+                m.aborted = true
+
+                return false
+
+            slot = m.allocSlot(copyCt(cv), false)
+
+            m.locals[s.named.id] = slot
+        else if s = is_.doNames:
+            vv = m.evalExpr(s.value) else:
+                return false
+
+            tup = vv.is.ctTuple else:
+                m.aborted = true
+
+                return false
+
+            for j in range(s.named.size()):
+                slot = m.allocSlot(copyCt(tup.items[j]), false)
+
+                m.locals[s.named[j].id] = slot
+        else if s = is_.doAssign:
+            if hitId = hitOf(&s):
+                m.coverHits.pushBack(hitId)
+            else:
+                rhs = m.evalExpr(s.value) else:
+                    return false
+
+                ptr = m.evalPlace(s.to) else:
+                    return false
+
+                if not m.writePtr(&ptr, rhs):
+                    return false
+        else if s = is_.doChange:
+            rhs = m.evalExpr(s.value) else:
+                return false
+
+            ptr = m.evalPlace(s.to) else:
+                return false
+
+            cur = m.readPtr(&ptr) else:
+                return false
+
+            ca = cur.is.ctNum else:
+                m.aborted = true
+
+                return false
+
+            cb = rhs.is.ctNum else:
+                m.aborted = true
+
+                return false
+
+            next = m.evalBinaryNum(s.op, ca.n, cb.n, s.to.t, acts[i].at) else:
+                return false
+
+            if not m.writePtr(&ptr, next):
+                return false
+        else if s = is_.doSay:
+            _ = m.evalExpr(s.value) else:
+                return false
+        else if s = is_.doIf:
+            tv = m.evalExpr(s.test) else:
+                return false
+
+            if named = s.named:
+                cm = tv.is.ctMaybe else:
+                    m.aborted = true
+
+                    return false
+
+                if cm.has:
+                    slot = m.allocSlot(copyCt(cm.val), false)
+
+                    m.locals[named.id] = slot
+
+                    if not m.evalActs(s.then.all(), defers, sink):
+                        return false
+                else if not m.evalActs(s.other.all(), defers, sink):
+                    return false
+            else:
+                cn = tv.is.ctNum else:
+                    m.aborted = true
+
+                    return false
+
+                branch = block if not cn.n.isZero():
+                    break s.then.all()
+                else:
+                    break s.other.all()
+
+                if not m.evalActs(branch, defers, sink):
+                    return false
+        else if s = is_.doLoop:
+            block loopDone while not m.aborted:
+                m.steps += 1
+
+                if m.steps > 100000:
+                    m.aborted = true
+
+                    return false
+
+                if testExpr = s.test:
+                    tv = m.evalExpr(testExpr) else:
+                        return false
+
+                    cn = tv.is.ctNum else:
+                        m.aborted = true
+
+                        return false
+
+                    if cn.n.isZero():
+                        break loopDone
+
+                if not m.evalActs(s.body.all(), defers, sink):
+                    return false
+
+                if (
+                    m.returning
+                    or m.breaking != null
+                    or m.thrown != null
+                    or m.stopYield
+                ):
+                    break loopDone
+        else if s = is_.doStep:
+            if not m.evalActs(s.body.all(), defers, sink):
+                return false
+
+            if (
+                not m.aborted
+                and not m.returning
+                and m.breaking == null
+                and m.thrown == null
+                and not m.stopYield
+            ):
+                if not m.evalActs(s.steps.all(), defers, sink):
+                    return false
+        else if s = is_.doBlock:
+            if not m.evalActs(s.body.all(), defers, sink):
+                return false
+
+            if lbl = s.label if m.breaking == lbl:
+                m.breaking = null
+                m.breakVal = null
+        else if s = is_.doBreak:
+            bv = block -> ?CtVal if v = s.value:
+                break m.evalExpr(v)
+            else:
+                break ctUnitVal()
+
+            val = bv else:
+                return false
+
+            m.breaking = s.label
+            m.breakVal = val
+        else if s = is_.doReturn:
+            if s.thrown:
+                m.aborted = true
+
+                return false
+
+            rv = block -> ?CtVal if v = s.value:
+                break m.evalExpr(v)
+            else:
+                break ctUnitVal()
+
+            val = rv else:
+                return false
+
+            m.returning = true
+            m.retVal    = val
+        else if s = is_.doTail:
+            val = m.evalExpr(s.value) else:
+                return false
+
+            m.returning = true
+            m.retVal    = val
+        else if s = is_.doDefer:
+            defers.pushBack(&s.body)
+        else if s = is_.doYield:
+            ys = sink else:
+                m.aborted = true
+
+                return false
+
+            yv = m.evalExpr(s.value) else:
+                return false
+
+            genLocals = m.locals
+            genRet    = m.returning
+            genRetVal = m.retVal
+            genBrk    = m.breaking
+            genBrkVal = m.breakVal
+            genStop   = m.stopYield
+
+            m.locals    = ys.callerLocals
+            m.returning = false
+            m.retVal    = null
+            m.breaking  = null
+            m.breakVal  = null
+            m.stopYield = false
+
+            ok = m.runEachStep(ys.named, ys.body, yv, ys.outerSink)
+
+            ys.callerLocals    = m.locals
+            ys.callerReturning = m.returning
+            ys.callerRetVal    = m.retVal
+            ys.callerBreaking  = m.breaking
+            ys.callerBreakVal  = m.breakVal
+            ys.callerStopped   = m.stopYield
+            m.locals           = genLocals
+            m.returning        = genRet
+            m.retVal           = genRetVal
+            m.breaking         = genBrk
+            m.breakVal         = genBrkVal
+            m.stopYield        = genStop
+
+            if not ok:
+                return false
+
+            if (
+                ys.callerReturning
+                or ys.callerBreaking != null
+                or ys.callerStopped
+                or m.thrown != null
+            ):
+                m.stopYield = true
+        else if s = is_.doEach:
+            if not m.evalEach(s, sink):
+                return false
+        else if s = is_.doOtherwise:
+            tv = m.evalExpr(s.value) else:
+                return false
+
+            cm = tv.is.ctMaybe else:
+                m.aborted = true
+
+                return false
+
+            if not cm.has:
+                if not m.evalActs(s.body.all(), defers, sink):
+                    return false
+            else if th = s.then:
+                prevLen = m.gots.size()
+
+                m.gots.pushBack(CtGotPair(s.told, copyCt(cm.val)))
+
+                okTh = m.evalActs([th], defers, sink)
+
+                m.gots.cut(prevLen)
+
+                if not okTh:
+                    return false
+            else:
+                m.gots.pushBack(CtGotPair(s.told, copyCt(cm.val)))
+        else:
+            // DoThrow: bail out cleanly to runtime.
+            m.aborted = true
+
+            return false
+
+    return not m.aborted
+
+
+fn evalEach(
+    m: *mut CtMachine,
+    s: *DoEach,
+    outerSink: ?*mut CtYieldSink
+) -> bool:
+    ofT = s.of.t
+
+    if ofT.kind == IS_ARRAY:
+        av = m.evalExpr(s.of) else:
+            return false
+
+        ca = av.is.ctArray else:
+            m.aborted = true
+
+            return false
+
+        for item in ca.items:
+            if not m.runEachStep(s.named.all(), s.body.all(), item, outerSink):
+                return false
+
+            if (
+                m.returning
+                or m.breaking != null
+                or m.thrown != null
+                or m.stopYield
+            ):
+                return true
+
+        return true
+
+    if ofT.isSlice():
+        sv = m.evalExpr(s.of) else:
+            return false
+
+        ptr, len = unpackSliceCt(sv) else:
+            m.aborted = true
+
+            return false
+
+        for i in range(len):
+            ep = offsetCtPtr(&ptr, i) else:
+                m.aborted = true
+
+                return false
+
+            item = m.readPtr(&ep) else:
+                return false
+
+            if not m.runEachStep(s.named.all(), s.body.all(), item, outerSink):
+                return false
+
+            if (
+                m.returning
+                or m.breaking != null
+                or m.thrown != null
+                or m.stopYield
+            ):
+                return true
+
+        return true
+
+    callVal = block -> *Value if lat = s.of.is.vLater:
+        break lat.call
+    else:
+        break s.of
+
+    cal = callVal.is.vCall else:
+        m.aborted = true
+
+        return false
+
+    cArgs = Vec<CtVal>()
+
+    for arg in callVal.of:
+        av = m.evalExpr(arg) else:
+            return false
+
+        cArgs.pushBack(av)
+
+    if cal.fn_.foreign:
+        id = cal.fn_.intrinsic
+
+        if id == INT_ITER_RANGE:
+            elemT = callVal.t.of[0]
+
+            lo, hi = block -> (Num, Num) if cArgs.size() == 1:
+                c0 = cArgs[0].is.ctNum else:
+                    m.aborted = true
+
+                    return false
+
+                break (num(0), c0.n)
+            else:
+                c0 = cArgs[0].is.ctNum else:
+                    m.aborted = true
+
+                    return false
+
+                c1 = cArgs[1].is.ctNum else:
+                    m.aborted = true
+
+                    return false
+
+                break (c0.n, c1.n)
+
+            cur = lo
+
+            while cur.isLess(hi):
+                m.steps += 1
+
+                if m.steps > 100000:
+                    m.aborted = true
+
+                    return false
+
+                item = ctNumVal(cur, elemT)
+
+                if not m.runEachStep(
+                    s.named.all(),
+                    s.body.all(),
+                    item,
+                    outerSink
+                ):
+                    return false
+
+                if (
+                    m.returning
+                    or m.breaking != null
+                    or m.thrown != null
+                    or m.stopYield
+                ):
+                    return true
+
+                next = cur.plus(num(1)) else:
+                    m.aborted = true
+
+                    return false
+
+                cur = next
+
+            return true
+
+        if id == INT_SPAN_EACH:
+            ptr, len = unpackSliceCt(cArgs[0]) else:
+                m.aborted = true
+
+                return false
+
+            for i in range(len):
+                ep = offsetCtPtr(&ptr, i) else:
+                    m.aborted = true
+
+                    return false
+
+                item = m.readPtr(&ep) else:
+                    return false
+
+                if not m.runEachStep(
+                    s.named.all(),
+                    s.body.all(),
+                    item,
+                    outerSink
+                ):
+                    return false
+
+                if (
+                    m.returning
+                    or m.breaking != null
+                    or m.thrown != null
+                    or m.stopYield
+                ):
+                    return true
+
+            return true
+
+        if id == INT_VEC_EACH:
+            vPtr = cArgs[0].is.ctPtr else:
+                m.aborted = true
+
+                return false
+
+            vv = m.readPtr(&vPtr) else:
+                return false
+
+            cv = vv.is.ctVec else:
+                m.aborted = true
+
+                return false
+
+            for item in cv.items:
+                if not m.runEachStep(
+                    s.named.all(),
+                    s.body.all(),
+                    item,
+                    outerSink
+                ):
+                    return false
+
+                if (
+                    m.returning
+                    or m.breaking != null
+                    or m.thrown != null
+                    or m.stopYield
+                ):
+                    return true
+
+            return true
+
+        m.aborted = true
+
+        return false
+
+    sink = CtYieldSink:
+        named        = s.named.all()
+        body         = s.body.all()
+        callerLocals = m.locals
+        outerSink    = outerSink
+
+    savedStop = m.stopYield
+
+    m.stopYield = false
+
+    _ = m.evalInstance(cal, cArgs.all(), &sink)
+
+    m.locals    = sink.callerLocals
+    m.stopYield = savedStop or sink.callerStopped
+
+    if sink.callerReturning:
+        m.returning = true
+        m.retVal    = sink.callerRetVal
+
+    if sink.callerBreaking != null:
+        m.breaking = sink.callerBreaking
+        m.breakVal = sink.callerBreakVal
+
+    return not m.aborted
+
+
+fn evalConstructCt(
+    m: *mut CtMachine,
+    inst: *mut Instance,
+    args: []CtVal,
+    madeT: *Type,
+    at: *Token
+) -> ?CtVal:
+    if inst.fn_.foreign:
+        id = inst.fn_.intrinsic
+
+        if id == INT_WIDEN:
+            cn = args[0].is.ctNum else:
+                m.aborted = true
+
+                return null
+
+            return ctNumVal(cn.n, madeT)
+
+        if id == INT_STR_FROM_BYTES:
+            bytes = m.sliceToBytes(args[0]) else:
+                m.aborted = true
+
+                return null
+
+            return ctBytesVal(Str(bytes.all()), madeT)
+
+        if id == INT_SPAN_NEW:
+            cm = args[0].is.ctMaybe else:
+                m.aborted = true
+
+                return null
+
+            ln = args[1].is.ctNum else:
+                m.aborted = true
+
+                return null
+
+            ptr = block -> CtPtr if cm.has:
+                p = cm.val.is.ctPtr else:
+                    m.aborted = true
+
+                    return null
+
+                break copyPtr(&p)
+            else:
+                break ctNullPtr()
+
+            return m.makeSliceCt(madeT, ptr, u32(ln.n.size))
+
+        m.aborted = true
+
+        return null
+
+    z = m.zeroCtVal(madeT) else:
+        m.aborted = true
+
+        return null
+
+    dstSlot  = m.allocSlot(z, false)
+    fullArgs = Vec<CtVal>()
+
+    fullArgs.pushBack(ctPtrVal(CtPtr(dstSlot, Vec<CtStep>(), false)))
+    fullArgs.append(args)
+
+    _ = at
+
+    _ = m.evalInstance(inst, fullArgs.all(), null) else:
+        return null
+
+    return copyCt(m.slots[dstSlot])
+
+
+fn evalExpr(m: *mut CtMachine, v: *Value) -> ?CtVal:
+    if m.aborted:
+        return null
+
+    m.steps += 1
+
+    if m.steps > 100000:
+        m.aborted = true
+
+        return null
+
+    if n = v.known():
+        return ctNumVal(n, v.t)
+
+    is_ = &v.is
+
+    if is_.vIndex != null or is_.vField != null or is_.vGlobal != null:
+        if isInlineFoldableConst(m.p, v.t) if cv = resolveConstValue(m.p, v):
+            return m.valueToCt(cv)
+
+    if (
+        is_.vUnit != null
+        or is_.vNull != null
+        or is_.vText != null
+        or is_.vEmbed != null
+        or is_.vBig != null
+        or is_.vFam != null
+        or is_.vFunction != null
+    ):
+        return m.valueToCt(v)
+
+    if szT = is_.vSize:
+        if szT.kind == IS_BOOL:
+            return ctNumVal(num(1), int(U32))
+
+        if szT.kind == IS_INT:
+            return ctNumVal(num(szT.count / 8), int(U32))
+
+        m.aborted = true
+
+        return null
+
+    if loc = is_.vLocal:
+        slot = m.locals[loc.id] else:
+            m.aborted = true
+
+            return null
+
+        return copyCt(m.slots[slot])
+
+    if g = is_.vGlobal:
+        slot = m.constGlobalSlot(g) else:
+            m.aborted = true
+
+            return null
+
+        return copyCt(m.slots[slot])
+
+    if is_.vDeref != null:
+        pv = m.evalExpr(v.of[0]) else:
+            return null
+
+        p = pv.is.ctPtr else:
+            m.aborted = true
+
+            return null
+
+        return m.readPtr(&p)
+
+    if is_.vAddress != null:
+        p = m.evalPlace(v.of[0]) else:
+            return null
+
+        return ctPtrVal(p)
+
+    if is_.vItems != null:
+        p = m.evalPlace(v.of[0]) else:
+            return null
+
+        return ctPtrVal(ptrWithStep(&p, CT_STEP_INDEX, u32(0)))
+
+    if got = is_.vGot:
+        gv = m.findGot(got) else:
+            m.aborted = true
+
+            return null
+
+        return gv
+
+    if wf = is_.vField:
+        idx = wf.index
+
+        if cv = resolveConstValue(m.p, v):
+            return m.valueToCt(cv)
+
+        if loc = v.of[0].is.vLocal if slot = m.locals[loc.id]:
+            baseVal = m.slots[slot]
+
+            if cs = baseVal.is.ctStruct:
+                return copyCt(cs.fields[idx])
+
+            if ct = baseVal.is.ctTuple:
+                return copyCt(ct.items[idx])
+
+        agg = m.evalExpr(v.of[0]) else:
+            return null
+
+        if cs = agg.is.ctStruct:
+            return copyCt(cs.fields[idx])
+
+        if ct = agg.is.ctTuple:
+            return copyCt(ct.items[idx])
+
+        m.aborted = true
+
+        return null
+
+    if vIdx = is_.vVariant:
+        uv = m.evalExpr(v.of[0]) else:
+            return null
+
+        cu = uv.is.ctUnion else:
+            m.aborted = true
+
+            return null
+
+        if cu.tag == vIdx:
+            return ctVal:
+                CtKind:
+                    ctMaybe = &CtMaybe(v.t, true, copyCt(cu.payload))
+
+        return ctVal:
+            CtKind:
+                ctMaybe = &CtMaybe(v.t, false, ctUnitVal())
+
+    if is_.vIndex != null:
+        baseT = v.of[0].t
+
+        iv = m.evalExpr(v.of[1]) else:
+            return null
+
+        cn = iv.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        idx = u32(cn.n.size)
+
+        if baseT.kind == IS_ARRAY:
+            if cn.n.below or cn.n.size >= baseT.count:
+                m.recordTrap(
+                    TRAP_OUTSIDE,
+                    filled("% of %", [said(cn.n), said(num(baseT.count))])
+                )
+
+                return null
+
+            if arrV = resolveConstValue(m.p, v.of[0]):
+                if arrV.is.vList != null and idx < arrV.of.size():
+                    return m.valueToCt(arrV.of[idx])
+
+                if wh = arrV.is.vWhole:
+                    for i in range(arrV.of.size()) if wh.which[i].index == idx:
+                        return m.valueToCt(arrV.of[i])
+
+                    if zv = zeroConstValue(m.p, v.t, v.at):
+                        return m.valueToCt(zv)
+
+            if loc = v.of[0].is.vLocal if slot = m.locals[loc.id]:
+                if ca = m.slots[slot].is.ctArray:
+                    return copyCt(ca.items[idx])
+
+            av = m.evalExpr(v.of[0]) else:
+                return null
+
+            ca = av.is.ctArray else:
+                m.aborted = true
+
+                return null
+
+            return copyCt(ca.items[idx])
+
+        if baseT.isSlice():
+            sv = m.evalExpr(v.of[0]) else:
+                return null
+
+            ptr, len = unpackSliceCt(sv) else:
+                m.aborted = true
+
+                return null
+
+            if cn.n.below or idx >= len:
+                m.recordTrap(
+                    TRAP_OUTSIDE,
+                    filled("% of %", [said(cn.n), said(num(len))])
+                )
+
+                return null
+
+            ep = offsetCtPtr(&ptr, idx) else:
+                m.aborted = true
+
+                return null
+
+            return m.readPtr(&ep)
+
+        m.aborted = true
+
+        return null
+
+    if is_.vSlice != null:
+        baseT = v.of[0].t
+
+        if baseT.count == 0:
+            return m.makeSliceCt(v.t, ctNullPtr(), u32(0))
+
+        p = m.evalPlace(v.of[0]) else:
+            return null
+
+        return m.makeSliceCt(
+            v.t,
+            ptrWithStep(&p, CT_STEP_INDEX, u32(0)),
+            baseT.count
+        )
+
+    if is_.vListed != null:
+        av = m.evalExpr(v.of[0]) else:
+            return null
+
+        ca = av.is.ctArray else:
+            m.aborted = true
+
+            return null
+
+        n = ca.items.size()
+
+        if n == 0:
+            return m.makeSliceCt(v.t, ctNullPtr(), u32(0))
+
+        slot = m.allocSlot(av, true)
+        path = Vec<CtStep>()
+
+        path.pushBack(CtStep(CT_STEP_INDEX, u32(0)))
+
+        return m.makeSliceCt(v.t, CtPtr(slot, path, false), n)
+
+    if is_.vAs != null:
+        inner = m.evalExpr(v.of[0]) else:
+            return null
+
+        curT = v.of[0].t
+
+        if ctIsMore(v.t, curT):
+            stack = Vec<*Type>()
+            wt    = v.t
+
+            while ctIsMore(wt, curT) step wt = wt.to():
+                stack.pushBack(wt)
+
+            acc = inner
+            k   = stack.size()
+
+            while k > 0:
+                k -= 1
+
+                acc = ctVal:
+                    CtKind:
+                        ctMaybe = &CtMaybe(stack[k], true, acc)
+
+            return acc
+
+        return retypeCt(inner, v.t)
+
+    if is_.vWrap != null:
+        inner = m.evalExpr(v.of[0]) else:
+            return null
+
+        cn = inner.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(v.t.wrapped(cn.n), v.t)
+
+    if is_.vNot != null:
+        inner = m.evalExpr(v.of[0]) else:
+            return null
+
+        cn = inner.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(num(cn.n.isZero()), boolean())
+
+    if is_.vFlip != null:
+        inner = m.evalExpr(v.of[0]) else:
+            return null
+
+        cn = inner.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        all = signed(true, u64(1)).plus(cn.n.minus()).orElse(num(0))
+
+        return ctNumVal(v.t.wrapped(all), v.t)
+
+    if op = is_.vLogic:
+        a = m.evalExpr(v.of[0]) else:
+            return null
+
+        ca = a.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        if op == "and":
+            if ca.n.isZero():
+                return ctNumVal(num(false), boolean())
+
+            return m.evalExpr(v.of[1])
+
+        if not ca.n.isZero():
+            return ctNumVal(num(true), boolean())
+
+        return m.evalExpr(v.of[1])
+
+    if op = is_.vCompare:
+        a = m.evalExpr(v.of[0]) else:
+            return null
+
+        b = m.evalExpr(v.of[1]) else:
+            return null
+
+        ca = a.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        cb = b.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        r = block if op == "<":
+            break ca.n.isLess(cb.n)
+        else if op == ">":
+            break cb.n.isLess(ca.n)
+        else if op == "<=":
+            break not cb.n.isLess(ca.n)
+        else:
+            break not ca.n.isLess(cb.n)
+
+        return ctNumVal(num(r), boolean())
+
+    if op = is_.vBinary:
+        a = m.evalExpr(v.of[0]) else:
+            return null
+
+        b = m.evalExpr(v.of[1]) else:
+            return null
+
+        ca = a.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        cb = b.is.ctNum else:
+            m.aborted = true
+
+            return null
+
+        return m.evalBinaryNum(op, ca.n, cb.n, v.t, v.at)
+
+    if is_.vMake != null:
+        fs = Vec<CtVal>()
+
+        for part in v.of:
+            pv = m.evalExpr(part) else:
+                return null
+
+            fs.pushBack(pv)
+
+        return ctVal:
+            CtKind:
+                ctStruct = &CtStruct(v.t, fs)
+
+    if is_.vTuple != null:
+        xs = Vec<CtVal>()
+
+        for part in v.of:
+            pv = m.evalExpr(part) else:
+                return null
+
+            xs.pushBack(pv)
+
+        return ctVal:
+            CtKind:
+                ctTuple = &CtTuple(v.t, xs)
+
+    if is_.vList != null:
+        xs = Vec<CtVal>()
+
+        for part in v.of:
+            pv = m.evalExpr(part) else:
+                return null
+
+            xs.pushBack(pv)
+
+        return ctVal:
+            CtKind:
+                ctArray = &CtArray(v.t, xs)
+
+    if w = is_.vWhole:
+        if v.t.kind == IS_UNION:
+            if not v.of.size():
+                return m.zeroCtVal(v.t)
+
+            pay = m.evalExpr(v.of[0]) else:
+                return null
+
+            return ctVal:
+                CtKind:
+                    ctUnion = &CtUnion(v.t, w.which[0].index, pay)
+
+        base = m.zeroCtVal(v.t) else:
+            m.aborted = true
+
+            return null
+
+        if v.t.kind == IS_ARRAY:
+            ca = base.is.ctArray else:
+                return null
+
+            for i in range(v.of.size()):
+                ev = m.evalExpr(v.of[i]) else:
+                    return null
+
+                ca.items[w.which[i].index] = ev
+
+            return base
+
+        if v.t.kind == IS_STRUCT:
+            if not v.of.size():
+                return base
+
+            cs = base.is.ctStruct else:
+                return null
+
+            fields = tryFieldsOf(m.p, v.t) else:
+                return null
+
+            for i in range(v.of.size()):
+                fIdx = fields.which(w.which[i].name) else:
+                    m.aborted = true
+
+                    return null
+
+                ev = m.evalExpr(v.of[i]) else:
+                    return null
+
+                cs.fields[fIdx] = ev
+
+            return base
+
+    if wn = is_.vNew:
+        elemT = v.t.to()
+
+        val = block -> ?CtVal if not wn.which.size() and v.of.size() == 1:
+            break m.evalExpr(v.of[0])
+        else if not wn.which.size() and not v.of.size():
+            break m.zeroCtVal(elemT)
+        else:
+            wh = &VWhole()
+
+            wh.which.append(wn.which.all())
+
+            tmp = asValue(kWhole(wh), elemT, v.at)
+
+            tmp.of.append(v.of.all())
+
+            break m.evalExpr(tmp)
+
+        cv = val else:
+            return null
+
+        slot = m.allocSlot(cv, false)
+
+        return ctPtrVal(CtPtr(slot, Vec<CtStep>(), false))
+
+    if ctor = is_.vConstruct:
+        cArgs = Vec<CtVal>()
+
+        for arg in v.of:
+            av = m.evalExpr(arg) else:
+                return null
+
+            cArgs.pushBack(av)
+
+        return m.evalConstructCt(ctor, cArgs.all(), v.t, v.at)
+
+    if ctor = is_.vNewConstruct:
+        cArgs = Vec<CtVal>()
+
+        for arg in v.of:
+            av = m.evalExpr(arg) else:
+                return null
+
+            cArgs.pushBack(av)
+
+        cv = m.evalConstructCt(ctor, cArgs.all(), v.t.to(), v.at) else:
+            return null
+
+        slot = m.allocSlot(cv, false)
+
+        return ctPtrVal(CtPtr(slot, Vec<CtStep>(), false))
+
+    if cal = is_.vCall:
+        cArgs = Vec<CtVal>()
+
+        for arg in v.of:
+            av = m.evalExpr(arg) else:
+                return null
+
+            cArgs.pushBack(av)
+
+        id = cal.fn_.intrinsic
+
+        if (
+            cal.fn_.foreign
+            or id == INT_HOOK_NOT_FITS
+            or id == INT_HOOK_BY_ZERO
+            or id == INT_HOOK_PAST_SHIFT
+            or id == INT_HOOK_OUTSIDE
+            or id == INT_HOOK_INSIDE_PART
+        ):
+            return m.evalIntrinsicCall(cal, cArgs.all(), v.t, v.at)
+
+        return m.evalInstance(cal, cArgs.all(), null)
+
+    if is_.vThrough != null:
+        fv = m.evalExpr(v.of[0]) else:
+            return null
+
+        fnInst = fv.is.ctFn else:
+            m.aborted = true
+
+            return null
+
+        cArgs = Vec<CtVal>()
+
+        for i in range(u32(1), v.of.size()):
+            av = m.evalExpr(v.of[i]) else:
+                return null
+
+            cArgs.pushBack(av)
+
+        return m.evalInstance(fnInst, cArgs.all(), null)
+
+    if blk = is_.vBlock:
+        defers = Vec<*Vec<Act>>()
+        ok     = m.evalActs(blk.body.all(), &defers, null)
+        di     = defers.size()
+
+        while di > 0 and ok and not m.aborted:
+            di -= 1
+
+            unused = Vec<*Vec<Act>>()
+
+            ok = m.evalActs(defers[di].all(), &unused, null)
+
+        if not ok or m.aborted:
+            return null
+
+        if m.breaking == blk.label:
+            got = m.breakVal.orElse(ctUnitVal())
+
+            m.breaking = null
+            m.breakVal = null
+
+            return got
+
+        if blk.label.want == nothing():
+            return ctUnitVal()
+
+        m.aborted = true
+
+        return null
+
+    m.aborted = true
+
+    return null
+
+
+// ---- Memoization key & numeric error formatting -----------------------------
+
+
+fn appendConstKey(b: *mut Buffer, v: *Value):
+    b.append(said(v.t))
+    b.pushBack(u8(':'))
+
+    if n = v.known():
+        b.pushBack(u8('N'))
+        b.append(said(n))
+
+        return
+
+    is_ = &v.is
+
+    if is_.vUnit != null:
+        b.pushBack(u8('U'))
+
+        return
+
+    if is_.vNull != null:
+        b.pushBack(u8('0'))
+
+        return
+
+    if s = is_.vText:
+        b.pushBack(u8('S'))
+        b.append(toStr(s.all().size()))
+        b.pushBack(u8(':'))
+        b.append(s)
+
+        return
+
+    if s = is_.vEmbed:
+        b.pushBack(u8('E'))
+        b.append(toStr(s.all().size()))
+        b.pushBack(u8(':'))
+        b.append(s)
+
+        return
+
+    if bg = is_.vBig:
+        b.pushBack(u8('B'))
+        b.append(toStr(bg.val))
+
+        return
+
+    if fam = is_.vFam:
+        b.pushBack(u8('F'))
+
+        if h = fam.head:
+            appendConstKey(b, h)
+            b.pushBack(u8('['))
+
+            for it in fam.items:
+                appendConstKey(b, it)
+                b.pushBack(u8(','))
+
+            b.pushBack(u8(']'))
+        else:
+            b.pushBack(u8('0'))
+
+        return
+
+    if fnInst = is_.vFunction:
+        b.pushBack(u8('P'))
+        b.append(toStr(fnInst.id))
+
+        return
+
+    if w = is_.vWhole:
+        b.pushBack(u8('W'))
+
+        for i in range(v.of.size()):
+            b.append(w.which[i].name)
+            b.pushBack(u8('#'))
+            b.append(toStr(w.which[i].index))
+            b.pushBack(u8('='))
+            appendConstKey(b, v.of[i])
+            b.pushBack(u8(','))
+
+        return
+
+    b.pushBack(u8('('))
+
+    for sub in v.of:
+        appendConstKey(b, sub)
+        b.pushBack(u8(','))
+
+    b.pushBack(u8(')'))
+
+
+fn memoKeyOf(tag: Str, inst: *Instance, args: []*mut Value) -> Str:
+    b = Buffer()
+
+    b.append(tag)
+    b.pushBack(u8(':'))
+    b.append(toStr(inst.id))
+    b.pushBack(u8('('))
+
+    for a in args:
+        appendConstKey(&b, a)
+        b.pushBack(u8(';'))
+
+    b.pushBack(u8(')'))
+
+    return Str(b.all())
+
+
+fn constNumText(p: *Program, v: *Value) -> ?Str:
+    if n = v.known():
+        return said(n)
+
+    if bg = v.is.vBig:
+        return toStr(bg.val)
+
+    if p.typeIntrinsic(v.t) == INT_T_INT:
+        if v.is.vWhole != null and not v.of.size():
+            return "0"
+
+        if v.is.vMake != null and v.of.size() == 1 if fam = v.of[0].is.vFam:
+            h = fam.head else:
+                return "0"
+
+            if h.of.size() == 1 if sn = h.of[0].known():
+                sv  = wrap<i32>(sn.bitsOf())
+                acc = Int()
+                i   = fam.items.size()
+
+                while i > 0:
+                    i -= 1
+
+                    ln = fam.items[i].known() else:
+                        return null
+
+                    acc = (acc << u32(32)) | Int(u64(u32(ln.size)))
+
+                if sv < 0:
+                    acc = -acc
+
+                return toStr(acc)
+
+    return null
+
+
+fn reatConst(v: *Value, at: *Token) -> *mut Value:
+    made = v.copied()
+
+    made.at      = at
+    made.place   = false
+    made.changes = false
+    made.root    = null
+
+    made.of.clear()
+
+    for sub in v.of:
+        made.of.pushBack(reatConst(sub, at))
+
+    return made
+
+
+// Quick structural scan rejecting functions that directly perform C FFI or
+// non-const global writes / host I/O intrinsics.
+fn isObviouslyImpureVal(v: *Value) -> bool:
+    is_ = &v.is
+
+    if is_.vCallOfC != null or is_.vPlaceOfC != null:
+        return true
+
+    if g = is_.vGlobal if not g.fixed and g.intrinsic != INT_HOOK_COVER_HITS:
+        return true
+
+    if cal = is_.vCall:
+        id = cal.fn_.intrinsic
+
+        if (
+            id == INT_PROC_RUN
+            or id == INT_FS_ABS
+            or id == INT_FS_IS_DIR
+            or id == INT_FS_MKDIR_ALL
+            or id == INT_FS_TEMP_DIR
+            or id == INT_FS_REMOVE_ALL
+            or id == INT_FS_EXISTS
+            or id == INT_FS_READ_DIR
+            or id == INT_OS_GET_ENV
+            or id == INT_HOOK_GC_NEW
+            or id == INT_HOOK_GC_MORE
+            or id == INT_HOOK_GC_ROOM
+            or id == INT_HOOK_GC_PUSHED
+            or id == INT_HOOK_GC_MARKED
+            or id == INT_HOOK_GC_RESIZED_FAM
+            or id == INT_HOOK_RT_STARTED
+            or id == INT_HOOK_RT_ENDED
+            or id == INT_HOOK_COVER_SAVED
+        ):
+            return true
+
+    for sub in v.of if isObviouslyImpureVal(sub):
+        return true
+
+    if lat = is_.vLater if isObviouslyImpureVal(lat.call):
+        return true
+
+    if blk = is_.vBlock if isObviouslyImpureActs(blk.body.all()):
+        return true
+
+    return false
+
+
+fn isObviouslyImpureActs(acts: []Act) -> bool:
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if v = s.value if isObviouslyImpureVal(v):
+                return true
+        else if s = is_.doNames:
+            if isObviouslyImpureVal(s.value):
+                return true
+        else if s = is_.doAssign:
+            if hitOf(&s) == null:
+                if isObviouslyImpureVal(s.to) or isObviouslyImpureVal(s.value):
+                    return true
+        else if s = is_.doChange:
+            if isObviouslyImpureVal(s.to) or isObviouslyImpureVal(s.value):
+                return true
+        else if s = is_.doSay:
+            if isObviouslyImpureVal(s.value):
+                return true
+        else if s = is_.doIf:
+            if (
+                isObviouslyImpureVal(s.test)
+                or isObviouslyImpureActs(s.then.all())
+                or isObviouslyImpureActs(s.other.all())
+            ):
+                return true
+        else if s = is_.doLoop:
+            if v = s.test if isObviouslyImpureVal(v):
+                return true
+
+            if isObviouslyImpureActs(s.body.all()):
+                return true
+        else if s = is_.doStep:
+            if (
+                isObviouslyImpureActs(s.body.all())
+                or isObviouslyImpureActs(s.steps.all())
+            ):
+                return true
+        else if s = is_.doBlock:
+            if isObviouslyImpureActs(s.body.all()):
+                return true
+        else if s = is_.doBreak:
+            if v = s.value if isObviouslyImpureVal(v):
+                return true
+        else if s = is_.doReturn:
+            if s.thrown:
+                return true
+
+            if v = s.value if isObviouslyImpureVal(v):
+                return true
+        else if s = is_.doTail:
+            if isObviouslyImpureVal(s.value):
+                return true
+        else if s = is_.doDefer:
+            if isObviouslyImpureActs(s.body.all()):
+                return true
+        else if s = is_.doEach:
+            if (
+                isObviouslyImpureVal(s.of)
+                or isObviouslyImpureActs(s.body.all())
+            ):
+                return true
+        else if s = is_.doYield:
+            if isObviouslyImpureVal(s.value):
+                return true
+        else if s = is_.doOtherwise:
+            if (
+                isObviouslyImpureVal(s.value)
+                or isObviouslyImpureActs(s.body.all())
+            ):
+                return true
+
+            if th = s.then if isObviouslyImpureActs([th]):
+                return true
+        else:
+            return true
+
+    return false
+
+
+fn canAttemptInst(p: *mut Program, inst: *mut Instance) -> bool:
+    if inst.fn_.yields or inst.throws_ or not tryEnsureInst(p, inst):
+        return false
+
+    st = p.ctfeState()
+
+    if cached = st.purity[inst.id]:
+        return cached == PURITY_PURE
+
+    impure = isObviouslyImpureActs(inst.body.all())
+    res    = u32(block if impure break PURITY_IMPURE else break PURITY_PURE)
+
+    if p.probe == null:
+        st.purity[inst.id] = res
+
+    return not impure
+
+
+fn fastArgKey(p: *Program, v: *Value) -> ?(u8, u64):
+    if n = v.known():
+        tag = block if n.below break u8(2) else break u8(1)
+
+        return (tag, n.size)
+
+    is_ = &v.is
+
+    if is_.vUnit != null:
+        return (u8(3), u64(0))
+
+    if is_.vNull != null:
+        return (u8(4), u64(0))
+
+    if bg = is_.vBig:
+        limit = Int(u64(0xff_ffff_ffff))
+
+        if bg.val >= Int() and bg.val <= limit:
+            return (u8(5), u64(bg.val))
+
+        if bg.val < Int() and -bg.val <= limit:
+            return (u8(6), u64(-bg.val))
+
+        return null
+
+    if p.typeIntrinsic(v.t) == INT_T_INT:
+        if is_.vWhole != null and not v.of.size():
+            return (u8(5), u64(0))
+
+        if is_.vMake != null and v.of.size() == 1 if fam = v.of[0].is.vFam:
+            h = fam.head else:
+                return (u8(5), u64(0))
+
+            if h.of.size() == 1 if sn = h.of[0].known():
+                if fam.items.size() == 1 if l0 = fam.items[0].known():
+                    tag = block if sn.below break u8(6) else break u8(5)
+
+                    return (tag, u64(u32(l0.size)))
+
+                if fam.items.size() == 2 if l0 = fam.items[0].known():
+                    if l1 = fam.items[1].known():
+                        tag = block if sn.below break u8(6) else break u8(5)
+
+                        bits = (
+                            (u64(u32(l1.size)) << i32(32)) | u64(u32(l0.size))
+                        )
+
+                        return (tag, bits)
+
+    return null
+
+
+fn tryFastMemoKey(
+    p: *Program,
+    isFn: bool,
+    inst: *Instance,
+    args: []*mut Value
+) -> ?u64:
+    if args.size() != 1 or inst.id >= u32(0x10_0000):
+        return null
+
+    k0, v0 = fastArgKey(p, args[0]) else:
+        return null
+
+    if v0 >= (u64(1) << i32(40)):
+        return null
+
+    top = block if isFn break u64(1) << i32(63) else break u64(0)
+
+    return top | (u64(k0) << i32(60)) | (u64(inst.id) << i32(40)) | v0
+
+
+fn evalConstructConst(
+    p: *mut Program,
+    inst: *mut Instance,
+    args: []*mut Value,
+    madeT: *Type,
+    at: *Token
+) throws -> ?*mut Value:
+    return p.evalConstructConst(inst, args, madeT, at, true)
+
+
+fn evalConstructConst(
+    p: *mut Program,
+    inst: *mut Instance,
+    args: []*mut Value,
+    madeT: *Type,
+    at: *Token,
+    allowTrapThrow: bool
+) throws -> ?*mut Value:
+    if not p.canAttemptInst(inst):
+        return null
+
+    for a in args if not a.isConstant():
+        return null
+
+    st      = p.ctfeState()
+    fastKey = tryFastMemoKey(p, false, inst, args)
+    strKey  = ?Str()
+
+    if COVERING == null:
+        hitOpt = block -> ?CtMemo if fk = fastKey:
+            break st.fastMemo[fk]
+        else:
+            skey = memoKeyOf("C", inst, args)
+
+            strKey = skey
+
+            break st.memo[skey]
+
+        if hit = hitOpt:
+            if hit.trapKind != TRAP_NONE:
+                if hit.trapKind == TRAP_NOT_FITS and args.size() == 1:
+                    if nt = constNumText(p, args[0]):
+                        throw at.error("% is no %", [nt, said(madeT)])
+
+                if not allowTrapThrow:
+                    return null
+
+                throw at.error("%", hit.trapMsg)
+
+            if v = hit.val:
+                return reatConst(v, at)
+
+            return null
+
+    m = CtMachine:
+        p = p
+
+    cArgs = Vec<CtVal>()
+
+    for a in args:
+        cv = m.valueToCt(a) else:
+            return null
+
+        cArgs.pushBack(cv)
+
+    gotCt = m.evalConstructCt(inst, cArgs.all(), madeT, at)
+
+    if m.trapKind != TRAP_NONE:
+        if p.probe == null and COVERING == null:
+            entry = CtMemo(true, null, m.trapKind, m.trapMsg)
+
+            if fk = fastKey:
+                st.fastMemo[fk] = entry
+            else:
+                skey = strKey.orElse(memoKeyOf("C", inst, args))
+
+                st.memo[skey] = entry
+
+        if m.trapKind == TRAP_NOT_FITS and args.size() == 1:
+            if nt = constNumText(p, args[0]):
+                throw at.error("% is no %", [nt, said(madeT)])
+
+        if not allowTrapThrow:
+            return null
+
+        throw at.error("%", m.trapMsg)
+
+    outVal = block -> ?*mut Value if cv = gotCt:
+        if mv = m.ctToValue(cv, at) if mv.t == madeT:
+            break mv
+
+        break null
+    else:
+        break null
+
+    if p.probe == null and COVERING == null:
+        entry = CtMemo(true, outVal, TRAP_NONE, "")
+
+        if fk = fastKey:
+            st.fastMemo[fk] = entry
+        else:
+            skey = strKey.orElse(memoKeyOf("C", inst, args))
+
+            st.memo[skey] = entry
+
+    if res = outVal:
+        if cv = COVERING for hid in m.coverHits:
+            cv.all[hid].known = true
+
+        return reatConst(res, at)
+
+    return null
+
+
+fn evalCallConst(
+    p: *mut Program,
+    inst: *mut Instance,
+    args: []*mut Value,
+    at: *Token,
+    reportTrap: bool,
+    mustFold: bool
+) throws -> ?*mut Value:
+    if not p.canAttemptInst(inst) or inst.result == nothing():
+        return null
+
+    for a in args if not a.isConstant():
+        return null
+
+    st      = p.ctfeState()
+    fastKey = tryFastMemoKey(p, true, inst, args)
+    strKey  = ?Str()
+
+    if COVERING == null:
+        hitOpt = block -> ?CtMemo if fk = fastKey:
+            break st.fastMemo[fk]
+        else:
+            skey = memoKeyOf("F", inst, args)
+
+            strKey = skey
+
+            break st.memo[skey]
+
+        if hit = hitOpt:
+            if hit.trapKind != TRAP_NONE:
+                if reportTrap:
+                    throw at.error("%", hit.trapMsg)
+
+                return null
+
+            if v = hit.val:
+                return reatConst(v, at)
+
+            return null
+
+    m = CtMachine:
+        p = p
+
+    cArgs = Vec<CtVal>()
+
+    for a in args:
+        cv = m.valueToCt(a) else:
+            return null
+
+        cArgs.pushBack(cv)
+
+    id = inst.fn_.intrinsic
+
+    gotCt = block -> ?CtVal:
+        if (
+            inst.fn_.foreign
+            or id == INT_HOOK_NOT_FITS
+            or id == INT_HOOK_BY_ZERO
+            or id == INT_HOOK_PAST_SHIFT
+            or id == INT_HOOK_OUTSIDE
+            or id == INT_HOOK_INSIDE_PART
+        ):
+            break m.evalIntrinsicCall(inst, cArgs.all(), inst.result, at)
+        else:
+            break m.evalInstance(inst, cArgs.all(), null)
+
+    if m.trapKind != TRAP_NONE:
+        if p.probe == null and COVERING == null:
+            entry = CtMemo(true, null, m.trapKind, m.trapMsg)
+
+            if fk = fastKey:
+                st.fastMemo[fk] = entry
+            else:
+                skey = strKey.orElse(memoKeyOf("F", inst, args))
+
+                st.memo[skey] = entry
+
+        if reportTrap:
+            throw at.error("%", m.trapMsg)
+
+        return null
+
+    outVal = block -> ?*mut Value if cv = gotCt:
+        if mv = m.ctToValue(cv, at) if mv.t == inst.result:
+            break mv
+
+        break null
+    else:
+        break null
+
+    if p.probe == null and COVERING == null:
+        entry = CtMemo(true, outVal, TRAP_NONE, "")
+
+        if fk = fastKey:
+            st.fastMemo[fk] = entry
+        else:
+            skey = strKey.orElse(memoKeyOf("F", inst, args))
+
+            st.memo[skey] = entry
+
+    if res = outVal:
+        if cv = COVERING if mustFold for hid in m.coverHits:
+            cv.all[hid].known = true
+
+        return reatConst(res, at)
+
+    return null
+
+
+// ---- Pass 1 + 2: ConstLoadFold + CTFE over Value & Act trees ----------------
+
+
+fn resolveConstValue(p: *mut Program, v: *Value) -> ?*Value:
+    if v.isConstant():
+        return v
+
+    if g = v.is.vGlobal if g.fixed and not g.open:
+        if not tryKnownGlobal(p, g):
+            return null
+
+        if gv = g.value:
+            return gv
+
+    if v.is.vIndex != null and v.of[0].t.kind == IS_ARRAY:
+        if n = v.of[1].known() if not n.below and n.size < v.of[0].t.count:
+            if arrV = resolveConstValue(p, v.of[0]):
+                idx = u32(n.size)
+
+                if arrV.is.vList != null and idx < arrV.of.size():
+                    return arrV.of[idx]
+
+                if wh = arrV.is.vWhole:
+                    for i in range(arrV.of.size()) if wh.which[i].index == idx:
+                        return arrV.of[i]
+
+                    if zv = zeroConstValue(p, v.t, v.at):
+                        return zv
+
+    if wf = v.is.vField if aggV = resolveConstValue(p, v.of[0]):
+        idx = wf.index
+
+        if (
+            (aggV.is.vMake != null or aggV.is.vTuple != null)
+            and idx < aggV.of.size()
+        ):
+            return aggV.of[idx]
+
+        if wh = aggV.is.vWhole:
+            for i in range(aggV.of.size()) if wh.which[i].index == idx:
+                return aggV.of[i]
+
+            if zv = zeroConstValue(p, v.t, v.at):
+                return zv
+
+    return null
+
+
+fn isInlineFoldableConst(p: *Program, t: *Type) -> bool:
+    if (
+        t == nothing()
+        or t.kind == IS_INT
+        or t.kind == IS_BOOL
+        or t.kind == IS_POINTER
+        or t.kind == IS_FUNCTION
+    ):
+        return true
+
+    if t.kind == IS_MAYBE:
+        return isInlineFoldableConst(p, t.to())
+
+    intId = p.typeIntrinsic(t)
+
+    return intId == INT_T_STR or intId == INT_T_INT or intId == INT_T_FAM
+
+
+fn foldPlaceSubexprs(
+    p: *mut Program,
+    v: *mut Value,
+    mustFold: bool,
+    inBranch: bool
+) throws:
+    is_ = &v.is
+
+    if is_.vIndex != null:
+        p.foldPlaceSubexprs(v.of[0], mustFold, inBranch)
+
+        v.of[1] = p.foldValue(v.of[1], mustFold, inBranch)
+
+        return
+
+    if is_.vField != null or is_.vBits != null:
+        p.foldPlaceSubexprs(v.of[0], mustFold, inBranch)
+
+        return
+
+    if is_.vDeref != null:
+        v.of[0] = p.foldValue(v.of[0], mustFold, inBranch)
+
+
+fn foldValue(
+    p: *mut Program,
+    v: *mut Value,
+    mustFold: bool,
+    inBranch: bool
+) throws -> *mut Value:
+    is_ = &v.is
+
+    if (
+        v.known() != null
+        or is_.vText != null
+        or is_.vBig != null
+        or is_.vNull != null
+        or is_.vUnit != null
+        or is_.vLocal != null
+        or is_.vFunction != null
+    ):
+        return v
+
+    if is_.vAddress != null or is_.vSlice != null or is_.vItems != null:
+        p.foldPlaceSubexprs(v.of[0], mustFold, inBranch)
+
+        return v
+
+    if op = is_.vLogic:
+        v.of[0] = p.foldValue(v.of[0], mustFold, inBranch)
+
+        if n0 = v.of[0].known():
+            if op == "and" and n0.isZero():
+                return constant(num(false), boolean(), v.at)
+
+            if op == "or" and not n0.isZero():
+                return constant(num(true), boolean(), v.at)
+
+            v.of[1] = p.foldValue(v.of[1], mustFold, inBranch)
+
+            if n1 = v.of[1].known():
+                return constant(num(not n1.isZero()), boolean(), v.at)
+
+            return v
+
+        v.of[1] = p.foldValue(v.of[1], mustFold, true)
+
+        return v
+
+    if blk = is_.vBlock:
+        p.foldActs(&blk.body, mustFold, inBranch)
+
+        return v
+
+    if lam = is_.vLambda:
+        p.foldActs(&lam.body, false, true)
+
+        return v
+
+    if lat = is_.vLater:
+        lat.call = p.foldValue(lat.call, mustFold, true)
+
+        return v
+
+    for i in range(v.of.size()):
+        v.of[i] = p.foldValue(v.of[i], mustFold, inBranch)
+
+    // 1. Fold constant global / constant array index / constant field reads.
+    if g = is_.vGlobal:
+        if g.fixed and (mustFold or isInlineFoldableConst(p, v.t)):
+            if cv = resolveConstValue(p, v):
+                return reatConst(cv, v.at)
+
+        return v
+
+    if is_.vIndex != null and v.of[0].t.kind == IS_ARRAY:
+        if n = v.of[1].known():
+            if n.below or n.size >= v.of[0].t.count:
+                throw v.of[1].at.error(
+                    "% of %",
+                    [said(n), said(num(v.of[0].t.count))]
+                )
+
+            if mustFold or isInlineFoldableConst(p, v.t):
+                if cv = resolveConstValue(p, v):
+                    return reatConst(cv, v.at)
+
+        return v
+
+    if is_.vField != null:
+        if mustFold or isInlineFoldableConst(p, v.t):
+            if cv = resolveConstValue(p, v):
+                return reatConst(cv, v.at)
+
+        return v
+
+    if vIdx = is_.vVariant:
+        if aggV = resolveConstValue(p, v.of[0]) if wh = aggV.is.vWhole:
+            if aggV.of.size() > 0:
+                if wh.which[0].index == vIdx:
+                    return asValue(kAs(), v.t, v.at)
+                        .with(reatConst(aggV.of[0], v.at))
+
+                return asValue(kNull(), v.t, v.at)
+
+            if vIdx == 0 if zv = zeroConstValue(p, v.t.to(), v.at):
+                return asValue(kAs(), v.t, v.at).with(zv)
+
+            return asValue(kNull(), v.t, v.at)
+
+        return v
+
+    // 2. Fold primitive unary/binary/comparison/cast operations once children
+    // folded.
+    if is_.vWrap != null:
+        if n = v.of[0].known():
+            return constant(v.t.wrapped(n), v.t, v.at)
+
+        return v
+
+    if is_.vNot != null:
+        if n = v.of[0].known():
+            return constant(num(n.isZero()), boolean(), v.at)
+
+        return v
+
+    if is_.vFlip != null:
+        if n = v.of[0].known():
+            all = signed(true, u64(1)).plus(n.minus()).orElse(num(0))
+
+            return constant(v.t.wrapped(all), v.t, v.at)
+
+        return v
+
+    if op = is_.vCompare:
+        if na = v.of[0].known() if nb = v.of[1].known():
+            r = block if op == "<":
+                break na.isLess(nb)
+            else if op == ">":
+                break nb.isLess(na)
+            else if op == "<=":
+                break not nb.isLess(na)
+            else:
+                break not na.isLess(nb)
+
+            return constant(num(r), boolean(), v.at)
+
+        return v
+
+    if op = is_.vBinary:
+        if op == "/" or op == "%" if nb = v.of[1].known() if nb.isZero():
+            throw v.at.error("a division by 0")
+
+        if (op == "<<" or op == ">>") and v.t.kind == IS_INT:
+            if nb = v.of[1].known() if nb.below or nb.size >= v.t.count:
+                throw v.at.error("a shift by % of a %", [said(nb), said(v.t)])
+
+        if na = v.of[0].known() if nb = v.of[1].known():
+            if v.t == boolean():
+                return constant(folded(op, na, nb, v.at, null), boolean(), v.at)
+
+            return v.at.worked(v.t, folded(op, na, nb, v.at, v.t))
+
+        return v
+
+    // 3. Evaluate constant-argument constructors & pure calls via CTFE.
+    if ctor = is_.vConstruct:
+        if foldedCtor = p.evalConstructConst(ctor, v.of.all(), v.t, v.at):
+            return foldedCtor
+
+        return v
+
+    if cal = is_.vCall:
+        id = cal.fn_.intrinsic
+
+        if id == INT_EQ:
+            if na = v.of[0].known() if nb = v.of[1].known():
+                return constant(num(na == nb), boolean(), v.at)
+
+            if ba = v.of[0].is.vBig if bb = v.of[1].is.vBig:
+                return constant(num(ba.val == bb.val), boolean(), v.at)
+
+        if id == INT_CMP:
+            if na = v.of[0].known() if nb = v.of[1].known():
+                r = block if na.isLess(nb):
+                    break signed(true, u64(1))
+                else if nb.isLess(na):
+                    break num(1)
+                else:
+                    break num(0)
+
+                return constant(r, int(I32), v.at)
+
+            if ba = v.of[0].is.vBig if bb = v.of[1].is.vBig:
+                cmpVal = compare(ba.val, bb.val)
+
+                r = block if cmpVal < 0:
+                    break signed(true, u64(1))
+                else if cmpVal > 0:
+                    break num(1)
+                else:
+                    break num(0)
+
+                return constant(r, int(I32), v.at)
+
+        if (
+            id == INT_MATH_WRAP_ADD
+            or id == INT_MATH_WRAP_SUB
+            or id == INT_MATH_WRAP_MUL
+        ):
+            if na = v.of[0].known() if nb = v.of[1].known():
+                raw = block if id == INT_MATH_WRAP_ADD:
+                    break wrapAdd(na.bitsOf(), nb.bitsOf())
+                else if id == INT_MATH_WRAP_SUB:
+                    break wrapSub(na.bitsOf(), nb.bitsOf())
+                else:
+                    break wrapMul(na.bitsOf(), nb.bitsOf())
+
+                return constant(v.t.wrapped(num(raw)), v.t, v.at)
+
+        if mustFold or COVERING == null:
+            reportTrap = mustFold or not inBranch
+
+            if foldedCall = p.evalCallConst(
+                cal,
+                v.of.all(),
+                v.at,
+                reportTrap,
+                mustFold
+            ):
+                return foldedCall
+
+    return v
+
+
+fn foldActs(
+    p: *mut Program,
+    acts: *mut Vec<Act>,
+    mustFold: bool,
+    inBranch: bool
+) throws:
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if val = s.value:
+                s.value = p.foldValue(val, mustFold, inBranch)
+                acts[i] = asAct(s, acts[i].at)
+        else if s = is_.doNames:
+            s.value = p.foldValue(s.value, mustFold, inBranch)
+        else if s = is_.doAssign:
+            if hitOf(&s) == null:
+                p.foldPlaceSubexprs(s.to, mustFold, inBranch)
+
+                s.value = p.foldValue(s.value, mustFold, inBranch)
+                acts[i] = asAct(s, acts[i].at)
+        else if s = is_.doChange:
+            p.foldPlaceSubexprs(s.to, mustFold, inBranch)
+
+            s.value = p.foldValue(s.value, mustFold, inBranch)
+
+            if s.op == "/" or s.op == "%" if nb = s.value.known():
+                if nb.isZero():
+                    throw acts[i].at.error("a division by 0")
+
+            if (s.op == "<<" or s.op == ">>") and s.to.t.kind == IS_INT:
+                if nb = s.value.known() if nb.below or nb.size >= s.to.t.count:
+                    throw acts[i].at.error(
+                        "a shift by % of a %",
+                        [said(nb), said(s.to.t)]
+                    )
+
+            acts[i] = asAct(s, acts[i].at)
+        else if s = is_.doSay:
+            s.value = p.foldValue(s.value, mustFold, inBranch)
+            acts[i] = asAct(s, acts[i].at)
+        else if s = is_.doIf:
+            s.test = p.foldValue(s.test, mustFold, inBranch)
+
+            p.foldActs(&s.then, mustFold, true)
+            p.foldActs(&s.other, mustFold, true)
+        else if s = is_.doLoop:
+            if tv = s.test:
+                s.test = p.foldValue(tv, mustFold, true)
+
+            p.foldActs(&s.body, mustFold, true)
+        else if s = is_.doStep:
+            p.foldActs(&s.body, mustFold, true)
+            p.foldActs(&s.steps, mustFold, true)
+        else if s = is_.doBlock:
+            p.foldActs(&s.body, mustFold, inBranch)
+        else if s = is_.doBreak:
+            if bv = s.value:
+                s.value = p.foldValue(bv, mustFold, inBranch)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                s.value = p.foldValue(rv, mustFold, inBranch)
+        else if s = is_.doTail:
+            for j in range(s.value.of.size()):
+                s.value.of[j] = p.foldValue(s.value.of[j], mustFold, inBranch)
+        else if s = is_.doDefer:
+            p.foldActs(&s.body, mustFold, inBranch)
+        else if s = is_.doEach:
+            s.of = p.foldValue(s.of, mustFold, inBranch)
+
+            p.foldActs(&s.body, mustFold, true)
+        else if s = is_.doYield:
+            s.value = p.foldValue(s.value, mustFold, inBranch)
+
+            if st = s.stop:
+                s.stop = p.foldValue(st, mustFold, inBranch)
+        else if s = is_.doOtherwise:
+            s.value = p.foldValue(s.value, mustFold, inBranch)
+
+            p.foldActs(&s.body, mustFold, true)
+
+            if th = s.then:
+                tmp = Vec<Act>()
+
+                tmp.pushBack(th)
+                p.foldActs(&tmp, mustFold, inBranch)
+
+                s.then = tmp[0]
+
+
+fn foldConst(
+    p: *mut Program,
+    v: *mut Value,
+    mustFold: bool
+) throws -> *mut Value:
+    return p.foldValue(v, mustFold, false)
+
+
+fn foldProgram(p: *mut Program) throws:
+    unmat = Vec<Str>()
+
+    for gname, g in p.globals if g.t == null and g.given == null:
+        unmat.pushBack(gname)
+
+    for gname in unmat:
+        _ = p.globals.remove(gname)
+
+    for _, g in p.globals if gv = g.value if not g.fixed:
+        g.value = p.foldValue(gv, false, false)
+
+    for inst in p.all if inst.state == INST_DONE:
+        p.foldActs(&inst.body, false, false)
+
+
+// ---- Pass 3: CompactConstArrays ---------------------------------------------
+
+
+struct ArrayUsage:
+    escapesWhole: bool
+    usedIndices:  HashSet<u32>
+    usedList:     Vec<u32>
+    scannedUpTo:  usize
+    remap:        HashMap<u32, u32>
+    compacted:    bool
+
+
+struct ReachScan:
+    p:          *mut Program
+    seenInst:   HashSet<u32>
+    seenGlob:   HashSet<Str>
+    workInst:   Vec<*mut Instance>
+    workGlob:   Vec<*mut Global_>
+    arrays:     HashMap<Str, *mut ArrayUsage>
+    arrayNames: Vec<Str>
+
+
+fn addInstRoot(sc: *mut ReachScan, inst: *mut Instance):
+    if not sc.seenInst.has(inst.id):
+        sc.seenInst.add(inst.id)
+        sc.workInst.pushBack(inst)
+
+
+fn addGlobRoot(sc: *mut ReachScan, g: *mut Global_):
+    if not sc.seenGlob.has(g.name):
+        sc.seenGlob.add(g.name)
+        sc.workGlob.pushBack(g)
+
+
+fn scanValue(sc: *mut ReachScan, v: *Value):
+    is_ = &v.is
+
+    if fnInst = is_.vFunction:
+        sc.addInstRoot(fnInst)
+    else if cal = is_.vCall:
+        if not cal.fn_.foreign:
+            sc.addInstRoot(cal)
+    else if ctor = is_.vConstruct:
+        if not ctor.fn_.foreign:
+            sc.addInstRoot(ctor)
+    else if nctor = is_.vNewConstruct:
+        if not nctor.fn_.foreign:
+            sc.addInstRoot(nctor)
+    else if lat = is_.vLater:
+        sc.addInstRoot(lat.of)
+        sc.scanValue(lat.call)
+
+        return
+
+    // Recognize direct `G[constIdx]` (whether read or inside `&G[constIdx]` or
+    // `G[constIdx].field`).
+    if is_.vIndex != null if g = v.of[0].is.vGlobal:
+        if usage = sc.arrays[g.name]:
+            sc.addGlobRoot(g)
+            sc.scanValue(v.of[1])
+
+            goodIdx = block:
+                if n = v.of[1].known():
+                    break not n.below and n.size < v.of[0].t.count
+
+                break false
+
+            if goodIdx:
+                if n = v.of[1].known():
+                    idx = u32(n.size)
+
+                    if not usage.usedIndices.has(idx):
+                        usage.usedIndices.add(idx)
+                        usage.usedList.pushBack(idx)
+            else:
+                usage.escapesWhole = true
+
+            return
+
+    if g = is_.vGlobal:
+        sc.addGlobRoot(g)
+
+        if usage = sc.arrays[g.name]:
+            usage.escapesWhole = true
+
+        return
+
+    if blk = is_.vBlock:
+        sc.scanActs(blk.body.all())
+
+    if lam = is_.vLambda:
+        sc.scanActs(lam.body.all())
+
+    if fam = is_.vFam:
+        if h = fam.head:
+            sc.scanValue(h)
+
+        for it in fam.items:
+            sc.scanValue(it)
+
+    for sub in v.of:
+        sc.scanValue(sub)
+
+
+fn scanActs(sc: *mut ReachScan, acts: []Act):
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if v = s.value:
+                sc.scanValue(v)
+        else if s = is_.doNames:
+            sc.scanValue(s.value)
+        else if s = is_.doAssign:
+            sc.scanValue(s.to)
+            sc.scanValue(s.value)
+        else if s = is_.doChange:
+            sc.scanValue(s.to)
+            sc.scanValue(s.value)
+        else if s = is_.doSay:
+            sc.scanValue(s.value)
+        else if s = is_.doIf:
+            sc.scanValue(s.test)
+            sc.scanActs(s.then.all())
+            sc.scanActs(s.other.all())
+        else if s = is_.doLoop:
+            if tv = s.test:
+                sc.scanValue(tv)
+
+            sc.scanActs(s.body.all())
+        else if s = is_.doStep:
+            sc.scanActs(s.body.all())
+            sc.scanActs(s.steps.all())
+        else if s = is_.doBlock:
+            sc.scanActs(s.body.all())
+        else if s = is_.doBreak:
+            if bv = s.value:
+                sc.scanValue(bv)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                sc.scanValue(rv)
+        else if s = is_.doTail:
+            sc.scanValue(s.value)
+        else if s = is_.doDefer:
+            sc.scanActs(s.body.all())
+        else if s = is_.doEach:
+            sc.scanValue(s.of)
+            sc.scanActs(s.body.all())
+        else if s = is_.doYield:
+            sc.scanValue(s.value)
+
+            if st = s.stop:
+                sc.scanValue(st)
+        else if s = is_.doOtherwise:
+            sc.scanValue(s.value)
+            sc.scanActs(s.body.all())
+
+            if th = s.then:
+                sc.scanActs([th])
+
+
+fn rewriteCompactedValue(sc: *ReachScan, v: *mut Value):
+    is_ = &v.is
+
+    if lat = is_.vLater:
+        sc.rewriteCompactedValue(lat.call)
+
+        return
+
+    if is_.vIndex != null if g = v.of[0].is.vGlobal:
+        if usage = sc.arrays[g.name] if usage.compacted if n = v.of[1].known():
+            if newIdx = usage.remap[u32(n.size)]:
+                if gt = g.t:
+                    v.of[0].t = gt
+
+                v.of[1] = constant(num(newIdx), v.of[1].t, v.of[1].at)
+
+                return
+
+    if blk = is_.vBlock:
+        sc.rewriteCompactedActs(&blk.body)
+
+    if lam = is_.vLambda:
+        sc.rewriteCompactedActs(&lam.body)
+
+    for sub in v.of:
+        sc.rewriteCompactedValue(sub)
+
+
+fn rewriteCompactedActs(sc: *ReachScan, acts: *mut Vec<Act>):
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if v = s.value:
+                sc.rewriteCompactedValue(v)
+        else if s = is_.doNames:
+            sc.rewriteCompactedValue(s.value)
+        else if s = is_.doAssign:
+            sc.rewriteCompactedValue(s.to)
+            sc.rewriteCompactedValue(s.value)
+        else if s = is_.doChange:
+            sc.rewriteCompactedValue(s.to)
+            sc.rewriteCompactedValue(s.value)
+        else if s = is_.doSay:
+            sc.rewriteCompactedValue(s.value)
+        else if s = is_.doIf:
+            sc.rewriteCompactedValue(s.test)
+            sc.rewriteCompactedActs(&s.then)
+            sc.rewriteCompactedActs(&s.other)
+        else if s = is_.doLoop:
+            if tv = s.test:
+                sc.rewriteCompactedValue(tv)
+
+            sc.rewriteCompactedActs(&s.body)
+        else if s = is_.doStep:
+            sc.rewriteCompactedActs(&s.body)
+            sc.rewriteCompactedActs(&s.steps)
+        else if s = is_.doBlock:
+            sc.rewriteCompactedActs(&s.body)
+        else if s = is_.doBreak:
+            if bv = s.value:
+                sc.rewriteCompactedValue(bv)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                sc.rewriteCompactedValue(rv)
+        else if s = is_.doTail:
+            sc.rewriteCompactedValue(s.value)
+        else if s = is_.doDefer:
+            sc.rewriteCompactedActs(&s.body)
+        else if s = is_.doEach:
+            sc.rewriteCompactedValue(s.of)
+            sc.rewriteCompactedActs(&s.body)
+        else if s = is_.doYield:
+            sc.rewriteCompactedValue(s.value)
+
+            if st = s.stop:
+                sc.rewriteCompactedValue(st)
+        else if s = is_.doOtherwise:
+            sc.rewriteCompactedValue(s.value)
+            sc.rewriteCompactedActs(&s.body)
+
+            if th = s.then:
+                tmp = Vec<Act>()
+
+                tmp.pushBack(th)
+                sc.rewriteCompactedActs(&tmp)
+
+                s.then = tmp[0]
+
+
+fn extractConstArrayElem(
+    p: *mut Program,
+    arrVal: *Value,
+    elemT: *Type,
+    idx: u32
+) -> ?*mut Value:
+    if arrVal.is.vList != null and idx < arrVal.of.size():
+        return arrVal.of[idx]
+
+    if wh = arrVal.is.vWhole:
+        for i in range(arrVal.of.size()) if wh.which[i].index == idx:
+            return arrVal.of[i]
+
+        return zeroConstValue(p, elemT, arrVal.at)
+
+    return null
+
+
+fn compactConstArrays(p: *mut Program):
+    entryFn = p.entry else:
+        return
+
+    if not entryFn.instances.size():
+        return
+
+    sc = ReachScan:
+        p = p
+
+    for gname, g in p.globals if g.fixed and g.intrinsic == INT_NONE:
+        if gt = g.t if gt.kind == IS_ARRAY if g.value != null:
+            sc.arrays[gname] = &ArrayUsage()
+
+            sc.arrayNames.pushBack(gname)
+
+    if not sc.arrays.size():
+        return
+
+    sc.addInstRoot(entryFn.instances[0])
+
+    if init = p.initFn:
+        sc.addInstRoot(init)
+
+    for hid in range(u32(INT_HOOK_ERR), u32(INT_HOOK_COVER_SAVED) + 1):
+        if hf = p.intFn[hid] for hInst in hf.instances:
+            sc.addInstRoot(hInst)
+
+        if hg = p.intGlobal[hid]:
+            sc.addGlobRoot(hg)
+
+    wi = usize(0)
+    wg = usize(0)
+
+    while wi < sc.workInst.size() or wg < sc.workGlob.size():
+        while wi < sc.workInst.size() step wi += 1:
+            sc.scanActs(sc.workInst[wi].body.all())
+
+        while wg < sc.workGlob.size() step wg += 1:
+            g = sc.workGlob[wg]
+
+            // Do not treat a candidate array's own initializer as escaping
+            // itself; only scan its elements once we know which indices live!
+            if not sc.arrays.has(g.name):
+                if gv = g.value:
+                    sc.scanValue(gv)
+            else if usage = sc.arrays[g.name] if usage.escapesWhole:
+                if gv = g.value:
+                    sc.scanValue(gv)
+
+        // Also scan elements of candidate arrays at used indices in case an
+        // element references another const global or function pointer!
+        for gname in sc.arrayNames if usage = sc.arrays[gname]:
+            if not usage.escapesWhole if sc.seenGlob.has(gname):
+                if g = p.globals[gname] if gt = g.t if gv = g.value:
+                    while usage.scannedUpTo < usage.usedList.size():
+                        step usage.scannedUpTo += 1:
+                            idx = usage.usedList[usage.scannedUpTo]
+
+                            if elem = extractConstArrayElem(
+                                p,
+                                gv,
+                                gt.to(),
+                                idx
+                            ):
+                                sc.scanValue(elem)
+
+    toDelete     = Vec<Str>()
+    anyCompacted = false
+
+    for gname in sc.arrayNames if usage = sc.arrays[gname]:
+        if not usage.escapesWhole if g = p.globals[gname] if gt = g.t:
+            if gv = g.value:
+                keptCount = usage.usedIndices.size()
+
+                if keptCount == 0:
+                    toDelete.pushBack(gname)
+                else if keptCount < gt.count:
+                    newElems = Vec<*mut Value>()
+                    newIdx   = u32(0)
+
+                    for oldIdx in range(gt.count):
+                        if usage.usedIndices.has(oldIdx):
+                            if elem = extractConstArrayElem(
+                                p,
+                                gv,
+                                gt.to(),
+                                oldIdx
+                            ):
+                                newElems.pushBack(elem)
+
+                                usage.remap[oldIdx]  = newIdx
+                                newIdx              += 1
+                            else:
+                                usage.escapesWhole = true
+
+                    if not usage.escapesWhole and newElems.size() == keptCount:
+                        newT    = array(gt.to(), keptCount)
+                        newList = asValue(kList(), newT, gv.at)
+
+                        newList.of.append(newElems.all())
+
+                        g.t             = newT
+                        g.value         = newList
+                        usage.compacted = true
+                        anyCompacted    = true
+
+    for gname in toDelete:
+        _ = p.globals.remove(gname)
+
+    if anyCompacted:
+        for inst in sc.workInst:
+            sc.rewriteCompactedActs(&inst.body)
+
+        for g in sc.workGlob if gv = g.value:
+            sc.rewriteCompactedValue(gv)

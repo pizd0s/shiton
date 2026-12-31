@@ -300,7 +300,7 @@ fn main(args: []Str) -> i32:
         junk = &Node(null, i)
 
         if junk.n != i:
-            return 1
+            return i32(1)
 
     total = u32(0)
 
@@ -311,9 +311,9 @@ fn main(args: []Str) -> i32:
             total += m
 
     if total != 300 * 299 / 2:
-        return 2
+        return i32(2)
 
     if node = KEPT.v12 if node.n == n + 6:
-        return 0
+        return i32(0)
 
-    return 3
+    return i32(3)

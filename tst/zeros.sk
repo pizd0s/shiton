@@ -64,34 +64,34 @@ fn main(args: []Str) -> i32:
     a, b = p.both
 
     if a != 0 or b or not p.seen.has(n) or p.n != 0 or p.yes or i.n != 0:
-        return 1
+        return i32(1)
 
     _, bs, may = p.mixed
 
     if bs.size() != 0 or may != null:
-        return 1
+        return i32(1)
 
     vs, m = p.lists
     ps, k = p.parts
 
     if vs.size() != 0 or m != 0 or ps.size() != 0 or k != 0:
-        return 2
+        return i32(2)
 
     if sizes(&p) != 0 or p.inner.n != 0 or p.later.n != 0:
-        return 3
+        return i32(3)
 
     if p.raw[3] != 0 or p.grid[1][1] != 0:
-        return 4
+        return i32(4)
 
     p.rows[0].pushBack(n)
 
     if p.rows[1].size() != 0 or p.rows[0].size() != 1:
-        return 5
+        return i32(5)
 
     q = Maybe()
 
     if q.one != null or q.two != null or q.arr[1] != 0:
-        return 6
+        return i32(6)
 
     // Made of nothing, each on its own.
     raw  = [4]u8()
@@ -109,12 +109,12 @@ fn main(args: []Str) -> i32:
     x, _ = pair
 
     if raw[0] != 0 or rows[0].size() != 0 or nums[2] != 0 or x.size() != 0:
-        return 7
+        return i32(7)
 
     if buf.size() != 0 or set.has(n) or hs.has(n) or map.has(n):
-        return 8
+        return i32(8)
 
     if text.all().size() != 0:
-        return 9
+        return i32(9)
 
-    return 0
+    return i32(0)

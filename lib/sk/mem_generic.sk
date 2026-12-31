@@ -29,7 +29,7 @@ fn memHas(s: []u8, b: u8) -> bool:
 
 
 @inline
-fn minRoom<T>() -> usize return 4
+fn minRoom<T>() -> usize return usize(4)
 
 
 fn zeroSlice(dst: []mut T):

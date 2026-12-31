@@ -33,16 +33,16 @@ fn dispatchDense(op: u32, acc: u32) -> u32:
 
 
 fn testSwitchDispatch():
-    need(dispatchDense(9, 5) == 1004, "switch below min")
-    need(dispatchDense(10, 5) == 106, "switch arm 10")
-    need(dispatchDense(11, 5) == 207, "switch shared arm 11")
-    need(dispatchDense(12, 0x5500) == 0x00aa, "switch arm 12")
-    need(dispatchDense(13, 10) == 37, "switch arm 13")
-    need(dispatchDense(14, 1) == 405, "switch arm 14")
-    need(dispatchDense(15, 5) == 207, "switch shared arm 15")
-    need(dispatchDense(16, 5) == 1004, "switch hole 16")
-    need(dispatchDense(17, 3) == 710, "switch arm 17")
-    need(dispatchDense(99, 5) == 1004, "switch above max")
+    need(dispatchDense(u32(9), u32(5)) == 1004, "switch below min")
+    need(dispatchDense(u32(10), u32(5)) == 106, "switch arm 10")
+    need(dispatchDense(u32(11), u32(5)) == 207, "switch shared arm 11")
+    need(dispatchDense(u32(12), u32(0x5500)) == 0x00aa, "switch arm 12")
+    need(dispatchDense(u32(13), u32(10)) == 37, "switch arm 13")
+    need(dispatchDense(u32(14), u32(1)) == 405, "switch arm 14")
+    need(dispatchDense(u32(15), u32(5)) == 207, "switch shared arm 15")
+    need(dispatchDense(u32(16), u32(5)) == 1004, "switch hole 16")
+    need(dispatchDense(u32(17), u32(3)) == 710, "switch arm 17")
+    need(dispatchDense(u32(99), u32(5)) == 1004, "switch above max")
 
 
 // ---- 2. 4x counted loop unrolling & null-guarded REF header LICM ------------
@@ -73,11 +73,11 @@ fn testUnrollAndLicm():
     // LICM.
     empty = Vec<u32>()
 
-    need(fillAndXor(&empty, 0) == 0, "empty Vec 0-iter LICM")
+    need(fillAndXor(&empty, u32(0)) == 0, "empty Vec 0-iter LICM")
     need(sumWeighted(empty.all()) == 0, "empty slice unroll")
 
     // Test every remainder mod 4 (0..19) for unrolled loops, hash, and memSame.
-    for n in range(usize(0), 20):
+    for n in range(usize(0), u32(20)):
         v = Vec<u32>()
 
         v.resize(n)
@@ -106,7 +106,7 @@ fn testUnrollAndLicm():
         need(hash(s1) == hash(s2), "Str hash mismatch")
 
         if n > 0:
-            b2[n - 1] = '!'
+            b2[n - 1] = u8('!')
 
             s3 = Str(b2.all())
 
@@ -132,7 +132,19 @@ fn bsearch(s: []u32, target: u32) -> usize:
 
 
 fn testSortSearchAndMaps():
-    for sz in [usize(0), 1, 2, 3, 4, 5, 15, 16, 17, 64, 129]:
+    for sz in [
+        usize(0),
+        u32(1),
+        u32(2),
+        u32(3),
+        u32(4),
+        u32(5),
+        u32(15),
+        u32(16),
+        u32(17),
+        u32(64),
+        u32(129)
+    ]:
         v = Vec<u32>()
 
         v.resize(sz)
@@ -140,9 +152,9 @@ fn testSortSearchAndMaps():
         seed = u32(0x9e37_79b9) ^ u32(sz)
 
         for i in range(sz):
-            seed ^= seed << 13
-            seed ^= seed >> 17
-            seed ^= seed << 5
+            seed ^= seed << i32(13)
+            seed ^= seed >> i32(17)
+            seed ^= seed << i32(5)
             v[i]  = seed & 0xffff
 
         v.all().sort()
@@ -158,23 +170,23 @@ fn testSortSearchAndMaps():
     hm = HashMap<Str, u32>()
     mp = Map<u64, u64>()
 
-    for i in range(u32(0), 96):
+    for i in range(u32(0), u32(96)):
         k = toStr(i * 13 + 7)
 
         hm[k]               = i + 100
         mp[u64(i) * 97 + 3] = u64(i) * 1000 + 1
 
-    for i in range(u32(0), 96):
+    for i in range(u32(0), u32(96)):
         k = toStr(i * 13 + 7)
 
-        need(hm[k].orElse(0) == i + 100, "HashMap getVal mismatch")
+        need(hm[k].orElse(u32(0)) == i + 100, "HashMap getVal mismatch")
 
         need(
-            mp[u64(i) * 97 + 3].orElse(0) == u64(i) * 1000 + 1,
+            mp[u64(i) * 97 + 3].orElse(u64(0)) == u64(i) * 1000 + 1,
             "Map getBy mismatch"
         )
 
-    need(hm["missing"].orElse(999) == 999, "HashMap missing key")
+    need(hm["missing"].orElse(u32(999)) == 999, "HashMap missing key")
 
 
 // ---- 4. Slot sharing & GC spill interference coloring under moving GC -------
@@ -202,7 +214,9 @@ fn makeChunk(stepId: u32, fail: bool) throws -> RichChunk:
     v.pushBack(stepId * 10 + 3)
 
     label = Str(
-        cBytes(toStr(stepId * 111)).all().part(0, toStr(stepId * 111).size())
+        cBytes(toStr(stepId * 111))
+            .all()
+            .part(u32(0), toStr(stepId * 111).size())
     )
 
     return RichChunk(
@@ -244,7 +258,7 @@ fn runSharedSlotsAndSpills(turn: u32) throws -> u64:
 fn testSlotAndSpillSharing():
     total = u64(0)
 
-    for t in range(u32(1), 12):
+    for t in range(u32(1), u32(12)):
         got = runSharedSlotsAndSpills(t) else fatal("unexpected throw")
 
         total += got
@@ -259,4 +273,4 @@ fn main(_: []Str) -> i32:
     testSortSearchAndMaps()
     testSlotAndSpillSharing()
 
-    return 0
+    return i32(0)

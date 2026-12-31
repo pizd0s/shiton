@@ -63,7 +63,7 @@ fn runProcess(argv: []Str, stdin: []u8) throws -> ProcResult:
     code = procRunRaw(argv, stdin, &out, &err)
 
     // What a program ends with is no word of whether it ran.
-    e = hostFailed(max(-code, 0))
+    e = hostFailed(max(-code, i32(0)))
 
     if e != 0:
         throw e

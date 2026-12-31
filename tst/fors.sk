@@ -23,7 +23,7 @@ struct Tree:
 
 struct Nothing
 
-fn wide(n: u64) -> Wide return Wide(n, n + 1, n, n, n, 0, 0, 0)
+fn wide(n: u64) -> Wide return Wide(n, n + 1, n, n, n, u64(0), u64(0), u64(0))
 
 
 // What a for is given is more than a few words, and its body is a function.
@@ -66,7 +66,7 @@ fn totalOf(items: Iter<u64>) -> u64:
 fn tries(n: u32) throws -> u32:
     for i in range(n):
         if i > 5:
-            throw 7
+            throw i32(7)
 
         yield i
 
@@ -113,10 +113,10 @@ fn halves(n: u32) -> u32:
 
                 break found u32(1)
 
-            break found 0
+            break found u32(0)
 
         if k:
-            yield 100
+            yield u32(100)
 
 
 @cold
@@ -132,19 +132,19 @@ fn pairs(n: u32) -> u32:
 @entry
 fn main(args: []Str) -> i32:
     n    = u32(args.size())
-    tree = &Tree(&Tree(null, null, 1), &Tree(null, null, 9), 5)
+    tree = &Tree(&Tree(null, null, u32(1)), &Tree(null, null, u32(9)), u32(5))
 
     if sumWides(tree) != 33:
-        return 1
+        return i32(1)
 
     if (
-        totalOf(spread(wide(3), n + 2))
+        totalOf(spread(wide(u64(3)), n + 2))
         != 3 * u64(n + 2) + u64(n + 1) * u64(n + 2) / 2
     ):
-        return 2
+        return i32(2)
 
     a = totalTry(tries(n + 3)) else:
-        return 3
+        return i32(3)
 
     b = block got:
         x = totalTry(tries(n + 9)) else e:
@@ -153,15 +153,15 @@ fn main(args: []Str) -> i32:
         break got x
 
     if a != 3 + 3 * n or b != 7:
-        return 4
+        return i32(4)
 
-    if skipped(wide(1), [4]Nothing(), n) != n + 1 or dropped(n) != n:
-        return 5
+    if skipped(wide(u64(1)), [4]Nothing(), n) != n + 1 or dropped(n) != n:
+        return i32(5)
 
     if stops(quits, n) != n:
-        return 6
+        return i32(6)
 
     if pairs(n + 3) != 1632:
-        return 7
+        return i32(7)
 
-    return 0
+    return i32(0)

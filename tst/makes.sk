@@ -65,7 +65,7 @@ struct Row:
 // A place in a field.
 fn construct(r: *mut Row, n: u32):
     r.of[0] = n
-    r.n     = 1
+    r.n     = u32(1)
 
 
 struct Named:
@@ -104,43 +104,43 @@ fn main(args: []Str) -> i32:
     e = Empty(n)
 
     if e.n != 0:
-        return 1
+        return i32(1)
 
     if Bare(n).n != 0:
-        return 10
+        return i32(10)
 
     h = Held(n)
 
     if h.n != 1 or h.m != 2:
-        return 2
+        return i32(2)
 
     if Twice(n).n != 3:
-        return 3
+        return i32(3)
 
     if Grown(n).n != 1:
-        return 4
+        return i32(4)
 
     if Chosen(n).n != 0 or Chosen(n + 4).n != 5:
-        return 5
+        return i32(5)
 
     r = Row(n)
 
     if r.of[0] != 1 or r.of[1] != 0 or r.n != 1:
-        return 6
+        return i32(6)
 
     if Named(n).n != 4:
-        return 7
+        return i32(7)
 
     l = Leaned(n)
 
     if l.a != 1 or l.b != 2:
-        return 8
+        return i32(8)
 
     was = Copied()
 
     was.n = n + 6
 
     if Copied(&was).n != 7:
-        return 9
+        return i32(9)
 
-    return 0
+    return i32(0)

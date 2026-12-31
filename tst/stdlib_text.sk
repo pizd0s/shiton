@@ -22,22 +22,26 @@ fn testFmt():
     needStr(
         fmtStr(
             fn(f) _ = f.outHEX(u16(0xab))
-                .outChar(' ')
+                .outChar(u8(' '))
                 .outHex(i16(-1))
-                .outChar(' ')
+                .outChar(u8(' '))
                 .outHex(i64(-1))
         ),
         "AB ffff ffffffffffffffff"
     )
 
     needStr(
-        fmtStr(fn(f) _ = f.outBin(u8(5)).outChar(' ').outOct(u8(8), 4)),
+        fmtStr(
+            fn(f) _ = f.outBin(u8(5)).outChar(u8(' ')).outOct(u8(8), u32(4))
+        ),
         "101 0010"
     )
 
     needStr(
         fmtStr(
-            fn(f) _ = f.outDec(u8(7), 3).outDec(u16(7), 3).outDec(u64(7), 3)
+            fn(f) _ = f.outDec(u8(7), u32(3))
+                .outDec(u16(7), u32(3))
+                .outDec(u64(7), u32(3))
         ),
         "007007007"
     )
@@ -47,7 +51,7 @@ fn testFmt():
         "12-3-4"
     )
 
-    needStr(fmtStr(fn(f) _ = f.outDec(u32(5), 70)).strip("0"), "5")
+    needStr(fmtStr(fn(f) _ = f.outDec(u32(5), u32(70))).strip("0"), "5")
 
     b     = Buffer()
     plain = Fmt(Writer(&b))
@@ -88,7 +92,7 @@ fn testStr():
     needStr("abc".replace("abcd", "x"), "abc")
 
     need(
-        "a.b.c".all().rfind(".".all()).orElse(0) == 3,
+        "a.b.c".all().rfind(".".all()).orElse(u32(0)) == 3,
         "rfind of one byte as bytes"
     )
 
@@ -109,13 +113,13 @@ fn testStr():
 
     count = usize(0)
 
-    for part_ in "a,b,c".split(','):
+    for part_ in "a,b,c".split(u8(',')):
         count += part_.size()
 
     need(count == 3, "split of a Str by a byte")
     needStr(toStr(i64(-42)), "-42")
     needStr(toStr(i64(42)), "42")
-    need(*"abc".at(1) == 'b', "at of a Str")
+    need(*"abc".at(u32(1)) == 'b', "at of a Str")
 
     z = cBytes("ab")
 
@@ -133,33 +137,57 @@ fn bad(bytes: []u8) -> bool:
 
 
 fn testUtf8():
-    need(bad([0xe0, 0x80, 0x80]), "an overlong sequence of three")
-    need(bad([0xed, 0xa0, 0x80]), "a surrogate")
-    need(bad([0xe1, 0x41, 0x80]), "a second byte that is not one, of three")
-    need(bad([0xf0, 0x80, 0x80, 0x80]), "an overlong sequence of four")
-    need(bad([0xf4, 0x90, 0x80, 0x80]), "more than there is of Unicode")
+    need(bad([u8(0xe0), u8(0x80), u8(0x80)]), "an overlong sequence of three")
+    need(bad([u8(0xed), u8(0xa0), u8(0x80)]), "a surrogate")
 
     need(
-        bad([0xf1, 0x41, 0x80, 0x80]),
+        bad([u8(0xe1), u8(0x41), u8(0x80)]),
+        "a second byte that is not one, of three"
+    )
+
+    need(
+        bad([u8(0xf0), u8(0x80), u8(0x80), u8(0x80)]),
+        "an overlong sequence of four"
+    )
+
+    need(
+        bad([u8(0xf4), u8(0x90), u8(0x80), u8(0x80)]),
+        "more than there is of Unicode"
+    )
+
+    need(
+        bad([u8(0xf1), u8(0x41), u8(0x80), u8(0x80)]),
         "a second byte that is not one, of four"
     )
 
-    need(bad([0xf1, 0x80, 0x41, 0x80]), "a third byte that is not one")
-    need(bad([0xf1, 0x80]), "a sequence of four cut short")
-    need(bad([0xe1, 0x80]), "a sequence of three cut short")
-    need(bad([0xe1, 0x80, 0x41]), "a third byte that is not one, of three")
-    need(bad([0xc2]), "a sequence of two cut short")
-    need(bad([0xff]), "a byte that begins nothing")
+    need(
+        bad([u8(0xf1), u8(0x80), u8(0x41), u8(0x80)]),
+        "a third byte that is not one"
+    )
+
+    need(bad([u8(0xf1), u8(0x80)]), "a sequence of four cut short")
+    need(bad([u8(0xe1), u8(0x80)]), "a sequence of three cut short")
+
+    need(
+        bad([u8(0xe1), u8(0x80), u8(0x41)]),
+        "a third byte that is not one, of three"
+    )
+
+    need(bad([u8(0xc2)]), "a sequence of two cut short")
+    need(bad([u8(0xff)]), "a byte that begins nothing")
 
 
 // ---- numbers ----------------------------------------------------------------
 
 
 fn testParse():
-    need(parseU64Base("FF".all(), 16).orElse(0) == 255, "capital digits")
+    need(
+        parseU64Base("FF".all(), u32(16)).orElse(u64(0)) == 255,
+        "capital digits"
+    )
 
     need(
-        parseU64Base("+12".all(), 10).orElse(0) == 12,
+        parseU64Base("+12".all(), u32(10)).orElse(u64(0)) == 12,
         "a plus before a number"
     )
 
@@ -177,7 +205,7 @@ fn jsonFails(text: Str) -> Str:
 
 
 fn testJsonValue():
-    needStr(jsonInt(-5).asNum().orElse(""), "-5")
+    needStr(jsonInt(i64(-5)).asNum().orElse(""), "-5")
 
     need(
         jsonString("x").asInt() == null and jsonString("x").asUint() == null,
@@ -186,31 +214,32 @@ fn testJsonValue():
 
     need(
         jsonNumber("-1").asUint() == null
-        and jsonNumber("7").asUint().orElse(0) == 7,
+        and jsonNumber("7").asUint().orElse(u64(0)) == 7,
         "a number as one without a sign"
     )
 
     need(
         jsonNull().size() == 0
         and jsonNull().get("a") == null
-        and jsonNull().get(0) == null,
+        and jsonNull().get(u32(0)) == null,
         "parts of what has none"
     )
 
     doc = parseJson("[1, {\"a\": 2}]") else fatal("a JSON document")
 
     need(
-        doc.size() == 2 and doc[0].orElse(jsonNull()).asInt().orElse(0) == 1,
+        doc.size() == 2
+        and doc[u32(0)].orElse(jsonNull()).asInt().orElse(i64(0)) == 1,
         "an item of an array"
     )
 
-    need(doc[2] == null, "an item past the end of an array")
+    need(doc[u32(2)] == null, "an item past the end of an array")
 
-    inner = doc[1] else fatal("the second item")
+    inner = doc[u32(1)] else fatal("the second item")
 
     need(
         inner.size() == 1
-        and inner["a"].orElse(jsonNull()).asInt().orElse(0) == 2,
+        and inner["a"].orElse(jsonNull()).asInt().orElse(i64(0)) == 2,
         "a part of an object"
     )
 
@@ -219,7 +248,10 @@ fn testJsonValue():
         "\"a\\\"\\\\\\n\\r\\t\""
     )
 
-    needStr(fmtStr(fn(f) writeJsonString(f, [8, 12, 1])), "\"\\b\\f\\u0001\"")
+    needStr(
+        fmtStr(fn(f) writeJsonString(f, [u8(8), u8(12), u8(1)])),
+        "\"\\b\\f\\u0001\""
+    )
 
 
 fn testJsonErrors():
@@ -248,10 +280,10 @@ fn testJsonErrors():
     deep = Buffer()
 
     for _ in range(600):
-        deep.pushBack('[')
+        deep.pushBack(u8('['))
 
     need(jsonFails(Str(deep.all())) != "", "arrays too deep")
-    deep.cut(0)
+    deep.cut(u32(0))
 
     for _ in range(600):
         deep.append("{\"a\":".all())
@@ -295,7 +327,7 @@ fn events(text: Str) -> u32:
 
             return n
 
-    return 100
+    return u32(100)
 
 
 fn testJsonSink():
@@ -316,4 +348,4 @@ fn main(_: []Str) -> i32:
     testJsonErrors()
     testJsonSink()
 
-    return 0
+    return i32(0)

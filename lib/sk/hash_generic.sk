@@ -6,7 +6,7 @@ fn hash(bytes: []u8) -> u32:
     h = u32(0x811c_9dc5)
 
     for b in bytes:
-        h = wrapMul(h ^ b, 0x100_0193)
+        h = wrapMul(h ^ b, u32(0x100_0193))
 
     return h
 
@@ -21,9 +21,9 @@ fn hash(b: bool) -> u32 return hash(u32(b))
 
 
 fn hash(n: u32) -> u32:
-    h = wrapMul(n ^ n >> 16, 0x9e37_79b1)
+    h = wrapMul(n ^ n >> i32(16), u32(0x9e37_79b1))
 
-    return h ^ h >> 15
+    return h ^ h >> i32(15)
 
 
 // The bits of a 64-bit number folded to 32, each output bit depending on all
@@ -31,10 +31,10 @@ fn hash(n: u32) -> u32:
 fn hash(x: u64) -> u32:
     h = x
 
-    h ^= h >> 33
+    h ^= h >> i32(33)
     h  = wrapMul(h, u64(0xff51_afd7_ed55_8ccd))
-    h ^= h >> 33
+    h ^= h >> i32(33)
     h  = wrapMul(h, u64(0xc4ce_b9fe_1a85_ec53))
-    h ^= h >> 33
+    h ^= h >> i32(33)
 
     return wrap<u32>(h)

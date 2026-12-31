@@ -132,11 +132,11 @@ fn buildFrag(
     if depth > 128:
         throw ragelErr("recursive machine definition")
 
-    if bs = tryPureByteSet(spec, e, 0):
+    if bs = tryPureByteSet(spec, e, u32(0)):
         s0 = n.newState()
         s1 = n.newState()
 
-        n.addByte(s0, s1, bs, [], 0)
+        n.addByte(s0, s1, bs, [], i32(0))
 
         return Frag(s0, Vec([s1]), Vec([s0, s1]))
 
@@ -154,7 +154,7 @@ fn buildFrag(
         s0 = n.newState()
         s1 = n.newState()
 
-        n.addByte(s0, s1, e.bytes, [], 0)
+        n.addByte(s0, s1, e.bytes, [], i32(0))
 
         return Frag(s0, Vec([s1]), Vec([s0, s1]))
 
@@ -175,7 +175,7 @@ fn buildFrag(
         b = buildFrag(spec, n, r, depth + 1)
 
         for f in a.finals:
-            n.addEps(f, b.start, [], 0)
+            n.addEps(f, b.start, [], i32(0))
 
         sts = Vec(a.states.all())
 
@@ -192,8 +192,8 @@ fn buildFrag(
         b  = buildFrag(spec, n, r, depth + 1)
         s0 = n.newState()
 
-        n.addEps(s0, a.start, [], 0)
-        n.addEps(s0, b.start, [], 0)
+        n.addEps(s0, a.start, [], i32(0))
+        n.addEps(s0, b.start, [], i32(0))
 
         fins = Vec(a.finals.all())
 
@@ -213,11 +213,11 @@ fn buildFrag(
         s0 = n.newState()
         s1 = n.newState()
 
-        n.addEps(s0, a.start, [], 0)
-        n.addEps(s0, s1, [], 0)
+        n.addEps(s0, a.start, [], i32(0))
+        n.addEps(s0, s1, [], i32(0))
 
         for f in a.finals:
-            n.addEps(f, s1, [], 0)
+            n.addEps(f, s1, [], i32(0))
 
         sts = Vec([s0, s1])
 
@@ -232,12 +232,12 @@ fn buildFrag(
         s0 = n.newState()
         s1 = n.newState()
 
-        n.addEps(s0, a.start, [], 0)
-        n.addEps(s0, s1, [], 0)
+        n.addEps(s0, a.start, [], i32(0))
+        n.addEps(s0, s1, [], i32(0))
 
         for f in a.finals:
-            n.addEps(f, a.start, [], 0)
-            n.addEps(f, s1, [], 0)
+            n.addEps(f, a.start, [], i32(0))
+            n.addEps(f, s1, [], i32(0))
 
         sts = Vec([s0, s1])
 
@@ -252,8 +252,8 @@ fn buildFrag(
         s1 = n.newState()
 
         for f in a.finals:
-            n.addEps(f, a.start, [], 0)
-            n.addEps(f, s1, [], 0)
+            n.addEps(f, a.start, [], i32(0))
+            n.addEps(f, s1, [], i32(0))
 
         sts = Vec(a.states.all())
 
@@ -304,7 +304,7 @@ fn buildRepeat(
         part = buildFrag(spec, n, inner, depth + 1)
 
         for f in cur.finals:
-            n.addEps(f, part.start, [], 0)
+            n.addEps(f, part.start, [], i32(0))
 
         appendAll(&cur.states, part.states.all())
 
@@ -315,7 +315,7 @@ fn buildRepeat(
         tail_ = buildFrag(spec, n, mkUnary(EXPR_STAR, inner), depth + 1)
 
         for f in cur.finals:
-            n.addEps(f, tail_.start, [], 0)
+            n.addEps(f, tail_.start, [], i32(0))
 
         appendAll(&cur.states, tail_.states.all())
 
@@ -334,16 +334,16 @@ fn buildRepeat(
     cur.states.pushBack(sEnd)
 
     for f in cur.finals:
-        n.addEps(f, sEnd, [], 0)
+        n.addEps(f, sEnd, [], i32(0))
 
     for _ in range(extra):
         part = buildFrag(spec, n, inner, depth + 1)
 
         for f in cur.finals:
-            n.addEps(f, part.start, [], 0)
+            n.addEps(f, part.start, [], i32(0))
 
         for f in part.finals:
-            n.addEps(f, sEnd, [], 0)
+            n.addEps(f, sEnd, [], i32(0))
 
         appendAll(&cur.states, part.states.all())
 
@@ -389,10 +389,10 @@ fn buildPrio(
             if not edge.isEps and canFin.has(edge.to):
                 edge.prio += 1
     else if e.prioKind == PRIO_LEFT:
-        bumpFragPrio(n, &a, 1)
+        bumpFragPrio(n, &a, i32(1))
 
     for f in a.finals:
-        n.addEps(f, b.start, [], 0)
+        n.addEps(f, b.start, [], i32(0))
 
     sts = Vec(a.states.all())
 
@@ -452,7 +452,7 @@ fn buildActionFrag(
     if e.actKind == ACT_ENTER:
         s0 = n.newState()
 
-        n.addEps(s0, a.start, [aid], 0)
+        n.addEps(s0, a.start, [aid], i32(0))
 
         sts = Vec([s0])
 
@@ -484,7 +484,7 @@ fn buildActionFrag(
         n.states[sEnd].eofActs.pushBack(aid)
 
         for f in a.finals:
-            n.addEps(f, sEnd, [aid], 0)
+            n.addEps(f, sEnd, [aid], i32(0))
 
         sts = Vec(a.states.all())
 
@@ -633,7 +633,7 @@ fn dfaComplementToFrag(n: *mut Nfa, d: *Dfa) -> Frag:
                 byTarget[nxt] = byteSetSingle(u8(b))
 
         for nxt, bs in byTarget:
-            n.addByte(ids[s], ids[nxt], bs, [], 0)
+            n.addByte(ids[s], ids[nxt], bs, [], i32(0))
 
     return Frag(ids[d.startState], fins, ids)
 
@@ -652,7 +652,7 @@ fn dfaProductToFrag(n: *mut Nfa, da: *Dfa, db: *Dfa, isAnd: bool) -> Frag:
     clsOf  = [256]u8()
 
     for b in range(u32(256)):
-        ck = (u32(da.byteClass[b]) << 8) | u32(db.byteClass[b])
+        ck = (u32(da.byteClass[b]) << i32(8)) | u32(db.byteClass[b])
 
         if cid = clsMap[ck]:
             clsOf[b] = u8(cid)
@@ -675,10 +675,10 @@ fn dfaProductToFrag(n: *mut Nfa, da: *Dfa, db: *Dfa, isAnd: bool) -> Frag:
     for b in range(u32(256)):
         clsBytes[usize(clsOf[b])].add(u8(b))
 
-    startKey = (u64(da.startState) << 32) | u64(db.startState)
+    startKey = (u64(da.startState) << i32(32)) | u64(db.startState)
     startId  = n.newState()
 
-    keyMap[startKey] = 0
+    keyMap[startKey] = u32(0)
 
     pairA.pushBack(da.startState)
     pairB.pushBack(db.startState)
@@ -702,7 +702,7 @@ fn dfaProductToFrag(n: *mut Nfa, da: *Dfa, db: *Dfa, isAnd: bool) -> Frag:
             fins.pushBack(nid)
 
         for ci in range(numC):
-            rep  = reps[ci]
+            rep  = usize(reps[ci])
             ca   = usize(da.byteClass[rep])
             cb   = usize(db.byteClass[rep])
             na   = da.trans[usize(sa) * usize(da.numClasses) + ca]
@@ -711,11 +711,11 @@ fn dfaProductToFrag(n: *mut Nfa, da: *Dfa, db: *Dfa, isAnd: bool) -> Frag:
 
             if na == 0:
                 // Left operand dead -> cannot accept in either AND or SUB.
-                block _ _ = 0
+                block _ _ = i32(0)
             else if isAnd and nb == 0:
-                block _ _ = 0
+                block _ _ = i32(0)
             else:
-                k = (u64(na) << 32) | u64(nb)
+                k = (u64(na) << i32(32)) | u64(nb)
 
                 toIdx = block if existing = keyMap[k]:
                     break existing
@@ -735,7 +735,7 @@ fn dfaProductToFrag(n: *mut Nfa, da: *Dfa, db: *Dfa, isAnd: bool) -> Frag:
                     nfaIds[toIdx],
                     clsBytes[ci],
                     da.actSeqs[actA].all(),
-                    0
+                    i32(0)
                 )
 
     return Frag(startId, fins, nfaIds)
@@ -757,13 +757,13 @@ fn partitionNfaAlphabet(n: *Nfa) -> (u32, [256]u8, Vec<u8>):
             remap = [256]i32()
 
             for i in range(u32(256)):
-                remap[i] = -1
+                remap[i] = i32(-1)
 
             hasIn  = [256]bool()
             hasOut = [256]bool()
 
             for b in range(u32(256)):
-                cid = clsOf[b]
+                cid = usize(clsOf[b])
 
                 if edge.bytes.has(u8(b)):
                     hasIn[cid] = true
@@ -771,7 +771,7 @@ fn partitionNfaAlphabet(n: *Nfa) -> (u32, [256]u8, Vec<u8>):
                     hasOut[cid] = true
 
             for b in range(u32(256)):
-                cid = clsOf[b]
+                cid = usize(clsOf[b])
 
                 if hasIn[cid] and hasOut[cid] and edge.bytes.has(u8(b)):
                     if remap[cid] < 0:
@@ -809,14 +809,14 @@ fn newActTable() -> ActTable:
 
     t.seqs.added()
 
-    t.byKey[""] = 0
+    t.byKey[""] = u32(0)
 
     return t
 
 
 fn internActSeq(t: *mut ActTable, seq: []u32) -> u32:
     if not seq.size():
-        return 0
+        return u32(0)
 
     // Deduplicate adjacent/repeated identical action IDs preserving first-seen
     // order.
@@ -826,12 +826,12 @@ fn internActSeq(t: *mut ActTable, seq: []u32) -> u32:
         clean.pushBack(x)
 
     if not clean.size():
-        return 0
+        return u32(0)
 
     key = fmtStr fn(f):
         for i in range(clean.size()):
             if i:
-                _ = f.outChar(',')
+                _ = f.outChar(u8(','))
 
             _ = f.out(clean[i])
 
@@ -868,7 +868,7 @@ fn epsClosure(n: *Nfa, seeds: []u32) -> Vec<ClosItem>:
 
         idxOf[s] = idx
 
-        items.pushBack(ClosItem(s, Vec<u32>(), 0))
+        items.pushBack(ClosItem(s, Vec<u32>(), i32(0)))
         queue.pushBack(idx)
         inQueue.pushBack(true)
 
@@ -942,16 +942,16 @@ fn stateSetKey(items: []ClosItem) -> Str:
     return fmtStr fn(f):
         for i in range(items.size()):
             if i:
-                _ = f.outChar(',')
+                _ = f.outChar(u8(','))
 
             _ = f.out(items[i].state)
 
             if items[i].acts.size():
-                _ = f.outChar(':')
+                _ = f.outChar(u8(':'))
 
                 for j in range(items[i].acts.size()):
                     if j:
-                        _ = f.outChar('.')
+                        _ = f.outChar(u8('.'))
 
                     _ = f.out(items[i].acts[j])
 
@@ -962,8 +962,8 @@ fn subsetConstruct(n: *Nfa, entries: []EntryInfo, isScanner: bool) -> Dfa:
 
     dfa = Dfa:
         isScanner       = isScanner
-        numStates       = 1 // state 0 is always error/sink
-        startState      = 1
+        numStates       = u32(1) // state 0 is always error/sink
+        startState      = u32(1)
         numClasses      = numCls
         byteClass       = byteClass
         statNfaStates   = u32(n.states.size())
@@ -971,13 +971,13 @@ fn subsetConstruct(n: *Nfa, entries: []EntryInfo, isScanner: bool) -> Dfa:
 
     // Reserve error state 0.
     dfa.isFinal.pushBack(false)
-    dfa.acceptRule.pushBack(0)
-    dfa.eofAct.pushBack(0)
-    dfa.errAct.pushBack(0)
+    dfa.acceptRule.pushBack(u32(0))
+    dfa.eofAct.pushBack(u32(0))
+    dfa.errAct.pushBack(u32(0))
 
     for _ in range(numCls):
-        dfa.trans.pushBack(0)
-        dfa.transAct.pushBack(0)
+        dfa.trans.pushBack(u32(0))
+        dfa.transAct.pushBack(u32(0))
 
     setToState = HashMap<Str, u32>()
     work       = Vec<Vec<ClosItem>>()
@@ -1108,8 +1108,8 @@ fn addDfaState(
     dfa.errAct.pushBack(acts.internActSeq(errList.all()))
 
     for _ in range(dfa.numClasses):
-        dfa.trans.pushBack(0)
-        dfa.transAct.pushBack(0)
+        dfa.trans.pushBack(u32(0))
+        dfa.transAct.pushBack(u32(0))
 
     return id
 
@@ -1179,8 +1179,8 @@ fn pruneDeadStates(d: *Dfa) -> Dfa:
     nextId = u32(1)
 
     if d.startState != 0 and live[d.startState]:
-        remap[d.startState] = 1
-        nextId              = 2
+        remap[d.startState] = u32(1)
+        nextId              = u32(2)
 
     for s in range(u32(1), nSt) if live[s] and remap[s] == 0 step nextId += 1:
         remap[s] = nextId
@@ -1265,7 +1265,7 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
     // Block 0 = error state 0 alone.
     blocks.pushBack(Vec([u32(0)]))
 
-    blockOf[0] = 0
+    blockOf[0] = u32(0)
 
     for s in range(u32(1), nSt):
         key = fmtStr fn(f):
@@ -1273,18 +1273,18 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
                 _ = f.out(pruned.acceptRule[s])
             else:
                 _ = f.outChar(
-                    block if pruned.isFinal[s] break '1' else break '0'
+                    block if pruned.isFinal[s] break u8('1') else break u8('0')
                 )
-                    .outChar(':')
+                    .outChar(u8(':'))
                     .out(pruned.eofAct[s])
-                    .outChar(':')
+                    .outChar(u8(':'))
                     .out(pruned.errAct[s])
 
                 for ci in range(nC):
                     ta = pruned.transAct[usize(s) * usize(nC) + usize(ci)]
 
                     if ta != 0:
-                        _ = f.outChar(',').out(ci).outChar('=').out(ta)
+                        _ = f.outChar(u8(',')).out(ci).outChar(u8('=')).out(ta)
 
         bid = block if existing = sigToBlock[key]:
             break existing
@@ -1397,8 +1397,8 @@ fn minimizeDfa(d: *Dfa) -> Dfa:
     nextId     = u32(1)
 
     if startBlock != 0:
-        blockToNew[startBlock] = 1
-        nextId                 = 2
+        blockToNew[startBlock] = u32(1)
+        nextId                 = u32(2)
 
     for b in range(u32(1), u32(blocks.size())) if blockToNew[b] == 0:
         step nextId += 1:
@@ -1450,8 +1450,8 @@ fn foldScannerLeaves(d: *Dfa) -> Dfa:
     nextId = u32(1)
 
     if d.startState != 0:
-        remap[d.startState] = 1
-        nextId              = 2
+        remap[d.startState] = u32(1)
+        nextId              = u32(2)
 
     for s in range(u32(1), nSt) if not isLeaf[s] and remap[s] == 0:
         step nextId += 1:
@@ -1522,12 +1522,12 @@ fn compressAlphabet(d: *Dfa) -> Dfa:
                 act  = d.transAct[slot]
 
                 if nxt != 0 or act != 0:
-                    _ = f.out(s).outChar(':').out(nxt)
+                    _ = f.out(s).outChar(u8(':')).out(nxt)
 
                     if act != 0:
-                        _ = f.outChar('/').out(act)
+                        _ = f.outChar(u8('/')).out(act)
 
-                    _ = f.outChar(';')
+                    _ = f.outChar(u8(';'))
 
         cid = block if existing = sigToCls[key]:
             break existing
@@ -1608,12 +1608,12 @@ struct RowPackOrder:
 
 fn elemWidth(maxVal: u32) -> u32:
     if maxVal <= 255:
-        return 1
+        return u32(1)
 
     if maxVal <= 65535:
-        return 2
+        return u32(2)
 
-    return 4
+    return u32(4)
 
 
 fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
@@ -1640,12 +1640,12 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
                 act  = d.transAct[slot]
 
                 if nxt != 0 or act != 0:
-                    _ = f.out(ci).outChar(':').out(nxt)
+                    _ = f.out(ci).outChar(u8(':')).out(nxt)
 
                     if act != 0:
-                        _ = f.outChar('/').out(act)
+                        _ = f.outChar(u8('/')).out(act)
 
-                    _ = f.outChar(';')
+                    _ = f.outChar(u8(';'))
 
         rid = block if existing = rowSigMap[key]:
             break existing
@@ -1721,7 +1721,7 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
 
         for ci in range(nC):
             src = usize(s) * usize(nC) + usize(ci)
-            k   = (u64(d.trans[src]) << 32) | u64(d.transAct[src])
+            k   = (u64(d.trans[src]) << i32(32)) | u64(d.transAct[src])
             cnt = u32(1)
 
             if old = counts[k]:
@@ -1733,7 +1733,7 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
                 bestCnt = cnt
                 bestKey = k
 
-        dn = u32(bestKey >> 32)
+        dn = u32(bestKey >> i32(32))
         da = wrap<u32>(bestKey)
 
         defNext[r] = dn
@@ -1821,15 +1821,15 @@ fn compressTables(d: *Dfa, mode: u32) -> CompressedTables:
     combSz = u32(combCheck.size())
 
     flatBytes = (
-        flatRows * nC * (nextW + block if hasAct break actW else break 0)
+        flatRows * nC * (nextW + block if hasAct break actW else break u32(0))
     )
 
     if useDedup:
         flatBytes += nSt * rowW
 
     combBytes = (
-        combSz * (rowW + nextW + block if hasAct break actW else break 0)
-        + nRows * (baseW + nextW + block if hasAct break actW else break 0)
+        combSz * (rowW + nextW + block if hasAct break actW else break u32(0))
+        + nRows * (baseW + nextW + block if hasAct break actW else break u32(0))
         + nSt * rowW
     )
 
@@ -1893,8 +1893,8 @@ fn compileScanner(spec: *MachineSpec, scanner: *Expr) throws -> Dfa:
     ruleActionId = Vec<i32>()
 
     // Index 0 unused, index 1 reserved for no-op rules.
-    ruleActionId.pushBack(-1)
-    ruleActionId.pushBack(-1)
+    ruleActionId.pushBack(i32(-1))
+    ruleActionId.pushBack(i32(-1))
 
     ruleCodes = Vec<u32>()
 
@@ -1917,7 +1917,7 @@ fn compileScanner(spec: *MachineSpec, scanner: *Expr) throws -> Dfa:
 
     // Build NFA union of all scanner rules with priority = 1-based rule index.
     for i in range(scanner.rules.size()):
-        frag = buildFrag(spec, &n, scanner.rules[i].expr, 0)
+        frag = buildFrag(spec, &n, scanner.rules[i].expr, u32(0))
 
         // Check nullability: a scanner pattern must not match empty string.
         clos = epsClosure(&n, [frag.start])
@@ -1925,7 +1925,7 @@ fn compileScanner(spec: *MachineSpec, scanner: *Expr) throws -> Dfa:
         for item in clos for f in frag.finals if item.state == f:
             throw ragelErr("scanner pattern matches empty string")
 
-        n.addEps(sStart, frag.start, [], 0)
+        n.addEps(sStart, frag.start, [], i32(0))
 
         for f in frag.finals:
             n.states[f].isFinal = true
@@ -1956,7 +1956,7 @@ fn compileGeneral(spec: *MachineSpec) throws -> Dfa:
     nfaEntries = Vec<EntryInfo>()
 
     for ent in spec.entries:
-        frag = buildFrag(spec, &n, ent.expr, 0)
+        frag = buildFrag(spec, &n, ent.expr, u32(0))
 
         for f in frag.finals:
             n.states[f].isFinal = true

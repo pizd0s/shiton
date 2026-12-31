@@ -24,12 +24,12 @@ PROGRAM = """fn twice(x: u32) -> u32 return x * 2
 
 fn pick(x: u32) -> u32:
     if x > 30:
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
-fn never() -> u32 return 7
+fn never() -> u32 return u32(7)
 fn nowhere(all: []u32, n: u32) -> u32 return all[n]
 
 
@@ -38,7 +38,7 @@ fn main(args: []Str) -> i32:
     n = u32(args.size())
 
     if n > 5:
-        return 9
+        return i32(9)
 
     if n > 4:
         return i32(nowhere([n, n], n))
@@ -58,12 +58,12 @@ fn main(args: []Str) -> i32:
 STEPS = (
     ("return x * 2", (True, True, True, True)),
     ("if x > 30:", (False, True, True, True)),
-    ("return 1", (False, False, False, False)),
-    ("return 2", (False, True, True, True)),
+    ("return u32(1)", (False, False, False, False)),
+    ("return u32(2)", (False, True, True, True)),
     ("return all[n]", (False, False, False, True)),
     ("n = u32(args.size())", (True, True, True, True)),
     ("if n > 5:", (True, True, True, True)),
-    ("return 9", (False, False, False, False)),
+    ("return i32(9)", (False, False, False, False)),
     ("if n > 4:", (True, True, True, True)),
     ("return i32(nowhere([n, n], n))", (False, False, False, True)),
     ("if n > 3:", (True, True, True, True)),
@@ -114,7 +114,7 @@ def check(where, name, cmd, lines):
             want = "covered" if came[at] else "missed"
             assert one["state"] == want and one["built"], f"{name}: after run {at}, {text!r} is {one['state']}, not {want}"
 
-        dead = by_line[lines["return 7"]]
+        dead = by_line[lines["return u32(7)"]]
         assert dead["state"] == "dead" and not dead["built"] and dead["fn"] == "never", f"{name}: never is {dead}"
         assert len(by_line) == len(STEPS) + 1, f"{name}: {len(by_line)} statements, not {len(STEPS) + 1}"
         assert report["programs"][0]["runs"] == at + 1, f"{name}: {report['programs'][0]['runs']} runs said after {at + 1}"
@@ -139,7 +139,7 @@ def main():
         got = run.run_cmd([args.shiton, "fmt", src])
         assert got.returncode == 0 and src.read_text() == PROGRAM, f"the program is not as fmt has it: {got.stderr.decode()}"
         text = PROGRAM.split("\n")
-        lines = {text_: 1 + next(at for at, line in enumerate(text) if line.strip() == text_ or line.endswith(" " + text_)) for text_ in [*(text_ for text_, _ in STEPS), "return 7"]}
+        lines = {text_: 1 + next(at for at, line in enumerate(text) if line.strip() == text_ or line.endswith(" " + text_)) for text_ in [*(text_ for text_, _ in STEPS), "return u32(7)"]}
 
         for name in ("go", "py", "wasm"):
             out = where / ("prog." + name)

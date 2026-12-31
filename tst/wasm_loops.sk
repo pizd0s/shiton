@@ -9,7 +9,7 @@ fn down(n: u32) -> u32:
 
     while k != 0:
         s ^= k & 3
-        k  = wrapSub(k, 1)
+        k  = wrapSub(k, u32(1))
 
     return s
 
@@ -21,7 +21,7 @@ fn downFrom(n: u32) -> u32:
 
     while k >= 2:
         s ^= k & 3
-        k  = wrapSub(k, 1)
+        k  = wrapSub(k, u32(1))
 
     return s
 
@@ -41,7 +41,7 @@ fn nested(n: u32, m: u32) -> u32:
         if k == 0:
             break out
 
-        k = wrapSub(k, 1)
+        k = wrapSub(k, u32(1))
 
     return s
 
@@ -53,7 +53,7 @@ fn turns(n: u32) -> u32:
 
     while going:
         s     += 1
-        going  = (wrapSub(u32(going), 1) & 1) != 0
+        going  = (wrapSub(u32(going), u32(1)) & 1) != 0
 
     return s
 
@@ -125,7 +125,7 @@ fn probe(keys: []u32, h: u32, want: u32) -> u32:
     cap = u32(keys.size())
 
     if cap == 0:
-        return 0
+        return u32(0)
 
     at = h & (cap - 1)
 
@@ -133,7 +133,7 @@ fn probe(keys: []u32, h: u32, want: u32) -> u32:
         if keys[at] == want:
             return at
 
-        at  = (at + 1) & wrapSub(cap, 1)
+        at  = (at + 1) & wrapSub(cap, u32(1))
         cap = u32(keys.size())
 
 
@@ -142,7 +142,7 @@ fn probeOn(keys: []u32, h: u32, want: u32) -> u32:
     cap = u32(keys.size())
 
     if cap == 0:
-        return 0
+        return u32(0)
 
     at = h & (cap - 1)
 
@@ -171,36 +171,36 @@ fn zeroFirst(m: u32, n: u32) -> u32:
 @entry
 fn main(args: []Str) -> i32:
     n  = u32(args.size())
-    xs = [u32(1), 3, 5, 7, 9, 11, 13, 15]
+    xs = [u32(1), u32(3), u32(5), u32(7), u32(9), u32(11), u32(13), u32(15)]
 
     if down(n + 4) != 1 or down(n - 1) != 0:
-        return 1
+        return i32(1)
 
     if downFrom(n + 5) != 2 or downFrom(n) != 0:
-        return 2
+        return i32(2)
 
-    if nested(n + 1, 3) != 3 or nested(n, 3) != 0:
-        return 3
+    if nested(n + 1, u32(3)) != 3 or nested(n, u32(3)) != 0:
+        return i32(3)
 
     if turns(n) != 1 or turns(n - 1) != 0:
-        return 4
+        return i32(4)
 
     if find(xs, 7 * n) != 3 or find(xs, 16 * n) != 8 or find(xs, n - 1) != 0:
-        return 5
+        return i32(5)
 
     if findOther(xs, 8 * n) != 4 or findOther(xs, 15 * n) != 7:
-        return 6
+        return i32(6)
 
-    if findNested(xs, 7 * n, 2) != 3:
-        return 7
+    if findNested(xs, 7 * n, u32(2)) != 3:
+        return i32(7)
 
-    if probe(xs, 13 * n, 9) != 4 or probe(xs, 7 * n, 1) != 0:
-        return 8
+    if probe(xs, 13 * n, u32(9)) != 4 or probe(xs, 7 * n, u32(1)) != 0:
+        return i32(8)
 
-    if probeOn(xs, 10 * n, 9) != 4 or probeOn(xs, 14 * n, 1) != 8:
-        return 9
+    if probeOn(xs, 10 * n, u32(9)) != 4 or probeOn(xs, 14 * n, u32(1)) != 8:
+        return i32(9)
 
     if zeroFirst(n, n + 2) != 9 or zeroFirst(n - 1, n + 1) != 2:
-        return 10
+        return i32(10)
 
-    return 0
+    return i32(0)

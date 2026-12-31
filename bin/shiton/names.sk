@@ -57,7 +57,7 @@ fn numeral(j: JsonValue) -> Num:
 
 // The groups of names: what is a value is before what is a type.
 enum:
-    C_FUNCTIONS
+    C_FUNCTIONS = u32(0)
     C_CONSTS
     C_VALUES
     C_VARS
@@ -113,15 +113,15 @@ fn add(n: *mut NamesOfC, file: Str):
     group = ?u32()
     at    = usize(0)
 
-    for line in file.all().split('\n') step at += line.size() + 1:
+    for line in file.all().split(u8('\n')) step at += line.size() + 1:
         s = line.rstrip()
 
         block next if s.size() > 2 and s[0] == '"':
-            name  = s.rest(1).upTo('"')
+            name  = s.rest(u32(1)).upTo(u8('"'))
             rest_ = s.rest(name.size() + 2)
 
             if rest_.size() and rest_[rest_.size() - 1] == ',':
-                rest_ = rest_.part(0, rest_.size() - 1)
+                rest_ = rest_.part(u32(0), rest_.size() - 1)
 
             if rest_ == ": {" or rest_ == ": [":
                 group = groupOf(name)
@@ -135,7 +135,7 @@ fn add(n: *mut NamesOfC, file: Str):
 fn groupOf(name: []u8) -> ?u32:
     i = u32(0)
 
-    for word in C_GROUP_NAMES.all().split(' ') step i += 1 if word == name:
+    for word in C_GROUP_NAMES.all().split(u8(' ')) step i += 1 if word == name:
         return i
 
     return null
@@ -178,7 +178,7 @@ fn find(
     until_: u32,
     at: *Token
 ) throws -> ?Found:
-    s = name.all().rest(2)
+    s = name.all().rest(u32(2))
 
     for group in range(from, until_) if e = n.of[group][s]:
         if n.twice.has(s):
@@ -194,7 +194,7 @@ fn json(e: *mut Entry) -> JsonValue:
         return of
 
     s   = e.said()
-    raw = block if s.size() > 1 break s.rest(1) else break "0".all()
+    raw = block if s.size() > 1 break s.rest(u32(1)) else break "0".all()
 
     of = parseJson(raw) else:
         fatal("shiton: a file of names that is no JSON")
@@ -206,7 +206,7 @@ fn json(e: *mut Entry) -> JsonValue:
 
 // The error of a name that is not there.
 fn none(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
-    if e = n.of[C_ABSENT][name.all().rest(2)]:
+    if e = n.of[C_ABSENT][name.all().rest(u32(2))]:
         throw at.error("% is %", [name, e.json().mustStr()])
 
     throw at.error("C has no %", name)
@@ -245,7 +245,7 @@ fn typeNamed(n: *NamesOfC, name: Str, at: *Token) throws -> *Type:
     if got.group == C_TYPES:
         return typeOfC(got.of)
 
-    return structOfC(Str(name.all().rest(2)))
+    return structOfC(Str(name.all().rest(u32(2))))
 
 
 // A type of C's: of a struct only its name is looked at.
@@ -293,7 +293,7 @@ fn countOf(j: JsonValue) -> u32:
     if j.num != null:
         return j.count()
 
-    return 0
+    return u32(0)
 
 
 struct Room:
@@ -310,11 +310,11 @@ fn room(n: *NamesOfC, j: JsonValue) -> ?Room:
         size = block if t.kind == IS_INT:
             break t.count / 8
         else if t.name == "f32":
-            break 4
+            break u32(4)
         else if t.name == "f64":
-            break 8
+            break u32(8)
         else:
-            break 1
+            break u32(1)
 
         return Room(size, size)
 
@@ -335,7 +335,7 @@ fn room(n: *NamesOfC, j: JsonValue) -> ?Room:
 
         return Room(of.size * countOf(arr[1]), of.align)
 
-    return Room(4, 4)
+    return Room(u32(4), u32(4))
 
 
 // ---- structs ----------------------------------------------------------------
@@ -386,8 +386,8 @@ fn nowhere(name: Str) -> *Token:
         kind   = IDENT
         text   = name
         path   = "<none>"
-        line   = 1
-        column = 1
+        line   = u32(1)
+        column = u32(1)
 
 
 // A struct of C's as the program's are, and its layout. One of a library whose
@@ -398,12 +398,12 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
         at   = nowhere(name)
 
     layout = &Layout:
-        align  = 1
+        align  = u32(1)
         opaque = true
 
     made.layout = layout
 
-    e = n.of[C_STRUCTS][name.all().rest(2)] else:
+    e = n.of[C_STRUCTS][name.all().rest(u32(2))] else:
         return made
 
     of     = e.json()
@@ -434,7 +434,7 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
 
         layout.at.pushBack(at_)
 
-        wide = block if some break fa[3].count() else break 0
+        wide = block if some break fa[3].count() else break u32(0)
 
         layout.wide.pushBack(wide)
 

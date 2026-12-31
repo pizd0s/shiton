@@ -12,7 +12,12 @@ fn zeroValue(k: *mut Checker, t: *Type, at: *Token) throws -> *mut Value:
     k.p.sound(t, at, false)
     k.p.zeroed(t, at, filled("%() is given no value", [said(t)]))
 
-    // A number, a bool and nothing are cast, and not made here.
+    if t == nothing():
+        return asValue(kUnit(), t, at)
+
+    if t.kind == IS_INT or t.kind == IS_BOOL:
+        return constant(num(0), t, at)
+
     if t.kind == IS_MAYBE:
         return k.given(asValue(kNull(), basic(IS_NULL), at), t, at)
 
@@ -25,19 +30,7 @@ fn valued(
     at: *Token,
     _: ?*Type
 ) throws -> *mut Value:
-    t = k.p.typeOf(&e.of, k.letters)
-
-    if not e.args.of.size():
-        return k.zeroValue(t, at)
-
-    if e.args.of.size() == 1:
-        k.p.sound(t, at, false)
-
-        arg = &e.args.of[0]
-
-        return k.given(k.value(arg, t), t, arg.at)
-
-    throw at.error("no % is made so", said(t))
+    return k.makeOfType(k.p.typeOf(&e.of, k.letters), e.args, at)
 
 
 fn newWhole(k: *mut Checker, e: *Whole, at: *Token) throws -> *mut Value:
@@ -63,7 +56,16 @@ fn newWhole(k: *mut Checker, e: *Whole, at: *Token) throws -> *mut Value:
 fn newMake(k: *mut Checker, e: *Make, at: *Token) throws -> *mut Value:
     v = k.valued(e, at, null)
 
-    if v.is.vWhole != null:
+    if x = v.is.vConstruct:
+        got = asValue(kNewConstruct(x), pointer(v.t, true), at)
+
+        got.of.append(v.of.all())
+
+        got.throws_ = v.throws_
+
+        return got
+
+    if v.is.vWhole != null or v.t == nothing():
         return asValue(kNew(&VNew()), pointer(v.t, true), at)
 
     return asValue(kNew(&VNew()), pointer(v.t, true), at).with(v)
@@ -201,7 +203,7 @@ fn partsOf(
 
     for i in range(parts.of.size()):
         part = &parts.of[i]
-        one_ = Which(part.name, 0)
+        one_ = Which(part.name, u32(0))
 
         to_ = block if index = part.index:
             n = k.partAt(t, &index, part.first)
@@ -252,7 +254,7 @@ fn partsOf(
 
 // Which of an array an index is, in what is said of a value.
 fn partAt(k: *mut Checker, t: *Type, index: *Expr, at: *Token) throws -> u32:
-    i = k.given(k.value(index), int(U32), index.at)
+    i = k.p.foldConst(k.asIndex(k.value(index), index.at), true)
 
     if t.kind != IS_ARRAY:
         throw at.error("a % has no index", said(t))
@@ -275,44 +277,154 @@ fn madeOf(
     args: *Args,
     at: *Token
 ) throws -> *mut Value:
-    // Who says no type is of a struct with letters: they are what it is given.
-    if t = said_:
+    recName = ?Str()
+    plain_  = nothing()
+
+    target = block -> ?*Type if t = said_:
+        if t.isRecord():
+            recName = t.name
+
+        plain_ = t
+
+        break t
+    else:
+        record = k.p.record(name)
+        kind_ = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
+
+        recName = name
+        plain_  = compound(kind_, name, [])
+
+        if not record.types.size():
+            break plain_
+
+        break null
+
+    if t = target:
+        if t.kind == IS_NEVER and not args.of.size():
+            throw at.error("nothing is a Never")
+
+        if t.kind == IS_NEVER:
+            throw at.error("no % is made so", said(t))
+
+        if t.kind == IS_NULL:
+            if args.of.size():
+                throw at.error("Null() takes nothing")
+
+            return asValue(kNull(), basic(IS_NULL), at)
+
         k.p.sound(t, at)
 
-    given_ = Vec<*mut Value>()
+    fns = k.p.constructOverloads(target, recName, at)
 
-    given_.pushBack(asValue(kUnit(), made(said_), at))
+    if not fns.of.size():
+        throw at.error(
+            "%(...) is of a construct(x: *mut %, ...), and there is none",
+            [name, name]
+        )
+
+    onlyAuto = args.of.size() == 1 and target != null
+
+    if onlyAuto for f in fns.of if f.maker == MAKER_NONE:
+        onlyAuto = false
+
+    argWant = block -> ?*Type if onlyAuto break target else break null
+    vals    = Vec<*mut Value>()
 
     for i in range(args.of.size()):
-        given_.pushBack(k.value(&args.of[i]).some())
+        vals.pushBack(k.value(&args.of[i], argWant).some())
 
-    // One that makes zeros of any type is there for each.
-    fns     = k.p.constructOverloads(name, at)
+    if onlyAuto if t = target if not t.isRecord():
+        v = k.given(vals[0], t, args.of[0].at)
+
+        if t == nothing() and v.is.vUnit != null:
+            return v
+
+        return asValue(kAs(), t, at).with(v)
+
+    return k.madeOfValues(name, target, plain_, fns, vals.all(), at)
+
+
+fn madeOfValues(
+    k: *mut Checker,
+    name: Str,
+    target: ?*Type,
+    plain_: *Type,
+    fns: *mut Fns,
+    vals: []*mut Value,
+    at: *Token
+) throws -> *mut Value:
+    _      = plain_
+    given_ = Vec<*mut Value>()
+
+    given_.pushBack(asValue(kUnit(), made(target), at))
+    given_.append(vals)
+
     one_    = k.choice(name, at, fns, given_.all(), null, [])
     f       = one_.f
     letters = one_.letters
-    made    = said_.orElse(f.params[0].to().replaced(letters))
+    madeT   = target.orElse(f.params[0].to().replaced(letters))
 
-    k.p.sound(made, at)
+    k.p.sound(madeT, at)
 
     if f.maker == MAKER_ZERO:
-        k.p.zeroed(made, at, name)
+        if madeT.isRecord():
+            k.p.zeroed(madeT, at, name)
 
-        return k.zeroValue(made, at)
+        return k.zeroValue(madeT, at)
 
     if f.maker == MAKER_COPY:
-        return asValue(kAs(), made, at).with(one_.values[1])
+        if madeT == nothing() and one_.values[1].is.vUnit != null:
+            return one_.values[1]
+
+        return asValue(kAs(), madeT, at).with(one_.values[1])
 
     if f.maker == MAKER_FIELDS:
-        got = asValue(kMake(), made, at)
+        got = asValue(kMake(), madeT, at)
 
-        got.of.append(one_.values.all().rest(1))
+        got.of.append(one_.values.all().rest(u32(1)))
 
         return got
 
-    got = asValue(kConstruct(k.p.instance(f, letters, at)), made, at)
+    if f.intrinsic == INT_WIDEN if cv = resolveConstValue(k.p, one_.values[1]):
+        if n = cv.known():
+            return constant(n, madeT, at)
 
-    got.of.append(one_.values.all().rest(1))
+    isInl    = block if item = f.of break item.said.inline else break false
+    restArgs = one_.values.all().rest(u32(1))
+
+    if not f.foreign and not f.throws_ and not f.yields and restArgs.size() > 0:
+        allConst  = true
+        constArgs = Vec<*mut Value>()
+
+        for a in restArgs:
+            if cv = resolveConstValue(k.p, a):
+                constArgs.pushBack(reatConst(cv, a.at))
+            else:
+                allConst = false
+
+        if allConst:
+            inst = k.p.instance(f, letters, at)
+
+            k.p.ensure(inst)
+
+            if inst.state == INST_DONE:
+                if folded = k.p.evalConstructConst(
+                    inst,
+                    constArgs.all(),
+                    madeT,
+                    at,
+                    not isInl
+                ):
+                    return folded
+
+    if isInl and not f.foreign if item = f.of if body = item.body:
+        if expr = directConstructExpr(f, one_.values.all()):
+            return k.inlineDirectConstruct(f, body, one_, madeT, expr, at)
+
+    inst = k.p.instance(f, letters, at)
+    got  = asValue(kConstruct(inst), madeT, at)
+
+    got.of.append(restArgs)
 
     got.throws_ = f.throws_
 
@@ -363,19 +475,7 @@ fn valued(
             if e.types.size():
                 throw at.error("no % is made so", said(t))
 
-            if t.kind == IS_NEVER and not e.args.of.size():
-                throw at.error("nothing is a Never")
-
-            if t.kind == IS_NUMBER:
-                throw at.error("Int is only a compile-time parameter type")
-
-            if t.kind == IS_NULL:
-                if e.args.of.size():
-                    throw at.error("Null() takes nothing")
-
-                return asValue(kNull(), basic(IS_NULL), at)
-
-            return k.casting(e.args, t, at)
+            return k.madeOf(name, t, e.args, at)
 
         if (
             p.records.has(name)
@@ -401,43 +501,28 @@ fn valued(
     for i in range(e.args.of.size()):
         args.pushBack(k.value(&e.args.of[i]).some())
 
-    return k.chosen(name, at, args.all(), on, types.all())
+    return k.chosenFrom(
+        name,
+        at,
+        k.p.functions[name].orElse(&Fns()),
+        args.all(),
+        on,
+        types.all(),
+        not k.inTail
+    )
 
 
-// Type-name construction or cast: T(args...) for records, ints/bools/Unit,
-// zero-init, and typed value conversions (shared by normal and c. types).
+// Type-name construction or cast: T(args...) for any type (shared by normal
+// and c. types).
 fn makeOfType(
     k: *mut Checker,
     t: *Type,
     args: *Args,
     at: *Token
 ) throws -> *mut Value:
-    if t.isRecord():
-        return k.madeOf(t.name, t, args, at)
+    tName = block if t.isRecord() break t.name else break said(t)
 
-    if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
-        return k.casting(args, t, at)
-
-    if not args.of.size():
-        return k.zeroValue(t, at)
-
-    if t.kind == IS_NEVER:
-        throw at.error("no % is made so", said(t))
-
-    if t.kind == IS_NUMBER:
-        throw at.error("Int is only a compile-time parameter type")
-
-    if t.kind == IS_NULL:
-        throw at.error("Null() takes nothing")
-
-    if args.of.size() == 1:
-        k.p.sound(t, at, false)
-
-        arg = &args.of[0]
-
-        return k.given(k.value(arg, t), t, arg.at)
-
-    throw at.error("no % is made so", said(t))
+    return k.madeOf(tName, t, args, at)
 
 
 // Synthesizes a token at `at` with a synthetic parameter name.
@@ -549,7 +634,7 @@ fn through(
     for i in range(count):
         arg = &e.args.of[i]
 
-        made.of.pushBack(k.given(k.value(arg), takes_[i], arg.at, false))
+        made.of.pushBack(k.given(k.value(arg), takes_[i], arg.at))
 
     made.throws_ = v.t.throws_
 
@@ -566,17 +651,6 @@ fn matches(
     letters: *mut Letters,
     said_: ?*Vec<Str>
 ) throws -> bool:
-    return k.matches(v, of, letters, said_, false)
-
-
-fn matches(
-    k: *mut Checker,
-    v: *mut Value,
-    of: *Type,
-    letters: *mut Letters,
-    said_: ?*Vec<Str>,
-    widen: bool
-) throws -> bool:
     t = v.t
 
     // What is made is of the type said, when one is.
@@ -589,47 +663,17 @@ fn matches(
     if e = v.untyped():
         return k.takes(v, e, of, letters)
 
-    if lam = v.is.vLambda if puts = lam.puts if item = t.iterated():
-        if item.kind == IS_NUMBER:
-            if t.throws_ != of.throws_:
-                return false
-
-            to_ = of.iterated() else:
-                return false
-
-            return k.matches(puts.value, to_, letters, null, widen)
-
-    if of.kind == IS_MAYBE and (t.kind == IS_NUMBER or t.kind == IS_LIST):
-        return k.matches(v, of.to(), letters, null, widen)
+    if of.kind == IS_MAYBE and t.kind == IS_LIST:
+        return k.matches(v, of.to(), letters, null)
 
     if of.kind == IS_LETTER:
-        was     = letters[of.name]
-        settled = block if x = was break x.kind != IS_NUMBER else break false
+        was = letters[of.name]
 
-        if (
-            t.kind == IS_NUMBER
-            or t.kind == IS_NULL
-            or t.kind == IS_LIST
-            or t.kind == IS_NAME
-        ):
-            // Another argument is to say it; an i32 when all are numbers.
-            if x = was if settled:
-                return k.fitted(v, x, widen) != null
-
-            is_ = (
-                t.kind == IS_NUMBER
-                and (was != null or not letters.has(of.name))
-            )
+        if t.kind == IS_NULL or t.kind == IS_LIST or t.kind == IS_NAME:
+            if x = was:
+                return k.fitted(v, x) != null
 
             letters[of.name] = null
-
-            if is_:
-                letters[of.name] = t
-
-            return true
-
-        if not settled and (was != null or not letters.has(of.name)):
-            letters[of.name] = t
 
             return true
 
@@ -643,11 +687,19 @@ fn matches(
             if t.relaxed(x, &Letters()):
                 return true
 
-    if t.kind == IS_NUMBER:
-        if of.kind == IS_NUMBER:
-            return true
+            if t.kind == IS_ARRAY and v.place:
+                xt = x.there()
 
-        return v.suits(of)
+                if (
+                    xt.isSlice()
+                    and (not xt.sliceMut() or v.changes)
+                    and t.to() == xt.to()
+                ):
+                    return true
+
+            if v.is.vOfC != null and not t.count:
+                if function(t.to(), t.takes(), false) == x.there():
+                    return true
 
     if t.kind == IS_NULL:
         return of.kind == IS_MAYBE or of.kind == IS_NULL
@@ -658,19 +710,13 @@ fn matches(
         if not array_ and (not of.isSlice() or of.sliceMut()):
             return false
 
-        for item in v.of if not k.matches(item, of.to(), letters, null, widen):
+        for item in v.of if not k.matches(item, of.to(), letters, null):
             return false
 
         return true
 
     if named_ = v.fnName():
         return k.isNamedSo(named_, of.there(), letters, v.at)
-
-    if widen:
-        to_ = of.replaced(letters).there()
-
-        if t.kind == IS_INT and to_.kind == IS_INT and t.widens(to_):
-            return true
 
     if t.kind == IS_ARRAY and v.place:
         to_ = of.there()
@@ -694,11 +740,10 @@ fn isNamedSo(
     known_ = &Letters()
 
     for i in range(letters.names.size()) if t = letters.types[i]:
-        if t.kind != IS_NUMBER:
-            known_[letters.names[i]] = t
+        known_[letters.names[i]] = t
 
     fits_ = ?*Letters()
-    count = 0
+    count = i32(0)
     fns   = k.p.functions[name].orElse(&Fns())
 
     for f in fns.of:
@@ -707,7 +752,6 @@ fn isNamedSo(
             and not f.yields
             and not f.foreign
             and not f.unsafe_
-            and not f.hasIntParam()
         ):
             asCopy = known_.copied()
 
@@ -761,7 +805,7 @@ fn isNamedSo(
 
 
 enum:
-    MAT_NONE
+    MAT_NONE = u32(0)
     MAT_PTR
     MAT_SLICE
     MAT_MUT_SLICE
@@ -890,6 +934,7 @@ fn chosen(
 ) throws -> *mut Value:
     if name == "construct":
         recName = ?Str()
+        target  = ?*Type()
 
         first = block if v = on:
             break v
@@ -899,31 +944,79 @@ fn chosen(
             break ?*mut Value()
 
         if v = first:
-            target = block if v.t.kind == IS_POINTER:
-                break v.t.to()
-            else:
-                break v.t
+            t = block if v.t.kind == IS_POINTER break v.t.to() else break v.t
 
-            if target.isRecord():
-                recName = target.name
+            target = t
 
-        fns = k.p.constructOverloads(recName, at)
+            if t.isRecord():
+                recName = t.name
 
-        return k.chosenFrom(name, at, fns, args, on, types)
+        fns = k.p.constructOverloads(target, recName, at)
+
+        return k.chosenFrom(name, at, fns, args, on, types, false)
 
     fns = k.p.functions[name].orElse(&Fns())
 
-    return k.chosenFrom(name, at, fns, args, on, types)
+    return k.chosenFrom(name, at, fns, args, on, types, false)
+
+
+fn chosenOp(
+    k: *mut Checker,
+    name: Str,
+    at: *Token,
+    args: []*mut Value
+) throws -> *mut Value:
+    fns = k.p.functions[name].orElse(&Fns())
+
+    return k.chosenFrom(name, at, fns, args, null, [], true)
+
+
+fn intrinsicMathOp(id: u32) -> Str:
+    if id == INT_MATH_ADD:
+        return "+"
+
+    if id == INT_MATH_SUB:
+        return "-"
+
+    if id == INT_MATH_MUL:
+        return "*"
+
+    if id == INT_MATH_DIV:
+        return "/"
+
+    if id == INT_MATH_REM:
+        return "%"
+
+    if id == INT_MATH_BIT_AND:
+        return "&"
+
+    if id == INT_MATH_BIT_OR:
+        return "|"
+
+    return "^"
 
 
 fn chosenFrom(
     k: *mut Checker,
     name: Str,
     at: *Token,
-    fns: *Fns,
+    fns: *mut Fns,
     args: []*mut Value,
     on: ?*mut Value,
     types: []*Type
+) throws -> *mut Value:
+    return k.chosenFrom(name, at, fns, args, on, types, false)
+
+
+fn chosenFrom(
+    k: *mut Checker,
+    name: Str,
+    at: *Token,
+    fns: *mut Fns,
+    args: []*mut Value,
+    on: ?*mut Value,
+    types: []*Type,
+    inlineOp: bool
 ) throws -> *mut Value:
     one_ = k.choice(name, at, fns, args, on, types)
     f    = one_.f
@@ -936,27 +1029,71 @@ fn chosenFrom(
         k.p.sound(selfT, at)
         k.p.zeroed(selfT, at, name)
 
-    // One the compiler makes has no steps to put here.
-    if f.hasIntParam() if of = f.of if body = of.body:
-        return k.inlineIntCall(f, body, one_, at)
+    if (
+        inlineOp
+        and f.intrinsic == 0
+        and not f.foreign
+        and not f.yields
+        and not f.throws_
+        and not f.autoThrows
+    ):
+        if of = f.of if of.said.inline if body = of.body:
+            if expr = direct(body, f, one_.values.all()):
+                return k.inlineDirectCall(f, body, expr, one_, at)
 
-    if f.intrinsic == INT_EQ:
-        if x = one_.values[0].known() if y = one_.values[1].known():
+    if f.name == "construct" and f.foreign:
+        inst   = k.p.instance(f, one_.letters, at)
+        dstT   = one_.values[0].t.to()
+        dstVal = one_.values[0]
+        acts   = Vec<Act>()
+
+        dstRef = block if dstVal.isFixed():
+            break dstVal
+        else:
+            dv = variable("p", dstVal.t, at, k.depth())
+
+            k.frame().vars.pushBack(dv)
+            acts.pushBack(asAct(DoLocal(dv, dstVal), at))
+
+            break asValue(kLocal(dv), dstVal.t, at)
+
+        rhs = block:
+            if f.intrinsic == INT_WIDEN if n = one_.values[1].known():
+                break constant(n, dstT, at)
+
+            made = asValue(kConstruct(inst), dstT, at)
+
+            made.of.append(one_.values.all().rest(u32(1)))
+
+            made.throws_ = f.throws_
+
+            break made
+
+        lhs = asValue(kDeref(), dstT, at).with(dstRef)
+
+        acts.pushBack(asAct(DoAssign(lhs, rhs), at))
+
+        lbl     = newLabel(false, nothing())
+        unitVal = asValue(kUnit(), nothing(), at)
+        brk     = &DoBreak(lbl, unitVal)
+
+        lbl.gives.pushBack(brk)
+        acts.pushBack(asAct(brk, at))
+
+        blk = asValue(kBlock(&VBlock("", lbl, acts)), nothing(), at)
+
+        blk.throws_ = f.throws_
+
+        return blk
+
+    if f.intrinsic == INT_EQ if x = one_.values[0].known():
+        if y = one_.values[1].known():
             return constant(num(x == y), boolean(), at)
 
-        if f.params[0].kind == IS_NUMBER:
-            return k.chosen(
-                "same",
-                at,
-                [k.concrete(one_.values[0]), k.concrete(one_.values[1])],
-                null,
-                []
-            )
-
-    if f.intrinsic == INT_CMP:
-        if x = one_.values[0].known() if y = one_.values[1].known():
+    if f.intrinsic == INT_CMP if x = one_.values[0].known():
+        if y = one_.values[1].known():
             res = block if x.isLess(y):
-                break signed(true, 1)
+                break signed(true, u64(1))
             else if y.isLess(x):
                 break num(1)
             else:
@@ -964,14 +1101,66 @@ fn chosenFrom(
 
             return constant(res, int(I32), at)
 
-        if f.params[0].kind == IS_NUMBER:
-            return k.chosen(
-                "compare",
-                at,
-                [k.concrete(one_.values[0]), k.concrete(one_.values[1])],
-                null,
-                []
-            )
+    if f.intrinsic == INT_MATH_NEG:
+        v = one_.values[0]
+
+        if n = v.known():
+            return at.worked(v.t, n.minus())
+
+        zero = constant(num(0), v.t, at)
+
+        return asValue(kBinary("-"), v.t, at).with(zero).with(v)
+
+    if f.intrinsic == INT_MATH_BIT_NOT:
+        v = one_.values[0]
+
+        if n = v.known():
+            all = signed(true, u64(1)).plus(n.minus()).orElse(num(0))
+
+            return constant(v.t.wrapped(all), v.t, at)
+
+        return asValue(kFlip(), v.t, at).with(v)
+
+    if f.intrinsic == INT_MATH_SHL or f.intrinsic == INT_MATH_SHR:
+        op = block if f.intrinsic == INT_MATH_SHL break "<<" else break ">>"
+        a  = one_.values[0]
+        b  = one_.values[1]
+
+        if x = a.known() if y = b.known():
+            return at.worked(a.t, folded(op, x, y, at, a.t))
+
+        if y = b.known() if y.below or y.size >= a.t.count:
+            throw at.error("a shift by % of a %", [said(y), said(a.t)])
+
+        return asValue(kBinary(op), a.t, at).with(a).with(b)
+
+    if (
+        f.intrinsic == INT_MATH_ADD
+        or f.intrinsic == INT_MATH_SUB
+        or f.intrinsic == INT_MATH_MUL
+        or f.intrinsic == INT_MATH_DIV
+        or f.intrinsic == INT_MATH_REM
+        or f.intrinsic == INT_MATH_BIT_AND
+        or f.intrinsic == INT_MATH_BIT_OR
+        or f.intrinsic == INT_MATH_BIT_XOR
+    ):
+        op = intrinsicMathOp(f.intrinsic)
+        a  = one_.values[0]
+        b  = one_.values[1]
+
+        if a.t == boolean():
+            if x = a.known() if y = b.known():
+                return constant(folded(op, x, y, at, null), boolean(), at)
+
+            return asValue(kBinary(op), boolean(), at).with(a).with(b)
+
+        if x = a.known() if y = b.known():
+            return at.worked(a.t, folded(op, x, y, at, a.t))
+
+        if op == "/" or op == "%" if y = b.known() if y.isZero():
+            throw at.error("a division by 0")
+
+        return asValue(kBinary(op), a.t, at).with(a).with(b)
 
     instance = k.p.instance(f, one_.letters, at)
     result   = instance.result
@@ -994,18 +1183,14 @@ fn chosenFrom(
         or f.intrinsic == INT_MATH_WRAP_MUL
     ):
         if x = one_.values[0].known() if y = one_.values[1].known():
-            op = block if f.intrinsic == INT_MATH_WRAP_ADD:
-                break "+"
+            raw = block if f.intrinsic == INT_MATH_WRAP_ADD:
+                break wrapAdd(x.bitsOf(), y.bitsOf())
             else if f.intrinsic == INT_MATH_WRAP_SUB:
-                break "-"
+                break wrapSub(x.bitsOf(), y.bitsOf())
             else:
-                break "*"
+                break wrapMul(x.bitsOf(), y.bitsOf())
 
-            return constant(
-                result.wrapped(folded(op, x, y, at, null)),
-                result,
-                at
-            )
+            return constant(result.wrapped(num(raw)), result, at)
 
     made = asValue(kCall(instance), result, at)
 
@@ -1030,7 +1215,7 @@ fn choiceRank(ch: *Choice) -> u32:
 
     for i in range(ch.values.size()) if e = ch.values[i].untyped():
         if e.head.throws_ != ch.f.params[i].there().throws_:
-            throwsPen = 1
+            throwsPen = u32(1)
 
     return (
         ch.f.autoRank() * 1000
@@ -1046,7 +1231,7 @@ fn choice(
     k: *mut Checker,
     name: Str,
     at: *Token,
-    fns: *Fns,
+    fns: *mut Fns,
     args: []*mut Value,
     on: ?*mut Value,
     types: []*Type
@@ -1076,7 +1261,7 @@ fn choice(
         swap(&fit, &kept)
 
     best  = ?*mut Choice()
-    count = 0
+    count = i32(0)
 
     for one_ in fit:
         least_ = true
@@ -1117,27 +1302,166 @@ fn chose(
         v = got.values[i]
         t = got.f.params[i].replaced(got.letters)
 
-        given_.pushBack(k.given(v, t, v.at, got.f.maker == MAKER_FIELDS))
+        given_.pushBack(k.given(v, t, v.at))
 
-    return &Choice(got.f, got.letters, given_, MAT_NONE, 0, 0)
+    return &Choice(got.f, got.letters, given_, MAT_NONE, u32(0), u32(0))
+
+
+fn isStrictValueType(p: *Type) -> bool:
+    if (
+        p.kind == IS_INT
+        or p.kind == IS_BOOL
+        or p.kind == IS_VOID
+        or p.kind == IS_FLOAT
+    ):
+        return true
+
+    return p.isRecord() and not p.isSlice() and not p.isOpen()
+
+
+fn isStrictParamType(p: *Type) -> bool:
+    if isStrictValueType(p):
+        return true
+
+    return p.kind == IS_POINTER and p.changes and isStrictValueType(p.to())
+
+
+fn isStrictArg(v: *Value) -> bool return v.t.kind != IS_MADE
+
+
+fn quickCompatible(v: *Value, p: *Type) -> bool:
+    if v.t == p:
+        return true
+
+    if isStrictParamType(p) and isStrictArg(v):
+        return false
+
+    if p.kind == IS_POINTER and not p.changes and not p.to().isOpen():
+        if v.t.kind == IS_POINTER:
+            return v.t.to() == p.to()
+
+        return false
+
+    return true
+
+
+fn syncFnsIndex(fns: *mut Fns):
+    if fns.of.size() < fns.indexedCount:
+        fns.exact1.clear()
+        fns.exact2.clear()
+        fns.collided1.clear()
+        fns.collided2.clear()
+        fns.other1.clear()
+        fns.other2.clear()
+        fns.otherArity.clear()
+
+        fns.indexedCount = usize(0)
+
+    while fns.indexedCount < fns.of.size() step fns.indexedCount += 1:
+        f = fns.of[fns.indexedCount]
+        n = f.params.size()
+
+        if n == 1:
+            if f.letters.size() == 0 and isStrictParamType(f.params[0]):
+                key = f.params[0].id
+
+                if fns.collided1.has(key):
+                    fns.other1.pushBack(f)
+                else if prev = fns.exact1[key]:
+                    _ = fns.exact1.remove(key)
+
+                    fns.collided1.add(key)
+                    fns.other1.pushBack(prev)
+                    fns.other1.pushBack(f)
+                else:
+                    fns.exact1[key] = f
+            else:
+                fns.other1.pushBack(f)
+        else if n == 2:
+            if (
+                f.letters.size() == 0
+                and isStrictParamType(f.params[0])
+                and isStrictParamType(f.params[1])
+            ):
+                key = (u64(f.params[0].id) << i32(32)) | u64(f.params[1].id)
+
+                if fns.collided2.has(key):
+                    fns.other2.pushBack(f)
+                else if prev = fns.exact2[key]:
+                    _ = fns.exact2.remove(key)
+
+                    fns.collided2.add(key)
+                    fns.other2.pushBack(prev)
+                    fns.other2.pushBack(f)
+                else:
+                    fns.exact2[key] = f
+            else:
+                fns.other2.pushBack(f)
+        else:
+            fns.otherArity.pushBack(f)
+
+
+fn makeExactChoice(f: *mut Fn, args: []*mut Value) -> *mut Choice:
+    values = Vec<*mut Value>()
+
+    values.append(args)
+
+    return &Choice(f, &Letters(), values, MAT_NONE, u32(0), u32(0))
 
 
 // The functions of these that take these arguments; when allowOn is set, the
 // first argument may also be adapted via received() (at higher recvRank).
 fn fitting(
     k: *mut Checker,
-    fns: *Fns,
+    fns: *mut Fns,
     args: []*mut Value,
     types: []*Type,
     allowOn: bool,
     to_: *mut Vec<*mut Choice>
 ) throws:
-    for f in fns.of if args.size() == f.params.size():
+    nArgs = args.size()
+
+    if fns.of.size() >= 6:
+        syncFnsIndex(fns)
+
+        if types.size() == 0 and not allowOn:
+            if nArgs == 2 and isStrictArg(args[0]) and isStrictArg(args[1]):
+                key = (u64(args[0].t.id) << i32(32)) | u64(args[1].t.id)
+
+                if hit = fns.exact2[key]:
+                    to_.pushBack(makeExactChoice(hit, args))
+
+                for f in fns.other2 if types.size() <= f.letters.size():
+                    if one_ = k.fits(f, args, types, false):
+                        to_.pushBack(one_)
+
+                return
+
+            if nArgs == 1 and isStrictArg(args[0]):
+                if hit = fns.exact1[args[0].t.id]:
+                    to_.pushBack(makeExactChoice(hit, args))
+
+                for f in fns.other1 if types.size() <= f.letters.size():
+                    if one_ = k.fits(f, args, types, false):
+                        to_.pushBack(one_)
+
+                return
+
+            if nArgs != 1 and nArgs != 2:
+                for f in fns.otherArity if nArgs == f.params.size():
+                    if types.size() <= f.letters.size():
+                        if one_ = k.fits(f, args, types, false):
+                            to_.pushBack(one_)
+
+                return
+
+    for f in fns.of if nArgs == f.params.size():
         if types.size() <= f.letters.size():
             if one_ = k.fits(f, args, types, false):
                 to_.pushBack(one_)
-            else if allowOn if one_ = k.fits(f, args, types, true):
-                to_.pushBack(one_)
+            else if allowOn and args[0].t != f.params[0]:
+                if one_ = k.fits(f, args, types, true):
+                    to_.pushBack(one_)
 
 
 fn fits(
@@ -1147,25 +1471,50 @@ fn fits(
     types: []*Type,
     on: bool
 ) throws -> ?*mut Choice:
-    values = Vec<*mut Value>()
+    startIdx = block if on break usize(1) else break usize(0)
 
-    values.append(args)
+    for i in range(startIdx, args.size()):
+        if not quickCompatible(args[i], f.params[i]):
+            return null
+
+    if f.letters.size() == 0 and not on and types.size() == 0:
+        allSame = true
+
+        for i in range(args.size()):
+            if args[i].t != f.params[i] or not isStrictArg(args[i]):
+                allSame = false
+
+        if allSame:
+            return makeExactChoice(f, args)
 
     mat      = u32(MAT_NONE)
     recvRank = u32(0)
+    firstVal = ?*mut Value()
 
     if on:
         first_ = received(args[0], f.params[0], &mat)
 
-        values[0] = first_ else:
+        fv = first_ else:
             return null
+
+        firstVal = fv
 
         recvRank = block if mat != MAT_NONE:
             break u32(2)
-        else if values[0] != args[0]:
+        else if fv != args[0]:
             break u32(1)
         else:
             break u32(0)
+
+        if not quickCompatible(fv, f.params[0]):
+            return null
+
+    values = Vec<*mut Value>()
+
+    values.append(args)
+
+    if fv = firstVal:
+        values[0] = fv
 
     letters = &Letters()
     names   = Vec<Str>()
@@ -1175,17 +1524,18 @@ fn fits(
 
         names.pushBack(f.letters[i])
 
-    for i in range(values.size()):
+    if f.letters.size() > 0 for i in range(values.size()):
         of = f.params[i]
 
-        if of.kind == IS_POINTER or of.isSlice() if values[i].t.kind != IS_MADE:
+        if values[i].t.kind == IS_MADE:
+            if values[i].t.of.size() != 0 for name in of.lettersOf():
+                names.pushBack(name)
+        else if of.kind == IS_POINTER or of.isSlice():
             for name in of.lettersOf():
                 names.pushBack(name)
 
-    widen = f.maker == MAKER_FIELDS
-
     for i in range(values.size()):
-        if not k.matches(values[i], f.params[i], letters, &names, widen):
+        if not k.matches(values[i], f.params[i], letters, &names):
             return null
 
     for t in letters.types if not t:
@@ -1200,19 +1550,14 @@ fn fits(
         if not said_:
             return null
 
-    for i in range(letters.types.size()) if t = letters.types[i]:
-        if t.kind == IS_NUMBER:
-            letters.types[i] = int(I32)
-
     for i in range(values.size()):
         v = values[i]
 
-        if v.t.kind == IS_NUMBER or v.t.kind == IS_NULL or v.t.kind == IS_LIST:
-            if f.params[i].kind != IS_NUMBER:
-                paramT = f.params[i].replaced(letters)
+        if v.t.kind == IS_NULL or v.t.kind == IS_LIST:
+            paramT = f.params[i].replaced(letters)
 
-                if not k.matches(v, paramT, letters, &names, widen):
-                    return null
+            if not k.matches(v, paramT, letters, &names):
+                return null
 
     convRank = u32(0)
 
@@ -1221,9 +1566,6 @@ fn fits(
         paramT = f.params[i].replaced(letters)
 
         if argT.kind == IS_ARRAY and paramT.there().isSlice():
-            convRank += 1
-
-        if argT.kind == IS_NUMBER and f.params[i].kind != IS_NUMBER:
             convRank += 1
 
         if argT.kind == IS_NULL and f.params[i].kind != IS_NULL:
@@ -1255,7 +1597,7 @@ fn direct(body: *Body, f: *Fn, args: []*mut Value) -> ?Expr:
     counts = Vec<u32>()
 
     for _ in range(f.params.size()):
-        counts.pushBack(0)
+        counts.pushBack(u32(0))
 
     last = i32(-1)
 
@@ -1311,9 +1653,9 @@ fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
                 .out(f.name)
                 .out(", ")
                 .out(by.path)
-                .outChar(':')
+                .outChar(u8(':'))
                 .out(by.line)
-                .outChar(':')
+                .outChar(u8(':'))
                 .out(by.column)
 
         got = Err((block if far break at else break error.at).error(msg))
@@ -1321,38 +1663,166 @@ fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
     return got
 
 
-fn paramIsMutated(body: *Body, name: Str) -> bool:
-    return walk(body) fn(s, e):
-        if st = s if a = st.is.assign_ if root = rootOf(&a.to) if root == name:
+// Specializes a single-expression @inline construct directly at the call site.
+fn directConstructExpr(f: *Fn, args: []*mut Value) -> ?Expr:
+    if f.throws_ or f.yields:
+        return null
+
+    of = f.of else:
+        return null
+
+    body = of.body else:
+        return null
+
+    if body.steps.size() != 1:
+        return null
+
+    a = body.steps[0].is.assign_ else:
+        return null
+
+    if a.op != "=":
+        return null
+
+    u = a.to.is.unary else:
+        return null
+
+    if u.op != "*":
+        return null
+
+    nm = u.of.is.name else:
+        return null
+
+    tok0 = f.names[0] else:
+        return null
+
+    if nm.name != tok0.text:
+        return null
+
+    expr   = a.value
+    counts = Vec<u32>()
+
+    for _ in range(f.params.size()):
+        counts.pushBack(u32(0))
+
+    last = i32(-1)
+
+    bad = walk(&expr) fn(s, e):
+        if s != null:
             return FOUND
 
-        if of = e:
-            if u = of.is.unary if u.op == "&" if root = rootOf(&u.of):
-                if root == name:
+        inner = e else:
+            return GO
+
+        if (
+            inner.is.giving != null
+            or inner.is.lambda != null
+            or inner.is.gather != null
+        ):
+            return FOUND
+
+        if un = inner.is.unary if un.op == "&":
+            return FOUND
+
+        if bi = inner.is.binary if bi.op == "and" or bi.op == "or":
+            return FOUND
+
+        if ref = inner.is.name for i in range(f.names.size()):
+            if tok = f.names[i] if tok.text == ref.name:
+                if i == 0:
                     return FOUND
 
-            if call_ = of.is.call if on = call_.on if root = rootOf(&on):
-                if root == name:
-                    return FOUND
+                counts[i] += 1
+
+                if args[i].known() == null:
+                    if i32(i) < last:
+                        return FOUND
+
+                    last = i32(i)
 
         return GO
 
+    if bad:
+        return null
 
-// Specializes a function with one or more compile-time Int parameters directly
-// at the call site without emitting a runtime function per literal value.
-fn inlineIntCall(
+    for i in range(u32(1), f.params.size()) if args[i].known() == null:
+        if counts[i] != 1:
+            return null
+
+    return expr
+
+
+fn inlineDirectConstruct(
     k: *mut Checker,
     f: *mut Fn,
     body: *Body,
     one_: *Choice,
+    made: *Type,
+    expr: Expr,
     at: *Token
 ) throws -> *mut Value:
-    if f.yields:
-        throw at.error("a function with an Int parameter cannot yield")
+    if k.p.inlineDepth >= 64:
+        throw at.error("compile-time inline of % is too deep", f.name)
 
-    if f.throws_:
-        throw at.error("a function with an Int parameter cannot throw")
+    k.p.inlineDepth += 1
 
+    defer k.p.inlineDepth -= 1
+
+    sub = &Checker:
+        p       = k.p
+        of      = k.of
+        letters = one_.letters
+        count   = k.count
+
+    frame = frameOf(f.name, made, false)
+
+    frame.named    = true
+    frame.inUnsafe = f.unsafe_
+
+    sub.frames.pushBack(frame)
+    sub.enter()
+
+    for i in range(u32(1), f.names.size()) if tok = f.names[i]:
+        val = one_.values[i]
+
+        if val.place:
+            val         = val.copied()
+            val.place   = false
+            val.changes = false
+
+        v_ = variable(tok.text, val.t, tok, sub.depth())
+
+        v_.param = true
+        v_.fixed = true
+        v_.subst = val
+
+        sub.scopes[0].of.pushBack(v_)
+
+    got = sub.value(&expr, made) else e:
+        throw blamedInline(f, at, e)
+
+    res = sub.given(got, made, got.at) else e:
+        throw blamedInline(f, at, e)
+
+    k.count = sub.count
+
+    k.ahead.append(sub.ahead.all())
+    k.coversCalled(&body.steps[0])
+
+    out = res.copied()
+
+    out.at = at
+
+    return out
+
+
+fn inlineDirectCall(
+    k: *mut Checker,
+    f: *mut Fn,
+    body: *Body,
+    expr: Expr,
+    one_: *Choice,
+    at: *Token
+) throws -> *mut Value:
     if k.p.inlineDepth >= 64:
         throw at.error("compile-time inline of % is too deep", f.name)
 
@@ -1375,165 +1845,52 @@ fn inlineIntCall(
         letters = one_.letters
         count   = k.count
 
-    if expr = direct(body, f, one_.values.all()):
-        frame = frameOf(f.name, want, false)
-
-        frame.named    = true
-        frame.inUnsafe = f.unsafe_
-
-        sub.frames.pushBack(frame)
-        sub.enter()
-
-        for i in range(f.names.size()) if tok = f.names[i]:
-            val = one_.values[i]
-
-            if f.params[i].kind != IS_NUMBER and val.place:
-                val         = val.copied()
-                val.place   = false
-                val.changes = false
-
-            v_ = variable(tok.text, val.t, tok, sub.depth())
-
-            v_.param = true
-            v_.fixed = true
-            v_.subst = val
-
-            sub.scopes[0].of.pushBack(v_)
-
-        got = sub.value(&expr, want) else e:
-            throw blamedInline(f, at, e)
-
-        res = block if t = want:
-            break sub.given(got, t, got.at) else e:
-                throw blamedInline(f, at, e)
-        else if got.t.kind != IS_NUMBER and got.t.kind != IS_NULL:
-            break sub.concrete(got) else e:
-                throw blamedInline(f, at, e)
-        else:
-            break got
-
-        k.count = sub.count
-
-        k.ahead.append(sub.ahead.all())
-        k.coversCalled(&body.steps[0])
-
-        return res
-
-    label = newLabel(false, want)
     frame = frameOf(f.name, want, false)
 
     frame.named    = true
     frame.inUnsafe = f.unsafe_
-    frame.inlineTo = label
 
     sub.frames.pushBack(frame)
     sub.enter()
 
-    acts = Vec<Act>()
+    for i in range(f.names.size()) if tok = f.names[i]:
+        val = one_.values[i]
 
-    // Each has a name: these are the functions of a program. One that is known
-    // and not changed is what its name says, and another is a local.
-    for i in range(f.params.size()) if tok = f.names[i]:
-        val   = one_.values[i]
-        known = val.known() != null
+        if val.place:
+            val         = val.copied()
+            val.place   = false
+            val.changes = false
 
-        if f.params[i].kind == IS_NUMBER and not known:
-            throw val.at.error("Int parameter needs a compile-time constant")
+        v_ = variable(tok.text, val.t, tok, sub.depth())
 
-        if (
-            known
-            and (
-                f.params[i].kind == IS_NUMBER
-                or not paramIsMutated(body, tok.text)
-            )
-        ):
-            v_ = variable(tok.text, val.t, tok, sub.depth())
+        v_.param = true
+        v_.fixed = true
+        v_.subst = val
 
-            v_.param = true
-            v_.fixed = true
-            v_.subst = val
+        sub.scopes[0].of.pushBack(v_)
 
-            sub.scopes[0].of.pushBack(v_)
-        else:
-            t = f.params[i].replaced(one_.letters)
-
-            sub.p.sound(t, tok)
-
-            v_ = sub.declared(tok, t)
-
-            v_.param = true
-            v_.read  = true
-
-            sub.frames[0].vars.pushBack(v_)
-            acts.pushBack(asAct(DoLocal(v_, val), at))
-
-    leaves = sub.block_(body, &acts) else e:
+    got = sub.value(&expr, want) else e:
         throw blamedInline(f, at, e)
+
+    res = block if t = want:
+        break sub.given(got, t, got.at) else e:
+            throw blamedInline(f, at, e)
+    else if got.t.kind != IS_NULL:
+        break sub.concrete(got) else e:
+            throw blamedInline(f, at, e)
+    else:
+        break got
 
     k.count = sub.count
 
-    for lv in sub.frames[0].vars:
-        if lv.name != "_":
-            k.count += 1
-            lv.name  = filled("%__%", [lv.name, said(num(k.count))])
+    k.ahead.append(sub.ahead.all())
+    k.coversCalled(&body.steps[0])
 
-        k.frame().vars.pushBack(lv)
+    out = res.copied()
 
-    resT = block if t = want:
-        if t != nothing() and not leaves:
-            throw f.at.error("% ends without a %", [f.name, said(t)])
+    out.at = at
 
-        break t
-    else if not label.gives.size():
-        break nothing()
-    else:
-        if not leaves:
-            throw f.at.error("% can end without giving a value", f.name)
-
-        t = agreed(at, label) else e:
-            throw blamedInline(f, at, e)
-
-        // Each goes where one of that type is given: that is how it is agreed.
-        for br in label.gives if v = br.value if t.kind != IS_NUMBER:
-            br.value = sub.given(v, t, v.at)
-
-        break t
-
-    kept = Vec<Act>()
-
-    for act in acts:
-        noop = false
-
-        if blk = act.is.doBlock if blk.label == null and not blk.body.size():
-            noop = true
-
-        if not noop:
-            kept.pushBack(act)
-
-    acts = kept
-
-    k.coversCalled(&acts)
-
-    if acts.size() == 1 if br = acts[0].is.doBreak if br.label == label:
-        if v = br.value:
-            return v
-
-        return asValue(kUnit(), nothing(), at)
-
-    if not acts.size() and resT == nothing():
-        return asValue(kUnit(), nothing(), at)
-
-    if resT == nothing() and not leaves:
-        if not label.used:
-            label.last = true
-
-        acts.pushBack(
-            asAct(&DoBreak(label, asValue(kUnit(), nothing(), at)), at)
-        )
-
-    made = &VBlock(f.name, label, acts)
-
-    return asValue(kBlock(made), resT, at)
+    return out
 
 
 // Checks that foreign intrinsics satisfy type-parameter constraints (integer
@@ -1712,17 +2069,6 @@ fn sandbox(k: *Checker) -> *mut Checker:
         sub.labels.pushBack(Labelled(lb.name, cl))
 
     for f in k.frames:
-        inLbl = ?*mut Label()
-
-        // The label of a function put where it is called is of one frame, and
-        // of no block.
-        if il = f.inlineTo:
-            cl = newLabel(il.used, il.want)
-
-            cl.last   = il.last
-            cl.passed = il.passed
-            inLbl     = cl
-
         cf = &Frame:
             name       = f.name
             result     = f.result
@@ -1735,7 +2081,6 @@ fn sandbox(k: *Checker) -> *mut Checker:
             constBlock = f.constBlock
             depth      = f.depth
             named      = f.named
-            inlineTo   = inLbl
 
         sub.frames.pushBack(cf)
 
@@ -1779,7 +2124,13 @@ fn compilesOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
             break false
 
         if v.t.kind != IS_VOID and v.t.kind != IS_NEVER:
-            _ = sub.concrete(v) else:
+            cv = sub.concrete(v) else:
+                break false
+
+            _ = p.foldValue(cv, false, false) else:
+                break false
+        else if v.t.kind == IS_VOID:
+            _ = p.foldValue(v, false, false) else:
                 break false
 
         idx = pr.allLen
@@ -1811,7 +2162,10 @@ fn wrapOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if t.kind != IS_INT or e.args.of.size() != 1:
         throw at.error("wrap<T>(x) is the bits of a number that a T has")
 
-    v = k.settled(k.value(&e.args.of[0]).numeric(at))
+    v = k.value(&e.args.of[0]).some()
+
+    if not v.t.isNumeric():
+        throw at.error("this is of numbers, not of %", article(v.t))
 
     if n = v.known():
         return constant(t.wrapped(n), t, at)
@@ -1843,9 +2197,6 @@ fn pointed(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
     v = k.value(&e.args.of[0]).some()
 
-    if v.isNumber():
-        v = k.given(v, size, v.at)
-
     if not v.t.isAddress() and (v.t != size or t == size):
         throw v.at.error("no % is made of % so", [said(t), article(v.t)])
 
@@ -1869,7 +2220,7 @@ fn embedded(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
     name = args[0].at.string()
 
-    if name.all().has(0):
+    if name.all().has(u8(0)):
         throw args[0].at.error("a file name has no 0 byte")
 
     dir     = pathDir(at.path)
@@ -1887,54 +2238,3 @@ fn embedded(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
 fn isString(e: *Expr) -> bool:
     return e.is.literal != null and e.at.kind == STRING
-
-
-// u32(x): the number x is, or the end of the program.
-fn casting(
-    k: *mut Checker,
-    args: *Args,
-    t: *Type,
-    at: *Token
-) throws -> *mut Value:
-    if t == nothing():
-        if args.of.size() == 1:
-            arg = &args.of[0]
-            v   = k.value(arg, t)
-
-            if v.t == nothing():
-                return k.given(v, t, arg.at)
-
-        if args.of.size():
-            throw at.error("Unit() takes nothing")
-
-        return asValue(kUnit(), nothing(), at)
-
-    if not args.of.size() and (t.kind == IS_INT or t.kind == IS_BOOL):
-        return constant(num(0), t, at)
-
-    if args.of.size() != 1 or t.kind != IS_INT and t.kind != IS_BOOL:
-        throw at.error("no % is made so", said(t))
-
-    v = k.value(&args.of[0]).some()
-
-    if t == boolean():
-        return v.truth()
-
-    if v.t == boolean():
-        if n = v.known():
-            return constant(n, t, at)
-
-        return asValue(kWrap(), t, at).with(v)
-
-    v.numeric(at)
-
-    if v.isNumber():
-        return k.given(v, t, at)
-
-    if n = v.known():
-        return at.worked(t, n)
-
-    if v.t.widens(t):
-        return asValue(kWiden(), t, at).with(v)
-
-    return asValue(kTo(), t, at).with(v)

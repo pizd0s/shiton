@@ -86,7 +86,7 @@ fn asUint(v: JsonValue) -> ?u64:
     if not s.size() or s[0] == '-':
         return null
 
-    return parseU64Base(s, 10)
+    return parseU64Base(s, u32(10))
 
 
 fn size(v: JsonValue) -> usize:
@@ -96,7 +96,7 @@ fn size(v: JsonValue) -> usize:
     if o = v.obj:
         return o.size()
 
-    return 0
+    return u32(0)
 
 
 fn get(v: JsonValue, key: Str) -> ?JsonValue:
@@ -224,11 +224,11 @@ fn parseJson(text: Str) throws -> JsonValue return parseJson(text.all())
 
 
 fn writeJsonString(f: *mut Fmt, text: []u8) throws:
-    _ = f.outChar('"')
+    _ = f.outChar(u8('"'))
 
     for ch in text:
         if ch == '"' or ch == '\\':
-            _ = f.outChar('\\').outChar(ch)
+            _ = f.outChar(u8('\\')).outChar(ch)
         else if ch == '\n':
             _ = f.out("\\n")
         else if ch == '\r':
@@ -240,11 +240,11 @@ fn writeJsonString(f: *mut Fmt, text: []u8) throws:
         else if ch == 0x0c:
             _ = f.out("\\f")
         else if ch < 0x20:
-            _ = f.out("\\u00").outHex(ch, 2)
+            _ = f.out("\\u00").outHex(ch, u32(2))
         else:
             _ = f.outChar(ch)
 
-    _ = f.outChar('"')
+    _ = f.outChar(u8('"'))
 
 
 fn writeJson(f: *mut Fmt, v: JsonValue) throws:
@@ -257,32 +257,32 @@ fn writeJson(f: *mut Fmt, v: JsonValue) throws:
     else if s = v.str:
         writeJsonString(f, s.all())
     else if arr = v.items:
-        _ = f.outChar('[')
+        _ = f.outChar(u8('['))
 
         for i in range(arr.size()):
             if i:
-                _ = f.outChar(',')
+                _ = f.outChar(u8(','))
 
             writeJson(f, arr[i])
 
-        _ = f.outChar(']')
+        _ = f.outChar(u8(']'))
     else if obj = v.obj:
-        _     = f.outChar('{')
+        _     = f.outChar(u8('{'))
         first = true
 
         for k, child in obj:
             if not first:
-                _ = f.outChar(',')
+                _ = f.outChar(u8(','))
 
             first = false
 
             writeJsonString(f, k.all())
 
-            _ = f.outChar(':')
+            _ = f.outChar(u8(':'))
 
             writeJson(f, child)
 
-        _ = f.outChar('}')
+        _ = f.outChar(u8('}'))
 
 
 fn output(f: *mut Fmt, v: JsonValue) throws writeJson(f, v)

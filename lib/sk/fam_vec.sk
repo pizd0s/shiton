@@ -31,7 +31,7 @@ fn famSlice(d: *FamData<S, T>, count: usize) -> []T:
     if count == d.items.size():
         return d.items.all()
 
-    return d.items.part(0, count)
+    return d.items.part(usize(0), count)
 
 
 @unsafe
@@ -52,7 +52,7 @@ fn items(f: *mut Fam<S, T>, h: *mut S, count: usize) -> []mut T:
     if count == d.items.size():
         return d.items.all()
 
-    return d.items.part(0, count)
+    return d.items.part(usize(0), count)
 
 
 // Reallocates the block to hold `count` items of T, copying S and the first
@@ -80,7 +80,7 @@ fn grownRaw(f: *mut Fam<S, T>, had: usize, count: usize) -> *mut S:
         n = min(min(had, count), old.items.size())
 
         if n:
-            next.items.append(old.items.part(0, n))
+            next.items.append(old.items.part(usize(0), n))
 
     next.items.resize(count)
 

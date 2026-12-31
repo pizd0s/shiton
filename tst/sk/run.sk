@@ -68,35 +68,35 @@ fn listed(count: u32) -> ?*List<u32>:
 
 
 fn pointers():
-    need(NEWEST == null and BY_NAME.size() == 0, 1)
+    need(NEWEST == null and BY_NAME.size() == 0, i32(1))
 
     one = node("one")
     two = node("two")
 
     one.of.pushBack(two)
     two.of.pushBack(one)
-    need(one.of[0].of[0] == one and two.next == one, 2)
-    need(NEWEST == two, 3)
+    need(one.of[0].of[0] == one and two.next == one, i32(2))
+    need(NEWEST == two, i32(3))
 
     edges = Vec(Edge(n, n.next) for _, n in BY_NAME)
 
-    need(edges.size() == 2 and edges[0].from == one, 4)
+    need(edges.size() == 2 and edges[0].from == one, i32(4))
     edges.only fn(e) return e.to != null
-    need(edges.size() == 1 and edges[0].from == two, 5)
+    need(edges.size() == 1 and edges[0].from == two, i32(5))
 
     // What a slice is of is there while the slice is.
     of = one.of.all()
 
     one.of = Vec(n for _, n in BY_NAME)
 
-    need(of.size() == 1 and of[0] == two and one.of.size() == 2, 6)
+    need(of.size() == 1 and of[0] == two and one.of.size() == 2, i32(6))
 
     sum = u32(0)
 
-    for l in listed(5).each():
+    for l in listed(u32(5)).each():
         sum = sum * 10 + l.item
 
-    need(sum == 43210, 7)
+    need(sum == 43210, i32(7))
 
 
 // ---- Vec --------------------------------------------------------------------
@@ -108,31 +108,31 @@ fn vectors():
     for i in irange(1000):
         v.pushBack(i * i)
 
-    need(v.size() == 1000 and v[999] == 998001 and v[31] == 961, 11)
-    v.cut(3)
-    v.resize(6)
-    need(v.size() == 6 and v[2] == 4 and v[3] + v[4] + v[5] == 0, 12)
-    v.append([u32(7), 8])
+    need(v.size() == 1000 and v[999] == 998001 and v[31] == 961, i32(11))
+    v.cut(u32(3))
+    v.resize(u32(6))
+    need(v.size() == 6 and v[2] == 4 and v[3] + v[4] + v[5] == 0, i32(12))
+    v.append([u32(7), u32(8)])
 
     last = v.pop() else fatal("no last")
 
-    need(last == 8 and v.size() == 7 and v[6] == 7, 13)
-    v.all().copy(v.part(1, 6))
-    need(v[0] == 1 and v[1] == 4 and v[5] == 7 and v[6] == 7, 14)
+    need(last == 8 and v.size() == 7 and v[6] == 7, i32(13))
+    v.all().copy(v.part(u32(1), u32(6)))
+    need(v[0] == 1 and v[1] == 4 and v[5] == 7 and v[6] == 7, i32(14))
     v.clear()
-    need(v.pop() == null and v.size() == 0, 15)
+    need(v.pop() == null and v.size() == 0, i32(15))
 
     // Of reference-header containers.
     rows = Vec<Buffer>()
 
     for i in irange(20):
-        rows.added().append("some words".all().part(0, i % 10))
+        rows.added().append("some words".all().part(u32(0), i % 10))
 
     was = rows[13]
 
-    need(was.size() == 3 and rows[14].size() == 4, 16)
+    need(was.size() == 3 and rows[14].size() == 4, i32(16))
     swap(&rows[1], &rows[19])
-    need(rows[1].size() == 9 and rows[19].size() == 1, 17)
+    need(rows[1].size() == 9 and rows[19].size() == 1, i32(17))
 
 
 // ---- Map --------------------------------------------------------------------
@@ -146,7 +146,7 @@ fn maps():
     m    = Map<u32, u32>()
     flat = Vec<u32>()
 
-    flat.resize(700)
+    flat.resize(u32(700))
 
     for i in irange(3000):
         m.put(turned(i), i)
@@ -157,72 +157,72 @@ fn maps():
 
     for i in irange(700):
         if x = m.get(i):
-            need(x + 1 == flat[i], 21)
+            need(x + 1 == flat[i], i32(21))
 
             count += 1
         else:
-            need(flat[i] == 0, 22)
+            need(flat[i] == 0, i32(22))
 
-    need(count == m.size() and count > 600, 23)
+    need(count == m.size() and count > 600, i32(23))
 
     // In the order they came: what is put again stays where it was.
     seen = Vec<bool>()
 
-    seen.resize(700)
+    seen.resize(u32(700))
 
     at = u32(0)
 
     for key, _ in m:
         while seen[turned(at)] step at += 1:
-            need(at < 3000, 24)
+            need(at < 3000, i32(24))
 
-        need(turned(at) == key, 25)
+        need(turned(at) == key, i32(25))
 
         seen[key] = true
 
     words = Map<Str, u32>()
 
-    for word in "a bb a ccc bb a".all().split(' '):
+    for word in "a bb a ccc bb a".all().split(u8(' ')):
         if n = words.find(word):
             *n += 1
         else:
-            words[Str(word)] = 1
+            words[Str(word)] = u32(1)
 
     a = words["a".all()] else fatal("no a")
 
     bb = words["bb"] else fatal("no bb")
 
-    need(a == 3 and bb == 2 and words.size() == 3, 26)
-    need(words.has("ccc".all()) and not words.has("cc".all()), 27)
+    need(a == 3 and bb == 2 and words.size() == 3, i32(26))
+    need(words.has("ccc".all()) and not words.has("cc".all()), i32(27))
 
     wide = Map<u64, u64>()
 
-    wide[u64(1) << 32] = 1
-    wide[u64(2) << 32] = 2
-    wide[0]            = 3
+    wide[u64(1) << 32] = u64(1)
+    wide[u64(2) << 32] = u64(2)
+    wide[u64(0)]       = u64(3)
 
     x = wide[u64(2) << 32] else fatal("no wide")
 
-    need(x == 2 and wide.size() == 3, 28)
+    need(x == 2 and wide.size() == 3, i32(28))
 
     // Map.remove preserves insertion order and Map.clear empties it.
     ord = Map<Str, u32>()
 
-    ord["first"]  = 1
-    ord["second"] = 2
-    ord["third"]  = 3
+    ord["first"]  = u32(1)
+    ord["second"] = u32(2)
+    ord["third"]  = u32(3)
 
-    need(ord.remove("second".all()) and not ord.remove("second".all()), 29)
-    need(ord.size() == 2 and ord["second".all()] == null, 30)
+    need(ord.remove("second".all()) and not ord.remove("second".all()), i32(29))
+    need(ord.size() == 2 and ord["second".all()] == null, i32(30))
 
     joined = Buffer()
 
     for k, _ in ord:
         joined.append(k)
 
-    need(joined.all() == "firstthird", 289)
+    need(joined.all() == "firstthird", i32(289))
     ord.clear()
-    need(ord.size() == 0 and not ord.has("first".all()), 288)
+    need(ord.size() == 0 and not ord.has("first".all()), i32(288))
 
 
 // ---- Str --------------------------------------------------------------------
@@ -230,12 +230,16 @@ fn maps():
 
 fn strings():
     when sk.wasm:
-        need(sizeof(Str) == 4, 290)
+        need(sizeof(Str) == 4, i32(290))
 
     empty = Str()
 
-    need(empty.size() == 0 and empty.all().size() == 0 and empty == "", 291)
-    need(empty == "" and empty.hash() == hash("".all()), 292)
+    need(
+        empty.size() == 0 and empty.all().size() == 0 and empty == "",
+        i32(291)
+    )
+
+    need(empty == "" and empty.hash() == hash("".all()), i32(292))
 
     buf = Buffer()
 
@@ -244,46 +248,50 @@ fn strings():
     s1 = Str(buf.all())
     s2 = s1
 
-    buf[0] = 'X'
+    buf[0] = u8('X')
 
-    need(s1 == "hello world" and s2 == "hello world" and s1.size() == 11, 293)
-    need(s1 == s2 and s1 == "hello world".all(), 294)
-    need(s1 != "Xello world" and s1 != buf.all(), 295)
+    need(
+        s1 == "hello world" and s2 == "hello world" and s1.size() == 11,
+        i32(293)
+    )
+
+    need(s1 == s2 and s1 == "hello world".all(), i32(294))
+    need(s1 != "Xello world" and s1 != buf.all(), i32(295))
 
     opt = ?Str()
 
-    need(opt == null and not opt, 296)
+    need(opt == null and not opt, i32(296))
 
     opt = ""
 
-    need(opt != null and opt, 297)
+    need(opt != null and opt, i32(297))
 
     if got = opt:
-        need(got.size() == 0 and got == "", 298)
+        need(got.size() == 0 and got == "", i32(298))
     else:
         fatal("empty ?Str was null")
 
     out = Buffer()
 
     out.append(s1)
-    out.pushBack('!')
+    out.pushBack(u8('!'))
     out.append(" ok")
-    need(out.all() == "hello world! ok", 299)
+    need(out.all() == "hello world! ok", i32(299))
 
     counts = Map<Str, u32>()
 
-    for word in "one two one three two one".all().split(' '):
+    for word in "one two one three two one".all().split(u8(' ')):
         if p = counts.find(word):
             *p += 1
         else:
-            counts[Str(word)] = 1
+            counts[Str(word)] = u32(1)
 
     c1 = counts["one".all()] else fatal("no one")
 
     c2 = counts["two"] else fatal("no two")
 
-    need(c1 == 3 and c2 == 2 and counts.size() == 3, 306)
-    need(counts.has("three".all()) and not counts.has("four".all()), 307)
+    need(c1 == 3 and c2 == 2 and counts.size() == 3, i32(306))
+    need(counts.has("three".all()) and not counts.has("four".all()), i32(307))
 
     // Exercise GC allocation & interior-pointer slice copy into Str.
     src = Buffer()
@@ -295,11 +303,11 @@ fn strings():
     for i in irange(4000):
         off = i % 16
 
-        kept.pushBack(Str(src.all().part(off, 16)))
+        kept.pushBack(Str(src.all().part(off, u32(16))))
 
     need(
         kept[0] == "0123456789abcdef" and kept[3999] == "f0123456789abcde",
-        308
+        i32(308)
     )
 
 
@@ -317,16 +325,16 @@ fn hashMapsGC():
     hm[n2.name] = n2
     hm[n3.name] = n3
 
-    need(hm.size() == 3 and hm.has("hm_one".all()), 310)
-    need(hm.has("hm_two") and not hm.has("hm_four".all()), 311)
+    need(hm.size() == 3 and hm.has("hm_one".all()), i32(310))
+    need(hm.has("hm_two") and not hm.has("hm_four".all()), i32(311))
 
     g1 = hm["hm_one".all()] else fatal("no hm_one")
 
     g2 = hm["hm_two"] else fatal("no hm_two")
 
-    need(g1 == n1 and g2 == n2 and hm["none".all()] == null, 312)
-    need(hm.remove("hm_two".all()) and not hm.remove("hm_two"), 313)
-    need(hm.size() == 2 and hm["hm_two".all()] == null, 314)
+    need(g1 == n1 and g2 == n2 and hm["none".all()] == null, i32(312))
+    need(hm.remove("hm_two".all()) and not hm.remove("hm_two"), i32(313))
+    need(hm.size() == 2 and hm["hm_two".all()] == null, i32(314))
 
     // Nullable pointer value (?*Node): distinguish absent vs mapped to null.
     opt = HashMap<Str, ?*Node>()
@@ -335,17 +343,17 @@ fn hashMapsGC():
     opt["one"] = n1
 
     if gotNil = opt["nil".all()]:
-        need(gotNil == null, 315)
+        need(gotNil == null, i32(315))
     else:
         fatal("nil key missing")
 
     if gotOne = opt["one".all()]:
-        need(gotOne == n1, 316)
+        need(gotOne == n1, i32(316))
     else:
         fatal("one key missing")
 
-    need(opt["missing".all()] == null, 317)
-    need(opt.remove("nil".all()) and opt.size() == 1, 318)
+    need(opt["missing".all()] == null, i32(317))
+    need(opt.remove("nil".all()) and opt.size() == 1, i32(318))
 
     // Churn HashMap<Str, *Node> across GC collections.
     churn = HashMap<Str, *Node>()
@@ -368,15 +376,15 @@ fn hashMapsGC():
 
             old.append("k")
             old.append(i - 200)
-            need(churn.remove(old.all()), 319)
+            need(churn.remove(old.all()), i32(319))
 
-    need(churn.size() == 200, 320)
+    need(churn.size() == 200, i32(320))
 
     k599 = churn["k599".all()] else fatal("no k599")
 
-    need(k599.name == "k599", 321)
+    need(k599.name == "k599", i32(321))
     churn.clear()
-    need(churn.size() == 0 and churn["k599".all()] == null, 322)
+    need(churn.size() == 0 and churn["k599".all()] == null, i32(322))
 
 
 // ---- unions -----------------------------------------------------------------
@@ -412,27 +420,27 @@ var KEPT_NESTED = NestedPtrL3()
 
 fn unions() throws:
     when sk.wasm:
-        need(sizeof(Unit) == 0, 300)
-        need(sizeof(?Unit) == 1, 301)
-        need(sizeof(Err) == 8, 302)
-        need(sizeof(Error<Unit>) == 8, 302)
-        need(sizeof(Error<u32>) == 8, 303)
-        need(sizeof(Error<*Node>) == 8, 304)
-        need(sizeof(Error<u64>) == 16, 306)
-        need(sizeof(Result<u32, Err>) == 8, 307)
-        need(sizeof(FlatMixed) == 16, 308)
-        need(sizeof(NestedPtrL1) == 8, 309)
-        need(sizeof(NestedPtrL2) == 8, 310)
-        need(sizeof(NestedPtrL3) == 24, 311)
-        need(sizeof(Tree) == 8, 305)
+        need(sizeof(Unit) == 0, i32(300))
+        need(sizeof(?Unit) == 1, i32(301))
+        need(sizeof(Err) == 8, i32(302))
+        need(sizeof(Error<Unit>) == 8, i32(302))
+        need(sizeof(Error<u32>) == 8, i32(303))
+        need(sizeof(Error<*Node>) == 8, i32(304))
+        need(sizeof(Error<u64>) == 16, i32(306))
+        need(sizeof(Result<u32, Err>) == 8, i32(307))
+        need(sizeof(FlatMixed) == 16, i32(308))
+        need(sizeof(NestedPtrL1) == 8, i32(309))
+        need(sizeof(NestedPtrL2) == 8, i32(310))
+        need(sizeof(NestedPtrL3) == 24, i32(311))
+        need(sizeof(Tree) == 8, i32(305))
 
     // 3-level nested unions with pointers & differing payAt survive GC.
     KEPT_NESTED = NestedPtrL3:
-        pair = NestedPair(u64(999), &NestedBox(777))
+        pair = NestedPair(u64(999), &NestedBox(u64(777)))
 
     nested = Vec<NestedPtrL3>()
 
-    for i in range(u32(0), 60):
+    for i in range(u32(0), u32(60)):
         if i % 4 == 0:
             nested.pushBack:
                 NestedPtrL3:
@@ -460,14 +468,14 @@ fn unions() throws:
                 NestedPtrL3:
                     pair = NestedPair(u64(i), &NestedBox(u64(i) + 1000))
 
-    for i in range(u64(0), 500):
-        need((&Few(i)).n == i, 354)
+    for i in range(u64(0), u64(500)):
+        need((&Few(i)).n == i, i32(354))
 
     kp = KEPT_NESTED.pair else fatal("kept nested")
 
-    need(kp.first == 999 and kp.second.val == 777, 355)
+    need(kp.first == 999 and kp.second.val == 777, i32(355))
 
-    for i in range(u32(0), 60):
+    for i in range(u32(0), u32(60)):
         item = nested[i]
 
         if i % 4 == 0:
@@ -477,7 +485,7 @@ fn unions() throws:
 
             v = l1.num else fatal("nested num")
 
-            need(v == i and item.pair == null and l2.txt == null, 356)
+            need(v == i and item.pair == null and l2.txt == null, i32(356))
         else if i % 4 == 1:
             l2 = item.l2 else fatal("nested l2 1")
 
@@ -485,13 +493,13 @@ fn unions() throws:
 
             bx = l1.box else fatal("nested box")
 
-            need(bx.val == u64(i) * 10 and l1.num == null, 357)
+            need(bx.val == u64(i) * 10 and l1.num == null, i32(357))
         else if i % 4 == 2:
             l2 = item.l2 else fatal("nested l2 2")
 
             tx = l2.txt else fatal("nested txt")
 
-            need(l2.l1 == null and tx.begins("n#"), 358)
+            need(l2.l1 == null and tx.begins("n#"), i32(358))
         else:
             pr = item.pair else fatal("nested pair")
 
@@ -499,12 +507,12 @@ fn unions() throws:
                 item.l2 == null
                 and pr.first == u64(i)
                 and pr.second.val == u64(i) + 1000,
-                359
+                i32(359)
             )
 
     sum = &Sum()
 
-    for i in range(u32(0), 4):
+    for i in range(u32(0), u32(4)):
         sum.of.pushBack:
             Tree:
                 leaf = i
@@ -513,7 +521,7 @@ fn unions() throws:
         Tree:
             twice = &Twice:
                 of = Tree:
-                    leaf = 10
+                    leaf = u32(10)
 
     sum.of.pushBack:
         Tree:
@@ -526,32 +534,32 @@ fn unions() throws:
 
     all = Counting()
 
-    need(all.count(&tree, 1) == 52 and all.leaves == 5, 31)
-    need(tree.leaf == null and tree.sum == null, 32)
+    need(all.count(&tree, u32(1)) == 52 and all.leaves == 5, i32(31))
+    need(tree.leaf == null and tree.sum == null, i32(32))
 
     twice = tree.twice else fatal("no twice")
 
     same = twice.of.sum else fatal("no sum")
 
-    need(same == sum, 33)
+    need(same == sum, i32(33))
 
     // Reassigning a union replaces its variant cleanly.
     sum.of[3] = Tree:
-        leaf = 100
+        leaf = u32(100)
 
-    need(all.count(&tree, 1) == 246, 34)
+    need(all.count(&tree, u32(1)) == 246, i32(34))
 
     // Zero-initialized union is variant 0 (nothing: Unit).
     none = Tree()
 
-    need(none.leaf == null and none.nothing != null, 35)
+    need(none.leaf == null and none.nothing != null, i32(35))
 
     // Global and stack unions holding pointers survive GC collections.
     KEPT_TREE = tree
 
     forest = Vec<Tree>()
 
-    for i in range(u32(0), 200):
+    for i in range(u32(0), u32(200)):
         if i % 3 == 0:
             s = &Sum()
 
@@ -574,22 +582,26 @@ fn unions() throws:
                     leaf = i
 
     // Force collections while forest, tree, and keptTree are live.
-    for i in range(u64(0), 1000):
-        need((&Few(i)).n == i, 353)
+    for i in range(u64(0), u64(1000)):
+        need((&Few(i)).n == i, i32(353))
 
-    need(all.count(&KEPT_TREE, 1) == 246 and all.count(&tree, 1) == 246, 354)
+    need(
+        all.count(&KEPT_TREE, u32(1)) == 246
+        and all.count(&tree, u32(1)) == 246,
+        i32(354)
+    )
 
     total = u32(0)
 
     for i in range(forest.size()):
-        total += all.count(&forest[i], 1)
+        total += all.count(&forest[i], u32(1))
 
     expected = u32(0)
 
-    for i in range(u32(0), 200):
+    for i in range(u32(0), u32(200)):
         expected += block if i % 3 == 1 break i * 2 else break i
 
-    need(total == expected, 355)
+    need(total == expected, i32(355))
 
     KEPT_TREE = Tree:
         nothing = Unit()
@@ -597,12 +609,12 @@ fn unions() throws:
     marks = Vec<Mark>()
 
     marks.pushBack:
-        Mark(1, "four"):
+        Mark(u32(1), "four"):
             MarkIs:
-                begin = 4
+                begin = u32(4)
 
     marks.pushBack:
-        Mark(2, "end"):
+        Mark(u32(2), "end"):
             MarkIs:
                 end = Unit()
 
@@ -611,7 +623,7 @@ fn unions() throws:
     for i in irange(2):
         marks[i].say(&to)
 
-    need(to.all() == "4." and marks[1].line == 2, 36)
+    need(to.all() == "4." and marks[1].line == 2, i32(36))
 
     n = node("marked")
 
@@ -621,18 +633,18 @@ fn unions() throws:
 
     deep = four.is.begin else fatal("no begin")
 
-    need(four.line == 1 and deep == 4, 37)
+    need(four.line == 1 and deep == 4, i32(37))
 
-    more = Mark(3, "ten"):
+    more = Mark(u32(3), "ten"):
         MarkIs:
-            begin = 10
+            begin = u32(10)
 
     more.say(&to) else e:
-        need(e.errno() == c.EINVAL, 38)
+        need(e.errno() == c.EINVAL, i32(38))
 
         return
 
-    need(false, 39)
+    need(false, i32(39))
 
 
 // ---- what lives while the GC has its turn -----------------------------------
@@ -650,7 +662,7 @@ fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
     made = &Chain:
         next = next
 
-    made.words.resize(500)
+    made.words.resize(u32(500))
 
     made.words[7] = n
 
@@ -665,8 +677,8 @@ fn held(deep: u64, before: []u64) -> u64:
 
     room[1] = deep
 
-    near  = room.all().part(1, 2)
-    far   = mine.words.all().part(7, 9)
+    near  = room.all().part(u32(1), u32(2))
+    far   = mine.words.all().part(u32(7), u32(9))
     count = u64(0)
 
     each = fn(n: u64):
@@ -677,7 +689,7 @@ fn held(deep: u64, before: []u64) -> u64:
 
     for i in irange(3):
         each(u64(i))
-        need(chain(1, null).words[7] == 1, 41)
+        need(chain(u64(1), null).words[7] == 1, i32(41))
 
     x   = mine.next
     sum = u64(0)
@@ -688,7 +700,7 @@ fn held(deep: u64, before: []u64) -> u64:
         sum += of.words[7]
         x    = of.next
 
-    need(sum == 3 and x == null and count == 6 * deep, 42)
+    need(sum == 3 and x == null and count == 6 * deep, i32(42))
 
     NEAR_ALL += near[0]
 
@@ -698,17 +710,17 @@ fn held(deep: u64, before: []u64) -> u64:
 fn collected():
     first = [1]u64()
 
-    first[0] = 1000
+    first[0] = u64(1000)
 
     for _ in irange(3):
-        NEAR_ALL = 0
+        NEAR_ALL = u64(0)
 
-        sum = held(100, first.all())
+        sum = held(u64(100), first.all())
 
-        need(sum == 5050 + 5050 + 1000 and NEAR_ALL == 5050, 43)
+        need(sum == 5050 + 5050 + 1000 and NEAR_ALL == 5050, i32(43))
 
-    need(deeper(3000, first.all()) == 3000 * 1000, 44)
-    need(deeper(2000, first.all()) == 2000 * 1000, 45)
+    need(deeper(u64(3000), first.all()) == 3000 * 1000, i32(44))
+    need(deeper(u64(2000), first.all()) == 2000 * 1000, i32(45))
 
 
 // ---- match ------------------------------------------------------------------
@@ -808,61 +820,61 @@ fn putAll(
     n: u32
 ) -> u32:
     v[0] = half(n) else:
-        return 1
+        return u32(1)
 
     m["k"] = half(n) else:
-        return 2
+        return u32(2)
 
-    h[7] = half(n) else:
-        return 3
+    h[u32(7)] = half(n) else:
+        return u32(3)
 
     v[1] += half(n) else:
-        return 5
+        return u32(5)
 
-    g[1] += half(n) else:
-        return 6
+    g[u32(1)] += half(n) else:
+        return u32(6)
 
-    g[2] <<= half(n) else:
-        return 7
+    g[u32(2)] <<= half(n) else:
+        return u32(7)
 
-    return 0
+    return u32(0)
 
 
 fn givenByElse():
     v = Vec<u32>()
     m = Map<Str, u32>()
     h = HashMap<u32, u32>()
-    a = [u32(1), 2, 30]
+    a = [u32(1), u32(2), u32(30)]
 
-    v.resize(3)
+    v.resize(u32(3))
 
-    g = GridMap([10, 20, 30, 40], 0)
+    g = GridMap([u32(10), u32(20), u32(30), u32(40)], u32(0))
 
-    need(putAll(&v, &m, &h, &g, 7) == 1, 371)
-    need(putAll(&v, &m, &h, &g, 4) == 0, 372)
-    need(g[1] == 22 and g[2] == 120, 376)
+    need(putAll(&v, &m, &h, &g, u32(7)) == 1, i32(371))
+    need(putAll(&v, &m, &h, &g, u32(4)) == 0, i32(372))
+    need(g[u32(1)] == 22 and g[u32(2)] == 120, i32(376))
 
-    a[1] = half(4) else fatal("an array given the half of four")
+    a[1] = half(u32(4)) else fatal("an array given the half of four")
 
-    a[2] -= half(4) else fatal("an array less the half of four")
+    a[2] -= half(u32(4)) else fatal("an array less the half of four")
 
-    need(v[0] == 2 and v[1] == 2 and v[2] == 0, 373)
+    need(v[0] == 2 and v[1] == 2 and v[2] == 0, i32(373))
 
     mk = m["k"] else fatal("a Map given the half of four")
 
-    hk = h[7] else fatal("a HashMap given the half of four")
+    hk = h[u32(7)] else fatal("a HashMap given the half of four")
 
-    need(mk == 2 and hk == 2, 374)
-    need(a[0] == 1 and a[1] == 2 and a[2] == 28, 375)
+    need(mk == 2 and hk == 2, i32(374))
+    need(a[0] == 1 and a[1] == 2 and a[2] == 28, i32(375))
 
 
 fn matches():
-    box = &NestedBox(70)
+    box = &NestedBox(u64(70))
 
     num = NestedPtrL3:
         l2 = NestedPtrL2:
             l1 = NestedPtrL1:
-                num = 5
+                num = u32(5)
 
     boxed = NestedPtrL3:
         l2 = NestedPtrL2:
@@ -874,18 +886,18 @@ fn matches():
             txt = "abc"
 
     pair = NestedPtrL3:
-        pair = NestedPair(9, &NestedBox(1000))
+        pair = NestedPair(u64(9), &NestedBox(u64(1000)))
 
-    need(worthOf(&num) == 5, 360)
-    need(worthOf(&boxed) == 70, 361)
-    need(worthOf(&text) == 3, 362)
-    need(worthOf(&pair) == 1009, 363)
+    need(worthOf(&num) == 5, i32(360))
+    need(worthOf(&boxed) == 70, i32(361))
+    need(worthOf(&text) == 3, i32(362))
+    need(worthOf(&pair) == 1009, i32(363))
 
     all = Vec<NestedPtrL1>()
 
-    need(tally(&all) == 0 and firstBox(&all) == 0, 364)
+    need(tally(&all) == 0 and firstBox(&all) == 0, i32(364))
 
-    for i in range(u32(0), 9):
+    for i in range(u32(0), u32(9)):
         if i % 3 == 2:
             all.pushBack:
                 NestedPtrL1:
@@ -895,20 +907,20 @@ fn matches():
                 NestedPtrL1:
                     num = i
 
-    need(tally(&all) == 6008, 365)
-    need(firstBox(&all) == 203, 366)
+    need(tally(&all) == 6008, i32(365))
+    need(firstBox(&all) == 203, i32(366))
 
     l = Either<u32, Str>:
-        left = 7
+        left = u32(7)
 
     r = Either<u32, Str>:
         right = "no"
 
-    need(leftOr(&l, 1) == 7 and leftOr(&r, 1) == 1, 367)
+    need(leftOr(&l, u32(1)) == 7 and leftOr(&r, u32(1)) == 1, i32(367))
 
     // One that has one thing only: the arm of it asks nothing, or reads it.
     only = Only:
-        one = 4
+        one = u32(4)
 
     got = u32(0)
 
@@ -920,20 +932,20 @@ fn matches():
         x = one:
             got += x
 
-    need(got == 5, 368)
+    need(got == 5, i32(368))
 
     // And one that something has, which is given another while it is there.
     held = &Held()
 
-    for i in range(u32(0), 4) match held.is:
+    for i in range(u32(0), u32(4)) match held.is:
         x = num:
-            need(x == i, 369)
+            need(x == i, i32(369))
 
             held.is = NestedPtrL1:
                 box = &NestedBox(u64(i) + 1)
 
         b = box:
-            need(b.val == u64(i), 370)
+            need(b.val == u64(i), i32(370))
 
             held.is = NestedPtrL1:
                 num = i + 1
@@ -953,12 +965,12 @@ fn deeper(n: u64, first: []u64) -> u64:
     mine = &Few(n)
 
     if not n:
-        return 0
+        return u64(0)
 
-    sum   = deeper(n - 1, own.all().part(1, 1))
+    sum   = deeper(n - 1, own.all().part(u32(1), u32(1)))
     after = &Few(sum)
 
-    need(mine.n == n and own[1] == 1000, 46)
+    need(mine.n == n and own[1] == 1000, i32(46))
 
     return after.n + first[0]
 
@@ -967,41 +979,43 @@ fn deeper(n: u64, first: []u64) -> u64:
 fn changed():
     all = Vec<?*mut Few>()
 
-    all.resize(3000)
+    all.resize(u32(3000))
 
     other = Vec<?*mut Few>()
 
-    other.resize(3000)
+    other.resize(u32(3000))
 
     for turn in irange(4):
-        for n in range(u32(0), 428):
+        for n in range(u32(0), u32(428)):
             i = n * 7
 
             all[i] = &Few(turn * u64(10000) + i)
 
-        for n in range(u32(0), 428):
+        for n in range(u32(0), u32(428)):
             i = n * 7
 
             x = all[i] else fatal("none of what was put")
 
-            need(x.n == turn * u64(10000) + i, 47)
+            need(x.n == turn * u64(10000) + i, i32(47))
 
-        other.all().part(1, 2999).copy(all.all().part(0, 2999))
+        other.all()
+            .part(u32(1), u32(2999))
+            .copy(all.all().part(u32(0), u32(2999)))
 
-        for n in range(u32(0), 428):
+        for n in range(u32(0), u32(428)):
             i = n * 7
 
             all[i] = null
 
         for i in irange(20):
-            need((&Few(u64(i))).n == u64(i), 48)
+            need((&Few(u64(i))).n == u64(i), i32(48))
 
-        for n in range(u32(0), 428):
+        for n in range(u32(0), u32(428)):
             i = n * 7
 
             x = other[i + 1] else fatal("none of what was copied")
 
-            need(x.n == turn * u64(10000) + i, 49)
+            need(x.n == turn * u64(10000) + i, i32(49))
 
 
 // ---- little memory ----------------------------------------------------------
@@ -1028,10 +1042,10 @@ fn dropped(n: u64) -> u64:
         for _ in irange(8):
             much = Buffer()
 
-            much.resize(1 << 20)
-            need(much[1000] == 0, 54)
+            much.resize(u32(1 << 20))
+            need(much[1000] == 0, i32(54))
 
-        return 0
+        return u64(0)
 
     return dropped(n - 1) + mine.n
 
@@ -1042,11 +1056,11 @@ fn dropped(n: u64) -> u64:
 fn crowded():
     all = Vec<?*mut Crowd>()
 
-    all.resize(150_000)
+    all.resize(u32(150_000))
 
     trees = Vec<Tree>()
 
-    trees.resize(10_000)
+    trees.resize(u32(10_000))
 
     first = ?*mut Crowd()
 
@@ -1060,7 +1074,7 @@ fn crowded():
             trees[i] = Tree:
                 leaf = i
 
-    for turn in range(u64(0), 6):
+    for turn in range(u64(0), u64(6)):
         for i in range(u32(0), all.all().size()):
             if (i + turn) % 3 == 0 or not turn:
                 all[i] = &Crowd(&Few(turn + i), first, turn)
@@ -1071,21 +1085,24 @@ fn crowded():
         // The frames are in more than one piece in the middle of it.
         own = [2]u64()
 
-        own[1] = 1000
+        own[1] = u64(1000)
 
-        need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
+        need(
+            deeper(turn % 2 * 20_000 + 1, own.all().part(u32(1), u32(1))) > 0,
+            i32(51)
+        )
 
         for i in range(u32(0), all.all().size()):
             x = all[i] else fatal("none of what was put")
 
-            need(x.few.n == x.n + i, 52)
+            need(x.few.n == x.n + i, i32(52))
 
     tcount = Counting()
 
     for i in range(u32(0), trees.all().size()):
         want = block if i % 2 == 0 break i * 2 else break i
 
-        need(tcount.count(&trees[i], 1) == want, 56)
+        need(tcount.count(&trees[i], u32(1)) == want, i32(56))
 
     count = 0
 
@@ -1096,11 +1113,11 @@ fn crowded():
         count += 1
         first  = x.last
 
-    need(count == 400, 53)
+    need(count == 400, i32(53))
 
-    EARLIER = listed(50_000)
+    EARLIER = listed(u32(50_000))
 
-    need(dropped(20_000) == 200_010_000, 55)
+    need(dropped(u64(20_000)) == 200_010_000, i32(55))
 
 
 // ---- unified pointers + interior write barriers under sliding GC ------------
@@ -1140,32 +1157,32 @@ fn unifiedGC():
 
     OLD_HOLDER = old
 
-    churn(2000)
+    churn(u32(2000))
 
-    p, inc = makeShared(50)
+    p, inc = makeShared(u32(50))
 
     old.p  = p
-    old.sl = retSlice(10, 20)
+    old.sl = retSlice(u32(10), u32(20))
     old.cl = inc
-    old.it = yieldIter(10)
+    old.it = yieldIter(u32(10))
 
     // Heavy churn forces minor + major + sliding collections under chaos modes.
-    churn(4000)
+    churn(u32(4000))
 
     h = OLD_HOLDER else fatal("OLD_HOLDER null")
 
     hp = h.p else fatal("h.p null")
 
-    need(*hp == 60, 60)
+    need(*hp == 60, i32(60))
 
     hcl = h.cl else fatal("h.cl null")
 
-    need(hcl() == 61 and *hp == 61, 61)
+    need(hcl() == 61 and *hp == 61, i32(61))
 
-    *hp = 777
+    *hp = u32(777)
 
-    need(hcl() == 778, 62)
-    need(h.sl.size() == 2 and h.sl[0] == 20 and h.sl[1] == 30, 64)
+    need(hcl() == 778, i32(62))
+    need(h.sl.size() == 2 and h.sl[0] == 20 and h.sl[1] == 30, i32(64))
 
     hit = h.it else fatal("h.it null")
 
@@ -1174,7 +1191,7 @@ fn unifiedGC():
     for v in hit:
         sum += v
 
-    need(sum == 20, 65)
+    need(sum == 20, i32(65))
 
     OLD_HOLDER = null
 
@@ -1212,17 +1229,17 @@ fn auditGC():
         and s5[0] == 'a'
         and s5[1] == 0
         and s5[2] == 'b',
-        67
+        i32(67)
     )
 
     // cast<usize>(&local) forces local to escape off the stack frame.
     when sk.wasm:
-        addr = escapeViaCast(40)
+        addr = escapeViaCast(u32(40))
 
-        unsafe need(*cast<*u32>(addr) == 45, 68)
+        unsafe need(*cast<*u32>(addr) == 45, i32(68))
 
     // Returning pointer yielded from an Iter keeps yielded target alive.
-    it = Iter<*u32>(yieldEscPtr(21))
+    it = Iter<*u32>(yieldEscPtr(u32(21)))
 
     kept = block -> ?*u32:
         for p in it:
@@ -1230,14 +1247,14 @@ fn auditGC():
 
         break null
 
-    churn(2000)
+    churn(u32(2000))
 
     kp = kept else fatal("kp null")
 
-    need(*kp == 42, 69)
+    need(*kp == 42, i32(69))
 
     // Ring<?*mut Dual> zeroes popped/cleared slots cleanly under GC churn.
-    rr = Ring<?*mut Dual>(4)
+    rr = Ring<?*mut Dual>(u32(4))
 
     for i in irange(4):
         rr.push(&Dual(i, i + 10))
@@ -1245,8 +1262,8 @@ fn auditGC():
     _ = rr.pop()
 
     rr.clear()
-    churn(2000)
-    need(rr.size() == 0, 70)
+    churn(u32(2000))
+    need(rr.size() == 0, i32(70))
 
 
 struct FamPtrHead:
@@ -1264,65 +1281,65 @@ fn famGC():
         // pad).
         f1 = Fam<FamPtrHead, u64>()
 
-        f1.resizeRaw(0, 6)
+        f1.resizeRaw(u32(0), u32(6))
 
         h1 = f1.head() else fatal("f1 head null")
 
-        h1.owner = &Few(12345)
+        h1.owner = &Few(u64(12345))
 
-        t1 = f1.items(h1, 6)
+        t1 = f1.items(h1, u32(6))
 
-        for i in range(u64(0), 6):
+        for i in range(u64(0), u64(6)):
             t1[usize(i)] = i * 100 + 7
 
-        churn(4000)
-        f1.resizeRaw(6, 12)
-        churn(4000)
+        churn(u32(4000))
+        f1.resizeRaw(u32(6), u32(12))
+        churn(u32(4000))
 
         h1b = f1.head() else fatal("f1b head null")
 
         o1 = h1b.owner else fatal("f1b owner null")
 
-        t1b = f1.items(h1b, 12)
+        t1b = f1.items(h1b, u32(12))
 
-        need(o1.n == 12345 and t1b[5] == 507 and t1b[11] == 0, 71)
+        need(o1.n == 12345 and t1b[5] == 507 and t1b[11] == 0, i32(71))
 
         // 2. Pointers in both header and tail, spanning multiple 4 KiB
         //    pages so old-to-young write barriers trigger m.part() on FAM
         //    maps.
         f2 = Fam<FamPtrHead, ?*mut Few>()
 
-        f2.resizeRaw(0, 2000)
+        f2.resizeRaw(u32(0), u32(2000))
 
         h2 = f2.head() else fatal("f2 head null")
 
-        h2.owner = &Few(9999)
+        h2.owner = &Few(u64(9999))
 
-        t2 = f2.items(h2, 2000)
+        t2 = f2.items(h2, u32(2000))
 
         for i in irange(2000):
             t2[i] = &Few(u64(i) + 1)
 
         // Promote f2 to old gen, then overwrite both header and tail across
         // pages with young pointers and collect again.
-        churn(8000)
+        churn(u32(8000))
 
         h2m = f2.head() else fatal("f2m head null")
 
-        h2m.owner = &Few(77777)
+        h2m.owner = &Few(u64(77777))
 
-        t2m = f2.items(h2m, 2000)
+        t2m = f2.items(h2m, u32(2000))
 
-        for i in range(usize(0), 2000) if i % 500 == 0 or i == 1999:
+        for i in range(usize(0), u32(2000)) if i % 500 == 0 or i == 1999:
             t2m[i] = &Few(u64(i) + 10000)
 
-        churn(8000)
+        churn(u32(8000))
 
         h2c = f2.head() else fatal("f2c head null")
 
         o2 = h2c.owner else fatal("f2c owner null")
 
-        t2c = f2.items(h2c, 2000)
+        t2c = f2.items(h2c, u32(2000))
 
         e0 = t2c[0] else fatal("f2c e0 null")
 
@@ -1338,45 +1355,45 @@ fn famGC():
             and e1.n == 2
             and e2.n == 11500
             and e3.n == 11999,
-            72
+            i32(72)
         )
 
         // 3. Tagged unions in both header and tail under GC churn.
         f3 = Fam<FamUnionHead, Tree>()
 
-        f3.resizeRaw(0, 8)
+        f3.resizeRaw(u32(0), u32(8))
 
         h3 = f3.head() else fatal("f3 head null")
 
-        h3.n = 55
+        h3.n = u32(55)
 
         h3.tag = Tree:
             twice = &Twice:
                 of = Tree:
-                    leaf = 21
+                    leaf = u32(21)
 
-        t3 = f3.items(h3, 8)
+        t3 = f3.items(h3, u32(8))
 
-        for i in range(u32(0), 8):
+        for i in range(u32(0), u32(8)):
             t3[i] = Tree:
                 twice = &Twice:
                     of = Tree:
                         leaf = i + 1
 
-        churn(4000)
-        f3.resizeRaw(8, 16)
-        churn(4000)
+        churn(u32(4000))
+        f3.resizeRaw(u32(8), u32(16))
+        churn(u32(4000))
 
         h3c = f3.head() else fatal("f3c head null")
 
-        t3c = f3.items(h3c, 16)
+        t3c = f3.items(h3c, u32(16))
         tc  = Counting()
 
         need(
             h3c.n == 55
-            and tc.count(&h3c.tag, 1) == 42
-            and tc.count(&t3c[7], 1) == 16,
-            73
+            and tc.count(&h3c.tag, u32(1)) == 42
+            and tc.count(&t3c[7], u32(1)) == 16,
+            i32(73)
         )
 
     // 4. Large Vec<?*mut Few> crossing pages with write barriers and resize.
@@ -1385,12 +1402,12 @@ fn famGC():
     for i in irange(2500):
         big.pushBack(&Few(u64(i) + 10))
 
-    churn(8000)
+    churn(u32(8000))
 
-    for i in range(usize(0), 2500) if i % 400 == 0 or i == 2499:
+    for i in range(usize(0), u32(2500)) if i % 400 == 0 or i == 2499:
         big[i] = &Few(u64(i) + 50000)
 
-    churn(8000)
+    churn(u32(8000))
 
     b0 = big[0] else fatal("big[0] null")
 
@@ -1400,13 +1417,17 @@ fn famGC():
 
     b3 = big[2499] else fatal("big[2499] null")
 
-    need(b0.n == 50000 and b1.n == 11 and b2.n == 52000 and b3.n == 52499, 74)
-    big.cut(5)
-    churn(4000)
-    big.resize(10)
-    need(big.size() == 10 and big[5] == null and big[9] == null, 75)
+    need(
+        b0.n == 50000 and b1.n == 11 and b2.n == 52000 and b3.n == 52499,
+        i32(74)
+    )
+
+    big.cut(u32(5))
+    churn(u32(4000))
+    big.resize(u32(10))
+    need(big.size() == 10 and big[5] == null and big[9] == null, i32(75))
     big.clear()
-    need(big.size() == 0 and big.room() == 0, 76)
+    need(big.size() == 0 and big.room() == 0, i32(76))
 
 
 struct GcHolder:
@@ -1421,7 +1442,7 @@ union GcIfaceUnion:
 
 
 fn interfacesGC():
-    h = &GcHolder(99, BytesReader("gc-interface-data".all()), Buffer())
+    h = &GcHolder(u64(99), BytesReader("gc-interface-data".all()), Buffer())
     r = Reader(&h.br)
     w = Writer(&h.out)
 
@@ -1431,27 +1452,27 @@ fn interfacesGC():
     rs = Vec<Reader>()
 
     rs.pushBack(r)
-    churn(8000)
+    churn(u32(8000))
 
     head = [3]u8()
 
     n1 = r.read(head.all()) else fatal("iface gc r")
 
-    need(n1 == 3 and head.all() == "gc-", 77)
-    churn(4000)
+    need(n1 == 3 and head.all() == "gc-", i32(77))
+    churn(u32(4000))
 
     if ur = u.rd:
         _ = copy(w, ur) else fatal("iface gc copy")
     else:
         fatal("iface gc union")
 
-    churn(4000)
+    churn(u32(4000))
 
     rest = readAll(rs[0]) else fatal("iface gc vec")
 
     need(
         h.pad == 99 and h.out.all() == "interface-data" and rest.size() == 0,
-        78
+        i32(78)
     )
 
 
@@ -1462,7 +1483,7 @@ fn main(args: []Str) -> i32:
     if which == 25:
         crowded()
 
-        return 0
+        return i32(0)
 
     common(which)
     pointers()
@@ -1483,4 +1504,4 @@ fn main(args: []Str) -> i32:
     matches()
     givenByElse()
 
-    return 0
+    return i32(0)

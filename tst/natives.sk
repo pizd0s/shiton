@@ -23,15 +23,15 @@ fn same(a: Point, b: Point) -> bool return a.x == b.x and a.y == b.y
 // What is copied is another: a change of one is none of the other.
 @cold
 fn copies(n: u32) -> u32:
-    from = [Point(n, 1), Point(2, n)]
+    from = [Point(n, u32(1)), Point(u32(2), n)]
     to_  = [2]Point()
 
     copy(to_.all(), from.all())
 
     to_[0].x += 5
 
-    a = [[u32(1), 2], [3, n]]
-    b = [[u32(5), 6], [7, 8]]
+    a = [[u32(1), u32(2)], [u32(3), n]]
+    b = [[u32(5), u32(6)], [u32(7), u32(8)]]
 
     swap(&a, &b)
 
@@ -84,10 +84,10 @@ fn added(n: u32) -> u32:
 // of those Python has before a program.
 @cold
 fn kept(n: u32) -> u32:
-    v     = Vec<u32>([n, 2, 3])
+    v     = Vec<u32>([n, u32(2), u32(3)])
     m     = Map<u32, u32>()
     s     = Set<u32>()
-    cut   = v.cut(2)
+    cut   = v.cut(u32(2))
     put   = m.put(n, n)
     set   = m.indexPut(n + 1, n)
     added = s.add(n)
@@ -106,12 +106,12 @@ fn keyed(n: u32) -> u32:
     b = key(n + 1)
 
     if hash(a) == hash(b) or same(a, b):
-        return 0
+        return u32(0)
 
     m = Map<*Key, u32>()
 
-    m[a] = 1
-    m[b] = 2
+    m[a] = u32(1)
+    m[b] = u32(2)
 
     total = u32(0)
 
@@ -146,7 +146,7 @@ fn keyed(n: u32) -> u32:
 fn sets(n: u32) -> u32:
     words = [Str("a"), "b", "a"]
     bytes = [words[0].all(), words[1].all(), words[2].all()]
-    pts   = [Point(1, 2), Point(1, 2), Point(3, n)]
+    pts   = [Point(u32(1), u32(2)), Point(u32(1), u32(2)), Point(u32(3), n)]
 
     pts[0].x += 0
 
@@ -169,7 +169,7 @@ fn sets(n: u32) -> u32:
 
     m = Map<u32, u32>()
 
-    m[n] = 2
+    m[n] = u32(2)
 
     pairs = m.each()
 
@@ -182,7 +182,7 @@ fn sets(n: u32) -> u32:
 @cold
 fn strs(n: u32) -> u32:
     t     = Str("abc".all())
-    v     = Vec<u32>([n, 2])
+    v     = Vec<u32>([n, u32(2)])
     i     = v.each()
     total = u32(t.size())
 
@@ -197,24 +197,24 @@ fn main(args: []Str) -> i32:
     n = u32(args.size())
 
     if copies(n) != 2 * n + 5 + 8 + n + n + 1 + n:
-        return 1
+        return i32(1)
 
     if pops(n) != n + 100:
-        return 2
+        return i32(2)
 
     if added(n) != 2 * n + 1:
-        return 3
+        return i32(3)
 
     if kept(n) != 2 + 2 + 1:
-        return 4
+        return i32(4)
 
     if keyed(n) != 2 * (n + 2 * (n + 1)) + 2 * (2 * n + 1):
-        return 5
+        return i32(5)
 
     if sets(n) != 2 + 2 + 2 + 2 * n + 1 + n + 2:
-        return 6
+        return i32(6)
 
     if strs(n) != 3 + n + 2:
-        return 7
+        return i32(7)
 
-    return 0
+    return i32(0)

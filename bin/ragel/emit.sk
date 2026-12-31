@@ -69,15 +69,15 @@ fn formatArrayDecl(name: Str, vals: []u32) -> ConstDecl:
     ty = elemTypeName(maxOf(vals))
 
     oneLine = fmtStr fn(f):
-        _ = f.outChar('[')
+        _ = f.outChar(u8('['))
 
         for i in range(vals.size()):
             if i:
-                _ = f.out(", ").out(vals[i])
-            else:
-                _ = f.out(ty).outChar('(').out(vals[i]).outChar(')')
+                _ = f.out(", ")
 
-        _ = f.outChar(']')
+            _ = f.out(ty).outChar(u8('(')).out(vals[i]).outChar(u8(')'))
+
+        _ = f.outChar(u8(']'))
 
     if 6 + name.size() + 3 + oneLine.size() <= 80:
         return ConstDecl(name, oneLine, false)
@@ -87,31 +87,30 @@ fn formatArrayDecl(name: Str, vals: []u32) -> ConstDecl:
 
         for i in range(vals.size()):
             _ = f.out("    ")
-
-            if not i:
-                _ = f.out(ty).outChar('(').out(vals[i]).outChar(')')
-            else:
-                _ = f.out(vals[i])
+                .out(ty)
+                .outChar(u8('('))
+                .out(vals[i])
+                .outChar(u8(')'))
 
             if i + 1 < vals.size():
-                _ = f.outChar(',')
+                _ = f.outChar(u8(','))
 
             _ = f.nl()
 
-        _ = f.outChar(']')
+        _ = f.outChar(u8(']'))
 
     return ConstDecl(name, multi, true)
 
 
 fn rewrapArray(d: ConstDecl) -> ConstDecl:
     s   = d.rhs.all()
-    inn = s.part(1, s.size() - 2)
+    inn = s.part(u32(1), s.size() - 2)
 
     rhs = fmtStr fn(f):
         _     = f.out("[\n")
         first = true
 
-        for part in inn.split(','):
+        for part in inn.split(u8(',')):
             if not first:
                 _ = f.out(",\n")
 
@@ -171,7 +170,7 @@ fn emitAllConsts(o: *mut Fmt, decls: []ConstDecl) throws:
 
 
 fn pfx(spec: *MachineSpec, suffix: Str) -> Str:
-    return fmtStr(fn(f) _ = f.out(spec.prefix).outChar('_').out(suffix))
+    return fmtStr(fn(f) _ = f.out(spec.prefix).outChar(u8('_')).out(suffix))
 
 
 fn pfxEn(spec: *MachineSpec, name: Str) -> Str:
@@ -194,7 +193,7 @@ fn emitData(
     decls.pushBack(
         ConstDecl(
             pfx(spec, "START"),
-            fmtStr(fn(f) _ = f.out("u32(").out(d.startState).outChar(')')),
+            fmtStr(fn(f) _ = f.out("u32(").out(d.startState).outChar(u8(')'))),
             false
         )
     )
@@ -204,7 +203,9 @@ fn emitData(
     decls.pushBack(
         ConstDecl(
             pfx(spec, "CLASSES"),
-            fmtStr(fn(f) _ = f.out("usize(").out(d.numClasses).outChar(')')),
+            fmtStr(
+                fn(f) _ = f.out("usize(").out(d.numClasses).outChar(u8(')'))
+            ),
             false
         )
     )
@@ -213,7 +214,9 @@ fn emitData(
         decls.pushBack(
             ConstDecl(
                 pfx(spec, "INNER"),
-                fmtStr(fn(f) _ = f.out("u32(").out(d.innerStates).outChar(')')),
+                fmtStr(
+                    fn(f) _ = f.out("u32(").out(d.innerStates).outChar(u8(')'))
+                ),
                 false
             )
         )
@@ -221,14 +224,14 @@ fn emitData(
         decls.pushBack(
             ConstDecl(
                 pfxEn(spec, ent.name),
-                fmtStr(fn(f) _ = f.out("u32(").out(ent.state).outChar(')')),
+                fmtStr(fn(f) _ = f.out("u32(").out(ent.state).outChar(u8(')'))),
                 false
             )
         )
 
     clsVals = Vec<u32>()
 
-    clsVals.resize(256)
+    clsVals.resize(u32(256))
 
     for b in range(u32(256)):
         clsVals[b] = u32(d.byteClass[b])
@@ -353,16 +356,16 @@ fn emitInit(o: *mut Fmt, spec: *MachineSpec, d: *Dfa, indent: Str) throws:
         w   = max(max(cs.size(), act.size()), max(ts.size(), te.size()))
 
         emitAlignedAssign(o, indent, cs, w, pfx(spec, "START"))
-        emitAlignedAssign(o, indent, act, w, "0")
-        emitAlignedAssign(o, indent, ts, w, "0")
-        emitAlignedAssign(o, indent, te, w, "0")
+        emitAlignedAssign(o, indent, act, w, "u32(0)")
+        emitAlignedAssign(o, indent, ts, w, "usize(0)")
+        emitAlignedAssign(o, indent, te, w, "usize(0)")
     else if fl.usesCall:
         cs  = spec.exprCs()
         top = spec.exprTop()
         w   = max(cs.size(), top.size())
 
         emitAlignedAssign(o, indent, cs, w, pfx(spec, "START"))
-        emitAlignedAssign(o, indent, top, w, "0")
+        emitAlignedAssign(o, indent, top, w, "usize(0)")
     else:
         _ = o.out(indent)
             .out(spec.exprCs())
@@ -413,7 +416,7 @@ fn emitExpandedBody(
             minInd = min(minInd, lead)
 
     if minInd == 0xffff_ffff:
-        minInd = 0
+        minInd = u32(0)
 
     for i in range(rawLines.size()):
         line = rawLines[i]
@@ -431,7 +434,7 @@ fn emitExpandedBody(
             else:
                 break usize(0)
 
-            subInd = fmtStr(fn(f) _ = f.out(indent).outRepeat(' ', extra))
+            subInd = fmtStr(fn(f) _ = f.out(indent).outRepeat(u8(' '), extra))
 
             emitExpandedLine(o, spec, line.lstrip(), subInd, ctx, usesHold)
 
@@ -448,7 +451,7 @@ fn emitExpandedLine(
     clean = src.rstrip()
 
     if clean.size() and clean[clean.size() - 1] == ';':
-        clean = clean.part(0, clean.size() - 1).rstrip()
+        clean = clean.part(u32(0), clean.size() - 1).rstrip()
 
     // Handle single-line "if cond: fbreak" cleanly into canonical two-line
     // form.
@@ -458,7 +461,7 @@ fn emitExpandedLine(
         else:
             break clean.size() - 8
 
-        head = expandTokens(spec, clean.part(0, colonPos), ctx)
+        head = expandTokens(spec, clean.part(u32(0), colonPos), ctx)
         _    = o.out(indent).out(head).out(":\n")
 
         emitSingleStmt(
@@ -563,7 +566,7 @@ fn emitSingleStmt(
         return
 
     if (s.begins("fgoto ") or s.begins("fnext ")) and ctx != ACT_SCANNER:
-        target = Str(s.rest(6).strip())
+        target = Str(s.rest(u32(6)).strip())
 
         _ = o.out(indent)
             .out(spec.exprCs())
@@ -574,7 +577,7 @@ fn emitSingleStmt(
         return
 
     if s.begins("fcall ") and ctx != ACT_SCANNER:
-        target = Str(s.rest(6).strip())
+        target = Str(s.rest(u32(6)).strip())
 
         retState = block if ctx == ACT_TRANS:
             break "ragelNextSt_"
@@ -583,7 +586,7 @@ fn emitSingleStmt(
 
         _ = o.out(indent)
             .out(spec.exprStack())
-            .outChar('[')
+            .outChar(u8('['))
             .out(spec.exprTop())
             .out("] = ")
             .out(retState)
@@ -607,14 +610,14 @@ fn emitSingleStmt(
             .out(spec.exprCs())
             .out(" = ")
             .out(spec.exprStack())
-            .outChar('[')
+            .outChar(u8('['))
             .out(spec.exprTop())
             .out("]\n")
 
         return
 
     if s.begins("fexec "):
-        expr = expandTokens(spec, s.rest(6).strip(), ctx)
+        expr = expandTokens(spec, s.rest(u32(6)).strip(), ctx)
         _    = o.out(indent).out(spec.varP).out(" = ").out(expr).nl()
 
         if ctx == ACT_TRANS or ctx == ACT_ERR:
@@ -673,7 +676,7 @@ fn expandTokens(spec: *MachineSpec, src: []u8, ctx: u32) -> Str:
                 if not prevDot and word == "fc":
                     if ctx == ACT_SCANNER:
                         _ = o.out(spec.varData)
-                            .outChar('[')
+                            .outChar(u8('['))
                             .out(spec.exprTe())
                             .out(" - 1]")
                     else:
@@ -772,7 +775,7 @@ fn emitScannerExec(
     emitAlignedAssign(o, ind2, cs, w1, pStart)
     emitAlignedAssign(o, ind2, p, w1, te)
     emitAlignedAssign(o, ind2, "ragelRule_", w1, act)
-    emitAlignedAssign(o, ind2, act, w1, "0")
+    emitAlignedAssign(o, ind2, act, w1, "u32(0)")
 
     // Step branch: read byte, map equivalence class, lookup next state.
     _ = o.out(ind1).out("else:\n")
@@ -780,11 +783,11 @@ fn emitScannerExec(
     clsRhs = fmtStr fn(f):
         _ = f.out("usize(")
             .out(pCls)
-            .outChar('[')
+            .out("[usize(")
             .out(data)
-            .outChar('[')
+            .outChar(u8('['))
             .out(p)
-            .out("]])")
+            .out("])])")
 
     if tbl.useComb:
         pRow   = pfx(spec, "ROW")
@@ -800,7 +803,7 @@ fn emitScannerExec(
             .out(ind2)
             .out("ragelRow_  = u32(")
             .out(pRow)
-            .outChar('[')
+            .outChar(u8('['))
             .out(cs)
             .out("])\n")
             .out(ind2)
@@ -832,7 +835,7 @@ fn emitScannerExec(
             .out(ind2)
             .out("ragelRow_  = usize(")
             .out(pRow)
-            .outChar('[')
+            .outChar(u8('['))
             .out(cs)
             .out("])\n")
             .out(ind2)
@@ -888,7 +891,7 @@ fn emitScannerExec(
         fmtStr(fn(f) _ = f.out("ragelNext_ - ").out(pInner))
     )
 
-    emitAlignedAssign(o, ind3, act, wLeaf, "0")
+    emitAlignedAssign(o, ind3, act, wLeaf, "u32(0)")
 
     // Inner state advance.
     _    = o.out(ind2).out("else if ragelNext_ != 0:\n")
@@ -902,7 +905,7 @@ fn emitScannerExec(
         .out(ind3)
         .out("ragelAcc_ = u32(")
         .out(pAcc)
-        .outChar('[')
+        .outChar(u8('['))
         .out(cs)
         .out("])\n\n")
         .out(ind3)
@@ -920,7 +923,7 @@ fn emitScannerExec(
     emitAlignedAssign(o, ind3, cs, w1, pStart)
     emitAlignedAssign(o, ind3, p, w1, te)
     emitAlignedAssign(o, ind3, "ragelRule_", w1, act)
-    emitAlignedAssign(o, ind3, act, w1, "0")
+    emitAlignedAssign(o, ind3, act, w1, "u32(0)")
 
     // Error state.
     _ = o.out(ind2)
@@ -1010,22 +1013,22 @@ fn emitGeneralExec(
         _ = o.out(ind1)
             .out("ragelCh_  = ")
             .out(data)
-            .outChar('[')
+            .outChar(u8('['))
             .out(p)
             .out("]\n")
             .out(ind1)
             .out("ragelCls_ = usize(")
             .out(pCls)
-            .out("[ragelCh_])\n")
+            .out("[usize(ragelCh_)])\n")
     else:
         _ = o.out(ind1)
             .out("ragelCls_ = usize(")
             .out(pCls)
-            .outChar('[')
+            .out("[usize(")
             .out(data)
-            .outChar('[')
+            .outChar(u8('['))
             .out(p)
-            .out("]])\n")
+            .out("])])\n")
 
     if tbl.useComb:
         pRow   = pfx(spec, "ROW")
@@ -1037,7 +1040,7 @@ fn emitGeneralExec(
         _ = o.out(ind1)
             .out("ragelRow_  = u32(")
             .out(pRow)
-            .outChar('[')
+            .outChar(u8('['))
             .out(cs)
             .out("])\n")
             .out(ind1)
@@ -1085,7 +1088,7 @@ fn emitGeneralExec(
         _ = o.out(ind1)
             .out("ragelRow_    = usize(")
             .out(pRow)
-            .outChar('[')
+            .outChar(u8('['))
             .out(cs)
             .out("])\n")
             .out(ind1)
@@ -1137,7 +1140,7 @@ fn emitGeneralExec(
             fmtStr(
                 fn(f) _ = f.out("u32(")
                     .out(pfx(spec, "ERR_ACT"))
-                    .outChar('[')
+                    .outChar(u8('['))
                     .out(cs)
                     .out("])")
             )
@@ -1263,7 +1266,7 @@ fn emitGeneralExec(
         _ = o.out(eofInd)
             .out("ragelEof_ = u32(")
             .out(pfx(spec, "EOF_ACT"))
-            .outChar('[')
+            .outChar(u8('['))
             .out(cs)
             .out("])\n\n")
 

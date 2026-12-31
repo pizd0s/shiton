@@ -103,7 +103,7 @@ fn fallibleDelta(bad: bool) throws -> u32:
     if bad:
         throw "no-delta"
 
-    return 5
+    return u32(5)
 
 
 // Bug #10c: comparison() with inferred-return-type same() and compare().
@@ -151,7 +151,7 @@ fn main(args: []Str) -> i32:
     need(callerVal == 10, "mutateParam mutated caller local")
 
     // Bug #5b: constant arg to mutated param in inlineIntCall.
-    need(bumpConst(5, 10) == 15, "bumpConst failed")
+    need(bumpConst(5, i32(10)) == 15, "bumpConst failed")
 
     // Bug #5c: void Int fn as statement and discarded expression.
     acc = u32(0)
@@ -163,7 +163,7 @@ fn main(args: []Str) -> i32:
     need(acc == 7, "addConst failed")
 
     // Bug #6: &OptI32(1) must store present value 1.
-    p = &OptI32(1)
+    p = &OptI32(i32(1))
 
     v = *p else:
         fatal("OptI32 was null")
@@ -171,51 +171,57 @@ fn main(args: []Str) -> i32:
     need(v == 1, "OptI32 wrong value")
 
     // Bug #7a: interface I.
-    implI = ImplI(19)
+    implI = ImplI(u32(19))
     iface = I(&implI)
 
     need(iface.ping() == 19, "interface I failed")
 
     // Bug #7b: diamond interface with [4]u8.
-    ah   = ArrHolder([1, 2, 3, 4])
+    ah   = ArrHolder([u8(1), u8(2), u8(3), u8(4)])
     both = BothArr(&ah)
     arr  = both.getArr()
 
     need(arr[0] == 1 and arr[3] == 4, "diamond [4]u8 failed")
 
     // Bug #7c: param a0_ alongside _.
-    adder = Adder(10)
+    adder = Adder(u32(10))
     wp    = WeirdParams(&adder)
 
-    need(wp.combine(2, 3) == 15, "WeirdParams failed")
+    need(wp.combine(u32(2), u32(3)) == 15, "WeirdParams failed")
 
     // Bug #10b: m[k] += fallibleDelta() else:.
     m = SlotMap()
 
-    m[1] = 10
+    m[u32(1)] = u32(10)
 
-    m[1] += fallibleDelta(false) else:
+    m[u32(1)] += fallibleDelta(false) else:
         fatal("fallibleDelta threw unexpectedly")
 
-    need(m[1] == 15, "slotmap compound assign else failed")
+    need(m[u32(1)] == 15, "slotmap compound assign else failed")
 
     caught = false
 
     block done:
-        m[1] += fallibleDelta(true) else:
+        m[u32(1)] += fallibleDelta(true) else:
             caught = true
 
             break done
 
-    need(caught and m[1] == 15, "slotmap compound assign else catch failed")
+    need(
+        caught and m[u32(1)] == 15,
+        "slotmap compound assign else catch failed"
+    )
 
     // Bug #10c: comparison with inferred same/compare.
-    b1 = BoxVal(3)
-    b2 = BoxVal(5)
+    b1 = BoxVal(i32(3))
+    b2 = BoxVal(i32(5))
 
-    need(b1 == BoxVal(3) and b1 != b2 and b1 < b2 and b2 > b1, "inferred cmp")
+    need(
+        b1 == BoxVal(i32(3)) and b1 != b2 and b1 < b2 and b2 > b1,
+        "inferred cmp"
+    )
 
     // Bug #2: compiles with labeled break.
     need(testCompilesBreak() == 77, "compiles break outer failed")
 
-    return 0
+    return i32(0)

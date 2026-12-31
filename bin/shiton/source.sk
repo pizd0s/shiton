@@ -3,7 +3,7 @@
 
 
 enum:
-    NONE // what begins no token
+    NONE = u32(0) // what begins no token
     IDENT
     NUMBER
     STRING
@@ -15,6 +15,7 @@ enum:
     DEDENT // one for each depth a line is less deep by
     NEWLINE
     END
+    INDEX_LIT
 
 
 struct Token:
@@ -67,7 +68,7 @@ fn placeOf(path: Str, line: u32) -> *Token:
         text   = ""
         path   = path
         line   = line
-        column = 1
+        column = u32(1)
 
 
 fn filled(what: Str, a: []u8) -> Str return filled(what, a, a)
@@ -113,7 +114,7 @@ fn filled(what: []Str, of: []Str) -> Str:
 // those after it.
 fn filled(what: Str, a: []u8, b: []u8) -> Str:
     return fmtStr fn(f):
-        at = 0
+        at = i32(0)
 
         for letter in what.all():
             if letter != '%':
@@ -125,7 +126,7 @@ fn filled(what: Str, a: []u8, b: []u8) -> Str:
 
 
 fn quoted(s: []u8) -> Str:
-    by = block if s.has('\'') and not s.has('"'):
+    by = block if s.has(u8('\'')) and not s.has(u8('"')):
         break u8('"')
     else:
         break u8('\'')
@@ -140,7 +141,7 @@ fn output(f: *mut Fmt, w: *Wrong) throws:
 
     // What a command says is in no line.
     if w.at.line:
-        _ = f.outChar(':').out(w.at.line).outChar(':').out(w.at.column)
+        _ = f.outChar(u8(':')).out(w.at.line).outChar(u8(':')).out(w.at.column)
 
     _ = f.out(": ")
     s = w.text.all()
@@ -155,7 +156,7 @@ fn output(f: *mut Fmt, w: *Wrong) throws:
             and s[i + 1] == ' '
             and isVowel(s[i + 2], s[i + 3])
         ):
-            _ = f.outChar('n')
+            _ = f.outChar(u8('n'))
 
 
 fn isVowel(first: u8, second: u8) -> bool:
@@ -199,29 +200,33 @@ const SHIFTS   = 8
 
 
 fn know(all: Str, binds: u32):
-    for word in all.all().split(' '):
+    for word in all.all().split(u8(' ')):
         KNOWN[Str(word)] = binds
 
 
 fn knowAll():
-    know("fn struct union interface enum type const var if when else for in", 0)
-    know("match", 0)
+    know(
+        "fn struct union interface enum type const var if when else for in",
+        u32(0)
+    )
+
+    know("match", u32(0))
 
     know(
         "while loop step block defer unsafe break return tail throw throws yield",
-        0
+        u32(0)
     )
 
-    know("not mut true false null sizeof c sk", 0)
-    know("or", 1)
-    know("and", 2)
-    know("== != < > <= >=", COMPARES)
-    know("|", 5)
-    know("^", 6)
-    know("&", 7)
-    know("<< >>", SHIFTS)
-    know("+ -", 9)
-    know("* / %", 10)
+    know("not mut true false null sizeof c sk", u32(0))
+    know("or", u32(1))
+    know("and", u32(2))
+    know("== != < > <= >=", u32(COMPARES))
+    know("|", u32(5))
+    know("^", u32(6))
+    know("&", u32(7))
+    know("<< >>", u32(SHIFTS))
+    know("+ -", u32(9))
+    know("* / %", u32(10))
 
 
 // ---- tokens -----------------------------------------------------------------
@@ -259,7 +264,7 @@ fn tokenOf(s: []u8) -> TokSpan:
 
     if b == '"' or b == '\'':
         count = quotedIn(s) else:
-            return TokSpan(NONE, 1)
+            return TokSpan(NONE, u32(1))
 
         return TokSpan(block if b == '"' break STRING else break CHAR, count)
 
@@ -267,13 +272,13 @@ fn tokenOf(s: []u8) -> TokSpan:
         return TokSpan(COMMENT, s.size())
 
     if s.size() > 1 and "=<>.".all().has(s[1]):
-        for mark in TOKEN_MARKS.all().split(' ') if s.begins(mark):
+        for mark in TOKEN_MARKS.all().split(u8(' ')) if s.begins(mark):
             return TokSpan(PUNCT, mark.size())
 
     if "{}[]();,:?~!+*/%&|^<>=.@-".all().has(b):
-        return TokSpan(PUNCT, 1)
+        return TokSpan(PUNCT, u32(1))
 
-    return TokSpan(NONE, 1)
+    return TokSpan(NONE, u32(1))
 
 
 const TOKEN_MARKS = "<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^="
@@ -291,9 +296,10 @@ fn while_(s: []u8, right: fn(b: u8) -> bool) -> usize:
 fn quotedIn(s: []u8) -> ?usize:
     i = usize(1)
 
-    while i < s.size() step i += (block if s[i] == '\\' break 2 else break 1):
-        if s[i] == s[0]:
-            return i + 1
+    while i < s.size():
+        step i += (block if s[i] == '\\' break u32(2) else break u32(1)):
+            if s[i] == s[0]:
+                return i + 1
 
     return null
 
@@ -392,11 +398,15 @@ fn read(l: *mut Lexer, line: []u8) throws:
             throw l.wrongAt(column, "a comment begins with //")
 
         if kind == NONE:
-            throw l.wrongAt(column, "no token begins with %", s.part(0, count))
+            throw l.wrongAt(
+                column,
+                "no token begins with %",
+                s.part(u32(0), count)
+            )
 
         at += count
 
-        t = l.token(kind, s.part(0, count).rstrip(), column)
+        t = l.token(kind, s.part(u32(0), count).rstrip(), column)
 
         if kind == COMMENT:
             l.comment(t, false)
@@ -407,7 +417,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
             l.tokens.pushBack(t)
 
         if kind == STRING or kind == CHAR:
-            more += count - s.part(0, count).width()
+            more += count - s.part(u32(0), count).width()
 
     if not l.brackets.size():
         last = l.tokens[l.tokens.size() - 1]
@@ -425,11 +435,11 @@ fn read(l: *mut Lexer, line: []u8) throws:
 fn indented(l: *mut Lexer, at: usize) throws:
     if at > l.depths[l.depths.size() - 1]:
         l.depths.pushBack(at)
-        l.put(INDENT, 1)
+        l.put(INDENT, u32(1))
 
     while at < l.depths[l.depths.size() - 1]:
         l.depths.cut(l.depths.size() - 1)
-        l.put(DEDENT, 1)
+        l.put(DEDENT, u32(1))
 
     if at != l.depths[l.depths.size() - 1]:
         throw l.wrongAt(at + 1, "a line as deep as none before it")
@@ -471,9 +481,9 @@ fn lexer(path: Str, depth: usize) -> *mut Lexer:
 
 
 fn lex(path: Str, of: []u8) throws -> *mut Lexer:
-    l = lexer(path, 0)
+    l = lexer(path, u32(0))
 
-    for line in of.split('\n'):
+    for line in of.split(u8('\n')):
         l.line += 1
 
         l.read(line)
@@ -483,9 +493,9 @@ fn lex(path: Str, of: []u8) throws -> *mut Lexer:
 
     l.line += 1
 
-    for _ in range(1, l.depths.size()):
-        l.put(DEDENT, 1)
+    for _ in range(u32(1), l.depths.size()):
+        l.put(DEDENT, u32(1))
 
-    l.put(END, 1)
+    l.put(END, u32(1))
 
     return l

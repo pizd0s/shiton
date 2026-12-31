@@ -22,10 +22,10 @@ fn zeroFirst(n: u32, s: i32, a: u32, b: u32) -> u32:
     if 0 <= bit(s):
         got += 8
 
-    if 0 < wrapSub(0, bit(s)):
+    if 0 < wrapSub(i32(0), bit(s)):
         got += 16
 
-    if 0 <= wrapSub(0, bit(s)):
+    if 0 <= wrapSub(i32(0), bit(s)):
         got += 32
 
     if 0 < compare(a, b):
@@ -48,16 +48,16 @@ fn zeroLast(n: u32, s: i32) -> u32:
     if bit(s) <= 0:
         got += 2
 
-    if wrapSub(0, bit(s)) < 0:
+    if wrapSub(i32(0), bit(s)) < 0:
         got += 4
 
-    if wrapSub(0, bit(s)) != 0:
+    if wrapSub(i32(0), bit(s)) != 0:
         got += 8
 
-    if wrapSub(0, bit(s)) <= 0:
+    if wrapSub(i32(0), bit(s)) <= 0:
         got += 16
 
-    if wrapSub(0, bit(s)) == 0:
+    if wrapSub(i32(0), bit(s)) == 0:
         got += 32
 
     if n <= 0:
@@ -107,10 +107,10 @@ fn most(a: i32, b: i32) -> bool return a <= b
 fn known(n: u32) -> u32:
     got = n
 
-    if most(-3, 5):
+    if most(i32(-3), i32(5)):
         got += 1
 
-    if most(5, -3):
+    if most(i32(5), i32(-3)):
         got += 2
 
     return got + wrapSub(n, n) + (n ^ n)
@@ -121,25 +121,28 @@ fn main(args: []Str) -> i32:
     n = u32(args.size())
     s = i32(n)
 
-    if zeroFirst(n, s, 3, n) != 1 + 2 + 4 + 8 + 64 + 128:
-        return 1
+    if zeroFirst(n, s, u32(3), n) != 1 + 2 + 4 + 8 + 64 + 128:
+        return i32(1)
 
-    if zeroFirst(n - 1, s - 1, n, 3) != 1 + 8 + 32:
-        return 2
+    if zeroFirst(n - 1, s - 1, n, u32(3)) != 1 + 8 + 32:
+        return i32(2)
 
     if zeroLast(n, s) != 4 + 8 + 16:
-        return 3
+        return i32(3)
 
     if zeroLast(n - 1, s - 1) != 2 + 16 + 32 + 64 + 128 + 256:
-        return 4
+        return i32(4)
 
-    if nots(n, 0, s, 0) != 1 + 2 + 4 or nots(0, n, 0, s) != 0:
-        return 5
+    if (
+        nots(n, u32(0), s, i32(0)) != 1 + 2 + 4
+        or nots(u32(0), n, i32(0), s) != 0
+    ):
+        return i32(5)
 
     if known(n) != n + 1:
-        return 6
+        return i32(6)
 
     if even(s) or not even(s + 1):
-        return 7
+        return i32(7)
 
-    return 0
+    return i32(0)

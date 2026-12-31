@@ -1,0 +1,1990 @@
+// Built-in arithmetic and bitwise operators for primitive integers, bool,
+// compile-time Int, and lossless cross-width numeric widening.
+// Operators `+ - * / % & | ^ << >>`, unary `- ~`, and `op=` desugar directly
+// to these functions via normal overload resolution.
+
+
+// ---- primitive @intrinsic("math.*") -----------------------------------------
+
+
+@intrinsic("math.add")
+fn add(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.add")
+fn add(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.add")
+fn add(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.add")
+fn add(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.add")
+fn add(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.add")
+fn add(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.add")
+fn add(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.add")
+fn add(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.sub")
+fn sub(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.sub")
+fn sub(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.sub")
+fn sub(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.sub")
+fn sub(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.sub")
+fn sub(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.sub")
+fn sub(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.sub")
+fn sub(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.sub")
+fn sub(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.mul")
+fn mul(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.mul")
+fn mul(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.mul")
+fn mul(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.mul")
+fn mul(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.mul")
+fn mul(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.mul")
+fn mul(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.mul")
+fn mul(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.mul")
+fn mul(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.div")
+fn div(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.div")
+fn div(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.div")
+fn div(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.div")
+fn div(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.div")
+fn div(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.div")
+fn div(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.div")
+fn div(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.div")
+fn div(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.rem")
+fn rem(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.rem")
+fn rem(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.rem")
+fn rem(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.rem")
+fn rem(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.rem")
+fn rem(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.rem")
+fn rem(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.rem")
+fn rem(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.rem")
+fn rem(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: bool, b: bool) -> bool
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.bitOr")
+fn bitOr(a: bool, b: bool) -> bool
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.bitXor")
+fn bitXor(a: bool, b: bool) -> bool
+
+
+@intrinsic("math.neg")
+fn neg(x: i8) -> i8
+
+
+@intrinsic("math.neg")
+fn neg(x: i16) -> i16
+
+
+@intrinsic("math.neg")
+fn neg(x: i32) -> i32
+
+
+@intrinsic("math.neg")
+fn neg(x: i64) -> i64
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: u8) -> u8
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: u16) -> u16
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: u32) -> u32
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: u64) -> u64
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: i8) -> i8
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: i16) -> i16
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: i32) -> i32
+
+
+@intrinsic("math.bitNot")
+fn bitNot(x: i64) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: u16) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: u32) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: u64) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: i8) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: i16) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: i32) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u8, b: i64) -> u8
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: u8) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: u32) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: u64) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: i8) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: i16) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: i32) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u16, b: i64) -> u16
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: u8) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: u16) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: u64) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: i8) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: i16) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: i32) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u32, b: i64) -> u32
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: u8) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: u16) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: u32) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: i8) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: i16) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: i32) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: u64, b: i64) -> u64
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: u8) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: u16) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: u32) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: u64) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: i16) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: i32) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i8, b: i64) -> i8
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: u8) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: u16) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: u32) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: u64) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: i8) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: i32) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i16, b: i64) -> i16
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: u8) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: u16) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: u32) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: u64) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: i8) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: i16) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i32, b: i64) -> i32
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: u8) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: u16) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: u32) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: u64) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: i8) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: i16) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: i32) -> i64
+
+
+@intrinsic("math.shl")
+fn shl(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: u8) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: u16) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: u32) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: u64) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: i8) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: i16) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: i32) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u8, b: i64) -> u8
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: u8) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: u16) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: u32) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: u64) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: i8) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: i16) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: i32) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u16, b: i64) -> u16
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: u8) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: u16) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: u64) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: i8) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: i16) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: i32) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: i64) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: u8) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: u16) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: u32) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: i8) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: i16) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: i32) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: u64, b: i64) -> u64
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: u8) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: u16) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: u32) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: u64) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: i8) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: i16) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: i32) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i8, b: i64) -> i8
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: u8) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: u16) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: u32) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: u64) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: i8) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: i16) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: i32) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i16, b: i64) -> i16
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: u8) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: u16) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: u32) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: u64) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: i8) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: i16) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i32, b: i64) -> i32
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: u8) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: u16) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: u32) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: u64) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: i8) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: i16) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: i32) -> i64
+
+
+@intrinsic("math.shr")
+fn shr(a: i64, b: i64) -> i64
+
+
+// ---- lossless cross-width integer widening ----------------------------------
+
+
+@inline
+fn add(a: u8, b: u16) -> u16 return add(u16(a), b)
+
+
+@inline
+fn add(a: u16, b: u8) -> u16 return add(a, u16(b))
+
+
+@inline
+fn add(a: u8, b: u32) -> u32 return add(u32(a), b)
+
+
+@inline
+fn add(a: u32, b: u8) -> u32 return add(a, u32(b))
+
+
+@inline
+fn add(a: u8, b: u64) -> u64 return add(u64(a), b)
+
+
+@inline
+fn add(a: u64, b: u8) -> u64 return add(a, u64(b))
+
+
+@inline
+fn add(a: u16, b: u32) -> u32 return add(u32(a), b)
+
+
+@inline
+fn add(a: u32, b: u16) -> u32 return add(a, u32(b))
+
+
+@inline
+fn add(a: u16, b: u64) -> u64 return add(u64(a), b)
+
+
+@inline
+fn add(a: u64, b: u16) -> u64 return add(a, u64(b))
+
+
+@inline
+fn add(a: u32, b: u64) -> u64 return add(u64(a), b)
+
+
+@inline
+fn add(a: u64, b: u32) -> u64 return add(a, u64(b))
+
+
+@inline
+fn add(a: i8, b: i16) -> i16 return add(i16(a), b)
+
+
+@inline
+fn add(a: i16, b: i8) -> i16 return add(a, i16(b))
+
+
+@inline
+fn add(a: i8, b: i32) -> i32 return add(i32(a), b)
+
+
+@inline
+fn add(a: i32, b: i8) -> i32 return add(a, i32(b))
+
+
+@inline
+fn add(a: i8, b: i64) -> i64 return add(i64(a), b)
+
+
+@inline
+fn add(a: i64, b: i8) -> i64 return add(a, i64(b))
+
+
+@inline
+fn add(a: i16, b: i32) -> i32 return add(i32(a), b)
+
+
+@inline
+fn add(a: i32, b: i16) -> i32 return add(a, i32(b))
+
+
+@inline
+fn add(a: i16, b: i64) -> i64 return add(i64(a), b)
+
+
+@inline
+fn add(a: i64, b: i16) -> i64 return add(a, i64(b))
+
+
+@inline
+fn add(a: i32, b: i64) -> i64 return add(i64(a), b)
+
+
+@inline
+fn add(a: i64, b: i32) -> i64 return add(a, i64(b))
+
+
+@inline
+fn add(a: u8, b: i16) -> i16 return add(i16(a), b)
+
+
+@inline
+fn add(a: i16, b: u8) -> i16 return add(a, i16(b))
+
+
+@inline
+fn add(a: u8, b: i32) -> i32 return add(i32(a), b)
+
+
+@inline
+fn add(a: i32, b: u8) -> i32 return add(a, i32(b))
+
+
+@inline
+fn add(a: u8, b: i64) -> i64 return add(i64(a), b)
+
+
+@inline
+fn add(a: i64, b: u8) -> i64 return add(a, i64(b))
+
+
+@inline
+fn add(a: u16, b: i32) -> i32 return add(i32(a), b)
+
+
+@inline
+fn add(a: i32, b: u16) -> i32 return add(a, i32(b))
+
+
+@inline
+fn add(a: u16, b: i64) -> i64 return add(i64(a), b)
+
+
+@inline
+fn add(a: i64, b: u16) -> i64 return add(a, i64(b))
+
+
+@inline
+fn add(a: u32, b: i64) -> i64 return add(i64(a), b)
+
+
+@inline
+fn add(a: i64, b: u32) -> i64 return add(a, i64(b))
+
+
+@inline
+fn sub(a: u8, b: u16) -> u16 return sub(u16(a), b)
+
+
+@inline
+fn sub(a: u16, b: u8) -> u16 return sub(a, u16(b))
+
+
+@inline
+fn sub(a: u8, b: u32) -> u32 return sub(u32(a), b)
+
+
+@inline
+fn sub(a: u32, b: u8) -> u32 return sub(a, u32(b))
+
+
+@inline
+fn sub(a: u8, b: u64) -> u64 return sub(u64(a), b)
+
+
+@inline
+fn sub(a: u64, b: u8) -> u64 return sub(a, u64(b))
+
+
+@inline
+fn sub(a: u16, b: u32) -> u32 return sub(u32(a), b)
+
+
+@inline
+fn sub(a: u32, b: u16) -> u32 return sub(a, u32(b))
+
+
+@inline
+fn sub(a: u16, b: u64) -> u64 return sub(u64(a), b)
+
+
+@inline
+fn sub(a: u64, b: u16) -> u64 return sub(a, u64(b))
+
+
+@inline
+fn sub(a: u32, b: u64) -> u64 return sub(u64(a), b)
+
+
+@inline
+fn sub(a: u64, b: u32) -> u64 return sub(a, u64(b))
+
+
+@inline
+fn sub(a: i8, b: i16) -> i16 return sub(i16(a), b)
+
+
+@inline
+fn sub(a: i16, b: i8) -> i16 return sub(a, i16(b))
+
+
+@inline
+fn sub(a: i8, b: i32) -> i32 return sub(i32(a), b)
+
+
+@inline
+fn sub(a: i32, b: i8) -> i32 return sub(a, i32(b))
+
+
+@inline
+fn sub(a: i8, b: i64) -> i64 return sub(i64(a), b)
+
+
+@inline
+fn sub(a: i64, b: i8) -> i64 return sub(a, i64(b))
+
+
+@inline
+fn sub(a: i16, b: i32) -> i32 return sub(i32(a), b)
+
+
+@inline
+fn sub(a: i32, b: i16) -> i32 return sub(a, i32(b))
+
+
+@inline
+fn sub(a: i16, b: i64) -> i64 return sub(i64(a), b)
+
+
+@inline
+fn sub(a: i64, b: i16) -> i64 return sub(a, i64(b))
+
+
+@inline
+fn sub(a: i32, b: i64) -> i64 return sub(i64(a), b)
+
+
+@inline
+fn sub(a: i64, b: i32) -> i64 return sub(a, i64(b))
+
+
+@inline
+fn sub(a: u8, b: i16) -> i16 return sub(i16(a), b)
+
+
+@inline
+fn sub(a: i16, b: u8) -> i16 return sub(a, i16(b))
+
+
+@inline
+fn sub(a: u8, b: i32) -> i32 return sub(i32(a), b)
+
+
+@inline
+fn sub(a: i32, b: u8) -> i32 return sub(a, i32(b))
+
+
+@inline
+fn sub(a: u8, b: i64) -> i64 return sub(i64(a), b)
+
+
+@inline
+fn sub(a: i64, b: u8) -> i64 return sub(a, i64(b))
+
+
+@inline
+fn sub(a: u16, b: i32) -> i32 return sub(i32(a), b)
+
+
+@inline
+fn sub(a: i32, b: u16) -> i32 return sub(a, i32(b))
+
+
+@inline
+fn sub(a: u16, b: i64) -> i64 return sub(i64(a), b)
+
+
+@inline
+fn sub(a: i64, b: u16) -> i64 return sub(a, i64(b))
+
+
+@inline
+fn sub(a: u32, b: i64) -> i64 return sub(i64(a), b)
+
+
+@inline
+fn sub(a: i64, b: u32) -> i64 return sub(a, i64(b))
+
+
+@inline
+fn mul(a: u8, b: u16) -> u16 return mul(u16(a), b)
+
+
+@inline
+fn mul(a: u16, b: u8) -> u16 return mul(a, u16(b))
+
+
+@inline
+fn mul(a: u8, b: u32) -> u32 return mul(u32(a), b)
+
+
+@inline
+fn mul(a: u32, b: u8) -> u32 return mul(a, u32(b))
+
+
+@inline
+fn mul(a: u8, b: u64) -> u64 return mul(u64(a), b)
+
+
+@inline
+fn mul(a: u64, b: u8) -> u64 return mul(a, u64(b))
+
+
+@inline
+fn mul(a: u16, b: u32) -> u32 return mul(u32(a), b)
+
+
+@inline
+fn mul(a: u32, b: u16) -> u32 return mul(a, u32(b))
+
+
+@inline
+fn mul(a: u16, b: u64) -> u64 return mul(u64(a), b)
+
+
+@inline
+fn mul(a: u64, b: u16) -> u64 return mul(a, u64(b))
+
+
+@inline
+fn mul(a: u32, b: u64) -> u64 return mul(u64(a), b)
+
+
+@inline
+fn mul(a: u64, b: u32) -> u64 return mul(a, u64(b))
+
+
+@inline
+fn mul(a: i8, b: i16) -> i16 return mul(i16(a), b)
+
+
+@inline
+fn mul(a: i16, b: i8) -> i16 return mul(a, i16(b))
+
+
+@inline
+fn mul(a: i8, b: i32) -> i32 return mul(i32(a), b)
+
+
+@inline
+fn mul(a: i32, b: i8) -> i32 return mul(a, i32(b))
+
+
+@inline
+fn mul(a: i8, b: i64) -> i64 return mul(i64(a), b)
+
+
+@inline
+fn mul(a: i64, b: i8) -> i64 return mul(a, i64(b))
+
+
+@inline
+fn mul(a: i16, b: i32) -> i32 return mul(i32(a), b)
+
+
+@inline
+fn mul(a: i32, b: i16) -> i32 return mul(a, i32(b))
+
+
+@inline
+fn mul(a: i16, b: i64) -> i64 return mul(i64(a), b)
+
+
+@inline
+fn mul(a: i64, b: i16) -> i64 return mul(a, i64(b))
+
+
+@inline
+fn mul(a: i32, b: i64) -> i64 return mul(i64(a), b)
+
+
+@inline
+fn mul(a: i64, b: i32) -> i64 return mul(a, i64(b))
+
+
+@inline
+fn mul(a: u8, b: i16) -> i16 return mul(i16(a), b)
+
+
+@inline
+fn mul(a: i16, b: u8) -> i16 return mul(a, i16(b))
+
+
+@inline
+fn mul(a: u8, b: i32) -> i32 return mul(i32(a), b)
+
+
+@inline
+fn mul(a: i32, b: u8) -> i32 return mul(a, i32(b))
+
+
+@inline
+fn mul(a: u8, b: i64) -> i64 return mul(i64(a), b)
+
+
+@inline
+fn mul(a: i64, b: u8) -> i64 return mul(a, i64(b))
+
+
+@inline
+fn mul(a: u16, b: i32) -> i32 return mul(i32(a), b)
+
+
+@inline
+fn mul(a: i32, b: u16) -> i32 return mul(a, i32(b))
+
+
+@inline
+fn mul(a: u16, b: i64) -> i64 return mul(i64(a), b)
+
+
+@inline
+fn mul(a: i64, b: u16) -> i64 return mul(a, i64(b))
+
+
+@inline
+fn mul(a: u32, b: i64) -> i64 return mul(i64(a), b)
+
+
+@inline
+fn mul(a: i64, b: u32) -> i64 return mul(a, i64(b))
+
+
+@inline
+fn div(a: u8, b: u16) -> u16 return div(u16(a), b)
+
+
+@inline
+fn div(a: u16, b: u8) -> u16 return div(a, u16(b))
+
+
+@inline
+fn div(a: u8, b: u32) -> u32 return div(u32(a), b)
+
+
+@inline
+fn div(a: u32, b: u8) -> u32 return div(a, u32(b))
+
+
+@inline
+fn div(a: u8, b: u64) -> u64 return div(u64(a), b)
+
+
+@inline
+fn div(a: u64, b: u8) -> u64 return div(a, u64(b))
+
+
+@inline
+fn div(a: u16, b: u32) -> u32 return div(u32(a), b)
+
+
+@inline
+fn div(a: u32, b: u16) -> u32 return div(a, u32(b))
+
+
+@inline
+fn div(a: u16, b: u64) -> u64 return div(u64(a), b)
+
+
+@inline
+fn div(a: u64, b: u16) -> u64 return div(a, u64(b))
+
+
+@inline
+fn div(a: u32, b: u64) -> u64 return div(u64(a), b)
+
+
+@inline
+fn div(a: u64, b: u32) -> u64 return div(a, u64(b))
+
+
+@inline
+fn div(a: i8, b: i16) -> i16 return div(i16(a), b)
+
+
+@inline
+fn div(a: i16, b: i8) -> i16 return div(a, i16(b))
+
+
+@inline
+fn div(a: i8, b: i32) -> i32 return div(i32(a), b)
+
+
+@inline
+fn div(a: i32, b: i8) -> i32 return div(a, i32(b))
+
+
+@inline
+fn div(a: i8, b: i64) -> i64 return div(i64(a), b)
+
+
+@inline
+fn div(a: i64, b: i8) -> i64 return div(a, i64(b))
+
+
+@inline
+fn div(a: i16, b: i32) -> i32 return div(i32(a), b)
+
+
+@inline
+fn div(a: i32, b: i16) -> i32 return div(a, i32(b))
+
+
+@inline
+fn div(a: i16, b: i64) -> i64 return div(i64(a), b)
+
+
+@inline
+fn div(a: i64, b: i16) -> i64 return div(a, i64(b))
+
+
+@inline
+fn div(a: i32, b: i64) -> i64 return div(i64(a), b)
+
+
+@inline
+fn div(a: i64, b: i32) -> i64 return div(a, i64(b))
+
+
+@inline
+fn div(a: u8, b: i16) -> i16 return div(i16(a), b)
+
+
+@inline
+fn div(a: i16, b: u8) -> i16 return div(a, i16(b))
+
+
+@inline
+fn div(a: u8, b: i32) -> i32 return div(i32(a), b)
+
+
+@inline
+fn div(a: i32, b: u8) -> i32 return div(a, i32(b))
+
+
+@inline
+fn div(a: u8, b: i64) -> i64 return div(i64(a), b)
+
+
+@inline
+fn div(a: i64, b: u8) -> i64 return div(a, i64(b))
+
+
+@inline
+fn div(a: u16, b: i32) -> i32 return div(i32(a), b)
+
+
+@inline
+fn div(a: i32, b: u16) -> i32 return div(a, i32(b))
+
+
+@inline
+fn div(a: u16, b: i64) -> i64 return div(i64(a), b)
+
+
+@inline
+fn div(a: i64, b: u16) -> i64 return div(a, i64(b))
+
+
+@inline
+fn div(a: u32, b: i64) -> i64 return div(i64(a), b)
+
+
+@inline
+fn div(a: i64, b: u32) -> i64 return div(a, i64(b))
+
+
+@inline
+fn rem(a: u8, b: u16) -> u16 return rem(u16(a), b)
+
+
+@inline
+fn rem(a: u16, b: u8) -> u16 return rem(a, u16(b))
+
+
+@inline
+fn rem(a: u8, b: u32) -> u32 return rem(u32(a), b)
+
+
+@inline
+fn rem(a: u32, b: u8) -> u32 return rem(a, u32(b))
+
+
+@inline
+fn rem(a: u8, b: u64) -> u64 return rem(u64(a), b)
+
+
+@inline
+fn rem(a: u64, b: u8) -> u64 return rem(a, u64(b))
+
+
+@inline
+fn rem(a: u16, b: u32) -> u32 return rem(u32(a), b)
+
+
+@inline
+fn rem(a: u32, b: u16) -> u32 return rem(a, u32(b))
+
+
+@inline
+fn rem(a: u16, b: u64) -> u64 return rem(u64(a), b)
+
+
+@inline
+fn rem(a: u64, b: u16) -> u64 return rem(a, u64(b))
+
+
+@inline
+fn rem(a: u32, b: u64) -> u64 return rem(u64(a), b)
+
+
+@inline
+fn rem(a: u64, b: u32) -> u64 return rem(a, u64(b))
+
+
+@inline
+fn rem(a: i8, b: i16) -> i16 return rem(i16(a), b)
+
+
+@inline
+fn rem(a: i16, b: i8) -> i16 return rem(a, i16(b))
+
+
+@inline
+fn rem(a: i8, b: i32) -> i32 return rem(i32(a), b)
+
+
+@inline
+fn rem(a: i32, b: i8) -> i32 return rem(a, i32(b))
+
+
+@inline
+fn rem(a: i8, b: i64) -> i64 return rem(i64(a), b)
+
+
+@inline
+fn rem(a: i64, b: i8) -> i64 return rem(a, i64(b))
+
+
+@inline
+fn rem(a: i16, b: i32) -> i32 return rem(i32(a), b)
+
+
+@inline
+fn rem(a: i32, b: i16) -> i32 return rem(a, i32(b))
+
+
+@inline
+fn rem(a: i16, b: i64) -> i64 return rem(i64(a), b)
+
+
+@inline
+fn rem(a: i64, b: i16) -> i64 return rem(a, i64(b))
+
+
+@inline
+fn rem(a: i32, b: i64) -> i64 return rem(i64(a), b)
+
+
+@inline
+fn rem(a: i64, b: i32) -> i64 return rem(a, i64(b))
+
+
+@inline
+fn rem(a: u8, b: i16) -> i16 return rem(i16(a), b)
+
+
+@inline
+fn rem(a: i16, b: u8) -> i16 return rem(a, i16(b))
+
+
+@inline
+fn rem(a: u8, b: i32) -> i32 return rem(i32(a), b)
+
+
+@inline
+fn rem(a: i32, b: u8) -> i32 return rem(a, i32(b))
+
+
+@inline
+fn rem(a: u8, b: i64) -> i64 return rem(i64(a), b)
+
+
+@inline
+fn rem(a: i64, b: u8) -> i64 return rem(a, i64(b))
+
+
+@inline
+fn rem(a: u16, b: i32) -> i32 return rem(i32(a), b)
+
+
+@inline
+fn rem(a: i32, b: u16) -> i32 return rem(a, i32(b))
+
+
+@inline
+fn rem(a: u16, b: i64) -> i64 return rem(i64(a), b)
+
+
+@inline
+fn rem(a: i64, b: u16) -> i64 return rem(a, i64(b))
+
+
+@inline
+fn rem(a: u32, b: i64) -> i64 return rem(i64(a), b)
+
+
+@inline
+fn rem(a: i64, b: u32) -> i64 return rem(a, i64(b))
+
+
+@inline
+fn bitAnd(a: u8, b: u16) -> u16 return bitAnd(u16(a), b)
+
+
+@inline
+fn bitAnd(a: u16, b: u8) -> u16 return bitAnd(a, u16(b))
+
+
+@inline
+fn bitAnd(a: u8, b: u32) -> u32 return bitAnd(u32(a), b)
+
+
+@inline
+fn bitAnd(a: u32, b: u8) -> u32 return bitAnd(a, u32(b))
+
+
+@inline
+fn bitAnd(a: u8, b: u64) -> u64 return bitAnd(u64(a), b)
+
+
+@inline
+fn bitAnd(a: u64, b: u8) -> u64 return bitAnd(a, u64(b))
+
+
+@inline
+fn bitAnd(a: u16, b: u32) -> u32 return bitAnd(u32(a), b)
+
+
+@inline
+fn bitAnd(a: u32, b: u16) -> u32 return bitAnd(a, u32(b))
+
+
+@inline
+fn bitAnd(a: u16, b: u64) -> u64 return bitAnd(u64(a), b)
+
+
+@inline
+fn bitAnd(a: u64, b: u16) -> u64 return bitAnd(a, u64(b))
+
+
+@inline
+fn bitAnd(a: u32, b: u64) -> u64 return bitAnd(u64(a), b)
+
+
+@inline
+fn bitAnd(a: u64, b: u32) -> u64 return bitAnd(a, u64(b))
+
+
+@inline
+fn bitAnd(a: i8, b: i16) -> i16 return bitAnd(i16(a), b)
+
+
+@inline
+fn bitAnd(a: i16, b: i8) -> i16 return bitAnd(a, i16(b))
+
+
+@inline
+fn bitAnd(a: i8, b: i32) -> i32 return bitAnd(i32(a), b)
+
+
+@inline
+fn bitAnd(a: i32, b: i8) -> i32 return bitAnd(a, i32(b))
+
+
+@inline
+fn bitAnd(a: i8, b: i64) -> i64 return bitAnd(i64(a), b)
+
+
+@inline
+fn bitAnd(a: i64, b: i8) -> i64 return bitAnd(a, i64(b))
+
+
+@inline
+fn bitAnd(a: i16, b: i32) -> i32 return bitAnd(i32(a), b)
+
+
+@inline
+fn bitAnd(a: i32, b: i16) -> i32 return bitAnd(a, i32(b))
+
+
+@inline
+fn bitAnd(a: i16, b: i64) -> i64 return bitAnd(i64(a), b)
+
+
+@inline
+fn bitAnd(a: i64, b: i16) -> i64 return bitAnd(a, i64(b))
+
+
+@inline
+fn bitAnd(a: i32, b: i64) -> i64 return bitAnd(i64(a), b)
+
+
+@inline
+fn bitAnd(a: i64, b: i32) -> i64 return bitAnd(a, i64(b))
+
+
+@inline
+fn bitAnd(a: u8, b: i16) -> i16 return bitAnd(i16(a), b)
+
+
+@inline
+fn bitAnd(a: i16, b: u8) -> i16 return bitAnd(a, i16(b))
+
+
+@inline
+fn bitAnd(a: u8, b: i32) -> i32 return bitAnd(i32(a), b)
+
+
+@inline
+fn bitAnd(a: i32, b: u8) -> i32 return bitAnd(a, i32(b))
+
+
+@inline
+fn bitAnd(a: u8, b: i64) -> i64 return bitAnd(i64(a), b)
+
+
+@inline
+fn bitAnd(a: i64, b: u8) -> i64 return bitAnd(a, i64(b))
+
+
+@inline
+fn bitAnd(a: u16, b: i32) -> i32 return bitAnd(i32(a), b)
+
+
+@inline
+fn bitAnd(a: i32, b: u16) -> i32 return bitAnd(a, i32(b))
+
+
+@inline
+fn bitAnd(a: u16, b: i64) -> i64 return bitAnd(i64(a), b)
+
+
+@inline
+fn bitAnd(a: i64, b: u16) -> i64 return bitAnd(a, i64(b))
+
+
+@inline
+fn bitAnd(a: u32, b: i64) -> i64 return bitAnd(i64(a), b)
+
+
+@inline
+fn bitAnd(a: i64, b: u32) -> i64 return bitAnd(a, i64(b))
+
+
+@inline
+fn bitOr(a: u8, b: u16) -> u16 return bitOr(u16(a), b)
+
+
+@inline
+fn bitOr(a: u16, b: u8) -> u16 return bitOr(a, u16(b))
+
+
+@inline
+fn bitOr(a: u8, b: u32) -> u32 return bitOr(u32(a), b)
+
+
+@inline
+fn bitOr(a: u32, b: u8) -> u32 return bitOr(a, u32(b))
+
+
+@inline
+fn bitOr(a: u8, b: u64) -> u64 return bitOr(u64(a), b)
+
+
+@inline
+fn bitOr(a: u64, b: u8) -> u64 return bitOr(a, u64(b))
+
+
+@inline
+fn bitOr(a: u16, b: u32) -> u32 return bitOr(u32(a), b)
+
+
+@inline
+fn bitOr(a: u32, b: u16) -> u32 return bitOr(a, u32(b))
+
+
+@inline
+fn bitOr(a: u16, b: u64) -> u64 return bitOr(u64(a), b)
+
+
+@inline
+fn bitOr(a: u64, b: u16) -> u64 return bitOr(a, u64(b))
+
+
+@inline
+fn bitOr(a: u32, b: u64) -> u64 return bitOr(u64(a), b)
+
+
+@inline
+fn bitOr(a: u64, b: u32) -> u64 return bitOr(a, u64(b))
+
+
+@inline
+fn bitOr(a: i8, b: i16) -> i16 return bitOr(i16(a), b)
+
+
+@inline
+fn bitOr(a: i16, b: i8) -> i16 return bitOr(a, i16(b))
+
+
+@inline
+fn bitOr(a: i8, b: i32) -> i32 return bitOr(i32(a), b)
+
+
+@inline
+fn bitOr(a: i32, b: i8) -> i32 return bitOr(a, i32(b))
+
+
+@inline
+fn bitOr(a: i8, b: i64) -> i64 return bitOr(i64(a), b)
+
+
+@inline
+fn bitOr(a: i64, b: i8) -> i64 return bitOr(a, i64(b))
+
+
+@inline
+fn bitOr(a: i16, b: i32) -> i32 return bitOr(i32(a), b)
+
+
+@inline
+fn bitOr(a: i32, b: i16) -> i32 return bitOr(a, i32(b))
+
+
+@inline
+fn bitOr(a: i16, b: i64) -> i64 return bitOr(i64(a), b)
+
+
+@inline
+fn bitOr(a: i64, b: i16) -> i64 return bitOr(a, i64(b))
+
+
+@inline
+fn bitOr(a: i32, b: i64) -> i64 return bitOr(i64(a), b)
+
+
+@inline
+fn bitOr(a: i64, b: i32) -> i64 return bitOr(a, i64(b))
+
+
+@inline
+fn bitOr(a: u8, b: i16) -> i16 return bitOr(i16(a), b)
+
+
+@inline
+fn bitOr(a: i16, b: u8) -> i16 return bitOr(a, i16(b))
+
+
+@inline
+fn bitOr(a: u8, b: i32) -> i32 return bitOr(i32(a), b)
+
+
+@inline
+fn bitOr(a: i32, b: u8) -> i32 return bitOr(a, i32(b))
+
+
+@inline
+fn bitOr(a: u8, b: i64) -> i64 return bitOr(i64(a), b)
+
+
+@inline
+fn bitOr(a: i64, b: u8) -> i64 return bitOr(a, i64(b))
+
+
+@inline
+fn bitOr(a: u16, b: i32) -> i32 return bitOr(i32(a), b)
+
+
+@inline
+fn bitOr(a: i32, b: u16) -> i32 return bitOr(a, i32(b))
+
+
+@inline
+fn bitOr(a: u16, b: i64) -> i64 return bitOr(i64(a), b)
+
+
+@inline
+fn bitOr(a: i64, b: u16) -> i64 return bitOr(a, i64(b))
+
+
+@inline
+fn bitOr(a: u32, b: i64) -> i64 return bitOr(i64(a), b)
+
+
+@inline
+fn bitOr(a: i64, b: u32) -> i64 return bitOr(a, i64(b))
+
+
+@inline
+fn bitXor(a: u8, b: u16) -> u16 return bitXor(u16(a), b)
+
+
+@inline
+fn bitXor(a: u16, b: u8) -> u16 return bitXor(a, u16(b))
+
+
+@inline
+fn bitXor(a: u8, b: u32) -> u32 return bitXor(u32(a), b)
+
+
+@inline
+fn bitXor(a: u32, b: u8) -> u32 return bitXor(a, u32(b))
+
+
+@inline
+fn bitXor(a: u8, b: u64) -> u64 return bitXor(u64(a), b)
+
+
+@inline
+fn bitXor(a: u64, b: u8) -> u64 return bitXor(a, u64(b))
+
+
+@inline
+fn bitXor(a: u16, b: u32) -> u32 return bitXor(u32(a), b)
+
+
+@inline
+fn bitXor(a: u32, b: u16) -> u32 return bitXor(a, u32(b))
+
+
+@inline
+fn bitXor(a: u16, b: u64) -> u64 return bitXor(u64(a), b)
+
+
+@inline
+fn bitXor(a: u64, b: u16) -> u64 return bitXor(a, u64(b))
+
+
+@inline
+fn bitXor(a: u32, b: u64) -> u64 return bitXor(u64(a), b)
+
+
+@inline
+fn bitXor(a: u64, b: u32) -> u64 return bitXor(a, u64(b))
+
+
+@inline
+fn bitXor(a: i8, b: i16) -> i16 return bitXor(i16(a), b)
+
+
+@inline
+fn bitXor(a: i16, b: i8) -> i16 return bitXor(a, i16(b))
+
+
+@inline
+fn bitXor(a: i8, b: i32) -> i32 return bitXor(i32(a), b)
+
+
+@inline
+fn bitXor(a: i32, b: i8) -> i32 return bitXor(a, i32(b))
+
+
+@inline
+fn bitXor(a: i8, b: i64) -> i64 return bitXor(i64(a), b)
+
+
+@inline
+fn bitXor(a: i64, b: i8) -> i64 return bitXor(a, i64(b))
+
+
+@inline
+fn bitXor(a: i16, b: i32) -> i32 return bitXor(i32(a), b)
+
+
+@inline
+fn bitXor(a: i32, b: i16) -> i32 return bitXor(a, i32(b))
+
+
+@inline
+fn bitXor(a: i16, b: i64) -> i64 return bitXor(i64(a), b)
+
+
+@inline
+fn bitXor(a: i64, b: i16) -> i64 return bitXor(a, i64(b))
+
+
+@inline
+fn bitXor(a: i32, b: i64) -> i64 return bitXor(i64(a), b)
+
+
+@inline
+fn bitXor(a: i64, b: i32) -> i64 return bitXor(a, i64(b))
+
+
+@inline
+fn bitXor(a: u8, b: i16) -> i16 return bitXor(i16(a), b)
+
+
+@inline
+fn bitXor(a: i16, b: u8) -> i16 return bitXor(a, i16(b))
+
+
+@inline
+fn bitXor(a: u8, b: i32) -> i32 return bitXor(i32(a), b)
+
+
+@inline
+fn bitXor(a: i32, b: u8) -> i32 return bitXor(a, i32(b))
+
+
+@inline
+fn bitXor(a: u8, b: i64) -> i64 return bitXor(i64(a), b)
+
+
+@inline
+fn bitXor(a: i64, b: u8) -> i64 return bitXor(a, i64(b))
+
+
+@inline
+fn bitXor(a: u16, b: i32) -> i32 return bitXor(i32(a), b)
+
+
+@inline
+fn bitXor(a: i32, b: u16) -> i32 return bitXor(a, i32(b))
+
+
+@inline
+fn bitXor(a: u16, b: i64) -> i64 return bitXor(i64(a), b)
+
+
+@inline
+fn bitXor(a: i64, b: u16) -> i64 return bitXor(a, i64(b))
+
+
+@inline
+fn bitXor(a: u32, b: i64) -> i64 return bitXor(i64(a), b)
+
+
+@inline
+fn bitXor(a: i64, b: u32) -> i64 return bitXor(a, i64(b))

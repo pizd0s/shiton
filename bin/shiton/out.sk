@@ -44,6 +44,8 @@ fn isFixed(v: *Value) -> bool:
         or is_.vNull != null
         or is_.vText != null
         or is_.vEmbed != null
+        or is_.vFam != null
+        or is_.vBig != null
         or is_.vFunction != null
         or is_.vSize != null
         or is_.vGot != null
@@ -79,7 +81,7 @@ fn areIdle(vs: []*mut Value) -> bool return all(v.isIdle() for v in vs)
 fn fileOf(path: Str) -> Str:
     name = []u8()
 
-    for part_ in path.all().split('/'):
+    for part_ in path.all().split(u8('/')):
         name = part_
 
     return Str(name)
@@ -87,7 +89,7 @@ fn fileOf(path: Str) -> Str:
 
 // The names of a list, which a program's are not to be.
 fn words(of: *mut HashMap<Str, bool>, all: []Str):
-    for line in all for word in line.all().split(' '):
+    for line in all for word in line.all().split(u8(' ')):
         of[Str(word)] = true
 
 
@@ -100,7 +102,7 @@ fn wayIn(p: *mut Program, name: Str) throws -> *mut Instance:
 
 
 fn noWayIn(name: Str) -> Wrong:
-    return placeOf(name, 1)
+    return placeOf(name, u32(1))
         .error("no way in: a program has an @entry fn(args: []Str) -> i32")
 
 
@@ -143,4 +145,4 @@ fn lastOf(s: *VBlock) -> ?*mut Value:
 
 
 fn allButLast(s: *VBlock) -> []Act:
-    return s.body.all().part(0, s.body.size() - 1)
+    return s.body.all().part(u32(0), s.body.size() - 1)

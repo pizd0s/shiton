@@ -68,7 +68,7 @@ def test_compiles_rollback(args):
     """Bug #2: failed compiles(expr) must roll back pre-existing ensured instances, ensure(), aliased(), fieldsOf(), lacks()."""
     # 2a: pre-existing inferred fn ensured inside rolled-back probe must not hold dangling refs.
     code_dangling = """fn aaaProbe():
-    when compiles(zzzInferred(1) + true):
+    when compiles(zzzInferred(u32(1)) + true):
         _ = 1
 
 
@@ -82,7 +82,7 @@ fn main(args: []Str) -> i32:
 
     aaaProbe()
 
-    return i32(zzzInferred(0))
+    return i32(zzzInferred(u32(0)))
 """
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "probe.sk"
@@ -113,7 +113,7 @@ fn main(args: []Str) -> i32:
 
     checkOpen()
 
-    return 0
+    return i32(0)
 """
     res = compile_wasm(args, code_alias_open)
     assert res.returncode == 0, f"Bug #2b aliased open stuck: {res.stderr.decode()}"
@@ -138,10 +138,10 @@ fn main(args: []Str) -> i32:
 
     aaaRetry()
 
-    if failOnce(GoodBox(7)) != 7:
-        return 1
+    if failOnce(GoodBox(u32(7))) != 7:
+        return i32(1)
 
-    return 0
+    return i32(0)
 """
     res = compile_wasm(args, code_retry)
     assert res.returncode == 0, f"Bug #2c ensure retry failed: {res.stderr.decode()}"
@@ -165,31 +165,31 @@ fn main(args: []Str) -> i32:
 
     aaaCache()
 
-    w = Wrap<u32>(9)
+    w = Wrap<u32>(u32(9))
 
     if w.item != 9:
-        return 1
+        return i32(1)
 
-    return 0
+    return i32(0)
 """
     res = compile_wasm(args, code_cache)
     assert res.returncode == 0, f"Bug #2d cache poison failed: {res.stderr.decode()}"
 
 
 def test_fits_deferred_revalidation(args):
-    """Bug #8c: fits() binding T on arg 2 must re-validate deferred numeric arg 1 so valid overload wins."""
-    code = """fn pair<T>(a: T, b: T) -> u32 return 1
-fn pair(a: u32, b: u8) -> u32 return 2
+    """Bug #8c: fits() binding T on arg 2 must re-validate deferred null arg 1 so valid overload wins."""
+    code = """fn pair<T>(a: T, b: T) -> u32 return u32(1)
+fn pair(a: ?u32, b: u8) -> u32 return u32(2)
 
 
 @entry
 fn main(args: []Str) -> i32:
     _ = args
 
-    if pair(1000, u8(1)) != 2:
-        return 1
+    if pair(null, u8(1)) != 2:
+        return i32(1)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "fits.sk"
@@ -247,9 +247,9 @@ fn main(args: []Str) -> i32:
     p = &c.stat()
 
     if p.st_size != 0:
-        return 1
+        return i32(1)
 
-    return 0
+    return i32(0)
 """
     res = check_program(args, code, extra_args=["--flag", "wasi", "--c", args.wasi, "--c", args.mock_c])
     assert res.returncode == 0, f"Bug #10a &c.stat() failed: {res.stderr.decode()}"
@@ -266,7 +266,7 @@ fn same(a: YieldCmp, b: YieldCmp) -> bool:
 
 
 fn f():
-    x = YieldCmp(1) == YieldCmp(1)
+    x = YieldCmp(u32(1)) == YieldCmp(u32(1))
     _ = x
 """
     res = check_program(args, code)
@@ -277,7 +277,7 @@ fn f():
 def test_check_runs_unthrown(args):
     """Bug #10d: shiton check must validate error hooks (p.unthrown) just like cc."""
     code = """fn boom() throws -> u32:
-    throw 1
+    throw i32()
 
 
 fn f() throws -> u32 return boom()
@@ -297,14 +297,14 @@ struct DupErr:
 fn what(d: *DupErr) -> Str return "dup"
 
 
-fn dup(e: *Err) -> u32 return 1
+fn dup(e: *Err) -> u32 return u32(1)
 
 
 @entry
 fn main(args: []Str) -> i32:
     _ = args
 
-    return 0
+    return i32(0)
 """
     res = check_program(args, code)
     err = (res.stdout + res.stderr).decode(errors="replace")
@@ -380,7 +380,16 @@ struct Str
 fn same(a: u32, b: u32) -> bool
 
 
-fn same(a: u32, b: Int) -> bool return same(a, u32(b))
+@intrinsic("widen")
+fn construct(dst: *mut u32, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i32, x: bool)
+
+
+@inline
+fn construct(dst: *mut u32, x: u64) *dst = wrap<u32>(x)
 
 
 union V:
@@ -407,16 +416,17 @@ fn visitValue(v: *mut Vis, _: Str, x: u64) -> u32:
 @entry
 fn main(args: []Str) -> i32:
     _ = args
+    one = u32(true)
 
     uv = V:
-        a = 23
+        a = one
 
-    vis = Vis(0)
+    vis = Vis(u32())
 
-    if visit(&uv, &vis) != 23 or vis.out != 23:
-        return 1
+    if visit(&uv, &vis) != one or vis.out != one:
+        return i32(true)
 
-    return 0
+    return i32()
 """
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "union_v.sk"

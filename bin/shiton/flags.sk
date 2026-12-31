@@ -16,7 +16,7 @@ fn isRaised(flag: []u8) -> bool return FLAGS_UP.has(flag)
 
 // Whether a file is of the program that is made now.
 fn isBuilt(path: Str, of: []u8) throws -> bool:
-    line  = of.upTo('\n')
+    line  = of.upTo(u8('\n'))
     count = BUILDING.all().size()
 
     if not line.begins(BUILDING.all()):
@@ -26,13 +26,13 @@ fn isBuilt(path: Str, of: []u8) throws -> bool:
     asks = Buffer()
 
     for _ in range(count):
-        asks.pushBack(' ')
+        asks.pushBack(u8(' '))
 
     asks.append(line.rest(count))
 
     l = lexer(path, asks.all().while_(fn(b) return b == ' '))
 
-    l.line = 1
+    l.line = u32(1)
 
     if asks.size() == count or asks[count] != ' ':
         throw l.wrongAt(count + 1, "a flag is needed here, after a space")
@@ -65,7 +65,7 @@ fn isOf(e: *Expr) throws -> bool:
         else:
             return left or right
 
-    if of = e.is.name if not of.name.all().has('.'):
+    if of = e.is.name if not of.name.all().has(u8('.')):
         FLAGS_ASKED.add(of.name)
 
         return isRaised(of.name.all())

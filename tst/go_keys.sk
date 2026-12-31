@@ -21,15 +21,15 @@ fn keyed(n: u32) -> bool:
     keys   = HashMap<Key, u32>()
     set    = HashSet<(u32, u32)>()
 
-    arrays[[n, 2]]     = 3
-    pairs[(n, true)]   = 4
-    keys[Key(n, true)] = 5
+    arrays[[n, u32(2)]] = u32(3)
+    pairs[(n, true)]    = u32(4)
+    keys[Key(n, true)]  = u32(5)
 
     set.add((n, n + 1))
 
     return (
-        arrays.has([n, 2])
-        and not arrays.has([n, 3])
+        arrays.has([n, u32(2)])
+        and not arrays.has([n, u32(3)])
         and pairs.has((n, true))
         and not pairs.has((n, false))
         and keys.has(Key(n, true))
@@ -42,6 +42,6 @@ fn keyed(n: u32) -> bool:
 @entry
 fn main(args: []Str) -> i32:
     if not keyed(u32(args.size())):
-        return 1
+        return i32(1)
 
-    return 0
+    return i32(0)

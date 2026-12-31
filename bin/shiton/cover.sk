@@ -57,7 +57,7 @@ var COVERING = ?*mut Cover()
 
 // A token is itself and no other that is written the same: this is of where it
 // is, for where a map asks.
-fn hash(t: *Token) -> u32 return hash(u64(t.line) << 32 | u64(t.column))
+fn hash(t: *Token) -> u32 return hash(u64(t.line) << i32(32) | u64(t.column))
 
 
 // ---- what is said -----------------------------------------------------------
@@ -122,23 +122,39 @@ fn seen(cv: *mut Cover, s: ?*Step) -> u32:
 // So many bytes the library has: one at least, as an array of none is none.
 fn room(cv: *Cover) -> u32:
     if not cv.all.size():
-        return 1
+        return u32(1)
 
     return u32(cv.all.size())
 
 
-// What the library is told, as a file of the program: how many statements there
+fn coverConstInt(name: Str, val: u32, line: u32) -> Item:
+    at = &Token:
+        kind   = IDENT
+        text   = name
+        path   = "coverage"
+        line   = line
+        column = u32(1)
+
+    return asItem(&Global(true, indexLitExpr(val, at), Said()), at, at)
+
+
+// What the library is told, as items of the program: how many statements there
 // are, how many bytes their bits are, and the name of the runs. The name is of
 // the program, of what is made of it and of what was counted, so the runs of
 // another are not taken for this one's.
-fn told(cv: *mut Cover, program: Str, made: Str, flags: []Str) -> Str:
+fn told(
+    cv: *mut Cover,
+    program: Str,
+    made: Str,
+    flags: []Str
+) throws -> Vec<Item>:
     h = u64(0xcbf2_9ce4_8422_2325)
 
     text = fmtStr fn(o):
         _ = o.out(program).out(made)
 
         for flag in flags:
-            _ = o.outChar(' ').out(flag)
+            _ = o.outChar(u8(' ')).out(flag)
 
         for path in cv.files:
             _ = o.nl().out(path)
@@ -148,25 +164,28 @@ fn told(cv: *mut Cover, program: Str, made: Str, flags: []Str) -> Str:
 
             _ = o.nl()
                 .out(x.of)
-                .outChar(' ')
+                .outChar(u8(' '))
                 .out(x.line)
-                .outChar(' ')
+                .outChar(u8(' '))
                 .out(x.column)
 
     for b in text.all():
-        h = wrapMul(h ^ u64(b), 0x100_0000_01b3)
+        h = wrapMul(h ^ u64(b), u64(0x100_0000_01b3))
 
     cv.name = fmtStr fn(o):
-        _ = o.out(program).outChar('-').outHex(h, 16)
+        _ = o.out(program).outChar(u8('-')).outHex(h, u32(16))
 
-    return fmtStr fn(o):
-        _ = o.out("const COVER_COUNT = u32(")
-            .out(cv.room())
-            .out(")\nconst COVER_BYTES = u32(")
-            .out((cv.room() + 7) / 8)
-            .out(")\nconst COVER_NAME = \"")
-            .out(cv.name)
-            .out("\"\n")
+    nameSrc = fmtStr fn(o):
+        _ = o.out("const COVER_NAME = \"").out(cv.name).out("\"\n")
+
+    p     = Parser("coverage", nameSrc.all())
+    items = Vec<Item>()
+
+    items.pushBack(coverConstInt("COVER_COUNT", cv.room(), u32(1)))
+    items.pushBack(coverConstInt("COVER_BYTES", (cv.room() + 7) / 8, u32(2)))
+    items.append(p.file().all())
+
+    return items
 
 
 // ---- what is made -----------------------------------------------------------
@@ -185,8 +204,8 @@ fn covers(k: *mut Checker, s: *Step, to_: *mut Vec<Act>) throws:
         all.place   = true
         all.changes = true
 
-        place = k.indexed(all, constant(num(id), basic(IS_NUMBER), at), at, at)
-        one_  = k.given(constant(num(1), basic(IS_NUMBER), at), place.t, at)
+        place = k.indexed(all, constant(num(id), int(U32), at), at, at)
+        one_  = constant(num(1), place.t, at)
 
         to_.pushBack(asAct(DoAssign(place, one_), at))
 
@@ -305,18 +324,23 @@ fn said(cv: *Cover) -> Str:
 
                 if first or of != x.of:
                     f = &cv.fns[x.of]
-                    _ = o.out("fn ").out(f.line).outChar(' ').out(f.name).nl()
+
+                    _ = o.out("fn ")
+                        .out(f.line)
+                        .outChar(u8(' '))
+                        .out(f.name)
+                        .nl()
 
                 first = false
                 of    = x.of
 
                 _ = o.out("at ")
                     .out(i)
-                    .outChar(' ')
+                    .outChar(u8(' '))
                     .out(x.line)
-                    .outChar(' ')
+                    .outChar(u8(' '))
                     .out(x.column)
-                    .outChar(' ')
+                    .outChar(u8(' '))
                     .out(x.said())
                     .nl()
 

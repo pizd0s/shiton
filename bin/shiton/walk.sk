@@ -5,7 +5,7 @@
 // in it, with what is after it, or with no more, as this is what was looked
 // for.
 enum:
-    GO
+    GO = u32(0)
     SKIP
     FOUND
 

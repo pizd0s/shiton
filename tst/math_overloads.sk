@@ -1,0 +1,197 @@
+// Operator desugaring (`+ - * / % & | ^ << >>`, unary `- ~`, and `op=`) on
+// arbitrary-precision Int, user-defined structs, custom indexGet/indexPut
+// containers, and side-effecting places.
+
+
+struct Vec2:
+    x: i64
+    y: i64
+
+
+fn same(a: Vec2, b: Vec2) -> bool return a.x == b.x and a.y == b.y
+fn neg(v: Vec2) -> Vec2 return Vec2(-v.x, -v.y)
+fn bitNot(v: Vec2) -> Vec2 return Vec2(~v.x, ~v.y)
+fn add(a: Vec2, b: Vec2) -> Vec2 return Vec2(a.x + b.x, a.y + b.y)
+fn sub(a: Vec2, b: Vec2) -> Vec2 return Vec2(a.x - b.x, a.y - b.y)
+fn mul(a: Vec2, s: i64) -> Vec2 return Vec2(a.x * s, a.y * s)
+fn div(a: Vec2, s: i64) -> Vec2 return Vec2(a.x / s, a.y / s)
+fn rem(a: Vec2, s: i64) -> Vec2 return Vec2(a.x % s, a.y % s)
+fn bitAnd(a: Vec2, mask: i64) -> Vec2 return Vec2(a.x & mask, a.y & mask)
+fn bitOr(a: Vec2, mask: i64) -> Vec2 return Vec2(a.x | mask, a.y | mask)
+fn bitXor(a: Vec2, mask: i64) -> Vec2 return Vec2(a.x ^ mask, a.y ^ mask)
+fn shl(a: Vec2, by: u32) -> Vec2 return Vec2(a.x << by, a.y << by)
+fn shr(a: Vec2, by: u32) -> Vec2 return Vec2(a.x >> by, a.y >> by)
+
+
+struct BigBox:
+    slots: [4]Int
+    gets:  u32
+    puts:  u32
+
+
+fn indexGet(b: *mut BigBox, k: usize) -> Int:
+    b.gets += 1
+
+    return b.slots[k]
+
+
+fn indexPut(b: *mut BigBox, k: usize, v: Int):
+    b.puts     += 1
+    b.slots[k]  = v
+
+
+fn bump(counter: *mut u32, idx: usize) -> usize:
+    *counter += 1
+
+    return idx
+
+
+fn checkBigIntOps() -> bool:
+    a   = (Int(1) << 130) + 123456789
+    b   = (Int(1) << 67) - 987654321
+    sum = a + b
+    dif = sum - b
+
+    if dif != a:
+        return false
+
+    prod = a * (-b)
+    quot = prod / (-b)
+    rest = prod % (-b)
+
+    if quot != a or rest != Int(0):
+        return false
+
+    m1 = (Int(0x1234_5678) << 80) | 0xdead_beef
+    m2 = (Int(0x0f0f_0f0f) << 80) | 0x00ff_00ff
+
+    if ((m1 & m2) | (m1 ^ m2)) != (m1 | m2):
+        return false
+
+    if ~(-m1) != m1 - 1:
+        return false
+
+    acc = Int(10)
+
+    acc  += 25
+    acc  -= 5
+    acc  *= 100
+    acc <<= 70
+    acc >>= 68
+    acc  /= 3
+    acc  %= 1000
+    acc  |= 0x100
+    acc  &= 0x3ff
+    acc  ^= 0x055
+
+    // (((((10 + 25 - 5) * 100) << 2) / 3) % 1000) = ((3000 * 4) / 3) % 1000 =
+    // 4000 % 1000 = 0 (0 | 0x100) & 0x3ff ^ 0x055 = 0x155
+    if acc != Int(0x155):
+        return false
+
+    // Cross-type narrowing operators with fixed-width primitives.
+    u = u32(100)
+
+    if u + Int(23) != u32(123) or Int(200) - u != u32(100):
+        return false
+
+    if (u32(1) << Int(12)) != u32(4096) or (u32(4096) >> Int(4)) != u32(256):
+        return false
+
+    return true
+
+
+fn checkSideEffectsAndCustomTypes() -> bool:
+    v1 = Vec2(i64(10), i64(-20))
+    v2 = Vec2(i64(3), i64(7))
+
+    if -v1 != Vec2(i64(-10), i64(20)):
+        return false
+
+    if ~Vec2(i64(0), i64(-1)) != Vec2(i64(-1), i64(0)):
+        return false
+
+    v = v1 + v2
+
+    v  -= Vec2(i64(1), i64(2))
+    v  *= i64(4)
+    v  /= i64(2)
+    v <<= u32(1)
+    v >>= u32(1)
+
+    // v1 + v2 = (13, -13); - (1, 2) = (12, -15); * 4 / 2 = (24, -30)
+    if v != Vec2(i64(24), i64(-30)):
+        return false
+
+    bits = Vec2(i64(0x3c), i64(0x0f))
+
+    bits |= i64(0x03)
+    bits &= i64(0x1f)
+    bits ^= i64(0x05)
+    bits %= i64(16)
+
+    // 0x3c | 3 = 0x3f; & 0x1f = 0x1f; ^ 5 = 0x1a (26); % 16 = 10
+    // 0x0f | 3 = 0x0f; & 0x1f = 0x0f; ^ 5 = 0x0a (10); % 16 = 10
+    if bits != Vec2(i64(10), i64(10)):
+        return false
+
+    // Verify side-effecting place address is evaluated ONCE for custom op=!
+    calls = u32(0)
+    arr   = [Int(10), Int(20), Int(30)]
+
+    arr[bump(&calls, u32(1))] += Int(1) << 80
+
+    if calls != 1 or arr[1] != (Int(1) << 80) + 20:
+        return false
+
+    vcalls = u32(0)
+    vecs   = [Vec2(i64(1), i64(2)), Vec2(i64(5), i64(6))]
+
+    vecs[bump(&vcalls, u32(0))] += Vec2(i64(10), i64(20))
+
+    if vcalls != 1 or vecs[0] != Vec2(i64(11), i64(22)):
+        return false
+
+    // Verify custom indexGet + indexPut container supports overloaded op=!
+    box = BigBox()
+
+    box[u32(2)]  = Int(100)
+    box[u32(2)] += Int(1) << 90
+
+    if box.gets != 1 or box.puts != 2 or box[u32(2)] != (Int(1) << 90) + 100:
+        return false
+
+    return true
+
+
+fn triggerTrap(mode: Str, z: Int):
+    one = u32(1)
+
+    if mode == "shift-big":
+        _ = one << (Int(40) + z)
+    else if mode == "shift-64":
+        _ = one << (Int(64) + z)
+    else if mode == "shift-huge":
+        _ = one << ((Int(1) << 100) + z)
+    else if mode == "shift-neg":
+        _ = one >> (Int(-1) + z)
+    else if mode == "narrow-arg-overflow":
+        _ = u8(10) + (Int(300) + z)
+    else if mode == "narrow-add-overflow":
+        _ = u8(200) + (Int(100) + z)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    if args.size() > 1:
+        triggerTrap(args[1], Int(u32(args.size() >> i32(20))))
+
+        return i32(0)
+
+    if not checkBigIntOps():
+        return i32(1)
+
+    if not checkSideEffectsAndCustomTypes():
+        return i32(2)
+
+    return i32(0)

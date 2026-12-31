@@ -15,10 +15,10 @@ fn byteSetEmpty() -> ByteSet:
 fn byteSetAll() -> ByteSet:
     return ByteSet(
         [
-            0xffff_ffff_ffff_ffff,
-            0xffff_ffff_ffff_ffff,
-            0xffff_ffff_ffff_ffff,
-            0xffff_ffff_ffff_ffff
+            u64(0xffff_ffff_ffff_ffff),
+            u64(0xffff_ffff_ffff_ffff),
+            u64(0xffff_ffff_ffff_ffff),
+            u64(0xffff_ffff_ffff_ffff)
         ]
     )
 
@@ -46,14 +46,14 @@ fn byteSetRange(lo: u8, hi: u8) -> ByteSet:
 
 
 fn add(s: *mut ByteSet, b: u8):
-    idx = usize(b >> 6)
+    idx = usize(b >> i32(6))
     bit = u64(1) << u64(b & 63)
 
     s.w[idx] = s.w[idx] | bit
 
 
 fn has(s: *ByteSet, b: u8) -> bool:
-    idx = usize(b >> 6)
+    idx = usize(b >> i32(6))
     bit = u64(1) << u64(b & 63)
 
     return (s.w[idx] & bit) != 0
@@ -99,14 +99,14 @@ fn hash(s: ByteSet) -> u32:
     for i in irange(4):
         h = wrapMul(h ^ s.w[i], u64(0x0100_0000_01b3))
 
-    return wrap<u32>(h ^ (h >> 32))
+    return wrap<u32>(h ^ (h >> i32(32)))
 
 
 // ---- Ragel expression AST ---------------------------------------------------
 
 
 enum:
-    EXPR_EMPTY
+    EXPR_EMPTY = u32(0)
     EXPR_EPSILON
     EXPR_BYTES
     EXPR_CONCAT
@@ -127,7 +127,7 @@ enum:
 
 // Action attachment kinds.
 enum:
-    ACT_ENTER
+    ACT_ENTER = u32(0)
     ACT_FINISH
     ACT_ALL
     ACT_LEAVE
@@ -143,9 +143,9 @@ enum:
 
 // Guarded concatenation priority kinds.
 enum:
-    PRIO_ENTRY  // :>
-    PRIO_FINISH // :>>
-    PRIO_LEFT   // <:
+    PRIO_ENTRY = u32(0) // :>
+    PRIO_FINISH         // :>>
+    PRIO_LEFT           // <:
 
 
 struct ScannerRule:
@@ -236,7 +236,7 @@ fn mkScanner(rules: Vec<ScannerRule>) -> *Expr:
 
 
 enum:
-    WRITE_DATA
+    WRITE_DATA = u32(0)
     WRITE_INIT
     WRITE_EXEC
 
@@ -311,7 +311,7 @@ fn upperSnake(s: Str) -> Str:
         else if (ch >= 'A' and ch <= 'Z') or (ch >= '0' and ch <= '9'):
             b.pushBack(ch)
         else:
-            b.pushBack('_')
+            b.pushBack(u8('_'))
 
     if not b.size():
         return "FSM"

@@ -8,7 +8,12 @@ struct Num:
 
 
 fn num(n: T) -> Num return Num(false, u64(n))
-fn num(is_: bool) -> Num return Num(false, block if is_ break 1 else break 0)
+
+
+fn num(is_: bool) -> Num:
+    return Num(false, block if is_ break u64(1) else break u64(0))
+
+
 fn isZero(n: Num) -> bool return n.size == 0
 fn signed(below: bool, size: u64) -> Num return Num(below and size != 0, size)
 fn same(a: Num, b: Num) -> bool return a.below == b.below and a.size == b.size
@@ -26,7 +31,7 @@ fn isLess(a: Num, b: Num) -> bool:
 
 fn output(f: *mut Fmt, n: Num) throws:
     if n.below:
-        _ = f.outChar('-')
+        _ = f.outChar(u8('-'))
 
     _ = f.out(n.size)
 
@@ -128,7 +133,7 @@ fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
         return signed(a.below, a.size % b.size)
 
     if op == "<<" or op == ">>":
-        width_ = block if of = t break of.count else break 64
+        width_ = block if of = t break of.count else break u32(64)
 
         if b.below or b.size >= width_:
             what = block if of = t break said(of) else break "number"
@@ -138,6 +143,9 @@ fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
         by = wrap<u32>(b.size)
 
         if op == "<<":
+            if of = t:
+                return of.wrapped(num(wrapMul(a.bitsOf(), u64(1) << by)))
+
             return a.times(num(u64(1) << by))
 
         if a.below:
@@ -163,15 +171,15 @@ fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
 
 fn digit(b: u8) -> u32:
     if isDigit(b):
-        return b - '0'
+        return u32(b - '0')
 
     if b >= 'a' and b <= 'f':
-        return b - 'a' + 10
+        return u32(b - 'a') + 10
 
     if b >= 'A' and b <= 'F':
-        return b - 'A' + 10
+        return u32(b - 'A') + 10
 
-    return 99
+    return u32(99)
 
 
 fn number(at: *Token) throws -> Num:
@@ -180,16 +188,16 @@ fn number(at: *Token) throws -> Num:
 
     if s.size() > 2 and s[0] == '0':
         base = block if s[1] == 'x' or s[1] == 'X':
-            break 16
+            break u32(16)
         else if s[1] == 'b' or s[1] == 'B':
-            break 2
+            break u32(2)
         else:
-            break 10
+            break u32(10)
 
-    digits  = s.rest(block if base == 10 break 0 else break 2)
+    digits  = s.rest(block if base == 10 break u32(0) else break u32(2))
     n       = u64(0)
     octal   = u64(0)
-    count   = 0
+    count   = i32(0)
     isOctal = true
 
     for b in digits if b != '_' step count += 1:
@@ -202,7 +210,7 @@ fn number(at: *Token) throws -> Num:
             throw at.error("a number too large for the compiler")
 
         n       = n * base + x
-        octal   = wrapAdd(wrapMul(octal, 8), u64(x))
+        octal   = wrapAdd(wrapMul(octal, u64(8)), u64(x))
         isOctal = isOctal and x < 8
 
     if s[0] == '0' and base == 10 and count > 1:
@@ -221,7 +229,7 @@ const ESCAPES = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
 
 // The bytes of a string or a character.
 fn literal(at: *Token) throws -> Str:
-    s    = at.text.all().part(1, at.text.all().size() - 2)
+    s    = at.text.all().part(u32(1), at.text.all().size() - 2)
     made = Buffer()
     i    = usize(0)
 
@@ -251,7 +259,7 @@ fn literal(at: *Token) throws -> Str:
 
 fn escaped(at: *Token, letter: u8) throws -> u8:
     if letter == '0':
-        return 0
+        return u8(0)
 
     of = ESCAPES.all()
     i  = usize(0)

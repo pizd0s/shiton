@@ -90,10 +90,10 @@ fn main(args: []Str) -> i32:
     for _ in range(64):
         b = Buffer()
 
-        b.resize(1 << 16)
+        b.resize(usize(1) << 16)
         kept.pushBack(b)
 
     if kept.size() != 64:
         fatal("not all of the room is kept")
 
-    return 0
+    return i32(0)

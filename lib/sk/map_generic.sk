@@ -24,7 +24,7 @@ fn size(m: *Map<K, V>) -> usize:
     if d = m.data:
         return d.entries.size()
 
-    return 0
+    return u32(0)
 
 
 // Which entry is of a key, given its hash.
@@ -46,7 +46,10 @@ fn which(d: *MapData<K, V>, key: Q, h: u32) -> ?usize:
 
 
 // Which entry is of a key.
-fn which(d: *MapData<K, V>, key: Q) -> ?usize return d.which(key, hash(key))
+fn which(d: *MapData<K, V>, key: Q) -> ?usize:
+    assert(K == Int or Q != Int, "a Map takes a key of its own type")
+
+    return d.which(key, hash(key))
 
 
 fn hasBy(m: *Map<K, V>, key: Q) -> bool:
@@ -57,7 +60,12 @@ fn hasBy(m: *Map<K, V>, key: Q) -> bool:
 
 
 fn has(m: *Map<K, V>, key: K) -> bool return m.hasBy(key)
-fn has(m: *Map<K, V>, key: Q) -> bool return m.hasBy(key)
+
+
+fn has(m: *Map<K, V>, key: Q) -> bool:
+    assert(K == Int or Q != Int, "a Map takes a key of its own type")
+
+    return m.hasBy(key)
 
 
 @inline
@@ -72,7 +80,12 @@ fn getBy(m: *Map<K, V>, key: Q) -> ?V:
 
 
 fn indexGet(m: *Map<K, V>, key: K) -> ?V return m.getBy(key)
-fn indexGet(m: *Map<K, V>, key: Q) -> ?V return m.getBy(key)
+
+
+fn indexGet(m: *Map<K, V>, key: Q) -> ?V:
+    assert(K == Int or Q != Int, "a Map takes a key of its own type")
+
+    return m.getBy(key)
 
 
 @inline
@@ -80,7 +93,10 @@ fn get(m: *Map<K, V>, key: K) -> ?V return m.indexGet(key)
 
 
 @inline
-fn get(m: *Map<K, V>, key: Q) -> ?V return m.indexGet(key)
+fn get(m: *Map<K, V>, key: Q) -> ?V:
+    assert(K == Int or Q != Int, "a Map takes a key of its own type")
+
+    return m.indexGet(key)
 
 
 // Where the value of a key is, until another key has one.
@@ -105,14 +121,26 @@ fn findBy(m: *mut Map<K, V>, key: Q) -> ?*mut V:
 
 
 fn find(m: *Map<K, V>, key: K) -> ?*V return m.findBy(key)
-fn find(m: *Map<K, V>, key: Q) -> ?*V return m.findBy(key)
+
+
+fn find(m: *Map<K, V>, key: Q) -> ?*V:
+    assert(K == Int or Q != Int, "a Map takes a key of its own type")
+
+    return m.findBy(key)
+
+
 fn find(m: *mut Map<K, V>, key: K) -> ?*mut V return m.findBy(key)
-fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V return m.findBy(key)
+
+
+fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V:
+    assert(K == Int or Q != Int, "a Map takes a key of its own type")
+
+    return m.findBy(key)
 
 
 // Twice the slots, and each entry where it is to be.
 fn grow(d: *mut MapData<K, V>):
-    count = max(d.slots.size() * 2, 8)
+    count = max(d.slots.size() * 2, u32(8))
 
     d.slots.clear()
     d.slots.resize(count)
@@ -180,7 +208,7 @@ fn removeBy(m: *mut Map<K, V>, key: Q) -> bool:
 
         return true
 
-    d.slots.fill(d.slots.size(), 0)
+    d.slots.fill(d.slots.size(), u32(0))
 
     for k in range(d.entries.size()):
         d.slot(d.entries[k].hash, k)
@@ -189,7 +217,12 @@ fn removeBy(m: *mut Map<K, V>, key: Q) -> bool:
 
 
 fn remove(m: *mut Map<K, V>, key: K) -> bool return m.removeBy(key)
-fn remove(m: *mut Map<K, V>, key: Q) -> bool return m.removeBy(key)
+
+
+fn remove(m: *mut Map<K, V>, key: Q) -> bool:
+    assert(K == Int or Q != Int, "a Map takes a key of its own type")
+
+    return m.removeBy(key)
 
 
 fn clear(m: *mut Map<K, V>):

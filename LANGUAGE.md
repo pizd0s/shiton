@@ -31,16 +31,16 @@ fn need(right: bool):
 fn first():
     h = Hit: // some of its parts, and the rest are zeros
         path   = "/a".all()
-        status = 404
+        status = u32(404)
 
     need(h.size == 0 and h.verb.size() == 0)
     need(h.failed()) // failed(&h)
 
-    h.status = 200
+    h.status = u32(200)
 
     need(not h.failed())
 
-    other = Hit("GET".all(), h.path, 200, 512) // or all of them
+    other = Hit("GET".all(), h.path, u32(200), u32(512)) // or all of them
 
     need(other.path == "/a")
 ```
@@ -105,7 +105,7 @@ block stands.
 fn leaves():
     grid = [3][4]u32()
 
-    grid[1][2] = 7
+    grid[1][2] = u32(7)
 
     before = u32(0)
 
@@ -133,7 +133,7 @@ fn leaves():
         if odd < 100:
             break small
 
-        odd = 100
+        odd = u32(100)
 
     need(odd == 25)
 ```
@@ -147,7 +147,7 @@ colon between them. The same loops again:
 fn leavesToo():
     grid = [3][4]u32()
 
-    grid[1][2] = 7
+    grid[1][2] = u32(7)
 
     before = u32(0)
 
@@ -182,13 +182,13 @@ forms but one rule. It holds for any header:
 
 ```sk
 fn folded(hits: []Hit, marks: *mut Buffer):
-    if hits.size() for h in hits if h.failed() block _ marks.pushBack('!')
+    if hits.size() for h in hits if h.failed() block _ marks.pushBack(u8('!'))
 
-    while marks.size() % 8 block _ marks.pushBack('.')
+    while marks.size() % 8 block _ marks.pushBack(u8('.'))
 
-    defer marks.pushBack(']')
-    defer marks.pushBack(')')
-    defer marks.pushBack('>')
+    defer marks.pushBack(u8(']'))
+    defer marks.pushBack(u8(')'))
+    defer marks.pushBack(u8('>'))
 ```
 
 `defer` runs its body when the enclosing block ends, in LIFO order. `block _`, a
@@ -225,7 +225,7 @@ fn values(h: *Hit, hits: []Hit):
         for x in hits if x.failed():
             break found x.size
 
-        break found 0
+        break found u32(0)
 
     need(bad == 9)
 
@@ -286,7 +286,7 @@ gave nothing, or threw. What the value is for makes no difference: a name, a
 ```sk
 fn sizeOf(text: []u8) -> u32:
     n = text.number() else: // ?u32, and no number here
-        return 0
+        return u32(0)
 
     return n * 512
 
@@ -309,13 +309,13 @@ fn numbersOf(words: []Str) -> u32:
 
 fn portOf(text: []u8) -> u32:
     return text.number() else:
-        return 8080
+        return u32(8080)
 
 
 fn elses(text: []u8):
     size = block:
         break text.number() else: // a value for when there is none
-            break 7
+            break u32(7)
 
     need(size == 7 and sizeOf(text) == 0)
 
@@ -358,7 +358,7 @@ fn tried(times: u32, what: fn(turn: u32) throws -> u32) throws -> u32:
 
 
 fn late() throws -> u32:
-    return tried(3) fn(turn):
+    return tried(u32(3)) fn(turn):
         if turn < 2:
             throw c.EAGAIN
 
@@ -406,7 +406,7 @@ fn mixed(hits: []Hit):
         for h in hits step passed += 1 if h.status == 404:
             break found h.size
 
-        break found 0
+        break found u32(0)
 
     need(size == 9 and passed == 1)
 
@@ -414,15 +414,15 @@ fn mixed(hits: []Hit):
     h = Hit:
         path   = "/".all()
         size   = size
-        status = block if passed > 1 break 200 else break 500
+        status = block if passed > 1 break u32(200) else break u32(500)
 
     need(h.failed())
 
     // Each turn: the body, then its defers, then the step.
     said = Buffer()
 
-    for x in halves(20) if x % 2 == 0 step said.append(x) defer:
-        said.pushBack(' ')
+    for x in halves(u32(20)) if x % 2 == 0 step said.append(x) defer:
+        said.pushBack(u8(' '))
 
     need(said.all() == " 20 10 2")
 ```
@@ -460,7 +460,7 @@ fn firstBad2(hits: []Hit) -> u32:
         for h in hits if h.failed():
             break h.size
 
-        break 1
+        break u32(1)
 
     return size
 ```
@@ -474,7 +474,7 @@ fn firstBad(hits: []Hit) -> u32:
     for h in hits if h.failed():
         return h.size
 
-    return 1
+    return u32(1)
 ```
 
 With `yield` for `return` it is all of them and not the first:
@@ -493,18 +493,18 @@ fn ratio1(a: ?u32, b: ?u32) -> u32:
     if x = a if y = b if y:
         return x / y
 
-    return 0
+    return u32(0)
 
 
 fn ratio2(a: ?u32, b: ?u32) -> u32:
     x = a else:
-        return 0
+        return u32(0)
 
     y = b else:
-        return 0
+        return u32(0)
 
     if not y:
-        return 0
+        return u32(0)
 
     return x / y
 ```
@@ -547,13 +547,13 @@ fn lengthOf(path: ?[]u8) -> usize:
     if p = path:
         return p.size()
 
-    return 0
+    return u32(0)
 
 
 fn maybes():
     need(lengthOf(null) == 0 and lengthOf("/a".all()) == 2)
 
-    row = [u32(1), null, 3]
+    row = [u32(1), null, u32(3)]
     n   = u32(0)
 
     for x in row if y = x:
@@ -575,7 +575,7 @@ fn parsed(line: []u8) throws -> Hit:
     words = [4][]u8()
     count = u32(0)
 
-    for word in line.split(' ') if count < 4 step count += 1:
+    for word in line.split(u8(' ')) if count < 4 step count += 1:
         words[count] = word
 
     if count < 4:
@@ -603,7 +603,7 @@ fn errors():
         parsed("GET / x 512".all()) else e:
             break e
 
-        break Err(0)
+        break Err(i32(0))
 
     need(why.errno() == c.ERANGE)
 ```
@@ -645,8 +645,8 @@ fn puts():
     text = Buffer()
 
     hits = [2]Hit:
-        [0] = Hit("GET".all(), "/a".all(), 200, 1)
-        [1] = Hit("GET".all(), "/b".all(), 404, 2)
+        [0] = Hit("GET".all(), "/a".all(), u32(200), u32(1))
+        [1] = Hit("GET".all(), "/b".all(), u32(404), u32(2))
 
     text.put(hits.all())
     need(text.all() == "/a 200, /b 404")
@@ -657,12 +657,12 @@ around it, and changes them:
 
 ```sk
 fn order(s: []mut T, before: fn(a: T, b: T) -> bool):
-    for i in range(1, s.size()) for j in range(i) if before(s[i], s[j]):
+    for i in range(u32(1), s.size()) for j in range(i) if before(s[i], s[j]):
         swap(&s[i], &s[j])
 
 
 fn functions():
-    row = [u32(5), 2, 9, 4, 1]
+    row = [u32(5), u32(2), u32(9), u32(4), u32(1)]
 
     row.order fn(a, b) return a < b
     need(row[0] == 1 and row[4] == 9)
@@ -702,7 +702,7 @@ thread: the body of the `for` is put where the `yield` is.
 
 ```sk
 fn hitsOf(log: []u8) -> Hit:
-    for line in log.split('\n') block next:
+    for line in log.split(u8('\n')) block next:
         yield parsed(line) else:
             break next // a line that is none is passed by
 
@@ -760,12 +760,12 @@ fn both(a: Iter<T>, b: Iter<T>) -> T:
 
 
 fn onSequences():
-    row    = [u32(1), 2, 3]
+    row    = [u32(1), u32(2), u32(3)]
     threes = (x * 3 for x in row)
 
     need(total(threes) == 18 and total(threes) == 18) // each time anew
-    need(total(firstOf(threes, 2)) == 9)
-    need(total(both(firstOf(row.each(), 1), threes)) == 19)
+    need(total(firstOf(threes, u32(2))) == 9)
+    need(total(both(firstOf(row.each(), u32(1)), threes)) == 19)
 ```
 
 Leaving the body of a `for` ends the function it goes through too, running its
@@ -796,12 +796,12 @@ fn indexAt(r: *mut Range, i: u32) -> *mut u32:
 
 
 fn makes():
-    r = Range(4) // zeros, and then construct(&r, 4)
+    r = Range(u32(4)) // zeros, and then construct(&r, 4)
 
     // all of its fields: that one is there by itself
-    s = Range(2, 4)
+    s = Range(u32(2), u32(4))
 
-    need(r[1] == 4 and s[0] == 2) // *indexAt(&r, 1)
+    need(r[u32(1)] == 4 and s[u32(0)] == 2) // *indexAt(&r, 1)
 
     n = u32(0)
 
@@ -810,13 +810,14 @@ fn makes():
 
     need(n == 30)
 
-    three = Vec([u32(1), 2, 3]) // T of Vec<T> is said by what it is given
+    // T of Vec<T> is said by what it is given
+    three = Vec([u32(1), u32(2), u32(3)])
 
     need(three.size() == 3)
 
     ages = Map<Str, u32>()
 
-    ages["ada"] = 36 // ages.indexPut("ada", 36)
+    ages["ada"] = u32(36) // ages.indexPut("ada", 36)
 
     age = ages["ada"] else fatal("missing") // ages.indexGet("ada")
 
@@ -852,7 +853,7 @@ fn verbOf(h: *Hit) -> u32:
     for i in range(VERBS.size()) if h.verb == VERBS[i]:
         return i
 
-    return OTHER
+    return u32(OTHER)
 
 
 fn isWrong(h: *Hit) -> bool:
@@ -866,18 +867,18 @@ fn isWrong(h: *Hit) -> bool:
 
 ```sk
 fn numbers(n: u32): // 5
-    need(u64(n) << 40 > 0xffff_ffff)
+    need(u64(n) << i32(40) > 0xffff_ffff)
     need(wrap<u8>(n + 255) == 4) // its low bits
-    need(wrapSub(n, 6) == 0xffff_ffff)
+    need(wrapSub(n, u32(6)) == 0xffff_ffff)
     need(n & 4 == 4) // (n & 4) == 4
     need(i32(n) - 6 == -1)
-    need((block if n > 3 break n else break 0) == 5)
+    need((block if n > 3 break n else break u32(0)) == 5)
 ```
 
-A number becomes one of a wider type by itself. Otherwise it is said: `u8(n)` is
-`n`, or the end of the program if it does not fit. The same goes for `+`, `-`
-and `*` that do not fit, a division by 0 and an index past the end. An `i32` and
-a `u32` do not mix:
+A number becomes one of another type when it is said: `u64(n)` widens `n`, and
+`u8(n)` is `n`, or the end of the program if it does not fit. The same goes for
+`+`, `-` and `*` that do not fit, a division by 0 and an index past the end. An
+`i32` and a `u32` do not mix:
 
 ```sk wrong
 // no compare takes (u32, i32)
@@ -892,11 +893,11 @@ any:
 ```sk
 fn width(x: T) -> u32:
     when T == u8:
-        return 1
+        return u32(1)
     else when T == Str or sizeof(T) == 8:
-        return 8
+        return u32(8)
 
-    return 4
+    return u32(4)
 
 
 fn chosen():
@@ -1035,7 +1036,9 @@ fn takes(r: *Rule, h: *Hit) -> bool:
         path = under:
             p = path.all()
 
-            return h.path.size() >= p.size() and h.path.part(0, p.size()) == p
+            return (
+                h.path.size() >= p.size() and h.path.part(u32(0), p.size()) == p
+            )
 
         pair = both:
             return takes(&pair.a, h) and takes(&pair.b, h)
@@ -1046,7 +1049,7 @@ fn ruled():
         under = "/a"
 
     over = Rule:
-        over = 100
+        over = u32(100)
 
     rule = Rule:
         both = &Both(under, over)
@@ -1176,7 +1179,7 @@ by `shiton bind` from headers with clang) is accessed via `c.`: functions, const
 structs, and globals.
 
 ```sk
-fn opened(path: Str) throws -> i32 return openFile(path, c.O_RDONLY, 0)
+fn opened(path: Str) throws -> i32 return openFile(path, c.O_RDONLY, i32(0))
 
 
 fn ofC():
@@ -1186,22 +1189,22 @@ fn ofC():
 
         defer unsafe _ = c.fd_close(fd)
 
-        break Err(0)
+        break Err(i32(0))
 
     need(why.errno() == c.ENOENT)
 
     t   = u64()
-    err = block unsafe break c.clock_time_get(c.WASI_CLOCK_REALTIME, 1, &t)
+    err = block unsafe break c.clock_time_get(c.WASI_CLOCK_REALTIME, u64(1), &t)
 
     need(err == 0 and t > 0)
 
     iov = c.wasi_ciovec: // a struct of C's, by its fields
         buf     = "".all().items()
-        buf_len = 0
+        buf_len = u32(0)
 
     written = u32()
 
-    unsafe _ = c.fd_write(c.STDOUT_FILENO, &iov, 1, &written)
+    unsafe _ = c.fd_write(c.STDOUT_FILENO, &iov, u32(1), &written)
 
     need(written == 0)
 ```
@@ -1228,7 +1231,7 @@ fn counted(items: Iter<u32>) -> Vec<Count>:
         if n = all.find(x):
             *n += 1
         else:
-            all[x] = 1
+            all[x] = u32(1)
 
     counts = Vec(Count(x, n) for x, n in all)
 
@@ -1254,14 +1257,14 @@ fn report(log: []u8, to: *mut Buffer):
 @entry
 fn main(args: []Str) -> i32:
     hits = [
-        Hit("GET".all(), "/".all(), 200, 512),
-        Hit("GET".all(), "/a".all(), 404, 9),
-        Hit("POST".all(), "/b".all(), 200, 900)
+        Hit("GET".all(), "/".all(), u32(200), u32(512)),
+        Hit("GET".all(), "/a".all(), u32(404), u32(9)),
+        Hit("POST".all(), "/b".all(), u32(200), u32(900))
     ]
 
     need(args.size() == 1)
     first()
-    need(headers([1, 2]) == 24)
+    need(headers([u32(1), u32(2)]) == 24)
     leaves()
     leavesToo()
 
@@ -1276,8 +1279,14 @@ fn main(args: []Str) -> i32:
     need(firstBad(hits.all()) == 9 and total(badOnes(hits.all())) == 9)
     ownHeaders()
     mixed(hits.all())
-    need(ratio1(6, 2) == 3 and ratio2(6, 2) == 3)
-    need(ratio1(6, null) == 0 and ratio2(null, 2) == 0 and ratio2(6, 0) == 0)
+    need(ratio1(u32(6), u32(2)) == 3 and ratio2(u32(6), u32(2)) == 3)
+
+    need(
+        ratio1(u32(6), null) == 0
+        and ratio2(null, u32(2)) == 0
+        and ratio2(u32(6), u32(0)) == 0
+    )
+
     need(isWrong(&hits[1]) and not isWrong(&hits[2]))
     maybes()
     errors()
@@ -1290,13 +1299,13 @@ fn main(args: []Str) -> i32:
     sequences()
     onSequences()
     makes()
-    numbers(5)
+    numbers(u32(5))
     chosen()
     marks.clear()
     report("G /a 200 1\nG /b 404 1\nG /c 404 1\n".all(), &marks)
     need(marks.all() == "404 often, 200 once")
 
-    cnt = makeCounter(10)
+    cnt = makeCounter(u32(10))
 
     need(cnt() == 11 and cnt() == 12)
     collected()
@@ -1304,7 +1313,7 @@ fn main(args: []Str) -> i32:
     streamed()
     ofC()
 
-    return 0
+    return i32(0)
 ```
 
 ## The rules no example shows
@@ -1335,18 +1344,25 @@ fn main(args: []Str) -> i32:
   duck-typed overload resolution on `indexAt(x, i) -> *T / *mut T` (lvalue
   place) or `indexGet(x, k)` / `indexPut(x, k, v)`. Addressable `[N]T` arrays
   coerce directly to `[]T` (and mutable `[N]T` to `[]mut T`).
-- `==`, `!=`, `<`, `<=`, `>`, `>=` all desugar directly through normal overload
-  resolution to `same(a, b) -> bool` (`!=` is `not same(a, b)`) and
-  `compare(a, b) -> i32` (`<op> 0`). Built-in scalars, pointers (`*T`, `?*T`),
-  `Null`, compile-time arbitrary-precision `Int` parameters, lossless integer
-  widenings, `Str`, and `[]u8` are defined in `lib/sk/compare.sk` and
-  `lib/sk/str_ops.sk` on top of `@intrinsic("eq")` and `@intrinsic("cmp")`; any
-  user type gets `==`/`!=` by defining `same` and `<`/`<=`/`>`/`>=` (plus
-  `sort`/`sorted`/`min`/`max`) by defining `compare`.
-- `Int` is the type of untyped compile-time integer constants (`1`, `const N = 3`):
-  functions with an `Int` parameter are specialized directly at the call site
-  (enabling compile-time range checks, `assert`, and `const`/`when` folding
-  without runtime bloat). `Null` is the 0-byte type of `null`.
+- `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`, `>>`, unary `-`, and bitwise
+  `not` desugar through normal overload resolution to `add`, `sub`, `mul`,
+  `div`, `rem`, `bitAnd`, `bitOr`, `bitXor`, `shl`, `shr`, `neg`, and `bitNot`
+  (`lib/sk/math_ops.sk` and `lib/sk/int_ops.sk`). `==`, `!=`, `<`, `<=`, `>`,
+  `>=` desugar to `same(a, b) -> bool` (`!=` is `not same(a, b)`) and
+  `compare(a, b) -> i32` (`<op> 0`), defined for built-in scalars, `Int`,
+  pointers (`*T`, `?*T`), `Null`, lossless integer widenings, `Str`, and `[]u8`
+  in `lib/sk/compare.sk` and `lib/sk/str_ops.sk`; any user type gets arithmetic
+  or ordering by defining the corresponding functions.
+- `Int` (`@intrinsic("int")`) is the immutable arbitrary-precision integer type
+  across all targets (`Fam<IntHead, u32>` on wasm, `big.Int` in Go, `int` in
+  Python). Integer literals (of any bit width, including `-5` and `> 2^64`) and
+  character literals (`'a'`) desugar to elements of a synthesized
+  `const __sk_ints: [K]Int` array, string literals (`"..."`) desugar to
+  `const __sk_strs: [M]Str` (so `&5`, `&-5` as `*Int` and `&"qw"` as `*Str` are
+  ordinary addresses of immutable array elements), and `enum` members desugar
+  to `const` items (`0`, `PREV + 1`). Compile-time load folding, memoized pure
+  CTFE, and dead constant-array compaction strip pool entries whose runtime
+  address is never taken. `Null` is the 0-byte type of `null`.
 - A program's entry point is any function marked `@entry` with signature
   `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its
@@ -1374,8 +1390,10 @@ fn main(args: []Str) -> i32:
 
 ### Blocks and `defer`
 
-- Numeric literals have no type and fit any integer type they are in range of;
-  use `u32(1)`, `?u32(1)` or `block -> u32:` to state a type explicitly.
+- Numeric literals have type `Int` (`x = 0` infers `Int`, `[1, 2]` infers
+  `[2]Int`); use `u32(1)`, `i32(0)`, `?u32(1)`, or `block -> u32:` for
+  fixed-width machine integers. Non-`bool` conditions (`if c`, `while c`, `not c`,
+  `a and b`, `a or b`) desugar to `bool(c)`.
 - The type of a block's value is that of its place, or said with `block -> ?u32:`.
   Without one it is that of the `break` that takes all the others: `n` and
   `null` are a `?*T`.
@@ -1410,10 +1428,11 @@ fn main(args: []Str) -> i32:
 ### What is made
 
 - `T(a, b)` starts from zeros and calls the best `construct` overload for those
-  arguments; `construct(&x, a, b)` resolves through the exact same overload set.
-  All-fields, copy, and 0-argument auto `construct` overloads are synthesized
-  automatically (with lowest priority), and the type letters of `T` are inferred
-  from the arguments.
+  arguments (uniformly across structs, unions, arrays, and primitive scalars in
+  `lib/sk/construct.sk`); `construct(&x, a, b)` resolves through the exact same
+  overload set. All-fields, copy, and 0-argument auto `construct` overloads are
+  synthesized automatically (with lowest priority), and the type letters of `T`
+  are inferred from the arguments.
 - A `construct` on a type with a non-zeroable field (such as `*T` or a `@nozero`
   struct) must initialize it (`x.at = p` or `construct(&x.at, ...)`) before
   anything else.
@@ -1486,8 +1505,9 @@ fn main(args: []Str) -> i32:
 
 ### C
 
-- A number goes where C takes a wider one. A constant has no type and is of any
-  it fits.
+- C function calls require exact argument types (no implicit numeric widening),
+  and C constants carry the types extracted from their headers (falling back to
+  `Int` or `Str` for untyped `#define` literals).
 - C's `void*` is `*mut u8` (`const void*` and `const char*` are `?*u8`); use
   `cast<*mut u8>(...)` for pointers to other types, `cBytes(s)` to pass a
   null-terminated buffer to C, and `@unsafe fromC(p)` to read one back. It is
@@ -1512,13 +1532,14 @@ and Python.
 
 It adds nothing to a program: `lib/sk` is given to it as any file, and another
 may be in its place. It looks for `construct`, `indexAt` / `indexGet` /
-`indexPut`, `each`, `@intrinsic("span")` / `@intrinsic("mutSpan")`,
-`@intrinsic("str")`, `@intrinsic("err")` / `@intrinsic("error")`, and a type
-`fn(put: fn(x: T) -> bool)` where the form that needs one is used. `lib/sk`
-is layered by target using `// sk:build`:
+`indexPut`, `each`, `@intrinsic("int")`, `@intrinsic("span")` /
+`@intrinsic("mutSpan")`, `@intrinsic("str")`, `@intrinsic("err")` /
+`@intrinsic("error")`, and a type `fn(put: fn(x: T) -> bool)` where the form
+that needs one is used. `lib/sk` is layered by target using `// sk:build`:
 
-- **Layer 0 (core):** `core.sk`, `compare.sk`, `core_generic.sk` /
-  `core_python.sk`, `wasm.sk`.
+- **Layer 0 (core, math & `Int`):** `core.sk`, `construct.sk`, `math_ops.sk`,
+  `compare.sk`, `int_generic.sk` / `int_go.sk` / `int_python.sk` / `int_ops.sk`,
+  `core_generic.sk` / `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_wasi.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_wasm.sk` / `gc_other.sk`.
 - **Layer 2 (memory model & `Fam`):** `fam_generic.sk` (wasm, flat single-allocation

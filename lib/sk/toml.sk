@@ -12,7 +12,7 @@ const TOML_MAX_KEY_SEGMENTS = usize(64)
 
 
 enum:
-    TOML_P_BRACKET_OPEN
+    TOML_P_BRACKET_OPEN = u8(0)
     TOML_P_BRACKET_CLOSE
     TOML_P_BRACE_OPEN
     TOML_P_BRACE_CLOSE
@@ -22,14 +22,14 @@ enum:
 
 
 enum:
-    TOML_Q_BASIC
+    TOML_Q_BASIC = u8(0)
     TOML_Q_LITERAL
     TOML_Q_ML_BASIC
     TOML_Q_ML_LITERAL
 
 
 enum:
-    TOML_M_LINE_START
+    TOML_M_LINE_START = u8(0)
     TOML_M_HEADER_INTRO
     TOML_M_HEADER_KEY
     TOML_M_HEADER_DOT
@@ -45,7 +45,7 @@ enum:
 
 
 enum:
-    TOML_CTX_ARRAY
+    TOML_CTX_ARRAY = u8(0)
     TOML_CTX_INLINE
 
 
@@ -322,7 +322,7 @@ fn onScalar(p: *mut TomlParser, text: []u8) -> bool:
     if p.mode != TOML_M_VALUE:
         return p.fail("value in a wrong place")
 
-    p.valBuf.cut(0)
+    p.valBuf.cut(u32(0))
 
     for ch in text if ch != '_':
         p.valBuf.pushBack(ch)
@@ -355,9 +355,9 @@ fn onString(p: *mut TomlParser, text: []u8, quotes: u8) -> bool:
             return p.fail("multiline strings cannot be keys")
 
         done  = p.keyDoneMode()
-        inner = text.part(1, text.size() - 2)
+        inner = text.part(u32(1), text.size() - 2)
 
-        p.keyBuf.cut(0)
+        p.keyBuf.cut(u32(0))
 
         if quotes == TOML_Q_BASIC:
             if not p.decodeBasic(inner, &p.keyBuf):
@@ -381,12 +381,12 @@ fn onString(p: *mut TomlParser, text: []u8, quotes: u8) -> bool:
     if multiline:
         // Trim a single newline immediately after the opening delimiter.
         if inner.size() and inner[0] == '\r':
-            inner = inner.rest(1)
+            inner = inner.rest(u32(1))
 
         if inner.size() and inner[0] == '\n':
-            inner = inner.rest(1)
+            inner = inner.rest(u32(1))
 
-    p.valBuf.cut(0)
+    p.valBuf.cut(u32(0))
 
     if quotes == TOML_Q_BASIC or quotes == TOML_Q_ML_BASIC:
         if not p.decodeBasic(inner, &p.valBuf):
@@ -418,7 +418,7 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
 
                 // The scanner lets no others be after \u and \U.
                 for i in range(usize(1), digits + 1):
-                    val = val * 16 + parseHexDigit(src[at + i]).orElse(0)
+                    val = val * 16 + parseHexDigit(src[at + i]).orElse(u32(0))
 
                 if not pushUtf8(dst, val):
                     return p.fail("escape is not a Unicode scalar value")
@@ -439,15 +439,15 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
                 dec = kind
 
                 if kind == 'b':
-                    dec = 0x08
+                    dec = u8(0x08)
                 else if kind == 'f':
-                    dec = 0x0c
+                    dec = u8(0x0c)
                 else if kind == 'n':
-                    dec = '\n'
+                    dec = u8('\n')
                 else if kind == 'r':
-                    dec = '\r'
+                    dec = u8('\r')
                 else if kind == 't':
-                    dec = '\t'
+                    dec = u8('\t')
 
                 dst.pushBack(dec)
 
@@ -459,7 +459,7 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
 fn emitKey(p: *mut TomlParser) -> bool:
     keep = p.sink.onKey(p.keySegs.all())
 
-    p.keySegs.cut(0)
+    p.keySegs.cut(u32(0))
 
     if not keep:
         p.aborted = true
@@ -470,7 +470,7 @@ fn emitKey(p: *mut TomlParser) -> bool:
 fn emitTable(p: *mut TomlParser) -> bool:
     keep = p.sink.onTable(p.keySegs.all(), p.headerArray)
 
-    p.keySegs.cut(0)
+    p.keySegs.cut(u32(0))
 
     if not keep:
         p.aborted = true
@@ -541,7 +541,20 @@ fn classifyScalar(text: []u8) -> u8:
     return TOML_INT
 
 
-const TOML_MONTH_DAYS = [u8(31), 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const TOML_MONTH_DAYS = [
+    u8(31),
+    u8(28),
+    u8(31),
+    u8(30),
+    u8(31),
+    u8(30),
+    u8(31),
+    u8(31),
+    u8(30),
+    u8(31),
+    u8(30),
+    u8(31)
+]
 
 
 // Whether the month has the day: the scanner lets through no month but 01 to
@@ -560,7 +573,7 @@ fn validCalendarDate(text: []u8) -> bool:
     leap  = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 
     if month == 2 and leap:
-        limit = 29
+        limit = u32(29)
 
     return day <= limit
 
@@ -580,7 +593,7 @@ fn emitScalarValue(p: *mut TomlParser) -> bool:
 
     keep = p.sink.onScalar(kind, s)
 
-    p.valBuf.cut(0)
+    p.valBuf.cut(u32(0))
 
     if not keep:
         p.aborted = true
@@ -595,7 +608,7 @@ fn emitScalarValue(p: *mut TomlParser) -> bool:
 fn emitStringValue(p: *mut TomlParser) -> bool:
     keep = p.sink.onScalar(TOML_STRING, p.valBuf.all())
 
-    p.valBuf.cut(0)
+    p.valBuf.cut(u32(0))
 
     if not keep:
         p.aborted = true
@@ -612,7 +625,7 @@ fn parseToml(text: []u8, sink: TomlSink) throws:
 
     // Strip optional UTF-8 BOM.
     if s.size() >= 3 and s[0] == 0xef and s[1] == 0xbb and s[2] == 0xbf:
-        s = s.rest(3)
+        s = s.rest(u32(3))
 
     // Append synthetic trailing newline unless input already ends in LF or CR.
     input = Buffer()
@@ -622,11 +635,11 @@ fn parseToml(text: []u8, sink: TomlSink) throws:
     last = block if s.size() break s[s.size() - 1] else break u8('\n')
 
     if last != '\n' and last != '\r':
-        input.pushBack('\n')
+        input.pushBack(u8('\n'))
 
     parser = TomlParser:
         sink    = sink
-        line    = 1
+        line    = u32(1)
         message = "syntax error"
         mode    = TOML_M_LINE_START
 
@@ -634,10 +647,14 @@ fn parseToml(text: []u8, sink: TomlSink) throws:
     tomlScanExec(&parser, input.all())
 
     if parser.aborted:
-        throw ParseError(parser.line, 1, "document breaks table or key rules")
+        throw ParseError(
+            parser.line,
+            u32(1),
+            "document breaks table or key rules"
+        )
 
     unfinished = parser.mode != TOML_M_LINE_START or parser.depth != 0
     truncated  = parser.ts < input.size()
 
     if parser.failed or parser.cs == TOML_ERROR or truncated or unfinished:
-        throw ParseError(parser.line, 1, parser.message)
+        throw ParseError(parser.line, u32(1), parser.message)

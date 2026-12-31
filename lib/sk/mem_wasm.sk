@@ -14,7 +14,7 @@ fn rawCopy(to: *mut u8, from: ?*u8, count: usize)
 
 @unsafe
 @inline
-fn rawZero(p: *mut u8, count: usize) rawFill(p, 0, count)
+fn rawZero(p: *mut u8, count: usize) rawFill(p, i32(0), count)
 
 
 @inline
@@ -76,9 +76,9 @@ fn minRoom<T>() -> usize:
     size = sizeof(T)
 
     if not size:
-        return 4
+        return u32(4)
 
-    return max(16 / size, 4)
+    return max(16 / size, u32(4))
 
 
 @inline

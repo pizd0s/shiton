@@ -20,10 +20,10 @@ fn ended(which: Str, zero: usize):
         fatal("the end")
 
     if which == "fatal-number":
-        fatal("the end at", 7)
+        fatal("the end at", i32(7))
 
     if which == "fatal-minus":
-        fatal("the end at", -7)
+        fatal("the end at", i32(-7))
 
     if which == "range-step" for _ in range(zero, zero + 10, zero):
         fatal("a range of no step has something")
@@ -34,7 +34,7 @@ fn ended(which: Str, zero: usize):
         v.cut(zero + 1)
 
     if which == "cut-more":
-        v = Vec<u32>([1, 2])
+        v = Vec<u32>([u32(1), u32(2)])
 
         v.cut(zero + 3)
 
@@ -46,19 +46,19 @@ fn ended(which: Str, zero: usize):
     if which == "commit-more":
         b = Buffer()
 
-        b.pushBack('a')
+        b.pushBack(u8('a'))
         b.commit(zero + 100_000)
 
     if which == "part":
-        _ = "abc".all().part(zero + 2, 5)
+        _ = "abc".all().part(zero + 2, u32(5))
 
     if which == "part-mut":
         room = [4]u8()
-        _    = room.all().part(zero + 2, 5)
+        _    = room.all().part(zero + 2, u32(5))
 
     if which == "part-array":
         room = [4]u8()
-        _    = room.part(zero + 2, 5)
+        _    = room.part(zero + 2, u32(5))
 
     if which == "rest":
         _ = "abc".all().rest(zero + 4)
@@ -68,15 +68,15 @@ fn ended(which: Str, zero: usize):
         _    = room.all().rest(zero + 5)
 
     if which == "times":
-        wide = u64(zero + 1) << 40
+        wide = u64(zero + 1) << i32(40)
         _    = wide * wide
 
     if which == "times-signed":
-        wide = i64(zero + 1) << 40
+        wide = i64(zero + 1) << i32(40)
         _    = wide * wide
 
     if which == "result":
-        r = resultOk<u32, Str>(1)
+        r = resultOk<u32, Str>(u32(1))
         _ = r.error()
 
     if which == "error":
@@ -103,7 +103,7 @@ fn ended(which: Str, zero: usize):
         f = Fam<Unit, u8>()
         g = Fam<Unit, u8>()
 
-        unsafe f.resizeRaw(0, zero + 8)
+        unsafe f.resizeRaw(u32(0), zero + 8)
 
         h = f.head() else fatal("the head of some room")
 
@@ -113,7 +113,7 @@ fn ended(which: Str, zero: usize):
         f = Fam<Unit, u8>()
         g = Fam<Unit, u8>()
 
-        unsafe f.resizeRaw(0, zero + 8)
+        unsafe f.resizeRaw(u32(0), zero + 8)
 
         _ = lookedAt(&f, &g, zero)
 
@@ -125,7 +125,7 @@ fn ended(which: Str, zero: usize):
     if which == "memory-resize":
         v = Vec<u64>()
 
-        v.resize(zero + 1 << 30)
+        v.resize(zero + 1 << i32(30))
 
 
 @entry
@@ -133,6 +133,6 @@ fn main(args: []Str) -> i32:
     if args.size() != 2:
         fatal("stdlib_ends NAME: a way a program is over")
 
-    ended(args[1], args.size() >> 20)
+    ended(args[1], args.size() >> i32(20))
 
-    return 0
+    return i32(0)

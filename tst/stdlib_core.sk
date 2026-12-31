@@ -147,14 +147,14 @@ fn testTimes(zero: i64):
     )
 
     need(
-        (one << 40) * (one << 20) == one << 60,
+        (one << i32(40)) * (one << i32(20)) == one << i32(60),
         "great numbers of 64 bits, times each other"
     )
 
     wide = wrap<u64>(one)
 
     need(
-        (wide << 40) * (wide << 20) == wide << 60,
+        (wide << i32(40)) * (wide << i32(20)) == wide << i32(60),
         "great numbers of 64 bits and no sign, times each other"
     )
 
@@ -171,7 +171,7 @@ struct Slow:
 fn write(s: *mut Slow, data: []u8) -> usize:
     n = min(data.size(), s.most)
 
-    s.got.append(data.part(0, n))
+    s.got.append(data.part(u32(0), n))
 
     return n
 
@@ -195,8 +195,8 @@ fn through(f: *mut Fmt) throws:
 
 
 fn testIo():
-    slow = Slow(Buffer(), 3)
-    bw   = BufWriter(Writer(&slow), 8)
+    slow = Slow(Buffer(), u32(3))
+    bw   = BufWriter(Writer(&slow), u32(8))
 
     need(bw.wrote("") == 0, "a write of nothing")
     need(bw.wrote("abc") == 3, "a write of a little")
@@ -213,7 +213,7 @@ fn testIo():
         "all that went through a BufWriter"
     )
 
-    stuck = Slow(Buffer(), 0)
+    stuck = Slow(Buffer(), u32(0))
     why   = ""
 
     writeAll(Writer(&stuck), "x".all()) else e:
@@ -226,7 +226,7 @@ fn testIo():
     for i in range(usize(40000)):
         data.pushBack(u8(i % 251))
 
-    wide = Slow(Buffer(), 5000)
+    wide = Slow(Buffer(), u32(5000))
     src  = BytesReader(data.all())
 
     n = copy(Writer(&wide), Reader(&src)) else fatal("copy to a plain Writer")
@@ -276,12 +276,13 @@ fn testFiles():
         "a file by a name that is not from the root"
     )
 
-    fd = openFile("/dev/null", c.O_RDWR, 0) else fatal("/dev/null for both")
+    fd = openFile("/dev/null", c.O_RDWR, i32(0)) else:
+        fatal("/dev/null for both")
 
     both = File(fd)
     room = [4]u8()
 
-    n0 = both.read(room.part(0, 0)) else fatal("a read of nothing")
+    n0 = both.read(room.part(u32(0), u32(0))) else fatal("a read of nothing")
 
     n1 = both.read(room.all()) else fatal("a read of /dev/null")
 
@@ -351,23 +352,23 @@ fn testFam(zero: usize):
 
     need(f.head() == null, "the head of no room")
 
-    unsafe f.resizeRaw(0, zero + 8)
+    unsafe f.resizeRaw(u32(0), zero + 8)
 
     h = f.head() else fatal("the head of some room")
 
-    all_  = block unsafe break f.items(h, 8)
-    some_ = block unsafe break f.items(h, 4)
+    all_  = block unsafe break f.items(h, u32(8))
+    some_ = block unsafe break f.items(h, u32(4))
 
     need(all_.size() == 8 and some_.size() == 4, "the items of some room")
 
-    all_[3] = 7
+    all_[3] = u8(7)
 
-    again = block unsafe break f.items(h, 8)
+    again = block unsafe break f.items(h, u32(8))
 
     need(again[3] == 7, "the same room, by two names")
     need(looked(&f) == 4, "the items of some room that is not changed")
 
-    unsafe f.resizeRaw(8, zero)
+    unsafe f.resizeRaw(u32(8), zero)
 
     need(f.head() == null, "the head of room that is given back")
 
@@ -377,7 +378,7 @@ fn looked(f: *Fam<Unit, u8>) -> usize:
     h = f.head() else fatal("the head of some room that is not changed")
 
     unsafe:
-        return f.items(h, 4).size()
+        return f.items(h, u32(4)).size()
 
 
 // ---- the collector and the clocks -------------------------------------------
@@ -389,7 +390,7 @@ fn deep(n: u32) -> u32:
     here = toStr(n)
 
     if not n:
-        return 0
+        return u32(0)
 
     return deep(n - 1) + u32(here.size())
 
@@ -436,7 +437,7 @@ fn testGc():
     gcManual(false)
     gcCollect()
     gcCollectAll()
-    gcCollectIf(0)
+    gcCollectIf(u32(0))
     gcCollectIf(usize(1) << 30)
 
     need(
@@ -446,13 +447,21 @@ fn testGc():
 
     // The first of the two finds the room for what is kept as little as it is
     // at first, and is who asks for more of it.
-    need(links(seldom(20_000)) == 20_001, "what is kept around a deep call")
-    need(deep(20_000) > 20_000, "what is kept through a deep call")
+    need(
+        links(seldom(u32(20_000))) == 20_001,
+        "what is kept around a deep call"
+    )
+
+    need(deep(u32(20_000)) > 20_000, "what is kept through a deep call")
 
     when sk.wasm:
         z = cBytes("abc")
 
-        unsafe need(fromC(z.at(0)) == "abc", "the bytes of what C has as text")
+        unsafe:
+            need(
+                fromC(z.at(u32(0))) == "abc",
+                "the bytes of what C has as text"
+            )
 
 
 fn testClocks():
@@ -463,13 +472,13 @@ fn testClocks():
 
 @entry
 fn main(args: []Str) -> i32:
-    testWidths(3, 3, 3, 3, 3, 3, 3, 3)
-    testTimes(i64(args.size() >> 20))
+    testWidths(u8(3), u16(3), u32(3), u64(3), i8(3), i16(3), i32(3), i64(3))
+    testTimes(i64(args.size() >> i32(20)))
     testIo()
     testFiles()
     testErrors()
-    testFam(args.size() >> 20)
+    testFam(args.size() >> i32(20))
     testGc()
     testClocks()
 
-    return 0
+    return i32(0)

@@ -44,10 +44,6 @@ fn same(a: bool, b: bool) -> bool
 
 
 @intrinsic("eq")
-fn same(a: Int, b: Int) -> bool
-
-
-@intrinsic("eq")
 fn same(a: *T, b: *T) -> bool
 
 
@@ -90,13 +86,10 @@ fn compare(a: i32, b: i32) -> i32
 fn compare(a: i64, b: i64) -> i32
 
 
-@intrinsic("cmp")
-fn compare(a: Int, b: Int) -> i32
-
-
 // ---- Null equality ----------------------------------------------------------
 
 
+@inline
 fn same(a: ?T, _: Null) -> bool:
     if _ = a:
         return false
@@ -104,6 +97,7 @@ fn same(a: ?T, _: Null) -> bool:
     return true
 
 
+@inline
 fn same(_: Null, b: ?T) -> bool:
     if _ = b:
         return false
@@ -119,115 +113,292 @@ fn same(_: Null, _: T) -> bool:
     assert(false, "cannot compare non-optional with null")
 
 
-// ---- compile-time Int <-> integer -------------------------------------------
-
-
-fn same(a: u8, b: Int) -> bool return same(a, u8(b))
-fn same(a: Int, b: u8) -> bool return same(u8(a), b)
-fn same(a: u16, b: Int) -> bool return same(a, u16(b))
-fn same(a: Int, b: u16) -> bool return same(u16(a), b)
-fn same(a: u32, b: Int) -> bool return same(a, u32(b))
-fn same(a: Int, b: u32) -> bool return same(u32(a), b)
-fn same(a: u64, b: Int) -> bool return same(a, u64(b))
-fn same(a: Int, b: u64) -> bool return same(u64(a), b)
-fn same(a: i8, b: Int) -> bool return same(a, i8(b))
-fn same(a: Int, b: i8) -> bool return same(i8(a), b)
-fn same(a: i16, b: Int) -> bool return same(a, i16(b))
-fn same(a: Int, b: i16) -> bool return same(i16(a), b)
-fn same(a: i32, b: Int) -> bool return same(a, i32(b))
-fn same(a: Int, b: i32) -> bool return same(i32(a), b)
-fn same(a: i64, b: Int) -> bool return same(a, i64(b))
-fn same(a: Int, b: i64) -> bool return same(i64(a), b)
-fn compare(a: u8, b: Int) -> i32 return compare(a, u8(b))
-fn compare(a: Int, b: u8) -> i32 return compare(u8(a), b)
-fn compare(a: u16, b: Int) -> i32 return compare(a, u16(b))
-fn compare(a: Int, b: u16) -> i32 return compare(u16(a), b)
-fn compare(a: u32, b: Int) -> i32 return compare(a, u32(b))
-fn compare(a: Int, b: u32) -> i32 return compare(u32(a), b)
-fn compare(a: u64, b: Int) -> i32 return compare(a, u64(b))
-fn compare(a: Int, b: u64) -> i32 return compare(u64(a), b)
-fn compare(a: i8, b: Int) -> i32 return compare(a, i8(b))
-fn compare(a: Int, b: i8) -> i32 return compare(i8(a), b)
-fn compare(a: i16, b: Int) -> i32 return compare(a, i16(b))
-fn compare(a: Int, b: i16) -> i32 return compare(i16(a), b)
-fn compare(a: i32, b: Int) -> i32 return compare(a, i32(b))
-fn compare(a: Int, b: i32) -> i32 return compare(i32(a), b)
-fn compare(a: i64, b: Int) -> i32 return compare(a, i64(b))
-fn compare(a: Int, b: i64) -> i32 return compare(i64(a), b)
-
-
 // ---- lossless cross-width integer widening ----------------------------------
 
 
+@inline
 fn same(a: u8, b: u16) -> bool return same(u16(a), b)
+
+
+@inline
 fn same(a: u16, b: u8) -> bool return same(a, u16(b))
+
+
+@inline
 fn same(a: u8, b: u32) -> bool return same(u32(a), b)
+
+
+@inline
 fn same(a: u32, b: u8) -> bool return same(a, u32(b))
+
+
+@inline
 fn same(a: u8, b: u64) -> bool return same(u64(a), b)
+
+
+@inline
 fn same(a: u64, b: u8) -> bool return same(a, u64(b))
+
+
+@inline
 fn same(a: u16, b: u32) -> bool return same(u32(a), b)
+
+
+@inline
 fn same(a: u32, b: u16) -> bool return same(a, u32(b))
+
+
+@inline
 fn same(a: u16, b: u64) -> bool return same(u64(a), b)
+
+
+@inline
 fn same(a: u64, b: u16) -> bool return same(a, u64(b))
+
+
+@inline
 fn same(a: u32, b: u64) -> bool return same(u64(a), b)
+
+
+@inline
 fn same(a: u64, b: u32) -> bool return same(a, u64(b))
+
+
+@inline
 fn same(a: i8, b: i16) -> bool return same(i16(a), b)
+
+
+@inline
 fn same(a: i16, b: i8) -> bool return same(a, i16(b))
+
+
+@inline
 fn same(a: i8, b: i32) -> bool return same(i32(a), b)
+
+
+@inline
 fn same(a: i32, b: i8) -> bool return same(a, i32(b))
+
+
+@inline
 fn same(a: i8, b: i64) -> bool return same(i64(a), b)
+
+
+@inline
 fn same(a: i64, b: i8) -> bool return same(a, i64(b))
+
+
+@inline
 fn same(a: i16, b: i32) -> bool return same(i32(a), b)
+
+
+@inline
 fn same(a: i32, b: i16) -> bool return same(a, i32(b))
+
+
+@inline
 fn same(a: i16, b: i64) -> bool return same(i64(a), b)
+
+
+@inline
 fn same(a: i64, b: i16) -> bool return same(a, i64(b))
+
+
+@inline
 fn same(a: i32, b: i64) -> bool return same(i64(a), b)
+
+
+@inline
 fn same(a: i64, b: i32) -> bool return same(a, i64(b))
+
+
+@inline
 fn same(a: u8, b: i16) -> bool return same(i16(a), b)
+
+
+@inline
 fn same(a: i16, b: u8) -> bool return same(a, i16(b))
+
+
+@inline
 fn same(a: u8, b: i32) -> bool return same(i32(a), b)
+
+
+@inline
 fn same(a: i32, b: u8) -> bool return same(a, i32(b))
+
+
+@inline
 fn same(a: u8, b: i64) -> bool return same(i64(a), b)
+
+
+@inline
 fn same(a: i64, b: u8) -> bool return same(a, i64(b))
+
+
+@inline
 fn same(a: u16, b: i32) -> bool return same(i32(a), b)
+
+
+@inline
 fn same(a: i32, b: u16) -> bool return same(a, i32(b))
+
+
+@inline
 fn same(a: u16, b: i64) -> bool return same(i64(a), b)
+
+
+@inline
 fn same(a: i64, b: u16) -> bool return same(a, i64(b))
+
+
+@inline
 fn same(a: u32, b: i64) -> bool return same(i64(a), b)
+
+
+@inline
 fn same(a: i64, b: u32) -> bool return same(a, i64(b))
+
+
+@inline
 fn compare(a: u8, b: u16) -> i32 return compare(u16(a), b)
+
+
+@inline
 fn compare(a: u16, b: u8) -> i32 return compare(a, u16(b))
+
+
+@inline
 fn compare(a: u8, b: u32) -> i32 return compare(u32(a), b)
+
+
+@inline
 fn compare(a: u32, b: u8) -> i32 return compare(a, u32(b))
+
+
+@inline
 fn compare(a: u8, b: u64) -> i32 return compare(u64(a), b)
+
+
+@inline
 fn compare(a: u64, b: u8) -> i32 return compare(a, u64(b))
+
+
+@inline
 fn compare(a: u16, b: u32) -> i32 return compare(u32(a), b)
+
+
+@inline
 fn compare(a: u32, b: u16) -> i32 return compare(a, u32(b))
+
+
+@inline
 fn compare(a: u16, b: u64) -> i32 return compare(u64(a), b)
+
+
+@inline
 fn compare(a: u64, b: u16) -> i32 return compare(a, u64(b))
+
+
+@inline
 fn compare(a: u32, b: u64) -> i32 return compare(u64(a), b)
+
+
+@inline
 fn compare(a: u64, b: u32) -> i32 return compare(a, u64(b))
+
+
+@inline
 fn compare(a: i8, b: i16) -> i32 return compare(i16(a), b)
+
+
+@inline
 fn compare(a: i16, b: i8) -> i32 return compare(a, i16(b))
+
+
+@inline
 fn compare(a: i8, b: i32) -> i32 return compare(i32(a), b)
+
+
+@inline
 fn compare(a: i32, b: i8) -> i32 return compare(a, i32(b))
+
+
+@inline
 fn compare(a: i8, b: i64) -> i32 return compare(i64(a), b)
+
+
+@inline
 fn compare(a: i64, b: i8) -> i32 return compare(a, i64(b))
+
+
+@inline
 fn compare(a: i16, b: i32) -> i32 return compare(i32(a), b)
+
+
+@inline
 fn compare(a: i32, b: i16) -> i32 return compare(a, i32(b))
+
+
+@inline
 fn compare(a: i16, b: i64) -> i32 return compare(i64(a), b)
+
+
+@inline
 fn compare(a: i64, b: i16) -> i32 return compare(a, i64(b))
+
+
+@inline
 fn compare(a: i32, b: i64) -> i32 return compare(i64(a), b)
+
+
+@inline
 fn compare(a: i64, b: i32) -> i32 return compare(a, i64(b))
+
+
+@inline
 fn compare(a: u8, b: i16) -> i32 return compare(i16(a), b)
+
+
+@inline
 fn compare(a: i16, b: u8) -> i32 return compare(a, i16(b))
+
+
+@inline
 fn compare(a: u8, b: i32) -> i32 return compare(i32(a), b)
+
+
+@inline
 fn compare(a: i32, b: u8) -> i32 return compare(a, i32(b))
+
+
+@inline
 fn compare(a: u8, b: i64) -> i32 return compare(i64(a), b)
+
+
+@inline
 fn compare(a: i64, b: u8) -> i32 return compare(a, i64(b))
+
+
+@inline
 fn compare(a: u16, b: i32) -> i32 return compare(i32(a), b)
+
+
+@inline
 fn compare(a: i32, b: u16) -> i32 return compare(a, i32(b))
+
+
+@inline
 fn compare(a: u16, b: i64) -> i32 return compare(i64(a), b)
+
+
+@inline
 fn compare(a: i64, b: u16) -> i32 return compare(a, i64(b))
+
+
+@inline
 fn compare(a: u32, b: i64) -> i32 return compare(i64(a), b)
+
+
+@inline
 fn compare(a: i64, b: u32) -> i32 return compare(a, i64(b))

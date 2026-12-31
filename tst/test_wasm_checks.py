@@ -20,7 +20,7 @@ def test_tail_c_call_defers(args):
             buf_len = u32(msg.all().size())
 
         wrote = u32(0)
-        _     = c.fd_write(1, &iov, 1, &wrote)
+        _     = c.fd_write(i32(1), &iov, u32(1), &wrote)
 
 
 fn runTailC() -> u16:
@@ -33,7 +33,7 @@ fn runTailC() -> u16:
 
     defer writeFd("defer\\n")
 
-    unsafe tail c.fd_write(1, &iov, 1, &wrote)
+    unsafe tail c.fd_write(i32(1), &iov, u32(1), &wrote)
 
 
 @entry
@@ -41,7 +41,7 @@ fn main(args: []Str) -> i32:
     _ = args
     _ = runTailC()
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "tail_c.sk"
@@ -81,8 +81,8 @@ fn dispatch(f: fn(x: u32) -> u32, x: u32) -> u32:
 
 @entry
 fn main(args: []Str) -> i32:
-    acc = u64(s1(1)) + u64(s2(2)) + u64(s3(3, 4)) + s4(5) + u64(s5(1))
-    acc += u64(s6(2)) + u64(s7(3)) + u64(s8(4)) + s9(1, 2) + u64(s10(1, 2, 3))
+    acc = u64(s1(u8(1))) + u64(s2(u16(2))) + u64(s3(u32(3), u32(4))) + s4(u64(5)) + u64(s5(i8(1)))
+    acc += u64(s6(i16(2))) + u64(s7(i32(3))) + u64(s8(i64(4))) + s9(u32(1), u64(2)) + u64(s10(u32(1), u32(2), u32(3)))
     f = block if args.size() > 1 break target1 else break target2
 
     return i32(dispatch(f, u32(acc)) - 31)
@@ -133,7 +133,7 @@ fn main(args: []Str) -> i32:
     n     = u32(args.size())
     bytes = [64]u8()
 
-    filled(bytes.all(), 3)
+    filled(bytes.all(), u8(3))
 
     f = WAYS[n - 1]
 
@@ -165,24 +165,30 @@ def test_br_table_unroll_bce_and_llvm(args):
     """Verify Wasm optimizer IR/binary emission (br_table 0x0e, zero bound checks
     in bsearch & masked probe, 4x unrolling) and two-phase --llvm compilation.
     """
-    code = """@cold
-fn sideEffect(v: u32) -> u32 return v ^ 0x1234_5678
+    code = """var SIDE = u32(0)
+
+
+@cold
+fn sideEffect(v: u32) -> u32:
+    SIDE ^= v
+
+    return v ^ 0x1234_5678
 
 
 @cold
 fn switchDense(x: u32) -> u32:
     if x == 10:
-        return sideEffect(1)
+        return sideEffect(u32(1))
     else if x == 11:
-        return sideEffect(2)
+        return sideEffect(u32(2))
     else if x == 12:
-        return sideEffect(3)
+        return sideEffect(u32(3))
     else if x == 13:
-        return sideEffect(4)
+        return sideEffect(u32(4))
     else if x == 14:
-        return sideEffect(5)
+        return sideEffect(u32(5))
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -205,7 +211,7 @@ fn sumBytesUnrolled(bs: []u8) -> u32:
     h = u32(0)
 
     for b in bs:
-        h = wrapAdd(wrapMul(h, 33), u32(b))
+        h = wrapAdd(wrapMul(h, u32(33)), u32(b))
 
     return h
 
@@ -215,16 +221,16 @@ fn sumBytesAlt(bs: []u8) -> u32 return u32(bs.size())
 
 @entry
 fn main(args: []Str) -> i32:
-    v = [u32(2), 4, 6, 8, 10]
+    v = [u32(2), u32(4), u32(6), u32(8), u32(10)]
     got = switchDense(u32(args.size()) + 10)
-    pos = bsearchZeroBound(v.all(), 6)
+    pos = bsearchZeroBound(v.all(), u32(6))
     fnPtr = block if args.size() > 99 break sumBytesAlt else break sumBytesUnrolled
     sm = fnPtr("abcdefgh12345".all())
 
     if got == 0 or pos != 2 or sm == 0:
-        return 1
+        return i32(1)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "opt_chk.sk"
@@ -309,7 +315,7 @@ fn makeStep(tag: u32) throws -> Str:
     if tag == 999999:
         throw Err("unreachable")
 
-    return fmtStr(fn(f) _ = f.out("item-").out(tag).outChar('-').out(u64(tag) * u64(1000003)))
+    return fmtStr(fn(f) _ = f.out("item-").out(tag).outChar(u8('-')).out(u64(tag) * u64(1000003)))
 
 
 fn buildBox(base: u32) throws -> PairBox:
@@ -331,51 +337,51 @@ fn main(args: []Str) -> i32:
 
     for i in range(u32(0), u32(12)):
         bx = buildBox(i * 7) else:
-            return 1
+            return i32(1)
 
         boxes.pushBack(bx)
 
     // Dynamic overlapping and non-overlapping byte moves across 1..150B tiers.
-    for sz in [usize(1), 2, 3, 5, 7, 8, 13, 16, 29, 32, 47, 64, 95, 128, 150]:
+    for sz in [usize(1), usize(2), usize(3), usize(5), usize(7), usize(8), usize(13), usize(16), usize(29), usize(32), usize(47), usize(64), usize(95), usize(128), usize(150)]:
         buf = Vec<u8>()
         buf.resize(sz + 8)
 
         for j in range(buf.size()):
             buf[j] = u8((j * 17 + 3) & 0xff)
 
-        copy(buf.all().part(3, sz), buf.all().part(0, sz))
+        copy(buf.all().part(usize(3), sz), buf.all().part(usize(0), sz))
 
         for j in range(sz):
             want = u8((j * 17 + 3) & 0xff)
 
             if buf[j + 3] != want:
-                return 2
+                return i32(2)
 
     // Unaligned SWAR slice equality & UTF-8 checks.
     s1 = "0123456789abcdefABCDEF_utf8_check_string"
     s2 = fmtStr(fn(f) _ = f.out("X").out(s1))
 
-    if s1.all().rest(1) != s2.all().rest(2):
-        return 3
+    if s1.all().rest(usize(1)) != s2.all().rest(usize(2)):
+        return i32(3)
 
-    if not isValidUtf8(s2.all().rest(1)):
-        return 4
+    if not isValidUtf8(s2.all().rest(usize(1))):
+        return i32(4)
 
     // Constant u32 dividers & u64 / 10 boundary checks.
     u = u32(4294967295)
 
     if u / 10 != 429496729 or u % 10 != 5 or u / 7 != 613566756:
-        return 5
+        return i32(5)
 
     big = u64(18446744073709551615)
 
     if fmtStr(fn(f) _ = f.out(big)) != "18446744073709551615":
-        return 6
+        return i32(6)
 
     if boxes.size() != 12 or boxes[11].right[9] != "item-86-86000258":
-        return 7
+        return i32(7)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "llvm_full.sk"

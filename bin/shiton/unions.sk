@@ -172,18 +172,8 @@ fn typeToShape(t: *Type, at: *Token) -> Shape:
         return asShape(&TupleOf(xs), at)
 
     if t.kind == IS_ARRAY:
-        numTok = &Token:
-            kind   = NUMBER
-            text   = said(num(t.count))
-            path   = at.path
-            line   = at.line
-            column = at.column
-
         return asShape(
-            &ArrayOf(
-                asExpr(Literal(numTok.text), numTok),
-                typeToShape(t.to(), at)
-            ),
+            &ArrayOf(indexLitExpr(u32(t.count), at), typeToShape(t.to(), at)),
             at
         )
 
@@ -277,4 +267,7 @@ fn emitErrFns(p: *mut Program, errRec: *Record) throws:
     )
 
     if vf = visitItem.is.function:
+        if lp = p.litPools if bd = vf.body:
+            vf.body = lp.desugarBody(bd)
+
         p.function(visitItem.at, vf)

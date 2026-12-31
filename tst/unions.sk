@@ -97,10 +97,10 @@ fn thrice(n: u32) -> u32 return n * 3
 fn lit(l: Light) -> u32:
     match l:
         red:
-            return 1
+            return u32(1)
 
         green:
-            return 2
+            return u32(2)
 
 
 fn small(s: Small) -> i32:
@@ -145,7 +145,7 @@ fn maybe(m: Maybe) -> u32:
             if b = x:
                 return b.n
 
-            return 0
+            return u32(0)
 
         x = none:
             return x
@@ -240,34 +240,34 @@ fn main(args: []Str) -> i32:
         green = Green()
 
     if lit(Light()) != 1 or lit(green) != 2:
-        return 1
+        return i32(1)
 
     low = Small:
-        low = 65_000
+        low = u16(65_000)
 
     high = Small:
-        high = -5
+        high = i16(-5)
 
     if small(low) != 65_000 or small(high) != -5:
-        return 2
+        return i32(2)
 
     one = Wide:
-        one = 0x1_0000_0001
+        one = u64(0x1_0000_0001)
 
     two = Wide:
-        two = Pair(u64(n), 7)
+        two = Pair(u64(n), u64(7))
 
     if wide(one) != 0x1_0000_0001 or wide(two) != u64(n) + 7:
-        return 3
+        return i32(3)
 
     three = Odd:
-        three = [u8(1), 2, 3]
+        three = [u8(1), u8(2), u8(3)]
 
     byte = Odd:
-        one = 9
+        one = u8(9)
 
     if odd(three) != 6 or odd(byte) != 9:
-        return 4
+        return i32(4)
 
     by = Does:
         by = block if n < 5 break twice else break thrice
@@ -278,10 +278,14 @@ fn main(args: []Str) -> i32:
         by = fn(x: u32) -> u32 return x + more
 
     told = Does:
-        told = 4
+        told = u32(4)
 
-    if does(by, 5) != 10 or does(closing, 5) != 6 + n or does(told, 5) != 4:
-        return 5
+    if (
+        does(by, u32(5)) != 10
+        or does(closing, u32(5)) != 6 + n
+        or does(told, u32(5)) != 4
+    ):
+        return i32(5)
 
     box = &Box(n + 10)
 
@@ -289,19 +293,19 @@ fn main(args: []Str) -> i32:
         box = box
 
     none = Maybe:
-        none = 3
+        none = u32(3)
 
     if maybe(full) != n + 10 or maybe(Maybe()) != 0 or maybe(none) != 3:
-        return 6
+        return i32(6)
 
     boxes = Some:
-        boxes = [box, &Box(1)]
+        boxes = [box, &Box(u32(1))]
 
     count = Some:
-        count = 2
+        count = u32(2)
 
-    if churn(2000) != 1999 or some(boxes) != n + 11 or some(count) != 2:
-        return 7
+    if churn(u32(2000)) != 1999 or some(boxes) != n + 11 or some(count) != 2:
+        return i32(7)
 
     pair = Both:
         pair = (u32(2), box)
@@ -310,19 +314,19 @@ fn main(args: []Str) -> i32:
         nums = (u32(2), u32(3))
 
     if both(pair) != n + 12 or both(nums) != 5:
-        return 8
+        return i32(8)
 
     plainNums = Plain:
         nums = (u32(4), u32(5))
 
     plainOne = Plain:
-        one = 6
+        one = u32(6)
 
     if plain(plainNums) != 9 or plain(plainOne) != 6:
-        return 9
+        return i32(9)
 
     inner = Inner:
-        b = 7
+        b = u8(7)
 
     outer = Outer:
         inner = inner
@@ -331,13 +335,13 @@ fn main(args: []Str) -> i32:
         out = outer
 
     moreOf = Outer:
-        more = 8
+        more = u8(8)
 
     second = Deep:
         out = moreOf
 
     last = Deep:
-        last = 9
+        last = u16(9)
 
     if (
         deep(Deep()) != 0
@@ -345,7 +349,7 @@ fn main(args: []Str) -> i32:
         or deep(second) != 208
         or deep(last) != 309
     ):
-        return 10
+        return i32(10)
 
     keptBox = Holds:
         box = box
@@ -354,7 +358,7 @@ fn main(args: []Str) -> i32:
         kept = keptBox
 
     other = &Around:
-        m = 0x2_0000_0000
+        m = u64(0x2_0000_0000)
 
     row = Row()
 
@@ -365,17 +369,17 @@ fn main(args: []Str) -> i32:
     rows.all[2] = keptBox
 
     if (
-        churn(3000) != 2999
+        churn(u32(3000)) != 2999
         or around(onHeap) != u64(n) + 10
         or around(other) != 0x2_0000_0000
     ):
-        return 11
+        return i32(11)
 
     if (
         kept(row.all[0]) != 0
         or kept(row.all[1]) != n + 10
         or kept(rows.all[2]) != n + 10
     ):
-        return 12
+        return i32(12)
 
-    return 0
+    return i32(0)

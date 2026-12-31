@@ -25,7 +25,7 @@ fn stepEvent(s: *mut JsonTraceSink, tag: Str) -> bool:
         return false
 
     if s.log.size():
-        s.log.pushBack(';')
+        s.log.pushBack(u8(';'))
 
     s.log.append(tag)
 
@@ -76,7 +76,7 @@ fn stepToml(s: *mut TomlTraceSink, tag: Str) -> bool:
         return false
 
     if s.log.size():
-        s.log.pushBack(';')
+        s.log.pushBack(u8(';'))
 
     s.log.append(tag)
 
@@ -98,7 +98,7 @@ fn onKey(s: *mut TomlTraceSink, path: []Str) -> bool:
 
 fn onScalar(s: *mut TomlTraceSink, kind: u8, text: []u8) -> bool:
     return s.stepToml(
-        fmtStr(fn(f) _ = f.out(tomlTypeName(kind)).outChar(':').out(text))
+        fmtStr(fn(f) _ = f.out(tomlTypeName(kind)).outChar(u8(':')).out(text))
     )
 
 
@@ -138,27 +138,27 @@ fn testJsonPrimitives():
     need(mustJson("null").isNull(), "json null")
     need(mustJson(" \t\r\n true \n ").asBool().orElse(false), "json true")
     need(not mustJson("false").asBool().orElse(true), "json false")
-    need(mustJson("0").asInt().orElse(-1) == 0, "json 0")
-    need(mustJson("-0").asInt().orElse(-1) == 0, "json -0")
-    need(mustJson("42").asInt().orElse(0) == 42, "json 42")
+    need(mustJson("0").asInt().orElse(i64(-1)) == 0, "json 0")
+    need(mustJson("-0").asInt().orElse(i64(-1)) == 0, "json -0")
+    need(mustJson("42").asInt().orElse(i64(0)) == 42, "json 42")
 
     maxI64 = i64(0x7fff_ffff_ffff_ffff)
     minI64 = wrap<i64>(u64(1) << 63)
 
     need(
-        mustJson("9223372036854775807").asInt().orElse(0) == maxI64,
+        mustJson("9223372036854775807").asInt().orElse(i64(0)) == maxI64,
         "json int64 max"
     )
 
     need(
-        mustJson("-9223372036854775808").asInt().orElse(0) == minI64,
+        mustJson("-9223372036854775808").asInt().orElse(i64(0)) == minI64,
         "json int64 min"
     )
 
     need(mustJson("9223372036854775808").asInt() == null, "json int64 overflow")
 
     need(
-        mustJson("18446744073709551615").asUint().orElse(0)
+        mustJson("18446744073709551615").asUint().orElse(u64(0))
         == u64(0xffff_ffff_ffff_ffff),
         "json uint64 max"
     )
@@ -255,13 +255,13 @@ fn testJsonContainersAndRoundtrip():
 
     dup = doc.get("dup") else fatal("missing dup")
 
-    need(dup.asInt().orElse(0) == 2, "json dup last wins")
+    need(dup.asInt().orElse(i64(0)) == 2, "json dup last wins")
 
     arr = doc.get("a") else fatal("missing a")
 
     need(arr.size() == 4, "json arr size")
 
-    elem3 = arr.get(3) else fatal("missing elem3")
+    elem3 = arr.get(u32(3)) else fatal("missing elem3")
 
     kval = elem3.get("k") else fatal("missing k")
 
@@ -277,21 +277,21 @@ fn testJsonContainersAndRoundtrip():
     deep = Buffer()
 
     for _ in range(u32(200)):
-        deep.pushBack('[')
+        deep.pushBack(u8('['))
 
     deep.append("42")
 
     for _ in range(u32(200)):
-        deep.pushBack(']')
+        deep.pushBack(u8(']'))
 
     dval = parseJson(deep.all()) else fatal("json deep 200")
 
     cur = dval
 
     for _ in range(u32(200)):
-        cur = cur.get(0) else fatal("json deep walk")
+        cur = cur.get(u32(0)) else fatal("json deep walk")
 
-    need(cur.asInt().orElse(0) == 42, "json deep leaf")
+    need(cur.asInt().orElse(i64(0)) == 42, "json deep leaf")
 
 
 fn testJsonSax():
@@ -307,7 +307,7 @@ fn testJsonSax():
 
     // Early abort on 3rd event.
     sink2 = JsonTraceSink:
-        abortAt = 3
+        abortAt = u32(3)
 
     aborted = false
 
@@ -376,32 +376,40 @@ fn testJsonInvalid():
         mustFailJson(s)
 
     // Raw invalid UTF-8 and BOM and NUL inside string.
-    mustFailJsonBytes([u8(0xef), 0xbb, 0xbf, '{', '}'].all(), "json bom")
-    mustFailJsonBytes([u8('"'), 0x00, '"'].all(), "json raw nul")
-    mustFailJsonBytes([u8('"'), 0x1f, '"'].all(), "json raw ctrl")
-    mustFailJsonBytes([u8('"'), 0x80, '"'].all(), "json lone cont")
-    mustFailJsonBytes([u8('"'), 0xc0, 0x80, '"'].all(), "json overlong")
+    mustFailJsonBytes(
+        [u8(0xef), u8(0xbb), u8(0xbf), u8('{'), u8('}')].all(),
+        "json bom"
+    )
+
+    mustFailJsonBytes([u8('"'), u8(0x00), u8('"')].all(), "json raw nul")
+    mustFailJsonBytes([u8('"'), u8(0x1f), u8('"')].all(), "json raw ctrl")
+    mustFailJsonBytes([u8('"'), u8(0x80), u8('"')].all(), "json lone cont")
 
     mustFailJsonBytes(
-        [u8('"'), 0xed, 0xa0, 0x80, '"'].all(),
+        [u8('"'), u8(0xc0), u8(0x80), u8('"')].all(),
+        "json overlong"
+    )
+
+    mustFailJsonBytes(
+        [u8('"'), u8(0xed), u8(0xa0), u8(0x80), u8('"')].all(),
         "json utf8 surrogate"
     )
 
     mustFailJsonBytes(
-        [u8('"'), 0xf4, 0x90, 0x80, 0x80, '"'].all(),
+        [u8('"'), u8(0xf4), u8(0x90), u8(0x80), u8(0x80), u8('"')].all(),
         "json utf8 >10ffff"
     )
 
-    mustFailJsonBytes([u8('"'), 0xff, '"'].all(), "json 0xff")
+    mustFailJsonBytes([u8('"'), u8(0xff), u8('"')].all(), "json 0xff")
 
     // Exceed max nesting depth (513).
     tooDeep = Buffer()
 
     for _ in range(u32(513)):
-        tooDeep.pushBack('[')
+        tooDeep.pushBack(u8('['))
 
     for _ in range(u32(513)):
-        tooDeep.pushBack(']')
+        tooDeep.pushBack(u8(']'))
 
     mustFailJsonBytes(tooDeep.all(), "json too deep")
 
@@ -484,19 +492,25 @@ fn testTomlCore():
         "toml lit"
     )
 
-    need(doc.get("dec").orElse(doc).asInt().orElse(0) == 1_000_000, "toml dec")
+    need(
+        doc.get("dec").orElse(doc).asInt().orElse(i64(0)) == 1_000_000,
+        "toml dec"
+    )
 
     minI64 = wrap<i64>(u64(1) << 63)
 
-    need(doc.get("neg").orElse(doc).asInt().orElse(0) == minI64, "toml min i64")
+    need(
+        doc.get("neg").orElse(doc).asInt().orElse(i64(0)) == minI64,
+        "toml min i64"
+    )
 
     need(
-        doc.get("hex").orElse(doc).asInt().orElse(0) == 0xdead_beef,
+        doc.get("hex").orElse(doc).asInt().orElse(i64(0)) == 0xdead_beef,
         "toml hex"
     )
 
-    need(doc.get("oct").orElse(doc).asInt().orElse(0) == 493, "toml oct")
-    need(doc.get("bin").orElse(doc).asInt().orElse(0) == 214, "toml bin")
+    need(doc.get("oct").orElse(doc).asInt().orElse(i64(0)) == 493, "toml oct")
+    need(doc.get("bin").orElse(doc).asInt().orElse(i64(0)) == 214, "toml bin")
 
     when sk.python:
         need(
@@ -549,7 +563,7 @@ fn testTomlCore():
 
     ab = a.get("b") else fatal("toml a.b")
 
-    need(ab.get("c").orElse(doc).asInt().orElse(0) == 99, "toml dotted")
+    need(ab.get("c").orElse(doc).asInt().orElse(i64(0)) == 99, "toml dotted")
 
     // Multiline strings
     need(
@@ -568,7 +582,8 @@ fn testTomlCore():
     arr = inl.get("y") else fatal("toml inl.y")
 
     need(
-        arr.size() == 2 and arr.get(1).orElse(doc).asInt().orElse(0) == 3,
+        arr.size() == 2
+        and arr.get(u32(1)).orElse(doc).asInt().orElse(i64(0)) == 3,
         "toml inl arr"
     )
 
@@ -578,17 +593,17 @@ fn testTomlCore():
     need(items.size() == 2, "toml aot len")
 
     need(
-        items.get(1).orElse(doc).get("name").orElse(doc).asStr().orElse("")
+        items.get(u32(1)).orElse(doc).get("name").orElse(doc).asStr().orElse("")
         == "two",
         "toml aot 1"
     )
 
     // UTF-8 BOM + no trailing newline
-    bom = [u8(0xef), 0xbb, 0xbf, 'k', '=', '7']
+    bom = [u8(0xef), u8(0xbb), u8(0xbf), u8('k'), u8('='), u8('7')]
 
     bdoc = parseToml(bom.all()) else fatal("toml bom")
 
-    need(bdoc.get("k").orElse(bdoc).asInt().orElse(0) == 7, "toml bom val")
+    need(bdoc.get("k").orElse(bdoc).asInt().orElse(i64(0)) == 7, "toml bom val")
 
 
 fn testTomlSax():
@@ -608,7 +623,7 @@ fn testTomlSax():
         )
 
     sink2 = TomlTraceSink:
-        abortAt = 2
+        abortAt = u32(2)
 
     aborted = false
 
@@ -661,4 +676,4 @@ fn main(args: []Str) -> i32:
     testTomlSax()
     testTomlInvalid()
 
-    return 0
+    return i32(0)

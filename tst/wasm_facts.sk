@@ -11,21 +11,21 @@ fn low(a: u64, b: u64) -> u32 return u32(a & b)
 // than it no more than they are.
 fn next(h: u64, cap: u64) -> u64:
     if cap == 0:
-        return 0
+        return u64(0)
 
     return (h & (cap - 1)) + 1
 
 
 fn next32(h: u32, cap: u32) -> u32:
     if cap == 0:
-        return 0
+        return u32(0)
 
     return (h & (cap - 1)) + 1
 
 
 fn slot(s: []u8, h: usize) -> u8:
     if s.size() == 0:
-        return 0
+        return u8(0)
 
     return s[h & s.size() - 1]
 
@@ -38,7 +38,7 @@ fn lastOf(s: []u8, n: usize, m: usize) -> u8:
     if n <= s.size() and k != 0:
         return s[k - 1]
 
-    return 0
+    return u8(0)
 
 
 fn lastEither(s: []u8, n: usize, m: usize, which: bool) -> u8:
@@ -47,14 +47,14 @@ fn lastEither(s: []u8, n: usize, m: usize, which: bool) -> u8:
     if n <= s.size() and m <= s.size() and k != 0:
         return s[k - 1]
 
-    return 0
+    return u8(0)
 
 
 fn lastChain(s: []u8, n: usize, m: usize) -> u8:
     if n != 0 and n <= m and m <= s.size():
         return s[n - 1]
 
-    return 0
+    return u8(0)
 
 
 // What is not less than 0, by a number that is no power of two, and any
@@ -69,7 +69,7 @@ fn product(s: []u8, a: u32, b: u32) -> u8:
     if b < 1 and s.size() != 0:
         return s[wrapMul(a, b)]
 
-    return 0
+    return u8(0)
 
 
 // The same as nothing, and nothing as a text.
@@ -82,15 +82,15 @@ fn abcIsZero() -> bool return "abcde".same(Str())
 // Which of a few it is, when they are far from each other.
 fn wide(x: u32, out: *mut Vec<u32>):
     if x == 1:
-        out.pushBack(101)
+        out.pushBack(u32(101))
     else if x == 2:
-        out.pushBack(102)
+        out.pushBack(u32(102))
     else if x == 1000:
-        out.pushBack(1100)
+        out.pushBack(u32(1100))
     else if x == 3:
-        out.pushBack(103)
+        out.pushBack(u32(103))
     else if x == 4:
-        out.pushBack(104)
+        out.pushBack(u32(104))
 
 
 @entry
@@ -98,41 +98,41 @@ fn main(args: []Str) -> i32:
     n    = args.size()
     text = "abcdefgh".all()
 
-    if low(u64(n) + 6, 3) != 3:
-        return 1
+    if low(u64(n) + 6, u64(3)) != 3:
+        return i32(1)
 
     if next(u64(n) + 12, u64(n) + 7) != 6:
-        return 2
+        return i32(2)
 
     if next32(u32(n) + 12, u32(n) + 7) != 6:
-        return 3
+        return i32(3)
 
     if slot(text, n + 9) != 'c':
-        return 4
+        return i32(4)
 
-    if lastOf(text, n + 6, 5) != 'e':
-        return 5
+    if lastOf(text, n + 6, usize(5)) != 'e':
+        return i32(5)
 
     if lastEither(text, n + 1, n + 2, n == 1) != 'b':
-        return 6
+        return i32(6)
 
     if lastChain(text, n + 1, n + 3) != 'b':
-        return 7
+        return i32(7)
 
     if sevenths(u8(n + 30)) != 4 or rest7(u8(n + 30)) != 3:
-        return 8
+        return i32(8)
 
-    if big(u32(n)) != 0 or big(0xa000_0000 + u32(n)) != 1:
-        return 9
+    if big(u32(n)) != 0 or big(u32(0xa000_0000) + u32(n)) != 1:
+        return i32(9)
 
     if isEmpty(text.rest(n)) or not isEmpty(text.rest(n + 7)):
-        return 10
+        return i32(10)
 
     if isNone(text.rest(n)) or not isNone(text.rest(n + 7)):
-        return 11
+        return i32(11)
 
     if zeroIsAbc() or abcIsZero():
-        return 12
+        return i32(12)
 
     out = Vec<u32>()
 
@@ -142,12 +142,12 @@ fn main(args: []Str) -> i32:
     wide(u32(n) + 7, &out)
 
     if out.size() != 3 or out[0] != 101 or out[1] != 1100 or out[2] != 104:
-        return 13
+        return i32(13)
 
     if product(text, u32(n) + 5, u32(n) - 1) != 'a':
-        return 14
+        return i32(14)
 
     if product(text, u32(n), u32(n)) != 0:
-        return 15
+        return i32(15)
 
-    return 0
+    return i32(0)

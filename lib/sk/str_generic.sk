@@ -21,7 +21,7 @@ fn construct(s: *mut Str, bytes: []u8):
         return
 
     unsafe:
-        h = s.data.grownRaw(0, n)
+        h = s.data.grownRaw(u32(0), n)
 
         h.count = n
 
@@ -33,7 +33,7 @@ fn size(s: Str) -> usize:
     if h = s.data.head():
         return h.count
 
-    return 0
+    return u32(0)
 
 
 @inline

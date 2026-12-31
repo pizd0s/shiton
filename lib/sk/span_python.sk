@@ -71,7 +71,7 @@ fn begins(s: []u8, with: Str) -> bool
 
 
 fn begins(s: []u8, with: []u8) -> bool:
-    return s.size() >= with.size() and s.part(0, with.size()) == with
+    return s.size() >= with.size() and s.part(u32(0), with.size()) == with
 
 
 @intrinsic("span.ends")

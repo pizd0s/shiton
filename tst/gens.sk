@@ -7,7 +7,7 @@ struct Held:
 
 
 fn construct(h: *mut Held, n: u32) h.n = n + 1
-fn pair(n: u32) -> (u32, u32) return (n, 8)
+fn pair(n: u32) -> (u32, u32) return (n, u32(8))
 
 
 fn upTo(n: u32) -> u32:
@@ -43,7 +43,7 @@ fn counted<T>(x: T, n: *mut u32) -> T:
 
 
 fn pushed<T>(x: T, all: *mut Vec<u32>) -> T:
-    defer all.pushBack(7)
+    defer all.pushBack(u32(7))
 
     return x
 
@@ -97,17 +97,17 @@ fn sized<T>(all: *Vec<T>) -> usize:
 // What is kept when it is there, in a place Python finds its own way.
 fn last<T>(all: *mut Vec<T>, m: ?T) -> u32:
     all[all.size() - 1] = m else:
-        return 0
+        return u32(0)
 
-    return 1
+    return u32(1)
 
 
 // Nothing, asked of a pointer.
 fn none<T>(p: ?*T) -> u32:
     if p == null:
-        return 1
+        return u32(1)
 
-    return 2
+    return u32(2)
 
 
 // A few values in a row.
@@ -176,7 +176,7 @@ fn twofold<T>(x: T, n: u32) -> u32:
     if a = m if b = a:
         return b
 
-    return 0
+    return u32(0)
 
 
 fn asked(n: u32) throws -> u32:
@@ -184,8 +184,8 @@ fn asked(n: u32) throws -> u32:
     b = Vec<bool>([true, false])
 
     return (
-        must(?u32(n), 3)
-        + u32(must(?bool(true), 4))
+        must(?u32(n), i32(3))
+        + u32(must(?bool(true), i32(4)))
         + first(&a, n)
         + u32(first(&b, n))
     )
@@ -199,65 +199,65 @@ fn main(args: []Str) -> i32:
     seen = u32(0)
     p    = &Held(n)
 
-    if drained(&a, 1) != 2 or drained(&b, 1) != 1:
-        return 1
+    if drained(&a, u32(1)) != 2 or drained(&b, u32(1)) != 1:
+        return i32(1)
 
     if counted(n, &seen) != n or not counted(true, &seen) or seen != 2:
-        return 2
+        return i32(2)
 
     if pushed(n, &a) != n or not pushed(true, &a) or a.size() != 3:
-        return 3
+        return i32(3)
 
-    if deep(n, n) != 4 or deep(true, 9) != 9:
-        return 4
+    if deep(n, n) != 4 or deep(true, u32(9)) != 9:
+        return i32(4)
 
     got = asked(n) else:
-        return 5
+        return i32(5)
 
     if got != 4:
-        return 5
+        return i32(5)
 
-    if both(n, n) != 9 or both(true, 2) != 10:
-        return 6
+    if both(n, n) != 9 or both(true, u32(2)) != 10:
+        return i32(6)
 
     if bothOf(&a) != 11 or bothOf(&b) != 9:
-        return 7
+        return i32(7)
 
     if sized(&a) != 4 or sized(&b) != 2:
-        return 8
+        return i32(8)
 
     if (
         last(&a, ?u32(n + 4)) != 1
         or last(&b, ?bool(null)) != 0
         or a[2] != n + 4
     ):
-        return 9
+        return i32(9)
 
     if none(?*Held(p)) != 2 or none(?*u32(null)) != 1:
-        return 10
+        return i32(10)
 
     if rowed(n, n) != 2 or rowed(true, false) != 2:
-        return 11
+        return i32(11)
 
-    if made(n, n) != 2 or made(true, 2) != 3:
-        return 12
+    if made(n, n) != 2 or made(true, u32(2)) != 3:
+        return i32(12)
 
     if madeVec(n) != 1 or madeVec(true) != 1:
-        return 13
+        return i32(13)
 
-    if twice(n, n) != 1 or twice(true, 3) != 9:
-        return 14
+    if twice(n, n) != 1 or twice(true, u32(3)) != 9:
+        return i32(14)
 
-    if twiceOf(&a, 2) != 6 or twiceOf(&b, 3) != 3:
-        return 18
+    if twiceOf(&a, u32(2)) != 6 or twiceOf(&b, u32(3)) != 3:
+        return i32(18)
 
-    if summed(n, 4) != 6 or summed(true, 3) != 3:
-        return 15
+    if summed(n, u32(4)) != 6 or summed(true, u32(3)) != 3:
+        return i32(15)
 
     if summedOf(&a) != 3 or summedOf(&b) != 0:
-        return 16
+        return i32(16)
 
-    if twofold(n, n) != 1 or twofold(true, 200) != 0:
-        return 17
+    if twofold(n, n) != 1 or twofold(true, u32(200)) != 0:
+        return i32(17)
 
-    return 0
+    return i32(0)

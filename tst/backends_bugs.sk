@@ -26,7 +26,7 @@ fn flipT<T>(a: T) -> T return ~a
 
 fn testGenericMerging():
     n  = i32(77)
-    ip = ImmPair(11, 22)
+    ip = ImmPair(u32(11), u32(22))
     r1 = readPtr(&n)
     r2 = readPtr(&ip)
 
@@ -59,7 +59,7 @@ fn nextSlice(calls: *mut u32, src: []u8) -> []u8:
 
 fn testCopyExpr():
     dst = [4]u8()
-    src = [u8(1), 2, 3, 4]
+    src = [u8(1), u8(2), u8(3), u8(4)]
     f   = fn() dst.all().copy(src.all())
 
     f()
@@ -85,7 +85,7 @@ fn makeKw(x: u32) -> KwBox:
 
     return KwBox:
         p = p
-        q = 9
+        q = u32(9)
 
 
 fn xorFromFalse(flag: u32) -> u32:
@@ -113,12 +113,12 @@ fn foldMod(a: u32, b: u32) -> u32:
 
 
 fn testFoldAlias():
-    kb = makeKw(55)
+    kb = makeKw(u32(55))
 
     need(kb.p == 55 and kb.q == 9, "foldAlias kwarg corrupted")
-    need(xorFromFalse(7) == 7, "foldAlias ^= failed")
+    need(xorFromFalse(u32(7)) == 7, "foldAlias ^= failed")
     need(foldBoolXor(true) and not foldBoolXor(false), "foldAlias bool failed")
-    need(foldMod(17, 5) == 2, "foldAlias %= failed")
+    need(foldMod(u32(17), u32(5)) == 2, "foldAlias %= failed")
 
 
 // ---- Bug #22: moveVarId across vBlock early break & write-only capture ------
@@ -138,11 +138,11 @@ fn mutateBox(v: ValBox, x: u32) -> ValBox:
 
 
 fn testMoveAcrossBreak(stop: bool):
-    v = ValBox(1, 2)
+    v = ValBox(u32(1), u32(2))
 
     block done:
         v = block:
-            v2 = mutateBox(v, 99)
+            v2 = mutateBox(v, u32(99))
 
             if stop:
                 break done
@@ -187,7 +187,7 @@ fn testItemsNullability():
 
     buf = Buffer()
 
-    buf.pushBack('x')
+    buf.pushBack(u8('x'))
 
     p = ?*mut u8(buf.all().items())
 
@@ -232,7 +232,7 @@ fn testPrecedenceAndOrder():
 
     // Evaluation order: RHS evaluates before LHS place (or LHS side effect
     // must not change RHS value already read on RHS).
-    arr = [u32(10), 20, 30]
+    arr = [u32(10), u32(20), u32(30)]
     idx = usize(0)
 
     arr[bumpIdx(&idx)] += u32(idx)
@@ -272,12 +272,12 @@ struct MapWrap:
 
 fn testPythonRuntime():
     // Pointer identity keys in HashMap/Map/Set/HashSet (NOT value equality!).
-    k1 = &KeyItem(42)
-    k2 = &KeyItem(42)
+    k1 = &KeyItem(u32(42))
+    k2 = &KeyItem(u32(42))
     pm = HashMap<*KeyItem, u32>()
 
-    pm[k1] = 1
-    pm[k2] = 2
+    pm[k1] = u32(1)
+    pm[k2] = u32(2)
 
     v1 = pm[k1] else fatal("missing k1")
 
@@ -296,8 +296,8 @@ fn testPythonRuntime():
 
     // Struct fields named self and cls.
     sc = SelfCls:
-        self = 11
-        cls  = 22
+        self = u32(11)
+        cls  = u32(22)
 
     need(sc.self == 11 and sc.cls == 22, "self/cls struct fields failed")
 
@@ -305,31 +305,31 @@ fn testPythonRuntime():
     m1 = HashMap<u32, u32>()
     m2 = HashMap<u32, u32>()
 
-    m1[1] = 10
-    m2[2] = 20
+    m1[u32(1)] = u32(10)
+    m2[u32(2)] = u32(20)
 
     w1 = MapWrap(m1)
     w2 = MapWrap(m2)
 
     w1 = w2
 
-    got1 = m1[1] else fatal("m1 was clobbered by w1 = w2")
+    got1 = m1[u32(1)] else fatal("m1 was clobbered by w1 = w2")
 
-    need(got1 == 10 and not m1.has(2), "m1 mutated by struct assign")
-    need(w1.m.has(2), "w1.m missing 2")
+    need(got1 == 10 and not m1.has(u32(2)), "m1 mutated by struct assign")
+    need(w1.m.has(u32(2)), "w1.m missing 2")
 
     // HashMap aliasing preserved across clear().
     mc = HashMap<u32, u32>()
 
-    mc[1] = 5
+    mc[u32(1)] = u32(5)
 
     mc.clear()
 
     mc2 = mc
 
-    mc2[2] = 9
+    mc2[u32(2)] = u32(9)
 
-    gotMc = mc[2] else fatal("HashMap lost alias after clear()")
+    gotMc = mc[u32(2)] else fatal("HashMap lost alias after clear()")
 
     need(gotMc == 9, "HashMap alias after clear wrong value")
 
@@ -338,30 +338,30 @@ fn testPythonRuntime():
 
 
 fn genIgnore(_: u32) -> u32:
-    yield 10
-    yield 20
+    yield u32(10)
+    yield u32(20)
 
 
 fn makeManualIter() -> fn(fn(u32) -> bool):
     return fn(put: fn(u32) -> bool):
-        if put(1):
+        if put(u32(1)):
             return
 
-        if put(2):
+        if put(u32(2)):
             return
 
-        _ = put(3)
+        _ = put(u32(3))
 
 
 fn makeThrowingManualIter(fail: bool) -> fn(fn(u32) -> bool) throws:
     return fn(put: fn(u32) -> bool) throws:
-        if put(4):
+        if put(u32(4)):
             return
 
         if fail:
             throw "iter-fail"
 
-        _ = put(5)
+        _ = put(u32(5))
 
 
 fn sumThrowingIter(it: fn(fn(u32) -> bool) throws) throws -> u32:
@@ -427,12 +427,12 @@ fn testGoIter():
 
 fn testGoBugs():
     // Bug #26a: discard array literal.
-    _ = [u32(1), 2, 3]
+    _ = [u32(1), u32(2), u32(3)]
 
     // Bug #26b: _ parameter in inlined yielding function.
     sum = u32(0)
 
-    for x in genIgnore(99):
+    for x in genIgnore(u32(99)):
         sum += x
 
     need(sum == 30, "genIgnore failed")
@@ -453,4 +453,4 @@ fn main(args: []Str) -> i32:
     testPythonRuntime()
     testGoBugs()
 
-    return 0
+    return i32(0)

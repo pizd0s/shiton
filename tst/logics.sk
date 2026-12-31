@@ -32,45 +32,54 @@ fn knownLeft(n: u32, m: u32) -> bool return 5 == n or 5 == m
 // Steps in a test of an if, among those that are the same asked.
 fn inTest(n: u32) -> u32:
     if n == 7 or n == 8 or anyIs(3, n) or n == 9:
-        return 1
+        return u32(1)
 
-    return 0
+    return u32(0)
 
 
 // And steps before any two that are the same asked.
 fn inTestFirst(n: u32) -> u32:
     if n == 7 or anyIs(3, n) or n == 9:
-        return 1
+        return u32(1)
 
-    return 0
+    return u32(0)
 
 
 @entry
 fn main(args: []Str) -> i32:
     n = u32(args.size())
 
-    if not middle(n) or middle(3) or not middle(4) or not middle(2):
-        return 1
+    if (
+        not middle(n)
+        or middle(u32(3))
+        or not middle(u32(4))
+        or not middle(u32(2))
+    ):
+        return i32(1)
 
-    if middleNot(n) or not middleNot(3) or middleNot(4):
-        return 2
+    if middleNot(n) or not middleNot(u32(3)) or middleNot(u32(4)):
+        return i32(2)
 
-    if lastAnd(n, true) or not lastAnd(4, true) or lastAnd(4, false):
-        return 3
+    if lastAnd(n, true) or not lastAnd(u32(4), true) or lastAnd(u32(4), false):
+        return i32(3)
 
-    if lastOr(n, false) or not lastOr(4, false) or not lastOr(n, true):
-        return 4
+    if lastOr(n, false) or not lastOr(u32(4), false) or not lastOr(n, true):
+        return i32(4)
 
-    if knownLeft(n, n) or not knownLeft(n, 5) or not knownLeft(5, n):
-        return 5
+    if knownLeft(n, n) or not knownLeft(n, u32(5)) or not knownLeft(u32(5), n):
+        return i32(5)
 
-    if inTest(n) != 0 or inTest(8) != 1 or inTest(4) != 1:
-        return 6
+    if inTest(n) != 0 or inTest(u32(8)) != 1 or inTest(u32(4)) != 1:
+        return i32(6)
 
-    if inTestFirst(n) != 0 or inTestFirst(9) != 1 or inTestFirst(4) != 1:
-        return 7
+    if (
+        inTestFirst(n) != 0
+        or inTestFirst(u32(9)) != 1
+        or inTestFirst(u32(4)) != 1
+    ):
+        return i32(7)
 
-    if middleAnd(n) or not middleAnd(4) or middleAnd(2):
-        return 8
+    if middleAnd(n) or not middleAnd(u32(4)) or middleAnd(u32(2)):
+        return i32(8)
 
     return i32(SEEN)

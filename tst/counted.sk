@@ -12,10 +12,10 @@ var TABLE = [4]u32()
 
 // One statement that gives nothing stays the statement it is.
 fn add(n: Int) TOTAL += n
-fn put(n: Int) TABLE[1] = n
+fn put(n: Int) TABLE[1] = u32(n)
 
 // A value alone.
-fn twice(n: Int) -> u32 return n + n
+fn twice(n: Int) -> u32 return u32(n + n)
 
 // A value alone that is of two, the second only when the first asks.
 fn inside(n: Int) -> bool return n > 2 and n < 9
@@ -23,9 +23,9 @@ fn inside(n: Int) -> bool return n > 2 and n < 9
 
 fn picked(n: Int) -> u32:
     if n > 2:
-        return 10
+        return u32(10)
 
-    return 20
+    return u32(20)
 
 
 fn more(n: Int, by: u32) -> u32:
@@ -61,15 +61,15 @@ fn main(args: []Str) -> i32:
     kept(n)
 
     if TOTAL != 7 or TABLE[1] != 5 or TWICE != 6:
-        return 1
+        return i32(1)
 
     if PICKED != 10 or OTHER != 20 or picked(7) + picked(0) != 30:
-        return 2
+        return i32(2)
 
     if twice(4) != 8 or more(2, n) != 3 or more(6, n) != 2:
-        return 3
+        return i32(3)
 
     if not INSIDE or inside(1) or not inside(8):
-        return 4
+        return i32(4)
 
-    return 0
+    return i32(0)

@@ -39,12 +39,12 @@ fn main(args: []Str) -> i32:
     points = Vec<Point>()
 
     for i in range(args.size() + 3):
-        points.pushBack(Point(i32(i), 1))
+        points.pushBack(Point(i32(i), i32(1)))
 
     if sum(points.all()) != 6:
-        return 1
+        return i32(1)
 
-    return 0
+    return i32(0)
 """
 
 # The same, as nobody writes it: fmt has it to write.

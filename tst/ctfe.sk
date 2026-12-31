@@ -1,0 +1,139 @@
+// Honest compile-time evaluation (ConstLoadFold + Memoized CTFE +
+// CompactConstArrays):
+//   - pure .sk functions with loops, generators, structs, arrays, slices,
+//     strings, and 256-bit Int evaluated at compile time in const, [N]T,
+//     enum, and expressions;
+//   - dead elements of non-escaping const arrays vanish from .wasm/.go/.py,
+//     while elements with `&ARR[i]` taken remain intact at their compacted
+//     slot.
+
+
+// Sentinels checked by tst/ctfe.py in emitted .wasm, .go, and .py:
+//   - VANISHED_LUT is read only at compile time, so 0x51a0_1111, 0x51a0_2222,
+//     and 0x51a0_3333 (only [0] is folded into runtime arithmetic, [1] and [2]
+//     are never referenced) must NOT keep VANISHED_LUT or dead elements!
+const VANISHED_LUT = [u32(0x51a0_1111), u32(0x51a0_2222), u32(0x51a0_3333)]
+
+
+//   - PARTIAL_LUT has [0] folded by value, [1] and [3] unreferenced, and
+//     `&PARTIAL_LUT[2]` taken as a runtime pointer: 0x52b0_1111 and 0x52b0_3333
+//     must NOT appear anywhere in .wasm, .go, or .py, while `*(&PARTIAL_LUT[2])`
+//     must equal 0x52b0_2222!
+const PARTIAL_LUT = [
+    u32(0x52b0_0001),
+    u32(0x52b0_1111),
+    u32(0x52b0_2222),
+    u32(0x52b0_3333)
+]
+
+
+fn fib(n: u32) -> u32:
+    a = u32(0)
+    b = u32(1)
+
+    for _ in range(n):
+        next = a + b
+
+        a = b
+        b = next
+
+    return a
+
+
+fn sumOddSquares(limit: u32) -> u32:
+    i   = u32(1)
+    acc = u32(0)
+
+    while i <= limit step i += 2:
+        acc += i * i
+
+    return acc
+
+
+fn countByte(s: Str, target: u8) -> u32:
+    hits = u32(0)
+
+    for b in s.all() if b == target:
+        hits += 1
+
+    return hits
+
+
+struct Coeffs:
+    mul: u32
+    add: u32
+
+
+const COEFF_TABLE = [Coeffs(u32(3), u32(7)), Coeffs(u32(5), u32(11))]
+
+
+fn applyCoeff(idx: usize, x: u32) -> u32:
+    cf = COEFF_TABLE[idx]
+
+    return cf.mul * x + cf.add
+
+
+fn bigFact(n: u32) -> Int:
+    acc = Int(u32(1))
+
+    for i in range(u32(2), n + 1):
+        acc *= Int(i)
+
+    return acc
+
+
+// CTFE inside const, [N]T array bound, and enum!
+const FIB_10    = fib(u32(10))
+const ODD_SQ_7  = sumOddSquares(u32(7))
+const BANANA_A  = countByte("abracadabra", u8('a'))
+const FACT_25   = bigFact(u32(25))
+const COEFF_VAL = applyCoeff(u32(1), u32(9))
+
+
+enum:
+    ENUM_START = fib(u32(6))
+    ENUM_NEXT
+
+
+@cold
+fn readThroughPtr(p: *u32, runtimeZero: u32) -> u32 return *p + runtimeZero
+
+
+@entry
+fn main(args: []Str) -> i32:
+    rz = u32(args.size() >> i32(20))
+
+    // [fib(5)]u32 => [5]u32 evaluated by CTFE inside typeOf(*ArrayOf)!
+    arr = [fib(u32(5))]u32()
+
+    if arr.size() != 5:
+        return i32(1)
+
+    if FIB_10 != 55 or ODD_SQ_7 != 1 + 9 + 25 + 49 or BANANA_A != 5:
+        return i32(2)
+
+    if COEFF_VAL != 56 or ENUM_START != 8 or ENUM_NEXT != 9:
+        return i32(3)
+
+    // 25! = 15511210043330985984000000 (> 2^83, evaluated at compile time into
+    // static .rodata on Wasm/LLVM, bigInt__{...} on Go, int literal on Python!)
+    want25 = Int(u64(15511210043330985984)) * Int(u32(1000000))
+
+    if FACT_25 != want25 or (FACT_25 / bigFact(u32(24))) != Int(u32(25)):
+        return i32(4)
+
+    // Read VANISHED_LUT[0] by value (folds to 0x51a0_1111, VANISHED_LUT
+    // deleted!)
+    v0 = VANISHED_LUT[0] + rz
+
+    if v0 != u32(0x51a0_1111):
+        return i32(5)
+
+    // Read PARTIAL_LUT[0] by value + take address `&PARTIAL_LUT[2]`!
+    p0 = PARTIAL_LUT[0] + rz
+    p2 = readThroughPtr(&PARTIAL_LUT[2], rz)
+
+    if p0 != u32(0x52b0_0001) or p2 != u32(0x52b0_2222):
+        return i32(6)
+
+    return i32(0)

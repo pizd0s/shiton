@@ -34,7 +34,7 @@ fn count(all: *mut Counting, t: *Tree, by: u32) -> u32:
     if of = t.twice:
         return all.count(&of.of, by * 2)
 
-    return 0
+    return u32(0)
 
 
 union MarkIs:
@@ -55,4 +55,4 @@ fn say(m: *Mark, to: *mut Buffer) throws:
 
         to.pushBack(wrap<u8>('0' + deep))
     else:
-        to.pushBack('.')
+        to.pushBack(u8('.'))

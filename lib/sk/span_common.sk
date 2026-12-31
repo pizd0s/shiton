@@ -4,7 +4,7 @@
 // The bytes before the first of a kind, or all of them.
 fn upTo(s: []u8, b: u8) -> []u8:
     for i in range(s.size()) if s[i] == b:
-        return s.part(0, i)
+        return s.part(u32(0), i)
 
     return s
 
@@ -38,7 +38,7 @@ fn before(s: []u8, end: []u8) -> ?[]u8:
     if not s.ends(end):
         return null
 
-    return s.part(0, s.size() - end.size())
+    return s.part(u32(0), s.size() - end.size())
 
 
 fn before(s: []u8, end: Str) -> ?[]u8 return s.before(end.all())
@@ -46,7 +46,7 @@ fn before(s: []u8, end: Str) -> ?[]u8 return s.before(end.all())
 
 // The number that digits are: none of what is no number, or too great a one.
 fn number(s: []u8) -> ?u32:
-    n = parseAccumU64(s, 10, u64(0xffff_ffff)) else:
+    n = parseAccumU64(s, u32(10), u64(0xffff_ffff)) else:
         return null
 
     return u32(n)

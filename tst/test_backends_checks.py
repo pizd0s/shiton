@@ -16,11 +16,11 @@ fn main(args: []Str) -> i32:
     _ = args
 
     dst = [2]u8()
-    src = [u8(1), 2, 3, 4]
+    src = [u8(1), u8(2), u8(3), u8(4)]
 
     dst.all().copy(src.all())
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -60,12 +60,12 @@ fn main(args: []Str) -> i32:
     for _ in range(u32(50)):
         r   = BytesReader("hello world".all())
         got = readAll(Reader(&r)) else:
-            return 1
+            return i32(1)
 
         if got.all() != "hello world":
-            return 2
+            return i32(2)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -105,12 +105,12 @@ fn main(args: []Str) -> i32:
 
     argv = ["/bin/sh", "-c", "kill -9 $$"]
     res  = runProcess(argv.all(), "".all()) else:
-        return 1
+        return i32(1)
 
     if res.status != 137:
         return res.status
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -168,7 +168,7 @@ def test_intrinsic_that_makes_is_a_construct(args):
 def test_strlen_in_python(args):
     """C's strlen, which no host has for Python, counts to the 0 from where it
     is given: the first of an array, and one further in."""
-    code = """const WORD = [u8('a'), 'b', 'c', 0, 'd']
+    code = """const WORD = [u8('a'), u8('b'), u8('c'), u8(0), u8('d')]
 
 
 @entry
@@ -177,12 +177,12 @@ fn main(args: []Str) -> i32:
 
     unsafe:
         if c.strlen(&WORD[0]) != n + 2 or c.strlen(&WORD[n + 1]) != 1:
-            return 1
+            return i32(1)
 
         if c.strlen(&WORD[3]) != 0:
-            return 2
+            return i32(2)
 
-    return 0
+    return i32(0)
 """
     names = """{
 "functions": {
@@ -229,7 +229,7 @@ def test_c_struct_parts_in_python(args):
         (
             "items",
             "@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    v = c.wasi_iovec()\n\n"
-            "    unsafe:\n        s = Span<u8>(v.rest, 0)\n\n        return i32(s.size())\n",
+            "    unsafe:\n        s = Span<u8>(v.rest, usize(0))\n\n        return i32(s.size())\n",
             None,
         ),
     )

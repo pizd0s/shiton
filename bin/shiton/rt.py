@@ -49,6 +49,14 @@ def cmp_(a, b):
     return (a > b) - (a < b)
 
 
+def int_to_u64_(x):
+    return x if 0 <= x <= 0xffffffffffffffff else None
+
+
+def int_to_i64_(x):
+    return x if -0x8000000000000000 <= x <= 0x7fffffffffffffff else None
+
+
 class Box_:
     __slots__ = ("v",)
 

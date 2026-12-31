@@ -18,7 +18,7 @@ fn same(a: *[2]u32, b: *[2]u32) -> bool:
 
 
 fn ofBuffer(b: *Buffer, m: *Map<[]u8, u32>) -> u32:
-    return m[b.all()].orElse(0) + m[b.part(0, 1)].orElse(0)
+    return m[b.all()].orElse(u32(0)) + m[b.part(u32(0), u32(1))].orElse(u32(0))
 
 
 @entry
@@ -26,7 +26,7 @@ fn main(args: []Str) -> i32:
     n    = u32(args.size())
     m    = Map<[]u8, u32>()
     text = Str("ab".all())
-    raw  = [u8('a'), 'b']
+    raw  = [u8('a'), u8('b')]
     buf  = Buffer()
 
     buf.append("ab".all())
@@ -36,53 +36,53 @@ fn main(args: []Str) -> i32:
     m[text.all()] = n + 2
 
     // The bytes of an array may change: the key is what they are now.
-    if m[raw.all()].orElse(0) != 3 or m[buf.all()].orElse(0) != 3:
-        return 1
+    if m[raw.all()].orElse(u32(0)) != 3 or m[buf.all()].orElse(u32(0)) != 3:
+        return i32(1)
 
     if ofBuffer(&buf, &m) != 5:
-        return 2
+        return i32(2)
 
     if not m.has(raw.all()) or not m.has("ab".all()) or m.has("zz".all()):
-        return 3
+        return i32(3)
 
     // What is in a file, which nobody changes.
     if m.has(embed("keys.sk")) or m.has(buf.all()) != m.has(text.all()):
-        return 3
+        return i32(3)
 
-    raw[0] = 'z'
+    raw[0] = u8('z')
 
     if m.has(raw.all()) or not m.has(text.all()):
-        return 4
+        return i32(4)
 
     // A pointer to a thing of the program's, to a number, and to an array.
     a  = &Key(n)
     by = Map<*Key, u32>()
 
-    by[a] = 7
+    by[a] = u32(7)
 
     other = &Key(n + 1)
 
-    if not by.has(a) or by[a].orElse(0) != 7 or by.has(other):
-        return 5
+    if not by.has(a) or by[a].orElse(u32(0)) != 7 or by.has(other):
+        return i32(5)
 
     x    = n
     y    = n + 1
     px   = &x
     nums = Map<*u32, u32>()
 
-    nums[px] = 8
+    nums[px] = u32(8)
 
     if not nums.has(px) or nums.has(&y):
-        return 6
+        return i32(6)
 
     row   = [n, n]
     far   = [n + 1, n]
     pr    = &row
     lists = Map<*[2]u32, u32>()
 
-    lists[pr] = 9
+    lists[pr] = u32(9)
 
-    if not lists.has(pr) or lists.has(&far) or lists[pr].orElse(0) != 9:
-        return 7
+    if not lists.has(pr) or lists.has(&far) or lists[pr].orElse(u32(0)) != 9:
+        return i32(7)
 
-    return 0
+    return i32(0)

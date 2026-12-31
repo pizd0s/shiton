@@ -57,16 +57,18 @@ fn size(s: *HashSet<T>) -> usize:
     if d = s.data:
         return d.count
 
-    return 0
+    return u32(0)
 
 
 fn which(d: *HashSetData<T>, key: Q) -> ?usize:
+    assert(T == Int or Q != Int, "a HashSet takes a key of its own type")
+
     if not d.cap:
         return null
 
     ctrl = d.ctrlSlice()
     h    = hash(key)
-    tag  = u8(0x80 | h >> 25)
+    tag  = u8(0x80 | h >> i32(25))
     mask = d.cap - 1
     at   = h & mask
     keys = d.keysSlice()
@@ -86,14 +88,19 @@ fn hasBy(s: *HashSet<T>, key: Q) -> bool:
 
 
 fn has(s: *HashSet<T>, key: T) -> bool return s.hasBy(key)
-fn has(s: *HashSet<T>, key: Q) -> bool return s.hasBy(key)
+
+
+fn has(s: *HashSet<T>, key: Q) -> bool:
+    assert(T == Int or Q != Int, "a HashSet takes a key of its own type")
+
+    return s.hasBy(key)
 
 
 fn rehash(d: *mut HashSetData<T>, cap: usize):
     newCtrl = Fam<Unit, u8>()
     newKeys = Fam<Unit, T>()
-    hc      = block unsafe break newCtrl.grownRaw(0, cap)
-    hk      = block unsafe break newKeys.grownRaw(0, cap)
+    hc      = block unsafe break newCtrl.grownRaw(u32(0), cap)
+    hk      = block unsafe break newKeys.grownRaw(u32(0), cap)
     oldC    = d.ctrlSlice()
     oldK    = d.keysSlice()
     mask    = cap - 1
@@ -103,7 +110,7 @@ fn rehash(d: *mut HashSetData<T>, cap: usize):
     for i in range(oldC.size()) if oldC[i] >= 0x80:
         key = oldK[i]
         h   = hash(key)
-        tag = u8(0x80 | h >> 25)
+        tag = u8(0x80 | h >> i32(25))
         at  = h & mask
 
         while ctrl[at] >= 0x80:
@@ -120,7 +127,7 @@ fn rehash(d: *mut HashSetData<T>, cap: usize):
 
 fn grow(d: *mut HashSetData<T>):
     if not d.cap:
-        d.rehash(8)
+        d.rehash(u32(8))
     else if d.count * 2 < d.cap:
         d.rehash(d.cap)
     else:
@@ -141,7 +148,7 @@ fn add(s: *mut HashSet<T>, key: T):
         d.grow()
 
     h    = hash(key)
-    tag  = u8(0x80 | h >> 25)
+    tag  = u8(0x80 | h >> i32(25))
     ctrl = d.ctrlMut()
     keys = d.keysMut()
     mask = d.cap - 1
@@ -172,9 +179,9 @@ fn removeBy(s: *mut HashSet<T>, key: Q) -> bool:
     at = d.which(key) else:
         return false
 
-    d.ctrlMut()[at] = 1
+    d.ctrlMut()[at] = u8(1)
 
-    clearSlice(d.keysMut().part(at, 1))
+    clearSlice(d.keysMut().part(at, usize(1)))
 
     d.count -= 1
 
@@ -182,15 +189,20 @@ fn removeBy(s: *mut HashSet<T>, key: Q) -> bool:
 
 
 fn remove(s: *mut HashSet<T>, key: T) -> bool return s.removeBy(key)
-fn remove(s: *mut HashSet<T>, key: Q) -> bool return s.removeBy(key)
+
+
+fn remove(s: *mut HashSet<T>, key: Q) -> bool:
+    assert(T == Int or Q != Int, "a HashSet takes a key of its own type")
+
+    return s.removeBy(key)
 
 
 fn clear(s: *mut HashSet<T>):
     if d = s.data:
         unsafe:
-            d.ctrl.resizeRaw(d.cap, 0)
-            d.keys.resizeRaw(d.cap, 0)
+            d.ctrl.resizeRaw(d.cap, u32(0))
+            d.keys.resizeRaw(d.cap, u32(0))
 
-        d.cap   = 0
-        d.count = 0
-        d.used  = 0
+        d.cap   = u32(0)
+        d.count = u32(0)
+        d.used  = u32(0)

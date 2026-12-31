@@ -43,12 +43,13 @@ fn coverDir() -> ?Str:
         ptrs.resize(count)
         buf.resize(bufSize)
 
-        err2 = block unsafe break c.environ_get(ptrs.at(0), buf.at(0))
+        err2 = block unsafe:
+            break c.environ_get(ptrs.at(usize(0)), buf.at(usize(0)))
 
         if err2 != 0:
             return null
 
-        base = block unsafe break cast<usize>(buf.at(0))
+        base = block unsafe break cast<usize>(buf.at(usize(0)))
 
         for i in range(count):
             off = usize(ptrs[i] - u32(base))
@@ -60,7 +61,7 @@ fn coverDir() -> ?Str:
             entry = buf.part(off, end - off)
 
             if entry.begins("SK_COVERAGE="):
-                return Str(entry.rest(12))
+                return Str(entry.rest(usize(12)))
 
         return null
     else:
@@ -79,13 +80,13 @@ fn coverOpened():
     path = Buffer()
 
     path.append(dir.all())
-    path.pushBack('/')
+    path.pushBack(u8('/'))
     path.append(COVER_NAME.all())
     path.append(".hits".all())
 
     flags = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
 
-    COVER_FD = openFile(Str(path.all()), flags, 0x1b6) else e:
+    COVER_FD = openFile(Str(path.all()), flags, i32(0x1b6)) else e:
         wasiStderr("sk: coverage: ".all())
         wasiStderr(path.all())
         said(": ", e.what())
@@ -121,6 +122,6 @@ fn coverSaved():
 
     written = u32()
 
-    unsafe _ = c.fd_write(COVER_FD, &iov, 1, &written)
+    unsafe _ = c.fd_write(COVER_FD, &iov, u32(1), &written)
 
     unsafe _ = c.fd_close(COVER_FD)

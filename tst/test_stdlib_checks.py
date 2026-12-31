@@ -16,7 +16,7 @@ fn main(args: []Str) -> i32:
 
 {body}
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -49,7 +49,7 @@ def test_span_rest_oob_traps(args):
     check_traps_all_targets(
         args,
         "rest_oob",
-        '    s = "abc".all()\n    _ = s.rest(10)',
+        '    s = "abc".all()\n    _ = s.rest(usize(10))',
     )
 
 
@@ -57,7 +57,7 @@ def test_span_part_oob_traps(args):
     check_traps_all_targets(
         args,
         "part_oob",
-        '    s = "abc".all()\n    _ = s.part(2, 5)',
+        '    s = "abc".all()\n    _ = s.part(usize(2), usize(5))',
     )
 
 
@@ -65,7 +65,7 @@ def test_vec_part_oob_traps(args):
     check_traps_all_targets(
         args,
         "vec_part_oob",
-        '    v = Vec<u32>()\n    v.pushBack(1)\n    v.pushBack(2)\n    v.pushBack(3)\n    _ = v.part(2, 5)',
+        '    v = Vec<u32>()\n    v.pushBack(u32(1))\n    v.pushBack(u32(2))\n    v.pushBack(u32(3))\n    _ = v.part(usize(2), usize(5))',
     )
 
 
@@ -73,17 +73,17 @@ def test_ring_last_const_cannot_mutate(args):
     """Bug #36c: Ring.last on const *Ring<T> must return ?*T, not ?*mut T."""
     code = """fn bad(r: *Ring<u32>):
     if p = r.last():
-        *p = 5
+        *p = u32(5)
 
 
 @entry
 fn main(args: []Str) -> i32:
     _ = args
-    r = Ring<u32>(4)
+    r = Ring<u32>(usize(4))
 
     bad(&r)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "ring_const.sk"

@@ -15,9 +15,9 @@ var GONE = u32()
 
 
 const PRIMES = [4]u32:
-    [0] = 2
-    [1] = 3
-    [3] = 7
+    [0] = u32(2)
+    [1] = u32(3)
+    [3] = u32(7)
 
 
 type Rule = fn(n: u32) throws -> u32
@@ -35,7 +35,7 @@ fn need(right: bool, number: i32):
 
 fn half(n: u32) throws -> u32:
     if n % 2:
-        throw 33
+        throw i32(33)
 
     return n / 2
 
@@ -46,12 +46,12 @@ fn fails(n: u32) throws -> u32 return half(half(n))
 // ---- the most specific of a name --------------------------------------------
 
 
-fn pick(n: u32) -> u32 return 1
-fn pick(n: u64) -> u32 return 2
-fn pick(p: *T) -> u32 return 3
-fn pick(p: *mut Line) -> u32 return 4
-fn pick(p: *Pair<T>) -> u32 return 5
-fn pick(x: T, y: T) -> u32 return 6
+fn pick(n: u32) -> u32 return u32(1)
+fn pick(n: u64) -> u32 return u32(2)
+fn pick(p: *T) -> u32 return u32(3)
+fn pick(p: *mut Line) -> u32 return u32(4)
+fn pick(p: *Pair<T>) -> u32 return u32(5)
+fn pick(x: T, y: T) -> u32 return u32(6)
 fn sum(p: *Pair<T>) -> T return p.first + p.second
 fn last(_: u32, _: u32, x: u32) -> u32 return x
 
@@ -59,18 +59,18 @@ fn last(_: u32, _: u32, x: u32) -> u32 return x
 fn overloads():
     small = u32(1)
     large = u64(1)
-    line  = Line("a".all(), 1)
+    line  = Line("a".all(), u32(1))
     pair  = Pair(small, small + 1)
     fixed = block unsafe break cast<*Line>(&line)
 
-    need(small.pick() == 1, 1)
-    need(large.pick() == 2, 2)
-    need(pick(&small) == 3 and fixed.pick() == 3, 3)
-    need(line.pick() == 4, 4)
-    need(pair.pick() == 5, 5)
-    need(pick(small, 7) == 6, 6)
-    need(pair.sum() == 3, 7)
-    need(small.last(2, 3) == 3, 8)
+    need(small.pick() == 1, i32(1))
+    need(large.pick() == 2, i32(2))
+    need(pick(&small) == 3 and fixed.pick() == 3, i32(3))
+    need(line.pick() == 4, i32(4))
+    need(pair.pick() == 5, i32(5))
+    need(pick(small, u32(7)) == 6, i32(6))
+    need(pair.sum() == 3, i32(7))
+    need(small.last(u32(2), u32(3)) == 3, i32(8))
 
 
 // ---- defer and reference-header containers ----------------------------------
@@ -82,9 +82,9 @@ fn early(leaves: bool) -> u32:
     if leaves:
         defer GONE += 10
 
-        return 10
+        return u32(10)
 
-    return 0
+    return u32(0)
 
 
 fn rebindVec(p: *mut Vec<u32>, other: Vec<u32>) *p = other
@@ -92,24 +92,24 @@ fn pushByPtr(v: *mut Vec<u32>, x: u32) v.pushBack(x)
 
 
 fn defers():
-    GONE = 0
+    GONE = u32(0)
 
-    need(early(false) == 0 and GONE == 1, 21)
-    need(early(true) == 10 and GONE == 12, 22)
+    need(early(false) == 0 and GONE == 1, i32(21))
+    need(early(true) == 10 and GONE == 12, i32(22))
 
     for i in irange(3):
         defer GONE += 100
 
-        need(i < 3, 23)
+        need(i < 3, i32(23))
 
-    need(GONE == 312, 24)
+    need(GONE == 312, i32(24))
 
     block out:
         defer GONE += 10000
 
         break out
 
-    need(GONE == 10312, 28)
+    need(GONE == 10312, i32(28))
 
     text = Buffer()
 
@@ -118,10 +118,10 @@ fn defers():
     held = text.all()
 
     text.append("defghijklmnopqrstuvwxyz")
-    need(text.size() == 26 and held == "abc", 29)
-    text.resize(2)
-    text.resize(4)
-    need(text[1] == 'b' and text[2] == 0 and text[3] == 0, 30)
+    need(text.size() == 26 and held == "abc", i32(29))
+    text.resize(u32(2))
+    text.resize(u32(4))
+    need(text[1] == 'b' and text[2] == 0 and text[3] == 0, i32(30))
 
 
 fn containers():
@@ -129,40 +129,40 @@ fn containers():
     z1 = Vec<u32>()
     z2 = z1
 
-    z2.pushBack(9)
-    need(z1.size() == 0 and z2.size() == 1 and z2[0] == 9, 2501)
+    z2.pushBack(u32(9))
+    need(z1.size() == 0 and z2.size() == 1 and z2[0] == 9, i32(2501))
 
     // Constructed Vec<T>() starts empty and grows in place via *mut Vec.
     v = Vec<u32>()
 
-    need(v.size() == 0, 2502)
-    pushByPtr(&v, 42)
-    pushByPtr(&v, 99)
-    need(v.size() == 2 and v[0] == 42 and v[1] == 99, 2503)
+    need(v.size() == 0, i32(2502))
+    pushByPtr(&v, u32(42))
+    pushByPtr(&v, u32(99))
+    need(v.size() == 2 and v[0] == 42 and v[1] == 99, i32(2503))
 
     // clear() empties the Vec and allows reuse.
     v.clear()
-    need(v.size() == 0, 2504)
-    v.pushBack(7)
-    need(v.size() == 1 and v[0] == 7, 2505)
+    need(v.size() == 0, i32(2504))
+    v.pushBack(u32(7))
+    need(v.size() == 1 and v[0] == 7, i32(2505))
 
     // Rebinding through *mut Vec, cloning via Vec(v.all()), and swap().
-    other = Vec([u32(10), 20])
+    other = Vec([u32(10), u32(20)])
     saved = v
 
     rebindVec(&v, Vec(other.all()))
-    v.pushBack(30)
-    need(other.size() == 2 and v.size() == 3 and v[2] == 30, 2506)
-    need(saved.size() == 1 and saved[0] == 7, 2507)
+    v.pushBack(u32(30))
+    need(other.size() == 2 and v.size() == 3 and v[2] == 30, i32(2506))
+    need(saved.size() == 1 and saved[0] == 7, i32(2507))
     swap(&v, &saved)
-    need(v.size() == 1 and v[0] == 7 and saved.size() == 3, 2508)
+    need(v.size() == 1 and v[0] == 7 and saved.size() == 3, i32(2508))
 
     // ?Vec<T> distinguishes null from a present zero-initialized Vec<T>.
     emptyVec = Vec<u32>()
     optV     = ?Vec<u32>(emptyVec)
 
     if gotV = optV:
-        need(gotV.size() == 0, 2509)
+        need(gotV.size() == 0, i32(2509))
     else:
         fatal("empty ?Vec was null")
 
@@ -170,44 +170,44 @@ fn containers():
     b = Buffer()
 
     b.append("hi")
-    need(b.all() == "hi", 2510)
+    need(b.all() == "hi", i32(2510))
     b.clear()
     b.append("ok")
-    need(b.all() == "ok", 2511)
+    need(b.all() == "ok", i32(2511))
 
     // Map<K, V> reference-header semantics.
     mz1 = Map<u32, u32>()
     mz2 = mz1
 
-    mz2[1] = 10
+    mz2[u32(1)] = u32(10)
 
-    need(mz1.size() == 0 and mz2.size() == 1, 2512)
+    need(mz1.size() == 0 and mz2.size() == 1, i32(2512))
 
     m = Map<u32, u32>()
 
-    m[0] = 1
+    m[u32(0)] = u32(1)
 
     m2 = m
 
-    m2[1] = 100
+    m2[u32(1)] = u32(100)
 
-    mv1 = m[1] else fatal("no mv1")
+    mv1 = m[u32(1)] else fatal("no mv1")
 
-    need(m.size() == 2 and mv1 == 100, 2513)
+    need(m.size() == 2 and mv1 == 100, i32(2513))
     m2.clear()
-    need(m.size() == 0, 2514)
+    need(m.size() == 0, i32(2514))
 
-    m2[2] = 200
+    m2[u32(2)] = u32(200)
 
-    mv2 = m[2] else fatal("no mv2")
+    mv2 = m[u32(2)] else fatal("no mv2")
 
-    need(m.size() == 1 and mv2 == 200, 2515)
+    need(m.size() == 1 and mv2 == 200, i32(2515))
 
     emptyMap = Map<u32, u32>()
     optM     = ?Map<u32, u32>(emptyMap)
 
     if gotM = optM:
-        need(gotM.size() == 0, 2516)
+        need(gotM.size() == 0, i32(2516))
     else:
         fatal("empty ?Map was null")
 
@@ -215,37 +215,41 @@ fn containers():
     hz1 = HashMap<u32, u32>()
     hz2 = hz1
 
-    hz2[1] = 10
+    hz2[u32(1)] = u32(10)
 
-    need(hz1.size() == 0 and hz2.size() == 1, 2517)
+    need(hz1.size() == 0 and hz2.size() == 1, i32(2517))
 
     hm = HashMap<u32, u32>()
 
-    hm[0] = 1
+    hm[u32(0)] = u32(1)
 
     hm2 = hm
 
-    hm2[1] = 100
+    hm2[u32(1)] = u32(100)
 
-    hv1 = hm[1] else fatal("no hv1")
+    hv1 = hm[u32(1)] else fatal("no hv1")
 
-    need(hm.size() == 2 and hv1 == 100, 2518)
+    need(hm.size() == 2 and hv1 == 100, i32(2518))
     hm2.clear()
-    need(hm.size() == 0, 2519)
+    need(hm.size() == 0, i32(2519))
 
-    hm2[2] = 200
+    hm2[u32(2)] = u32(200)
 
-    hv2 = hm[2] else fatal("no hv2")
+    hv2 = hm[u32(2)] else fatal("no hv2")
 
-    need(hm.size() == 1 and hv2 == 200, 2520)
+    need(hm.size() == 1 and hv2 == 200, i32(2520))
 
     // Nested Vec<Vec<u32>> with resize() and lazy inner init.
     grid = Vec<Vec<u32>>()
 
-    grid.resize(3)
-    grid[1].pushBack(5)
-    grid[1].pushBack(6)
-    need(grid[0].size() == 0 and grid[1].size() == 2 and grid[1][1] == 6, 2521)
+    grid.resize(u32(3))
+    grid[1].pushBack(u32(5))
+    grid[1].pushBack(u32(6))
+
+    need(
+        grid[0].size() == 0 and grid[1].size() == 2 and grid[1][1] == 6,
+        i32(2521)
+    )
 
 
 // ---- errors -----------------------------------------------------------------
@@ -254,33 +258,33 @@ fn containers():
 fn passes(n: u32) throws -> u32:
     got = fails(n) else e:
         if e.errno() == 33:
-            throw 44
+            throw i32(44)
 
         throw e
 
-    return got + fails(8)
+    return got + fails(u32(8))
 
 
 fn errors():
-    good = passes(4) else:
+    good = passes(u32(4)) else:
         fatal("it throws")
 
-    need(good == 3, 40)
+    need(good == 3, i32(40))
 
     why = i32(0)
 
-    passes(6) else e:
+    passes(u32(6)) else e:
         why = e.errno()
 
-    need(why == 44, 41)
+    need(why == 44, i32(41))
 
     rule = RULES[2] else:
         fatal("no rule")
 
-    got = rule(12) else:
+    got = rule(u32(12)) else:
         fatal("it throws")
 
-    need(got == 3 and RULES[1] == null, 42)
+    need(got == 3 and RULES[1] == null, i32(42))
 
 
 // ---- numbers ----------------------------------------------------------------
@@ -290,21 +294,26 @@ fn numbers(n: u32):
     // n is 5: the compiler knows none of these.
     top = u32(0xffff_ffff) - 5 + n
 
-    need(top == 0xffff_ffff and wrapAdd(top, n) == 4, 50)
-    need(wrapSub(n, 6) == top and wrapMul(top, 2) == top - 1, 51)
-    need(wrap<u8>(n + 251) == 0 and wrap<i8>(n + 123) == -128, 52)
-    need(i32(n) - 6 == -1 and u64(n) << 40 == 0x500_0000_0000, 53)
-    need(n & 4 == 4 and n | 2 == 7 and n ^ 1 == 4, 54)
-    need(not n == 4 and -7 / 2 == -3 and i32(n) - 12 < 0, 55)
-    need((i32(n) - 12) / 2 == -3 and (i32(n) - 12) % 2 == -1, 56)
-    need((block if n > 6 break n - 6 else break 0) == 0 and max(n, 7) == 7, 57)
+    need(top == 0xffff_ffff and wrapAdd(top, n) == 4, i32(50))
+    need(wrapSub(n, u32(6)) == top and wrapMul(top, u32(2)) == top - 1, i32(51))
+    need(wrap<u8>(n + 251) == 0 and wrap<i8>(n + 123) == -128, i32(52))
+    need(i32(n) - 6 == -1 and u64(n) << 40 == 0x500_0000_0000, i32(53))
+    need(n & 4 == 4 and n | 2 == 7 and n ^ 1 == 4, i32(54))
+    need(not n == 4 and -7 / 2 == -3 and i32(n) - 12 < 0, i32(55))
+    need((i32(n) - 12) / 2 == -3 and (i32(n) - 12) % 2 == -1, i32(56))
+
+    need(
+        (block if n > 6 break n - 6 else break u32(0)) == 0
+        and max(n, u32(7)) == 7,
+        i32(57)
+    )
 
     small = u8(250)
 
     small += 5
 
-    need(small == 255 and PRIMES[n - 2] == 7 and PRIMES[2] == 0, 58)
-    need(PRIMES.size() == 4 and sizeof(u64) == 8, 59)
+    need(small == 255 and PRIMES[n - 2] == 7 and PRIMES[2] == 0, i32(58))
+    need(PRIMES.size() == 4 and sizeof(u64) == 8, i32(59))
 
 
 // ---- loops and slices -------------------------------------------------------
@@ -334,12 +343,12 @@ fn loops():
     line = Line:
         words = "one three".all()
 
-    need(line.word() == "one" and line.at == 3, 60)
+    need(line.word() == "one" and line.at == 3, i32(60))
 
     line.at += 1
 
-    need(line.word().size() == 5 and line.word() == "", 61)
-    need(gcd(48, 36) == 12, 62)
+    need(line.word().size() == 5 and line.word() == "", i32(61))
+    need(gcd(u32(48), u32(36)) == 12, i32(62))
 
     grid = [3][4]u32()
     n    = u32(0)
@@ -351,7 +360,7 @@ fn loops():
         if n == 7:
             break FOUND
 
-    need(grid[1][2] == 6 and grid[1][3] == 0 and grid[2][0] == 0, 63)
+    need(grid[1][2] == 6 and grid[1][3] == 0 and grid[2][0] == 0, i32(63))
 
     many = Vec<u32>()
 
@@ -363,15 +372,15 @@ fn loops():
     for i in range(many.size()) if many[i] % 2:
         total += many[i]
 
-    need(total == 7500, 64)
+    need(total == 7500, i32(64))
 
     low, high = ends(&many)
 
-    need(low == 0 and high == 297, 65)
+    need(low == 0 and high == 297, i32(65))
 
-    row = [u32(1), 2, 3]
+    row = [u32(1), u32(2), u32(3)]
 
-    need(row[2] == 3, 66)
+    need(row[2] == 3, i32(66))
 
 
 fn ends(v: *Vec<u32>) -> (u32, u32) return (v[0], v[v.size() - 1])
@@ -422,7 +431,7 @@ fn sumTo(n: u32, most: u32) throws -> u32:
 
     for i in upto(n) for j in upto(i):
         if total > most:
-            throw 7
+            throw i32(7)
 
         total += j
 
@@ -445,85 +454,88 @@ fn yields():
     before = GONE
     total  = u32(0)
 
-    for i in upto(5) if i != 2:
+    for i in upto(u32(5)) if i != 2:
         total += i
 
-    need(total == 8 and GONE == before + 1, 80)
+    need(total == 8 and GONE == before + 1, i32(80))
 
-    block FOUND for i in upto(9) for j in upto(9):
+    block FOUND for i in upto(u32(9)) for j in upto(u32(9)):
         total = i * 10 + j
 
         if total == 34:
             break FOUND
 
     // The inner of them ended 4 times, and the outer.
-    need(total == 34 and GONE == before + 6, 81)
+    need(total == 34 and GONE == before + 6, i32(81))
 
-    row = [u32(2), 4, 5, 6]
+    row = [u32(2), u32(4), u32(5), u32(6)]
 
-    need(row.oddIn() and not row.part(0, 2).oddIn(), 82)
+    need(row.oddIn() and not row.part(u32(0), u32(2)).oddIn(), i32(82))
 
     at = usize(0)
 
     for i, x in row.numbered() if x == 5:
         at = i
 
-    need(at == 2, 83)
+    need(at == 2, i32(83))
 
-    good = sumTo(5, 100) else:
+    good = sumTo(u32(5), u32(100)) else:
         fatal("it throws")
 
     why = i32(0)
 
-    GONE = 0
+    GONE = u32(0)
 
-    sumTo(5, 3) else e:
+    sumTo(u32(5), u32(3)) else e:
         why = e.errno()
 
     // One of each upto that began: the outer, and those of 0..4.
-    need(good == 10 and why == 7 and GONE == 6, 84)
+    need(good == 10 and why == 7 and GONE == 6, i32(84))
 
-    three = lastHalf(12) else:
+    three = lastHalf(u32(12)) else:
         fatal("it throws")
 
-    lastHalf(20) else e:
+    lastHalf(u32(20)) else e:
         why = e.errno()
 
-    need(three == 103 and why == 33, 85)
+    need(three == 103 and why == 33, i32(85))
 
     held = Vec<u8>()
 
-    for text in texts(4) if text.size() == 3:
+    for text in texts(u32(4)) if text.size() == 3:
         held = text
 
-    need(held.size() == 3, 88)
+    need(held.size() == 3, i32(88))
 
 
 fn lists():
-    row   = [u32(2), 4, 5, 6]
+    row   = [u32(2), u32(4), u32(5), u32(6)]
     twice = Vec(x * 2 for x in row)
 
-    need(twice.size() == 4 and twice[3] == 12, 90)
+    need(twice.size() == 4 and twice[3] == 12, i32(90))
 
     some = Vec(u64(x) for x in twice if x > 4 if x < 11)
 
-    need(some.size() == 2 and some[0] == 8 and some[1] == 10, 91)
+    need(some.size() == 2 and some[0] == 8 and some[1] == 10, i32(91))
 
     pairs = Vec(Pair(i, j) for i in irange(3) for j in range(i))
 
-    need(pairs.size() == 3 and pairs[2].first == 2 and pairs[2].second == 1, 92)
+    need(
+        pairs.size() == 3 and pairs[2].first == 2 and pairs[2].second == 1,
+        i32(92)
+    )
 
     why = i32(0)
 
     got = halved(&twice) else e:
         fatal("it throws", e.errno())
 
-    need(got.size() == 4 and got[0] == 2, 95)
+    need(got.size() == 4 and got[0] == 2, i32(95))
 
     halved(&got) else e:
         why = e.errno()
 
-    need(why == 33 and got.size() == 4, 96)
+    need(why == 33 and got.size() == 4, i32(96))
 
     total = u32(0)
 
@@ -531,9 +543,9 @@ fn lists():
         total += x
 
         got.clear()
-        got.resize(4)
+        got.resize(u32(4))
 
-    need(total == 2, 97)
+    need(total == 2, i32(97))
 
 
 fn halved(v: *Vec<u32>) throws -> Vec<u32> return Vec(half(x) for x in v)
@@ -573,34 +585,42 @@ fn each(r: Range) -> u32:
 
 
 fn makes():
-    r = Range(4)
-    s = Range(2, 4)
+    r = Range(u32(4))
+    s = Range(u32(2), u32(4))
 
-    need(r.low == 0 and r.high == 4 and s.low == 2, 100)
+    need(r.low == 0 and r.high == 4 and s.low == 2, i32(100))
 
-    GONE = 0
+    GONE = u32(0)
 
     if r.high == 4:
         b = Bag(r)
 
-        need(b.items.size() == 4 and b.items[3] == 3 and GONE == 0, 101)
+        need(b.items.size() == 4 and b.items[3] == 3 and GONE == 0, i32(101))
 
     why = i32(0)
 
     // A defer inside a throwing construct runs when it throws.
-    Bag(7) else e:
+    Bag(u32(7)) else e:
         why = e.errno()
 
-    need(why == 33 and GONE == 1, 103)
+    need(why == 33 and GONE == 1, i32(103))
 
     three = Vec([1, 2, 3])
     text  = Vec("abc".all())
 
-    need(three.size() == 3 and three[2] == 3 and text[1] == 'b', 108)
+    need(three.size() == 3 and three[2] == 3 and text[1] == 'b', i32(108))
 
-    deep = Vec(Pair(x, y) for x in Range(3) for y in Range(x, 3) if x != y)
+    deep = Vec(
+        Pair(x, y)
+        for x in Range(u32(3))
+        for y in Range(x, u32(3))
+        if x != y
+    )
 
-    need(deep.size() == 3 and deep[2].first == 1 and deep[2].second == 2, 109)
+    need(
+        deep.size() == 3 and deep[2].first == 1 and deep[2].second == 2,
+        i32(109)
+    )
 
 
 // ---- functions as values ----------------------------------------------------
@@ -659,7 +679,7 @@ fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
         n += x
 
         if n > most:
-            throw 7
+            throw i32(7)
 
     return n
 
@@ -673,7 +693,7 @@ fn totalOrThrow(items: TryIter<u32>, most: u32) throws -> u32:
         n += x
 
         if n > most:
-            throw 7
+            throw i32(7)
 
     return n
 
@@ -681,7 +701,7 @@ fn totalOrThrow(items: TryIter<u32>, most: u32) throws -> u32:
 fn throwsBy(row: []u32) throws -> u32:
     defer GONE += 10
 
-    return totalOrThrow((half(x) for x in row), 100) + 10
+    return totalOrThrow((half(x) for x in row), u32(100)) + 10
 
 
 fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
@@ -716,7 +736,7 @@ fn works(row: []u32) throws -> u32:
 // An error is thrown and taken inside defer, whatever is on its way.
 fn loudly(items: TryIter<u32>) throws -> u32:
     defer block done:
-        row = [u32(2), 5]
+        row = [u32(2), u32(5)]
 
         GONE += row.works() else e:
             GONE += u32(e.errno())
@@ -752,109 +772,113 @@ fn wordOf(n: u32) -> ?Buffer:
 
 
 fn functions():
-    row = [u32(2), 4, 6, 8]
-    odd = [u32(2), 4, 5, 6]
+    row = [u32(2), u32(4), u32(6), u32(8)]
+    odd = [u32(2), u32(4), u32(5), u32(6)]
     add = u32(3)
     it  = (x + add for x in row)
 
-    need(total(it) == 32 and total(it) == 32, 120)
+    need(total(it) == 32 and total(it) == 32, i32(120))
 
-    add = 4
+    add = u32(4)
 
-    need(total(it) == 36, 121)
-    need(total(upto(5)) == 10 and total(row.each()) == 20, 122)
+    need(total(it) == 36, i32(121))
+    need(total(upto(u32(5))) == 10 and total(row.each()) == 20, i32(122))
 
-    some = firstOver(row.each(), 5) else:
+    some = firstOver(row.each(), u32(5)) else:
         fatal("none over 5")
 
-    need(some == 6, 123)
+    need(some == 6, i32(123))
 
-    if firstOver(row.each(), 8):
+    if firstOver(row.each(), u32(8)):
         fatal("one over 8")
 
-    need(total(both(it, both(upto(3), (x for x in row if x > 6)))) == 47, 124)
-    need(within(upto(3), 4) == 15, 125)
+    need(
+        total(both(it, both(upto(u32(3)), (x for x in row if x > 6)))) == 47,
+        i32(124)
+    )
+
+    need(within(upto(u32(3)), u32(4)) == 15, i32(125))
 
     rules_ = Rules(half, null)
 
-    got = rules_.first(8) else:
+    got = rules_.first(u32(8)) else:
         fatal("it throws")
 
-    need(got == 4 and rules_.second == null, 126)
+    need(got == 4 and rules_.second == null, i32(126))
 
     rules_.second = fails
 
     // An error of what a for gives is of where that is written: who goes
     // through it knows nothing of it, and ends.
-    GONE = 0
+    GONE = u32(0)
 
     why = i32(0)
 
     good = row.throwsBy() else:
         fatal("it throws")
 
-    need(good == 20 and GONE == 11, 127)
+    need(good == 20 and GONE == 11, i32(127))
 
     odd.throwsBy() else e:
         why = e.errno()
 
-    need(why == 33 and GONE == 22, 128)
+    need(why == 33 and GONE == 22, i32(128))
 
     kept = Vec([u32(1)])
 
     odd.keeps(&kept) else e:
         why = e.errno() + 1
 
-    need(why == 34 and kept.size() == 1 and GONE == 122, 129)
+    need(why == 34 and kept.size() == 1 and GONE == 122, i32(129))
 
     row.keeps(&kept) else:
         fatal("it throws")
 
-    need(kept.size() == 4 and kept[3] == 4 and GONE == 123, 130)
+    need(kept.size() == 4 and kept[3] == 4 and GONE == 123, i32(130))
 
     // Its own error is not one of what it goes through.
-    totalOrThrow(upto(9), 5) else e:
+    totalOrThrow(upto(u32(9)), u32(5)) else e:
         why = e.errno()
 
-    need(why == 7, 131)
+    need(why == 7, i32(131))
 
-    GONE = 0
+    GONE = u32(0)
 
     six = row.works() else:
         fatal("it throws")
 
-    need(six == 11 and GONE == 1, 134)
+    need(six == 11 and GONE == 1, i32(134))
 
     odd.works() else e:
         why = e.errno() + 2
 
-    need(why == 35 and GONE == 2, 135)
+    need(why == 35 and GONE == 2, i32(135))
 
     // Defer's own error, 33 and its nested defer, is not the one on its way.
-    GONE = 0
+    GONE = u32(0)
 
     odd.louder() else e:
         why = e.errno() + 3
 
-    need(why == 36 and GONE == 34, 136)
+    need(why == 36 and GONE == 34, i32(136))
 
-    GONE  = 0
-    STILL = 5
+    GONE  = u32(0)
+    STILL = u32(5)
 
-    need(total(iter(oneLess)) == 10 and STILL == 0, 137)
+    need(total(iter(oneLess)) == 10 and STILL == 0, i32(137))
 
-    text = wordOf(3) else:
+    text = wordOf(u32(3)) else:
         fatal("no word")
 
-    need(text.size() == 3, 132)
+    need(text.size() == 3, i32(132))
 
-    if wordOf(0):
+    if wordOf(u32(0)):
         fatal("a word of nothing")
 
-    if w = wordOf(2):
-        need(w.size() == 2, 133)
+    if w = wordOf(u32(2)):
+        need(w.size() == 2, i32(133))
 
-    wordOf(5) else:
+    wordOf(u32(5)) else:
         fatal("no word")
 
 
@@ -880,10 +904,10 @@ fn times(n: u32, what: fn() throws) throws:
 
 
 fn tried(what: fn(n: u32) throws -> u32) -> i32:
-    what(5) else e:
+    what(u32(5)) else e:
         return e.errno()
 
-    return 0
+    return i32(0)
 
 
 fn seconds(n: u32) -> fn(a: u32, b: u32) -> u32:
@@ -903,18 +927,18 @@ const OPS = [3]?fn(a: u32, b: u32) -> u32:
 
 
 fn deferred(log: *mut Vec<u32>, leaves: bool):
-    defer log.pushBack(1)
-    defer log.pushBack(2)
+    defer log.pushBack(u32(1))
+    defer log.pushBack(u32(2))
 
     if leaves:
         return
 
     block _:
-        defer log.pushBack(3)
+        defer log.pushBack(u32(3))
 
-        log.pushBack(4)
+        log.pushBack(u32(4))
 
-    log.pushBack(5)
+    log.pushBack(u32(5))
 
 
 fn deferValue(log: *mut Vec<u32>) -> u32:
@@ -929,18 +953,18 @@ fn deferValue(log: *mut Vec<u32>) -> u32:
 
 
 fn deferThrow(log: *mut Vec<u32>, fail: bool) throws:
-    defer log.pushBack(1)
+    defer log.pushBack(u32(1))
 
     if fail:
-        defer log.pushBack(2)
+        defer log.pushBack(u32(2))
 
-        throw 7
+        throw i32(7)
 
-    log.pushBack(3)
+    log.pushBack(u32(3))
 
 
 fn deferGen(log: *mut Vec<u32>) -> u32:
-    defer log.pushBack(9)
+    defer log.pushBack(u32(9))
 
     for i in irange(1, 5):
         defer log.pushBack(i + 10)
@@ -952,7 +976,7 @@ fn deferTail(n: u32, log: *mut Vec<u32>) -> u32:
     defer log.pushBack(n)
 
     if n == 0:
-        return 100
+        return u32(100)
 
     tail deferTail(n - 1, log)
 
@@ -963,24 +987,24 @@ fn deferMore():
     // Return value evaluated before defer runs; defer can mutate outer local.
     v = deferValue(&log)
 
-    need(v == 10 and log.size() == 1 and log[0] == 15, 1731)
+    need(v == 10 and log.size() == 1 and log[0] == 15, i32(1731))
 
     // Nested defer + block break + loop iteration defers.
     log.clear()
 
     val = block out -> u32:
         defer:
-            defer log.pushBack(1)
+            defer log.pushBack(u32(1))
 
-            log.pushBack(2)
+            log.pushBack(u32(2))
 
         for i in irange(1, 4):
             defer log.pushBack(i * 10)
 
             if i == 2:
-                break out 77
+                break out u32(77)
 
-        break out 0
+        break out u32(0)
 
     need(
         val == 77
@@ -989,7 +1013,7 @@ fn deferMore():
         and log[1] == 20
         and log[2] == 2
         and log[3] == 1,
-        1732
+        i32(1732)
     )
 
     // Throw unwinds defers in LIFO order.
@@ -1000,7 +1024,10 @@ fn deferMore():
     deferThrow(&log, true) else e:
         err = e.errno()
 
-    need(err == 7 and log.size() == 2 and log[0] == 2 and log[1] == 1, 1733)
+    need(
+        err == 7 and log.size() == 2 and log[0] == 2 and log[1] == 1,
+        i32(1733)
+    )
 
     // Early break out of yielding generator runs generator's defers.
     log.clear()
@@ -1019,13 +1046,13 @@ fn deferMore():
         and log[0] == 11
         and log[1] == 12
         and log[2] == 9,
-        1734
+        i32(1734)
     )
 
     // Tail call runs active defers BEFORE the tail call (LIFO per frame).
     log.clear()
 
-    r = deferTail(2, &log)
+    r = deferTail(u32(2), &log)
 
     need(
         r == 100
@@ -1033,7 +1060,7 @@ fn deferMore():
         and log[0] == 2
         and log[1] == 1
         and log[2] == 0,
-        1735
+        i32(1735)
     )
 
     // Lambda with return inside defer works cleanly.
@@ -1042,9 +1069,9 @@ fn deferMore():
     block _ defer:
         f = fn(a: u32) -> u32 return a + 3
 
-        log.pushBack(f(4))
+        log.pushBack(f(u32(4)))
 
-    need(log.size() == 1 and log[0] == 7, 1736)
+    need(log.size() == 1 and log[0] == 7, i32(1736))
 
 
 fn firstBad(row: []u32) throws -> u32:
@@ -1058,11 +1085,11 @@ fn thrower(row: []u32, n: u32) throws -> u32:
 
     sum = u32(0)
 
-    times(3, fn() throws sum += half(n))
+    times(u32(3), fn() throws sum += half(n))
 
     row.sort2 fn(a, b) throws:
         if a == 6:
-            throw 44
+            throw i32(44)
 
         return a > b
 
@@ -1074,7 +1101,7 @@ fn sort2(s: []u32, less: fn(a: u32, b: u32) throws -> bool) throws -> u32:
 
     n = u32(1)
 
-    for x in s if less(x, 3) block _ n += 1
+    for x in s if less(x, u32(3)) block _ n += 1
 
     return n
 
@@ -1100,14 +1127,14 @@ fn unnamed():
     theirs = OF_ONE[0]
     ours   = OF_ONE[1]
 
-    need(theirs(-3) == 3 and ours(-3) == -2, 385)
+    need(theirs(i32(-3)) == 3 and ours(i32(-3)) == -2, i32(385))
 
-    row   = [u32(5), 2, 9, 4, 1]
-    first = leastOver(row.all(), 8)
+    row   = [u32(5), u32(2), u32(9), u32(4), u32(1)]
+    first = leastOver(row.all(), u32(8))
 
-    need(first.n == 9 and leastOver(row.all(), 20).n == 20, 384)
+    need(first.n == 9 and leastOver(row.all(), u32(20)).n == 20, i32(384))
     row.sort fn(a, b) return a < b
-    need(row[0] == 1 and row[2] == 4 and row[4] == 9, 160)
+    need(row[0] == 1 and row[2] == 4 and row[4] == 9, i32(160))
 
     row.sort fn(a, b):
         if a % 2 != b % 2:
@@ -1115,49 +1142,49 @@ fn unnamed():
 
         return a > b
 
-    need(row[0] == 4 and row[1] == 2 and row[2] == 9 and row[4] == 1, 161)
+    need(row[0] == 4 and row[1] == 2 and row[2] == 9 and row[4] == 1, i32(161))
 
     low = u32(3)
     big = Vec(row.where(fn(x) return x > low))
 
-    low = 100
+    low = u32(100)
 
-    need(big.size() == 3, 162)
+    need(big.size() == 3, i32(162))
 
     tens = Vec(row.each().mapped(fn(x) return u64(x) * 10))
 
-    need(tens.size() == 5 and tens[2] == u64(90), 163)
+    need(tens.size() == 5 and tens[2] == u64(90), i32(163))
 
     pairs = Vec(row.each().mapped(fn(x) return Pair(x, low)))
 
-    need(pairs[1].first == 2 and pairs[1].second == 100, 164)
-    need(row.find(fn(x) return x > 8).orElse(fn() return 7) == 9, 165)
-    need(row.find(fn(x) return x > 9).orElse(fn() return low) == 100, 166)
+    need(pairs[1].first == 2 and pairs[1].second == 100, i32(164))
+    need(row.find(fn(x) return x > 8).orElse(fn() return u32(7)) == 9, i32(165))
+    need(row.find(fn(x) return x > 9).orElse(fn() return low) == 100, i32(166))
 
     all = u32(0)
 
-    times(5) fn() all += 2
+    times(u32(5)) fn() all += 2
 
     times:
-        3
+        u32(3)
         fn() if all >= 10 block _ all += 1
 
-    need(all == 13, 167)
-    need(tried(half) == 33 and tried(fn(n) return n) == 0, 168)
-    need(tried(fn(n) return half(n * 2) + half(n)) == 33, 169)
+    need(all == 13, i32(167))
+    need(tried(half) == 33 and tried(fn(n) return n) == 0, i32(168))
+    need(tried(fn(n) return half(n * 2) + half(n)) == 33, i32(169))
 
     why = tried fn(n):
         if n > 4:
-            throw 12
+            throw i32(12)
 
         return n
 
-    need(why == 12, 170)
+    need(why == 12, i32(170))
 
-    one = seconds(0)
-    two = seconds(1)
+    one = seconds(u32(0))
+    two = seconds(u32(1))
 
-    need(one(1, 2) == 1 and two(1, 2) == 2, 171)
+    need(one(u32(1), u32(2)) == 1 and two(u32(1), u32(2)) == 2, i32(171))
 
     add = OPS[0] else:
         return
@@ -1165,7 +1192,12 @@ fn unnamed():
     apart = OPS[2] else:
         return
 
-    need(add(4, 3) == 7 and apart(3, 5) == 2 and OPS[1] == null, 172)
+    need(
+        add(u32(4), u32(3)) == 7
+        and apart(u32(3), u32(5)) == 2
+        and OPS[1] == null,
+        i32(172)
+    )
 
     log = Vec<u32>()
 
@@ -1176,36 +1208,36 @@ fn unnamed():
 
     for x in log block _ said = said * 10 + x
 
-    need(said == 4352121, 173)
+    need(said == 4352121, i32(173))
     deferMore()
 
-    GONE = 0
+    GONE = u32(0)
 
-    evens = [u32(2), 4, 8]
-    odds  = [u32(2), 3, 6]
+    evens = [u32(2), u32(4), u32(8)]
+    odds  = [u32(2), u32(3), u32(6)]
 
-    six = evens.thrower(4) else fatal("it throws")
+    six = evens.thrower(u32(4)) else fatal("it throws")
 
-    need(six == 7 and GONE == 2, 174)
+    need(six == 7 and GONE == 2, i32(174))
 
-    evens.thrower(3) else e block _ why = e.errno()
+    evens.thrower(u32(3)) else e block _ why = e.errno()
 
-    need(why == 33 and GONE == 3, 175)
+    need(why == 33 and GONE == 3, i32(175))
 
     odds.firstBad() else e block _ why = e.errno() + 1
 
-    need(why == 34 and GONE == 4, 176)
+    need(why == 34 and GONE == 4, i32(176))
 
     ten = evens.firstBad() else fatal("it throws")
 
-    need(ten == 13 and GONE == 5, 177)
+    need(ten == 13 and GONE == 5, i32(177))
 
-    evens[1] = 60
-    evens[2] = 6
+    evens[1] = u32(60)
+    evens[2] = u32(6)
 
-    evens.thrower(2) else e block _ why = e.errno()
+    evens.thrower(u32(2)) else e block _ why = e.errno()
 
-    need(why == 44 and GONE == 7, 178)
+    need(why == 44 and GONE == 7, i32(178))
 
 
 // ---- what a block gives -----------------------------------------------------
@@ -1246,14 +1278,14 @@ fn deepIn(v: []u32) -> u32:
                         break FOUND j
 
                     if j == 99:
-                        return 1
+                        return u32(1)
 
-                break inner 5
+                break inner u32(5)
 
             if y > 41:
                 break FOUND y
 
-        break FOUND 6
+        break FOUND u32(6)
 
     return x + 1
 
@@ -1299,42 +1331,54 @@ fn halving(n: u32) -> u32:
 fn blocks():
     three = Vec(u32(i) for i in [1, 5, 40])
 
-    need(shift(1) == 7 and shift(2) == 0x3f and shift(3) == 0x1ff, 220)
-    need(orElse(firstOf(three.all(), 1), fn() return 9) == 5, 221)
-    need(orElse(firstOf(three.all(), 40), fn() return 9) == 9, 222)
-    need(deepIn(three.all()) == 46, 223)
+    need(
+        shift(u32(1)) == 7 and shift(u32(2)) == 0x3f and shift(u32(3)) == 0x1ff,
+        i32(220)
+    )
 
-    three[1] = 77
+    need(
+        orElse(firstOf(three.all(), u32(1)), fn() return u32(9)) == 5,
+        i32(221)
+    )
 
-    need(deepIn(three.all()) == 78, 224)
+    need(
+        orElse(firstOf(three.all(), u32(40)), fn() return u32(9)) == 9,
+        i32(222)
+    )
 
-    three[1] = 99
+    need(deepIn(three.all()) == 46, i32(223))
 
-    need(deepIn(three.all()) == 1, 225)
+    three[1] = u32(77)
 
-    three[1] = 5
-    three[2] = 6
+    need(deepIn(three.all()) == 78, i32(224))
 
-    need(deepIn(three.all()) == 7, 226)
+    three[1] = u32(99)
 
-    one = named(1) else fatal("named", 1)
+    need(deepIn(three.all()) == 1, i32(225))
 
-    need(one.all() == "of one", 227)
+    three[1] = u32(5)
+    three[2] = u32(6)
 
-    many = named(2) else fatal("named", 2)
+    need(deepIn(three.all()) == 7, i32(226))
 
-    need(many.all() == "of many", 228)
+    one = named(u32(1)) else fatal("named", i32(1))
 
-    why = 0
+    need(one.all() == "of one", i32(227))
 
-    named(9) else e:
+    many = named(u32(2)) else fatal("named", i32(2))
+
+    need(many.all() == "of many", i32(228))
+
+    why = i32(0)
+
+    named(u32(9)) else e:
         why = e.errno()
 
-    need(why == 9, 229)
+    need(why == 9, i32(229))
 
-    all = Vec(halving(20))
+    all = Vec(halving(u32(20)))
 
-    need(all.size() == 4 and all[3] == 2, 230)
+    need(all.size() == 4 and all[3] == 2, i32(230))
 
     // A defer inside a value-giving block runs when the block breaks.
     was = GONE
@@ -1344,32 +1388,32 @@ fn blocks():
 
         break u32(100)
 
-    need(GONE == was + 10 and held == 100, 231)
+    need(GONE == was + 10 and held == 100, i32(231))
 
     pair = Pair<u32>:
-        first = block if GONE break three[0] else break 0
+        first = block if GONE break three[0] else break u32(0)
 
-        second = 2
+        second = u32(2)
 
-    pair.second += block if GONE break 5 else break 6
+    pair.second += block if GONE break u32(5) else break u32(6)
 
-    need(pair.first == 1 and pair.second == 7, 232)
+    need(pair.first == 1 and pair.second == 7, i32(232))
 
     big = u64(pair.first) << 40 | block if GONE break 3 else break 4
 
-    need(big == 0x100_0000_0003, 233)
+    need(big == 0x100_0000_0003, i32(233))
 
     add = block last loop:
         break last fn(a: u32) -> u32 return a + 1
 
-    need(add(1) == 2, 234)
+    need(add(u32(1)) == 2, i32(234))
 
     low, high = block if three[0] > three[1]:
         break (three[1], three[0])
     else:
         break (three[0], three[1])
 
-    need(low == 1 and high == 5, 235)
+    need(low == 1 and high == 5, i32(235))
 
 
 fn twice(f: fn() -> u32) -> u32 return f() + f()
@@ -1385,14 +1429,14 @@ fn steps():
         if n >= 1:
             break done
 
-    need(n == 1, 240)
+    need(n == 1, i32(240))
 
     turns = u32(0)
 
     while n < 5 step n += 1:
         turns += n
 
-    need(turns == 1 + 2 + 3 + 4 and n == 5, 241)
+    need(turns == 1 + 2 + 3 + 4 and n == 5, i32(241))
 
     odd = u32(0)
 
@@ -1405,7 +1449,7 @@ fn steps():
 
         odd += n
 
-    need(n == 11 and odd == 5 + 7 + 9, 242)
+    need(n == 11 and odd == 5 + 7 + 9, i32(242))
 
     at    = u32(0)
     right = true
@@ -1416,7 +1460,7 @@ fn steps():
 
         right = right and at == (block if x == 4 break 0 else break 9)
 
-    need(right and at == 15, 243)
+    need(right and at == 15, i32(243))
 
     sum  = u32(0)
     down = u32(9)
@@ -1424,10 +1468,10 @@ fn steps():
     for i in irange(1, 4) step sum += i, down -= 1:
         right = right and sum == i * (i - 1) / 2
 
-    need(right and sum == 6 and down == 6, 244)
+    need(right and sum == 6 and down == 6, i32(244))
 
     pair = Pair<u32>:
-        first = 1
+        first = u32(1)
 
     was = GONE
 
@@ -1437,34 +1481,34 @@ fn steps():
 
         pair.second += pair.first
 
-    need(pair.first == 243 and pair.second == 1 + 3 + 27 + 81, 245)
-    need(GONE == was + 3 + 9 + 27 + 81 + 243, 246)
+    need(pair.first == 243 and pair.second == 1 + 3 + 27 + 81, i32(245))
+    need(GONE == was + 3 + 9 + 27 + 81 + 243, i32(246))
 
     // It is a block as any: done where it stands, and by what comes to its end.
     odds = u32(0)
 
-    n = 0
+    n = u32(0)
 
     while n < 10 step n += 1 if n % 2 step odds += n block next if n == 5:
         break next
 
-    need(n == 10 and odds == 1 + 3 + 5 + 7 + 9, 249)
+    need(n == 10 and odds == 1 + 3 + 5 + 7 + 9, i32(249))
 
-    n    = 0
-    odds = 0
+    n    = u32(0)
+    odds = u32(0)
 
     while n < 10 step n += 1 block next if n % 2 step odds += n if n == 5:
         break next
 
-    need(n == 10 and odds == 1 + 3 + 7 + 9, 250)
+    need(n == 10 and odds == 1 + 3 + 7 + 9, i32(250))
 
     // A step sees what the for is given, and how a function of it is.
     gave = u32(0)
 
     for i in irange(1, 4) step gave += twice(fn() return i * 10):
-        need(gave == i * (i - 1) * 10, 247)
+        need(gave == i * (i - 1) * 10, i32(247))
 
-    need(gave == 120, 248)
+    need(gave == 120, i32(248))
 
 
 // ---- places, and what is given ----------------------------------------------
@@ -1513,122 +1557,126 @@ fn places():
     s            = Square()
     corner, side = corners(&s)
 
-    corner.first = 1
-    *side        = 2
+    corner.first = u32(1)
+    *side        = u32(2)
 
     t = s
 
     corner.first += 10
     *side        *= 3
 
-    need(t.corner.first == 1 and t.sides[1].second == 2, 260)
-    need(s.corner.first == 11 and s.sides[1].second == 6, 261)
+    need(t.corner.first == 1 and t.sides[1].second == 2, i32(260))
+    need(s.corner.first == 11 and s.sides[1].second == 6, i32(261))
 
     s.corner = t.corner
 
-    need(corner.first == 1 and corner == &s.corner, 262)
+    need(corner.first == 1 and corner == &s.corner, i32(262))
 
     s.sides = t.sides
 
-    need(*side == 2 and side != &s.corner.first, 263)
+    need(*side == 2 and side != &s.corner.first, i32(263))
 
     next = grown(s.corner)
 
-    need(next.first == 2 and s.corner.first == 1, 264)
+    need(next.first == 2 and s.corner.first == 1, i32(264))
 
     SQUARES[1]                = s
-    SQUARES[1].corner.second  = 7
+    SQUARES[1].corner.second  = u32(7)
     s.sides[0]                = SQUARES[1].corner
     SQUARES[1].corner.second += 1
 
-    need(s.sides[0].second == 7 and SQUARES[1].corner.second == 8, 265)
+    need(s.sides[0].second == 7 and SQUARES[1].corner.second == 8, i32(265))
     swap(&SQUARES[0], &SQUARES[1])
-    need(SQUARES[0].corner.second == 8 and SQUARES[1].corner.second == 0, 266)
+
+    need(
+        SQUARES[0].corner.second == 8 and SQUARES[1].corner.second == 0,
+        i32(266)
+    )
 
     // What may be there, and what is of several, is given so too.
     FOUND          = s.corner
-    s.corner.first = 9
+    s.corner.first = u32(9)
 
     if p = FOUND:
-        need(p.first == 1, 268)
+        need(p.first == 1, i32(268))
 
     pair = (s.corner, FOUND)
 
-    s.corner.first = 8
+    s.corner.first = u32(8)
 
     one, other = pair
 
-    need(one.first == 9 and orElse(other, fn() return one).first == 1, 269)
+    need(one.first == 9 and orElse(other, fn() return one).first == 1, i32(269))
 
-    none = pairOf(0)
+    none = pairOf(u32(0))
 
-    empty = pairOf(1) else fatal("nothing of one")
+    empty = pairOf(u32(1)) else fatal("nothing of one")
 
-    full = pairOf(5) else fatal("nothing of five")
+    full = pairOf(u32(5)) else fatal("nothing of five")
 
-    need(none == null and empty == null and full != null, 270)
+    need(none == null and empty == null and full != null, i32(270))
 
     // A pointer to a local is to what it is then, and later.
     n  = u32(1)
     at = &n
 
-    n = 4
+    n = u32(4)
 
-    need(turned(at, 2) == 42 and n == 42, 271)
+    need(turned(at, u32(2)) == 42 and n == 42, i32(271))
 
-    *at += turned(&n, 1)
+    *at += turned(&n, u32(1))
 
-    need(n == 842, 272)
+    need(n == 842, i32(272))
 
-    row    = [u32(1), 2, 3]
+    row    = [u32(1), u32(2), u32(3)]
     middle = &row[1]
 
     swap(middle, &row[2])
-    need(row[1] == 3 and *middle == 3 and middle == &row[1], 273)
+    need(row[1] == 3 and *middle == 3 and middle == &row[1], i32(273))
 
     rows = [2][2]u32:
-        [0] = [1, 2]
-        [1] = [3, 4]
+        [0] = [u32(1), u32(2)]
+        [1] = [u32(3), u32(4)]
 
     line = rows[1]
 
-    rows[1][0] = 5
+    rows[1][0] = u32(5)
 
-    need(line[0] == 3 and rows[1][0] == 5, 275)
+    need(line[0] == 3 and rows[1][0] == 5, i32(275))
 
     all = rows[1].all()
 
-    all.copy([u32(6), 7])
-    need(rows[1][1] == 7 and line[1] == 4, 276)
+    all.copy([u32(6), u32(7)])
+    need(rows[1][1] == 7 and line[1] == 4, i32(276))
 
     many  = Vec(Pair(i, i) for i in irange(3))
-    first = many.at(0)
+    first = many.at(u32(0))
 
-    first.second = 5
+    first.second = u32(5)
 
     copy = *first
 
     many[0] = many[2]
 
-    need(first.first == 2 and copy.second == 5, 277)
+    need(first.first == 2 and copy.second == 5, i32(277))
 
-    many[2].first = 1
+    many[2].first = u32(1)
 
-    need(many[0].first == 2, 278)
+    need(many[0].first == 2, i32(278))
 
     // One is worked out after another, and only what is asked for.
-    n = 0
+    n = u32(0)
 
-    sum = last(turned(&n, 1), turned(&n, 2), turned(&n, 3))
+    sum = last(turned(&n, u32(1)), turned(&n, u32(2)), turned(&n, u32(3)))
 
-    need(sum == 123 and n == 123, 279)
+    need(sum == 123 and n == 123, i32(279))
 
-    right = n == 1 and turned(&n, 4) > 0 or n == 123 and block if n > 5:
+    right = n == 1 and turned(&n, u32(4)) > 0 or n == 123 and block if n > 5:
         break true
     else:
         break false
 
-    need(right and n == 123, 280)
+    need(right and n == 123, i32(280))
 
 
 // ---- one after another ------------------------------------------------------
@@ -1645,14 +1693,14 @@ fn three(a: u32, b: u32, d: u32) -> u32 return a * 100 + b * 10 + d
 
 fn filledTo(v: *mut Vec<u32>, count: u32) -> u32:
     while v.size() < count:
-        v.pushBack(0)
+        v.pushBack(u32(0))
 
     return count
 
 
 fn below(n: u32, end: u32) throws -> u32:
     if n >= end:
-        throw 44
+        throw i32(44)
 
     return n
 
@@ -1668,7 +1716,7 @@ fn down(n: u32) -> u32:
 fn downTo(n: u32, end: u32) throws -> u32:
     for x in down(n):
         if x == end:
-            throw 22
+            throw i32(22)
 
         yield x
 
@@ -1705,21 +1753,21 @@ fn twice(of: Iter<u32>) -> u32:
 
 fn sums(which: u32) throws -> u32:
     if which == 0:
-        return summedOr((below(x, 9) for x in down(3)), 100)
+        return summedOr((below(x, u32(9)) for x in down(u32(3))), u32(100))
 
     if which == 1:
-        return summedOr((below(x, 9) for x in down(3)), 4)
+        return summedOr((below(x, u32(9)) for x in down(u32(3))), u32(4))
 
     if which == 2:
-        return summedOr((below(x, 4) for x in down(5)), 100)
+        return summedOr((below(x, u32(4)) for x in down(u32(5))), u32(100))
 
     if which == 3:
-        return summedOr(downTo(3, 0), 4)
+        return summedOr(downTo(u32(3), u32(0)), u32(4))
 
     if which == 4:
-        return summed(downTo(3, 2), 100)
+        return summed(downTo(u32(3), u32(2)), u32(100))
 
-    return summedOr(downTo(3, 2), 2)
+    return summedOr(downTo(u32(3), u32(2)), u32(2))
 
 
 fn sumOf(which: u32) -> u32:
@@ -1748,51 +1796,63 @@ fn ends(n: u32) throws -> u32:
 fn orders():
     p = Pair(u32(1), u32(0))
 
-    need(three(p.first, p.moved(1), p.first) == 122, 290)
-    need(p.first * 10 + p.moved(1) == 23, 291)
-    need(three(p.moved(1), p.first, p.moved(1)) == 445, 292)
+    need(three(p.first, p.moved(u32(1)), p.first) == 122, i32(290))
+    need(p.first * 10 + p.moved(u32(1)) == 23, i32(291))
+    need(three(p.moved(u32(1)), p.first, p.moved(u32(1))) == 445, i32(292))
 
-    row     = (p.first, p.moved(1), p.first)
+    row     = (p.first, p.moved(u32(1)), p.first)
     a, b, d = row
 
-    need(three(a, b, d) == 566, 293)
-    need(p.first == 6 and p.moved(1) == 7 and p.first == 7, 294)
+    need(three(a, b, d) == 566, i32(293))
+    need(p.first == 6 and p.moved(u32(1)) == 7 and p.first == 7, i32(294))
 
     // What a place is given is first, and then where that is.
     v = Vec<u32>()
 
-    v.pushBack(1)
+    v.pushBack(u32(1))
 
-    v[0] = v.filledTo(9)
+    v[0] = v.filledTo(u32(9))
 
-    need(v[0] == 9 and v.size() == 9, 295)
+    need(v[0] == 9 and v.size() == 9, i32(295))
 
-    v[v.size() - 1] += v.filledTo(40)
+    v[v.size() - 1] += v.filledTo(u32(40))
 
-    need(v[8] == 0 and v[39] == 40, 296)
+    need(v[8] == 0 and v[39] == 40, i32(296))
 
-    v[p.moved(1)] = p.first
+    v[p.moved(u32(1))] = p.first
 
-    need(v[8] == 7, 297)
-    need(twice(down(3)) == 12 and twice(x * 2 for x in down(2)) == 12, 298)
-    need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 4400, 299)
-    need(sumOf(3) == 500 and sumOf(4) == 1022 and sumOf(5) == 300, 300)
+    need(v[8] == 7, i32(297))
+
+    need(
+        twice(down(u32(3))) == 12 and twice(x * 2 for x in down(u32(2))) == 12,
+        i32(298)
+    )
+
+    need(
+        sumOf(u32(0)) == 6 and sumOf(u32(1)) == 500 and sumOf(u32(2)) == 4400,
+        i32(299)
+    )
+
+    need(
+        sumOf(u32(3)) == 500 and sumOf(u32(4)) == 1022 and sumOf(u32(5)) == 300,
+        i32(300)
+    )
 
     was = GONE
 
-    got = ends(7) else:
+    got = ends(u32(7)) else:
         fatal("it throws")
 
-    need(got == was * 100 + 10 and GONE == was + 11, 301)
+    need(got == was * 100 + 10 and GONE == was + 11, i32(301))
 
     why = i32(0)
 
     was = GONE
 
-    ends(3) else e:
+    ends(u32(3)) else e:
         why = e.errno()
 
-    need(why == i32(was + 10) * 100 + 1 and GONE == was + 21, 302)
+    need(why == i32(was + 10) * 100 + 1 and GONE == was + 21, i32(302))
 
 
 // ---- a file in the program --------------------------------------------------
@@ -1802,17 +1862,21 @@ const TOLD = embed("told.bin")
 
 
 fn embeds():
-    need(TOLD.size() == 8 and TOLD[0] == 'a' and TOLD[3] == '?', 310)
-    need(TOLD[4] == 0 and TOLD[5] == 255 and TOLD[6] == '\n', 311)
+    need(TOLD.size() == 8 and TOLD[0] == 'a' and TOLD[3] == '?', i32(310))
+    need(TOLD[4] == 0 and TOLD[5] == 255 and TOLD[6] == '\n', i32(311))
 
     again = embed("./told.bin")
 
-    need(again == TOLD and again.rest(7) == "%", 312)
+    need(again == TOLD and again.rest(u32(7)) == "%", i32(312))
 
     text = Buffer()
 
     text.append(TOLD)
-    need(text.all() == TOLD and embed("told.bin").part(1, 2) == "\"\\", 313)
+
+    need(
+        text.all() == TOLD and embed("told.bin").part(u32(1), u32(2)) == "\"\\",
+        i32(313)
+    )
 
 
 // ---- what is far in a variable ----------------------------------------------
@@ -1830,11 +1894,11 @@ fn add(f: *mut Far, by: u32) f.last += by
 
 // By its name and by a pointer it is one place.
 fn isFar():
-    FAR_ONE.add(5)
+    FAR_ONE.add(u32(5))
 
     FAR_ONE.last += 2
 
-    need(FAR_ONE.last == 7 and FAR_ONE.row[19] == 0, 303)
+    need(FAR_ONE.last == 7 and FAR_ONE.row[19] == 0, i32(303))
 
 
 // ---- what the compiler chooses ----------------------------------------------
@@ -1842,17 +1906,17 @@ fn isFar():
 
 fn wide(x: T) -> u32:
     when T == u8:
-        return 8 + x
+        return u32(8) + x
     else when T == Str or sizeof(T) == 8:
-        return 64
+        return u32(64)
 
     // Of one that has a way above none of this is there.
-    return x * 2
+    return u32(x) * 2
 
 
 fn whens():
-    need(wide(u8(3)) == 11 and wide(u16(3)) == 6, 97)
-    need(wide(u64(3)) == 64 and wide("3") == 64, 98)
+    need(wide(u8(3)) == 11 and wide(u16(3)) == 6, i32(97))
+    need(wide(u64(3)) == 64 and wide("3") == 64, i32(98))
 
     made   = u32(0)
     there_ = u32(0)
@@ -1872,7 +1936,7 @@ fn whens():
         when sk.go and sk.python:
             break none
 
-    need(made == 1 and there_ == 6, 99)
+    need(made == 1 and there_ == 6, i32(99))
 
     // A defer in a block runs even when a when branch inside is not taken.
     was = GONE
@@ -1883,7 +1947,7 @@ fn whens():
         when sk.go and sk.wasm:
             need(false, 100)
 
-    need(GONE == was + 5, 100)
+    need(GONE == was + 5, i32(100))
 
 
 // ---- an else of what leaves, and of what is added to ------------------------
@@ -1917,7 +1981,7 @@ fn untilOdd(row: []u32) -> u32:
 
 fn small7(n: u32) -> u32:
     return small(n) else:
-        return 7
+        return u32(7)
 
 
 // What it gives, or an error of its own; and what may be none is given on.
@@ -1959,41 +2023,41 @@ fn heldOr(by: u32) -> u32:
 
 
 fn elses():
-    row = [u32(2), 3, 8, 6]
+    row = [u32(2), u32(3), u32(8), u32(6)]
     n   = u32(100)
 
     for x in row block next:
         n += halfOf(x) else:
             break next
 
-    need(n == 108, 101)
+    need(n == 108, i32(101))
 
-    n <<= small(2) else:
-        fatal("small", 101)
+    n <<= small(u32(2)) else:
+        fatal("small", i32(101))
 
-    n -= small(3) else:
-        fatal("small", 101)
+    n -= small(u32(3)) else:
+        fatal("small", i32(101))
 
-    need(n == 429, 101)
+    need(n == 429, i32(101))
 
-    row[small7(1)] *= halfOf(row[0] * 5) else:
-        fatal("half", 101)
+    row[small7(u32(1))] *= halfOf(row[0] * 5) else:
+        fatal("half", i32(101))
 
-    need(row[1] == 15, 101)
+    need(row[1] == 15, i32(101))
 
-    row[1] = 3
+    row[1] = u32(3)
 
     before = row[2]
 
     // What is left keeps what it had.
     block none:
-        row[2] += halfOf(7) else:
+        row[2] += halfOf(u32(7)) else:
             break none
 
-        row[2] = 0
+        row[2] = u32(0)
 
-    need(row[2] == before, 101)
-    need(small7(4) == 4 and small7(40) == 7, 102)
+    need(row[2] == before, i32(101))
+    need(small7(u32(4)) == 4 and small7(u32(40)) == 7, i32(102))
 
     total = u32(0)
 
@@ -2001,97 +2065,97 @@ fn elses():
     for x in halves(row.all()) for y in halves(row.all()):
         total += x * y
 
-    need(total == 64, 102)
+    need(total == 64, i32(102))
 
     all = Vec(x for x in halves(row.all()))
 
-    need(all.size() == 3 and all[2] == 3, 102)
+    need(all.size() == 3 and all[2] == 3, i32(102))
 
     some = Vec(x for x in untilOdd(row.all()))
 
-    need(some.size() == 1 and some[0] == 1, 102)
+    need(some.size() == 1 and some[0] == 1, i32(102))
 
     got = block:
-        break small(12) else:
-            break 5
+        break small(u32(12)) else:
+            break u32(5)
 
-    need(got == 5, 103)
+    need(got == 5, i32(103))
 
     first = block FOUND:
         for x in row block next:
             break FOUND small(x * 2) else:
                 break next
 
-        break FOUND 0
+        break FOUND u32(0)
 
-    need(first == 4, 103)
+    need(first == 4, i32(103))
 
     maybe_ = block:
-        break halfOf(3) else e:
-            break (block if e.errno() == 3 break null else break small(1))
+        break halfOf(u32(3)) else e:
+            break (block if e.errno() == 3 break null else break small(u32(1)))
 
-    need(maybe_ == null, 103)
+    need(maybe_ == null, i32(103))
 
-    was = ?u32(1)
+    was = ?u32(u32(1))
 
-    was = twiceHalf(10) else:
-        fatal("half", 104)
+    was = twiceHalf(u32(10)) else:
+        fatal("half", i32(104))
 
     five = was else:
-        fatal("half", 104)
+        fatal("half", i32(104))
 
-    need(five == 5, 104)
+    need(five == 5, i32(104))
 
-    was = twiceHalf(5) else:
-        fatal("half", 104)
+    was = twiceHalf(u32(5)) else:
+        fatal("half", i32(104))
 
-    need(was == null, 104)
-
-    why = block:
-        twiceHalf(7) else e:
-            break e.errno()
-
-        break 0
-
-    need(why == 14, 104)
+    need(was == null, i32(104))
 
     why = block:
-        passed(6) else e:
+        twiceHalf(u32(7)) else e:
             break e.errno()
 
-        break 0
+        break i32(0)
 
-    need(why == 6, 104)
+    need(why == 14, i32(104))
 
-    whole = passed(60) else:
-        fatal("passed", 104)
+    why = block:
+        passed(u32(6)) else e:
+            break e.errno()
 
-    need(whole == 60, 104)
+        break i32(0)
+
+    need(why == 6, i32(104))
+
+    whole = passed(u32(60)) else:
+        fatal("passed", i32(104))
+
+    need(whole == 60, i32(104))
 
     ended = GONE
 
     block _:
-        a = heldOr(3)
+        a = heldOr(u32(3))
 
-        need(a == 3 and GONE == ended + 1, 105)
+        need(a == 3 and GONE == ended + 1, i32(105))
 
-        b = heldOr(6)
+        b = heldOr(u32(6))
 
-        need(b == 60 and GONE == ended + 2, 105)
+        need(b == 60 and GONE == ended + 2, i32(105))
 
         c_ = block:
-            break countedOf(8) else:
-                break countedOf(4) else:
-                    fatal("counted", 105)
+            break countedOf(u32(8)) else:
+                break countedOf(u32(4)) else:
+                    fatal("counted", i32(105))
 
-        need(c_ == 4 and GONE == ended + 2, 105)
+        need(c_ == 4 and GONE == ended + 2, i32(105))
 
     // A function with no name infers its result from all its returns.
     of = fn(x: u32):
         return halfOf(x) else:
-            return 0
+            return u32(0)
 
-    need(of(6) == 3 and of(7) == 0, 106)
+    need(of(u32(6)) == 3 and of(u32(7)) == 0, i32(106))
 
     optOf = fn(x: u32):
         if x == 0:
@@ -2099,7 +2163,11 @@ fn elses():
 
         return x
 
-    need(optOf(0) == null and orElse(optOf(5), fn() return 9) == 5, 107)
+    need(
+        optOf(u32(0)) == null
+        and orElse(optOf(u32(5)), fn() return u32(9)) == 5,
+        i32(107)
+    )
 
 
 // ---- inferred return and yield types ----------------------------------------
@@ -2142,7 +2210,7 @@ fn infGcd(a: u32, b: u32):
 
 fn infWidenA(n: u32):
     if n == 0:
-        return u32(7)
+        return u64(7)
 
     return infWidenB(n - 1)
 
@@ -2174,27 +2242,32 @@ fn inferred():
 
     infReturnUnit(&n)
     infReturnUnitExplicit(&n)
-    need(n == 2, 108)
-    infDownUnit(&n, 4)
-    need(n == 12, 109)
+    need(n == 2, i32(108))
+    infDownUnit(&n, u32(4))
+    need(n == 12, i32(109))
 
     m = u32(0)
 
-    infMutTailA(&m, 3)
-    need(m == 22, 110)
-    need(infGcd(48, 18) == 6, 111)
-    need(infWidenA(2) == 7 and infWidenA(3) == 11, 112)
-    need(infMaybe(0) == null and orElse(infMaybe(4), fn() return 9) == 4, 113)
+    infMutTailA(&m, u32(3))
+    need(m == 22, i32(110))
+    need(infGcd(u32(48), u32(18)) == 6, i32(111))
+    need(infWidenA(u32(2)) == 7 and infWidenA(u32(3)) == 11, i32(112))
+
+    need(
+        infMaybe(u32(0)) == null
+        and orElse(infMaybe(u32(4)), fn() return u32(9)) == 4,
+        i32(113)
+    )
 
     got = u32(0)
 
-    for x in infYield(3):
+    for x in infYield(u32(3)):
         if v = x:
             got = got * 10 + v + 1
         else:
             got = got * 10 + 9
 
-    need(got == 1923, 114)
+    need(got == 1923, i32(114))
 
 
 // Deep tail recursion (direct, mutual, indirect, stack args, owners, for,
@@ -2272,22 +2345,31 @@ fn callTailLam(f: fn(u32) -> u64, n: u32) -> u64 return f(n)
 fn tailCalls():
     deep = block when sk.wasm break u32(1_000_000) else break u32(100)
 
-    need(tailDirect(deep, 0) == u64(deep) * (u64(deep) + 1) / 2, 115)
-    need(tailEven(deep, 0) == u64(deep / 2) * 3, 116)
+    need(tailDirect(deep, u64(0)) == u64(deep) * (u64(deep) + 1) / 2, i32(115))
+    need(tailEven(deep, u64(0)) == u64(deep / 2) * 3, i32(116))
 
     // What is given past the registers is no tail call for skrun's wazero,
     // which keeps a frame for each: those of a program that counts what it
     // comes to are too wide for so many.
     wide = block when sk.coverage break deep / 4 else break deep
 
-    need(tailWide(wide, 1, 2, 3, 4, 5, 6, 7) == 28, 117)
-    need(tailStep(deep, 0) == u64(deep / 2) * 4, 118)
+    need(
+        tailWide(wide, u32(1), u32(2), u32(3), u32(4), u32(5), u32(6), u32(7))
+        == 28,
+        i32(117)
+    )
+
+    need(tailStep(deep, u64(0)) == u64(deep / 2) * 4, i32(118))
 
     was = GONE
 
-    need(tailDefer(50, 0) == 51 and GONE == was + 51, 119)
-    need(tailInFor(10, 0) == 45, 1191)
-    need(callTailLam(fn(x) tail tailDirect(x, 0), 20) == 210, 1192)
+    need(tailDefer(u32(50), u32(0)) == 51 and GONE == was + 51, i32(119))
+    need(tailInFor(u32(10), u32(0)) == 45, i32(1191))
+
+    need(
+        callTailLam(fn(x) tail tailDirect(x, u64(0)), u32(20)) == 210,
+        i32(1192)
+    )
 
 
 // What the language ends a program for: n is 5, and the compiler knows not.
@@ -2295,7 +2377,7 @@ fn ended_by(n: u32, which: u32):
     three = [3]u32()
     four  = Vec<u8>()
 
-    four.resize(3)
+    four.resize(u32(3))
 
     if which == 1:
         three[0] = u32(0xffff_fffb) + n
@@ -2304,9 +2386,9 @@ fn ended_by(n: u32, which: u32):
     else if which == 3:
         three[0] = u32(i32(n) - 6)
     else if which == 4:
-        three[n - 2] = 1
+        three[n - 2] = u32(1)
     else if which == 5:
-        need(four.part(n - 4, 4).size() == 4, 70)
+        need(four.part(n - 4, u32(4)).size() == 4, i32(70))
     else if which == 6:
         three[0] = 1 / (n - 5)
     else if which == 7:
@@ -2314,11 +2396,11 @@ fn ended_by(n: u32, which: u32):
     else if which == 8:
         three[0] = u32(wrap<i8>(n + 123) / (4 - i8(n)))
     else if which == 9:
-        three[0] = four[n]
+        three[0] = u32(four[n])
     else:
-        fatal("the words of it", 7)
+        fatal("the words of it", i32(7))
 
-    need(three[0] == 1 and n == 0, 71)
+    need(three[0] == 1 and n == 0, i32(71))
 
 
 // Ranges of signed/unsigned integers, irange, and Iter<T> from range/irange.
@@ -2328,7 +2410,7 @@ fn ranges():
     for i in range(-3, 4):
         s += i
 
-    need(s == 0, 120)
+    need(s == 0, i32(120))
 
     // Near signed i32 / i64 max (verifies overflow-free i += 1 under i < high).
     s32 = i32(0)
@@ -2336,21 +2418,21 @@ fn ranges():
     for i in range(i32(2147483644), i32(2147483647)):
         s32 += i - 2147483644
 
-    need(s32 == 3, 121)
+    need(s32 == 3, i32(121))
 
     s64 = i64(0)
 
     for i in range(i64(9223372036854775804), i64(9223372036854775807)):
         s64 += i - 9223372036854775804
 
-    need(s64 == 3, 122)
+    need(s64 == 3, i32(122))
 
     u = u8(0)
 
     for i in range(u8(252), u8(255)):
         u += i - 252
 
-    need(u == 3, 123)
+    need(u == 3, i32(123))
 
     // irange as Iter<u32>, iterated twice and called directly.
     it  = Iter<u32>(irange(2, 5))
@@ -2362,7 +2444,7 @@ fn ranges():
     for x in it:
         sum += x
 
-    need(sum == 18, 124)
+    need(sum == 18, i32(124))
 
     direct = u32(0)
 
@@ -2371,50 +2453,50 @@ fn ranges():
 
         return x == 3
 
-    need(direct == 5, 125)
+    need(direct == 5, i32(125))
 
 
 fn hashMaps():
     m = HashMap<u32, u32>()
 
-    need(m.size() == 0 and not m.has(u32(1)) and m[1] == null, 141)
-    need(not m.remove(u32(1)), 142)
+    need(m.size() == 0 and not m.has(u32(1)) and m[u32(1)] == null, i32(141))
+    need(not m.remove(u32(1)), i32(142))
 
     // Clear on empty map is a no-op.
     m.clear()
-    need(m.size() == 0, 143)
+    need(m.size() == 0, i32(143))
 
     // Insert, update, lookup across multiple resizes.
     for i in irange(500):
         m[i] = i * 3 + 1
 
-    need(m.size() == 500, 144)
+    need(m.size() == 500, i32(144))
 
     for i in irange(500):
         v = m[i] else fatal("no hm val")
 
-        need(v == i * 3 + 1 and m.has(i), 145)
+        need(v == i * 3 + 1 and m.has(i), i32(145))
 
     // Update existing keys.
     for i in irange(0, 500) if i % 2 == 0:
         m[i] = i * 10
 
-    need(m.size() == 500, 146)
+    need(m.size() == 500, i32(146))
 
     // Remove half of the keys, verifying tombstones do not break probes.
     for i in irange(0, 500) if i % 2 == 1:
-        need(m.remove(i), 147)
-        need(not m.remove(i), 148)
+        need(m.remove(i), i32(147))
+        need(not m.remove(i), i32(148))
 
-    need(m.size() == 250, 149)
+    need(m.size() == 250, i32(149))
 
     for i in irange(500):
         if i % 2 == 0:
             v = m[i] else fatal("no even hm val")
 
-            need(v == i * 10, 150)
+            need(v == i * 10, i32(150))
         else:
-            need(not m.has(i) and m[i] == null, 151)
+            need(not m.has(i) and m[i] == null, i32(151))
 
     // Repeated insert + delete cycles exercise in-place tombstone rehash.
     for round in irange(10):
@@ -2424,49 +2506,53 @@ fn hashMaps():
             m[base + i] = base + i
 
         for i in irange(100):
-            need(m.remove(base + i), 152)
+            need(m.remove(base + i), i32(152))
 
-    need(m.size() == 250, 153)
+    need(m.size() == 250, i32(153))
     m.clear()
-    need(m.size() == 0 and not m.has(u32(0)), 156)
+    need(m.size() == 0 and not m.has(u32(0)), i32(156))
 
-    m[7] = 77
+    m[u32(7)] = u32(77)
 
-    v7 = m[7] else fatal("no v7 after clear")
+    v7 = m[u32(7)] else fatal("no v7 after clear")
 
-    need(m.size() == 1 and v7 == 77, 157)
+    need(m.size() == 1 and v7 == 77, i32(157))
 
     // Double-maybe value (?u32) distinguishes absent vs present null.
     opt = HashMap<u32, ?u32>()
 
-    opt[1] = null
-    opt[2] = 42
+    opt[u32(1)] = null
+    opt[u32(2)] = u32(42)
 
-    need(opt.size() == 2 and opt.has(u32(1)) and opt.has(u32(2)), 158)
+    need(opt.size() == 2 and opt.has(u32(1)) and opt.has(u32(2)), i32(158))
 
-    if got1 = opt[1]:
-        need(got1 == null, 159)
+    if got1 = opt[u32(1)]:
+        need(got1 == null, i32(159))
     else:
         fatal("opt key 1 absent")
 
-    if got2 = opt[2]:
+    if got2 = opt[u32(2)]:
         n2 = got2 else fatal("opt key 2 null")
 
-        need(n2 == 42, 160)
+        need(n2 == 42, i32(160))
     else:
         fatal("opt key 2 absent")
 
-    need(opt[3] == null, 161)
-    need(opt.remove(u32(1)) and not opt.has(u32(1)) and opt.size() == 1, 162)
+    need(opt[u32(3)] == null, i32(161))
+
+    need(
+        opt.remove(u32(1)) and not opt.has(u32(1)) and opt.size() == 1,
+        i32(162)
+    )
 
     wide = HashMap<u64, u64>()
 
-    wide[u64(1) << 40] = 11
-    wide[u64(2) << 40] = 22
+    wide[u64(1) << 40] = u64(11)
+    wide[u64(2) << 40] = u64(22)
 
     w2 = wide[u64(2) << 40] else fatal("no wide hm")
 
-    need(w2 == 22 and wide.remove(u64(1) << 40) and wide.size() == 1, 163)
+    need(w2 == 22 and wide.remove(u64(1) << 40) and wide.size() == 1, i32(163))
 
     // swap(&a, &b) on HashMap.
     moved = HashMap<u64, u64>()
@@ -2475,11 +2561,15 @@ fn hashMaps():
 
     need(
         wide.size() == 0 and moved.size() == 1 and moved.has(u64(2) << 40),
-        164
+        i32(164)
     )
 
     swap(&wide, &moved)
-    need(moved.size() == 0 and wide.size() == 1 and wide.has(u64(2) << 40), 165)
+
+    need(
+        moved.size() == 0 and wide.size() == 1 and wide.has(u64(2) << 40),
+        i32(165)
+    )
 
 
 // ---- unified pointers, new T, and escape analysis ---------------------------
@@ -2513,7 +2603,7 @@ struct AutoBox<T>:
     val: T
 
 
-fn construct(b: *mut AutoBox<u32>) b.val = 42
+fn construct(b: *mut AutoBox<u32>) b.val = u32(42)
 fn construct(b: *mut AutoBox<T>) b.val = T()
 
 
@@ -2524,7 +2614,7 @@ struct AutoPref:
 fn construct(p: *mut AutoPref, x: T):
     _ = x
 
-    p.n = 99
+    p.n = u32(99)
 
 
 struct AutoWrap<T>:
@@ -2550,7 +2640,7 @@ fn nestedProbe(x: T) -> u32:
     when compiles(callPing(x)):
         return callPing(x)
     else:
-        return 0
+        return u32(0)
 
 
 const COMPILES_CONST = compiles(u32(1) + u32(2))
@@ -2633,7 +2723,7 @@ fn retListed(a: u32, b: u32) -> []u32 return [a, b, a + b]
 fn retSlice(a: u32, b: u32) -> []u32:
     arr = [a, b, a + b]
 
-    return arr.part(1, 2)
+    return arr.part(u32(1), u32(2))
 
 
 fn makeCounter(start: u32) -> fn() -> u32:
@@ -2679,51 +2769,54 @@ fn unified():
     // &T(...) / &T: / T() for arbitrary types.
     pZero = &u32()
 
-    need(*pZero == 0, 170)
+    need(*pZero == 0, i32(170))
 
-    *pZero = 7
+    *pZero = u32(7)
 
-    need(*pZero == 7, 171)
+    need(*pZero == 7, i32(171))
 
     pVal = &u32(42)
 
-    need(*pVal == 42, 172)
+    need(*pVal == 42, i32(172))
 
-    *pVal = 99
+    *pVal = u32(99)
 
-    need(*pVal == 99, 173)
+    need(*pVal == 99, i32(173))
 
     pArr0 = &[4]u8()
 
-    need((*pArr0)[0] == 0 and (*pArr0)[3] == 0, 174)
+    need((*pArr0)[0] == 0 and (*pArr0)[3] == 0, i32(174))
 
     pArr1 = &[4]u8:
-        [1] = 7
-        [3] = 9
+        [1] = u8(7)
+        [3] = u8(9)
 
-    need((*pArr1)[0] == 0 and (*pArr1)[1] == 7 and (*pArr1)[3] == 9, 175)
+    need((*pArr1)[0] == 0 and (*pArr1)[1] == 7 and (*pArr1)[3] == 9, i32(175))
 
-    pArr2 = &[3]u32([10, 20, 30])
+    pArr2 = &[3]u32([u32(10), u32(20), u32(30)])
 
-    need((*pArr2)[0] == 10 and (*pArr2)[1] == 20 and (*pArr2)[2] == 30, 176)
+    need(
+        (*pArr2)[0] == 10 and (*pArr2)[1] == 20 and (*pArr2)[2] == 30,
+        i32(176)
+    )
 
     pNull = &?u32(null)
-    pSome = &?u32(55)
+    pSome = &?u32(u32(55))
 
-    need(*pNull == null, 177)
+    need(*pNull == null, i32(177))
 
     vSome = *pSome else fatal("pSome null")
 
-    need(vSome == 55, 178)
+    need(vSome == 55, i32(178))
 
     pTup   = &(u32(3), u32(4))
     ta, tb = *pTup
 
-    need(ta == 3 and tb == 4, 179)
+    need(ta == 3 and tb == 4, i32(179))
 
-    pLit = &[u32(10), 20, 30]
+    pLit = &[u32(10), u32(20), u32(30)]
 
-    need((*pLit)[0] == 10 and (*pLit)[2] == 30, 179)
+    need((*pLit)[0] == 10 and (*pLit)[2] == 30, i32(179))
 
     _ = &Unit()
 
@@ -2733,8 +2826,8 @@ fn unified():
     zArr  = [4]u8()
     zOpt  = ?u32()
     zDual = Dual()
-    zGen  = zeroVal(Dual(9, 9))
-    zGenP = zeroBox(Dual(9, 9))
+    zGen  = zeroVal(Dual(u32(9), u32(9)))
+    zGenP = zeroBox(Dual(u32(9), u32(9)))
     new   = u32(77)
     abU   = AutoBox<u32>()
     abI   = AutoBox<i64>()
@@ -2765,7 +2858,7 @@ fn unified():
         and ap2.n == 99
         and aw2.val.val == 9
         and awCp.val == 9,
-        179
+        i32(179)
     )
 
     // when compiles(expr): duck-typed dispatch, deep generic bodies, nested
@@ -2774,9 +2867,9 @@ fn unified():
     assert(not COMPILES_BAD)
     assert(compiles(Dual()))
     assert(not compiles(Dual(1, 2, 3)))
-    assert(compiles(callPing(HasPing(7))))
+    assert(compiles(callPing(HasPing(u32(7)))))
     assert(not compiles(callPing(u32(7))))
-    assert(compiles(nestedProbe(HasPing(7))))
+    assert(compiles(nestedProbe(HasPing(u32(7)))))
     assert(compiles(nestedProbe(u32(7))))
     assert(compiles(fn(r: *mut BytesReader) _ = Reader(r)))
     assert(not compiles(fn(n: *mut u32) _ = Reader(n)))
@@ -2788,58 +2881,61 @@ fn unified():
         and duckEq("abc", "abc")
         and not duckEq("abc", "def")
         and duckEq("xy".all(), "xy".all())
-        and nestedProbe(HasPing(31)) == 31
+        and nestedProbe(HasPing(u32(31))) == 31
         and nestedProbe(u32(31)) == 0,
-        179
+        i32(179)
     )
 
     // Same struct by value and by &, plus generic &T(x).
-    dVal  = Dual(1, 2)
-    dHeap = &Dual(3, 4)
+    dVal  = Dual(u32(1), u32(2))
+    dHeap = &Dual(u32(3), u32(4))
     dCopy = &Dual(dVal)
 
-    dVal.a = 99
+    dVal.a = u32(99)
 
-    need(dHeap.a == 3 and dHeap.b == 4 and dCopy.a == 1 and dCopy.b == 2, 180)
+    need(
+        dHeap.a == 3 and dHeap.b == 4 and dCopy.a == 1 and dCopy.b == 2,
+        i32(180)
+    )
 
     bu = boxVal(u32(123))
-    bd = boxVal(Dual(5, 6))
+    bd = boxVal(Dual(u32(5), u32(6)))
 
     tu = TagU:
-        pair = Dual(7, 8)
+        pair = Dual(u32(7), u32(8))
 
     bt   = boxVal(tu)
-    arr3 = [u8(4), 5, 6]
+    arr3 = [u8(4), u8(5), u8(6)]
     ba   = boxVal(arr3)
     _    = boxVal(Unit())
 
-    need(*bu == 123 and bd.a == 5 and bd.b == 6 and (*ba)[2] == 6, 181)
+    need(*bu == 123 and bd.a == 5 and bd.b == 6 and (*ba)[2] == 6, i32(181))
 
     if bp = bt.pair:
-        need(bp.a == 7 and bp.b == 8, 182)
+        need(bp.a == 7 and bp.b == 8, i32(182))
     else:
         fatal("bt.pair null")
 
     // Escaping pointers.
-    rl = retLocal(10)
-    rp = retParam(20)
-    rf = retField(30, 31)
-    re = retElem(40)
-    ri = retThroughId(50)
-    rb = retDerefBox(60)
+    rl = retLocal(u32(10))
+    rp = retParam(u32(20))
+    rf = retField(u32(30), u32(31))
+    re = retElem(u32(40))
+    ri = retThroughId(u32(50))
+    rb = retDerefBox(u32(60))
 
     *rl += 100
     *rp += 100
     *rf += 100
     *re += 100
 
-    need(*rl == 111 and *rp == 120 and *rf == 131 and *re == 141, 183)
-    need(*ri == 50 and *rb == 60, 184)
+    need(*rl == 111 and *rp == 120 and *rf == 131 and *re == 141, i32(183))
+    need(*ri == 50 and *rb == 60, i32(184))
 
-    sa, sb = retSwapped(11, 22)
+    sa, sb = retSwapped(u32(11), u32(22))
 
-    need(*sa == 22 and *sb == 11, 185)
-    need(tailLocal(9) == 27, 186)
+    need(*sa == 22 and *sb == 11, i32(185))
+    need(tailLocal(u32(9)) == 27, i32(186))
 
     // Loop per-iteration escaping locals (Vec and outer local).
     ptrs     = Vec<*mut u32>()
@@ -2855,25 +2951,29 @@ fn unified():
 
     need(
         *ptrs[0] == 1 and *ptrs[1] == 11 and *ptrs[2] == 21 and *ptrs[3] == 31,
-        187
+        i32(187)
     )
 
     sp = savedPtr else fatal("savedPtr null")
 
-    *sp = 999
+    *sp = u32(999)
 
-    need(*ptrs[1] == 999 and *ptrs[2] == 21, 188)
+    need(*ptrs[1] == 999 and *ptrs[2] == 21, i32(188))
 
     // Escaping slices (VListed, VSlice, Vec<[]u32>, global, loop).
-    sl1 = retListed(5, 6)
-    sl2 = retSlice(7, 8)
+    sl1 = retListed(u32(5), u32(6))
+    sl2 = retSlice(u32(7), u32(8))
 
-    need(sl1.size() == 3 and sl1[0] == 5 and sl1[1] == 6 and sl1[2] == 11, 189)
-    need(sl2.size() == 2 and sl2[0] == 8 and sl2[1] == 15, 190)
+    need(
+        sl1.size() == 3 and sl1[0] == 5 and sl1[1] == 6 and sl1[2] == 11,
+        i32(189)
+    )
 
-    SAVED_SLICE = retListed(100, 200)
+    need(sl2.size() == 2 and sl2[0] == 8 and sl2[1] == 15, i32(190))
 
-    need(SAVED_SLICE.size() == 3 and SAVED_SLICE[2] == 300, 191)
+    SAVED_SLICE = retListed(u32(100), u32(200))
+
+    need(SAVED_SLICE.size() == 3 and SAVED_SLICE[2] == 300, i32(191))
 
     slices  = Vec<[]u32>()
     outerSl = []u32()
@@ -2891,34 +2991,34 @@ fn unified():
         and slices[0][1] == 10
         and slices[2][0] == 2
         and slices[2][1] == 12,
-        192
+        i32(192)
     )
 
-    need(outerSl.size() == 2 and outerSl[0] == 0 and outerSl[1] == 10, 193)
+    need(outerSl.size() == 2 and outerSl[0] == 0 and outerSl[1] == 10, i32(193))
 
     // Escaping closures (mutable capture, param capture, nested, loop, global).
-    c1 = makeCounter(10)
-    c2 = makeCounter(100)
+    c1 = makeCounter(u32(10))
+    c2 = makeCounter(u32(100))
 
-    need(c1() == 11 and c1() == 12 and c2() == 101 and c1() == 13, 194)
+    need(c1() == 11 and c1() == 12 and c2() == 101 and c1() == 13, i32(194))
 
-    add5 = makeAdder(5)
+    add5 = makeAdder(u32(5))
 
-    need(add5(7) == 12, 195)
+    need(add5(u32(7)) == 12, i32(195))
 
-    nest = makeNested(4)
+    nest = makeNested(u32(4))
 
-    need(nest(3) == 15, 196)
+    need(nest(u32(3)) == 15, i32(196))
 
-    rdr = callReader(77)
+    rdr = callReader(u32(77))
 
-    need(rdr() == 77, 197)
+    need(rdr() == 77, i32(197))
 
-    SAVED_FN = makeCounter(50)
+    SAVED_FN = makeCounter(u32(50))
 
     sf = SAVED_FN else fatal("SAVED_FN null")
 
-    need(sf() == 51 and sf() == 52, 198)
+    need(sf() == 51 and sf() == 52, i32(198))
 
     fns    = Vec<fn() -> u32>()
     arrFns = [3]?fn() -> u32()
@@ -2938,8 +3038,8 @@ fn unified():
     f1 = fns[1]
     f2 = fns[2]
 
-    need(f0() == 1 and f1() == 11 and f2() == 21, 199)
-    need(f0() == 2 and f2() == 22, 200)
+    need(f0() == 1 and f1() == 11 and f2() == 21, i32(199))
+    need(f0() == 2 and f2() == 22, i32(200))
 
     af0 = arrFns[0] else fatal("af0")
 
@@ -2947,27 +3047,31 @@ fn unified():
 
     af2 = arrFns[2] else fatal("af2")
 
-    need(af0() == 0 and af1() == 110 and af2() == 220, 201)
+    need(af0() == 0 and af1() == 110 and af2() == 220, i32(201))
 
     // Escaping Iter<T> from comprehension and yielding function.
     sum1 = u32(0)
 
-    for v in compIter(5):
+    for v in compIter(u32(5)):
         sum1 += v
 
     sum2 = u32(0)
 
-    for v in yieldIter(8):
+    for v in yieldIter(u32(8)):
         sum2 += v
 
-    need(sum1 == 20 and sum2 == 12, 202)
+    need(sum1 == 20 and sum2 == 12, i32(202))
 
     // Recursive struct containing Vec<Self>.
-    root = TreeNode(1, Vec<TreeNode>())
+    root = TreeNode(u32(1), Vec<TreeNode>())
 
-    root.kids.pushBack(TreeNode(2, Vec<TreeNode>()))
-    root.kids.pushBack(TreeNode(3, Vec<TreeNode>()))
-    need(root.val == 1 and root.kids.size() == 2 and root.kids[1].val == 3, 204)
+    root.kids.pushBack(TreeNode(u32(2), Vec<TreeNode>()))
+    root.kids.pushBack(TreeNode(u32(3), Vec<TreeNode>()))
+
+    need(
+        root.val == 1 and root.kids.size() == 2 and root.kids[1].val == 3,
+        i32(204)
+    )
 
 
 var UNTYPED_VAR = 42
@@ -3021,7 +3125,7 @@ fn hash(k: KeyUnion) -> u32:
     if b = k.k2:
         return hash(b) ^ 2
 
-    return 0
+    return u32(0)
 
 
 fn same(a: KeyUnion, b: KeyUnion) -> bool:
@@ -3044,13 +3148,13 @@ fn same(a: GenKey<T>, b: GenKey<T>) -> bool return a.id == b.id
 
 
 fn wideTailCallee(w: WideRec, log: *mut Vec<u32>) -> u32:
-    log.pushBack(2)
+    log.pushBack(u32(2))
 
     return w.f1 + w.f2 + w.f3 + w.f4 + w.f5 + w.f6 + w.f7 + w.f8
 
 
 fn wideTailCaller(w: WideRec, log: *mut Vec<u32>) -> u32:
-    defer log.pushBack(1)
+    defer log.pushBack(u32(1))
 
     tail wideTailCallee(w, log)
 
@@ -3060,8 +3164,8 @@ fn doubleMaybe(x: ?u32) -> ??u32 return x
 
 
 fn parensGen() -> u32:
-    yield 3
-    yield 4
+    yield u32(3)
+    yield u32(4)
 
 
 fn parensRec(n: u32):
@@ -3082,7 +3186,7 @@ fn iterCopyStruct(d: Dual) -> u32:
 
 fn auditFixes():
     // Multi-level ??T and ???T lifting.
-    m3 = tripleMaybe(77)
+    m3 = tripleMaybe(u32(77))
 
     m2 = m3 else fatal("m3 null")
 
@@ -3090,12 +3194,12 @@ fn auditFixes():
 
     v1 = m1 else fatal("m1 null")
 
-    need(v1 == 77, 205)
+    need(v1 == 77, i32(205))
 
     dm = doubleMaybe(null)
 
     if inner = dm:
-        need(inner == null, 206)
+        need(inner == null, i32(206))
     else:
         fatal("dm null")
 
@@ -3103,12 +3207,12 @@ fn auditFixes():
     flag = u32(0)
 
     if 1:
-        flag = 1
+        flag = u32(1)
 
     if 0:
-        flag = 2
+        flag = u32(2)
 
-    need(flag == 1 and UNTYPED_VAR == 42, 207)
+    need(flag == 1 and UNTYPED_VAR == 42, i32(207))
 
     ct0, ct1 = CONST_TUP
 
@@ -3118,101 +3222,104 @@ fn auditFixes():
         and FOLDED_CAST == 1
         and FOLDED_BIT
         and ct0 + ct1 == 16
-        and CONST_LAM(5) == 6,
-        208
+        and CONST_LAM(u32(5)) == 6,
+        i32(208)
     )
 
     // Tuple want propagation, union value read, (gen()), (rec()).
     tup = (u8, ?u32)()
 
-    tup = (5, null)
+    tup = (u8(5), null)
 
     t0, t1 = tup
 
-    need(t0 == 5 and t1 == null, 209)
+    need(t0 == 5 and t1 == null, i32(209))
 
     pu = PayUnion:
-        num = 33
+        num = u32(33)
 
     puv = pu.num else fatal("puv null")
 
-    need(puv == 33, 210)
+    need(puv == 33, i32(210))
 
     ps = u32(0)
 
     for x in parensGen():
         ps += x
 
-    need(ps == 7 and parensRec(3) == 10, 211)
+    need(ps == 7 and parensRec(u32(3)) == 10, i32(211))
 
     // Wide-struct tail call with defer must run defer BEFORE callee.
     tlog = Vec<u32>()
-    w    = WideRec(1, 2, 3, 4, 5, 6, 7, 8)
+    w = WideRec(u32(1), u32(2), u32(3), u32(4), u32(5), u32(6), u32(7), u32(8))
 
     need(
         wideTailCaller(w, &tlog) == 36
         and tlog.size() == 2
         and tlog[0] == 1
         and tlog[1] == 2,
-        212
+        i32(212)
     )
 
     // Zero-sized Vec elements (Unit, EmptyRec) and Vec.fill on non-zeroable *T.
     vu = Vec<Unit>()
 
     vu.pushBack(Unit())
-    vu.resize(5)
-    need(vu.size() == 5 and vu.pop() != null and vu.size() == 4, 213)
+    vu.resize(u32(5))
+    need(vu.size() == 5 and vu.pop() != null and vu.size() == 4, i32(213))
 
     ve = Vec<EmptyRec>()
 
     ve.pushBack(EmptyRec(Unit()))
-    ve.resize(3)
-    need(ve.size() == 3, 214)
+    ve.resize(u32(3))
+    need(ve.size() == 3, i32(214))
 
     target = u32(99)
     vp     = Vec<*u32>()
 
-    vp.fill(4, &target)
-    need(vp.size() == 4 and *vp[0] == 99 and *vp[3] == 99, 215)
+    vp.fill(u32(4), &target)
+    need(vp.size() == 4 and *vp[0] == 99 and *vp[3] == 99, i32(215))
 
     // Ring reference header, size(), wrap-around, clear().
-    ring  = Ring<u32>(3)
+    ring  = Ring<u32>(u32(3))
     alias = ring
 
     need(
-        ring.push(10) and ring.push(20) and ring.push(30) and not ring.push(40),
-        216
+        ring.push(u32(10))
+        and ring.push(u32(20))
+        and ring.push(u32(30))
+        and not ring.push(u32(40)),
+        i32(216)
     )
 
-    need(alias.size() == 3, 217)
+    need(alias.size() == 3, i32(217))
 
     rp = ring.pop() else fatal("ring pop")
 
-    need(rp == 10 and ring.push(40) and alias.size() == 3, 218)
+    need(rp == 10 and ring.push(u32(40)) and alias.size() == 3, i32(218))
     ring.clear()
-    need(alias.size() == 0 and ring.pop() == null, 219)
+    need(alias.size() == 0 and ring.pop() == null, i32(219))
 
     // Two distinct generic struct instantiations.
-    b1 = GenBox<u32>(11)
-    b2 = GenBox<Dual>(Dual(22, 33))
+    b1 = GenBox<u32>(u32(11))
+    b2 = GenBox<Dual>(Dual(u32(22), u32(33)))
     b3 = b2
 
-    b2.item.a = 99
+    b2.item.a = u32(99)
 
-    need(b1.item == 11 and b3.item.a == 22 and b2.item.a == 99, 220)
+    need(b1.item == 11 and b3.item.a == 22 and b2.item.a == 99, i32(220))
 
     // Struct containing ?Struct and (Struct, u32): copy, assign, swap.
-    r1 = OptTupRec(Dual(1, 2), (Dual(3, 4), u32(5)))
-    r2 = OptTupRec(null, (Dual(6, 7), u32(8)))
+    r1 = OptTupRec(Dual(u32(1), u32(2)), (Dual(u32(3), u32(4)), u32(5)))
+    r2 = OptTupRec(null, (Dual(u32(6), u32(7)), u32(8)))
     r3 = r1
 
-    r1.tup = (Dual(99, 4), 5)
+    r1.tup = (Dual(u32(99), u32(4)), u32(5))
 
     r3d, _ = r3.tup
 
     if d3 = r3.opt:
-        need(d3.a == 1 and r3d.a == 3, 223)
+        need(d3.a == 1 and r3d.a == 3, i32(223))
     else:
         fatal("r3.opt null")
 
@@ -3221,33 +3328,33 @@ fn auditFixes():
     r1d, _ = r1.tup
     r2d, _ = r2.tup
 
-    need(r1.opt == null and r1d.a == 6 and r2d.a == 99, 224)
+    need(r1.opt == null and r1d.a == 6 and r2d.a == 99, i32(224))
 
     // Union containing struct deep copy on assignment.
     u1 = PayUnion:
-        dual = Dual(10, 20)
+        dual = Dual(u32(10), u32(20))
 
     u2 = u1
 
     u1 = PayUnion:
-        dual = Dual(50, 60)
+        dual = Dual(u32(50), u32(60))
 
     d2 = u2.dual else fatal("u2.dual null")
 
-    need(d2.a == 10 and d2.b == 20, 225)
+    need(d2.a == 10 and d2.b == 20, i32(225))
 
     // Field and array-element pointer equality.
-    dd  = Dual(1, 2)
-    arr = [u32(10), 20, 30]
+    dd  = Dual(u32(1), u32(2))
+    arr = [u32(10), u32(20), u32(30)]
 
-    need(&dd.a == &dd.a and &dd.a != &dd.b, 227)
-    need(&arr[1] == &arr[1] and &arr[0] != &arr[1], 228)
+    need(&dd.a == &dd.a and &dd.a != &dd.b, i32(227))
+    need(&arr[1] == &arr[1] and &arr[0] != &arr[1], i32(228))
 
     // Buffer byte-slice hash matches Str hash.
     hb = Buffer()
 
     hb.append("hello")
-    need(hash(hb.all()) == hash("hello"), 229)
+    need(hash(hb.all()) == hash("hello"), i32(229))
 
     // Span.part evaluates offset expression once.
     calls = u32(0)
@@ -3255,14 +3362,14 @@ fn auditFixes():
     bump = fn() -> u32:
         calls += 1
 
-        return 1
+        return u32(1)
 
-    sl = "abcdef".all().part(bump(), 3)
+    sl = "abcdef".all().part(bump(), u32(3))
 
-    need(calls == 1 and sl == "bcd", 230)
+    need(calls == 1 and sl == "bcd", i32(230))
 
     // Iter<u32> over struct-value generator re-iterates cleanly.
-    it = Iter<u32>(iterCopyStruct(Dual(10, 0)))
+    it = Iter<u32>(iterCopyStruct(Dual(u32(10), u32(0))))
     s1 = u32(0)
     s2 = u32(0)
 
@@ -3272,34 +3379,34 @@ fn auditFixes():
     for x in it:
         s2 += x
 
-    need(s1 == 23 and s2 == 23, 231)
+    need(s1 == 23 and s2 == 23, i32(231))
 
     // Union keys in Map.
     um = Map<KeyUnion, u32>()
 
     ku1 = KeyUnion:
-        k1 = 5
+        k1 = u32(5)
 
     ku2 = KeyUnion:
-        k2 = 5
+        k2 = u32(5)
 
-    um[ku1] = 100
-    um[ku2] = 200
+    um[ku1] = u32(100)
+    um[ku2] = u32(200)
 
     uv1 = um[ku1] else fatal("uv1")
 
     uv2 = um[ku2] else fatal("uv2")
 
-    need(um.size() == 2 and uv1 == 100 and uv2 == 200, 232)
+    need(um.size() == 2 and uv1 == 100 and uv2 == 200, i32(232))
 
     // Generic struct with custom same() as Map key (ignores .tag).
     gm = Map<GenKey<u32>, u32>()
 
-    gm[GenKey<u32>(7, 1)] = 55
+    gm[GenKey<u32>(u32(7), u32(1))] = u32(55)
 
-    gv = gm[GenKey<u32>(7, 999)] else fatal("gv")
+    gv = gm[GenKey<u32>(u32(7), u32(999))] else fatal("gv")
 
-    need(gv == 55, 233)
+    need(gv == 55, i32(233))
 
 
 struct PairStore:
@@ -3330,14 +3437,14 @@ struct FallibleStore:
 
 fn indexGet(s: *FallibleStore, key: u32) throws -> u32:
     if key != 1:
-        throw 7
+        throw i32(7)
 
     return s.v
 
 
 fn indexPut(s: *mut FallibleStore, key: u32, value: u32) throws:
     if key != 1:
-        throw 8
+        throw i32(8)
 
     s.v = value
 
@@ -3373,7 +3480,7 @@ fn indexPut(h: *mut HybridBox, key: Str, val: u32):
 
 fn maybeNum(ok: bool) -> ?u32:
     if ok:
-        return 77
+        return u32(77)
 
     return null
 
@@ -3386,99 +3493,104 @@ fn mapIndexing():
     // Map<Str, u32>: put via m[k] = v, get via m[k], including []u8 lookup.
     m = Map<Str, u32>()
 
-    m["one"] = 1
-    m["two"] = 2
+    m["one"] = u32(1)
+    m["two"] = u32(2)
 
     v1 = m["one"] else fatal("m[one]")
 
-    need(v1 == 1 and m["missing"] == null, 234)
+    need(v1 == 1 and m["missing"] == null, i32(234))
 
     bytes = "two".all()
 
     v2 = m[bytes] else fatal("m[bytes]")
 
-    need(v2 == 2, 235)
+    need(v2 == 2, i32(235))
 
     // Map[k] = expr else: ... (afterElse path).
     m["three"] = maybeNum(true) else fatal("maybeNum")
 
     v3 = m["three"] else fatal("m[three]")
 
-    need(v3 == 77, 236)
+    need(v3 == 77, i32(236))
 
     // Non-nullable pointer values + untyped numeric keys.
     x = u32(123)
     p = Map<u32, *u32>()
 
-    p[1] = &x
+    p[u32(1)] = &x
 
-    got = p[1] else fatal("p[1]")
+    got = p[u32(1)] else fatal("p[1]")
 
-    need(*got == 123 and p[2] == null, 237)
+    need(*got == 123 and p[u32(2)] == null, i32(237))
 
     // HashMap<u64, u64>: untyped literal and 64-bit keys.
     hm = HashMap<u64, u64>()
 
-    hm[1]            = 10
-    hm[u64(1) << 40] = 20
+    hm[u64(1)]       = u64(10)
+    hm[u64(1) << 40] = u64(20)
 
-    h1 = hm[1] else fatal("hm[1]")
+    h1 = hm[u64(1)] else fatal("hm[1]")
 
     h2 = hm[u64(1) << 40] else fatal("hm[big]")
 
-    need(h1 == 10 and h2 == 20 and hm[999] == null, 238)
+    need(h1 == 10 and h2 == 20 and hm[u64(999)] == null, i32(238))
 
     // Nested Vec<Map<Str, u32>>.
     vm = Vec<Map<Str, u32>>()
 
     vm.pushBack(Map<Str, u32>())
 
-    vm[0]["k"] = 9
+    vm[0]["k"] = u32(9)
 
     vk = vm[0]["k"] else fatal("vm[0][k]")
 
-    need(vk == 9, 239)
+    need(vk == 9, i32(239))
 
     // Custom @map struct with get/put.
     ps = PairStore()
 
-    ps["a"] = 11
-    ps["b"] = 22
+    ps["a"] = u32(11)
+    ps["b"] = u32(22)
 
     pa = ps["a"] else fatal("ps[a]")
 
     pb = ps["b"] else fatal("ps[b]")
 
-    need(pa == 11 and pb == 22 and ps["c"] == null, 240)
+    need(pa == 11 and pb == 22 and ps["c"] == null, i32(240))
 
     // Custom struct with throwing get/put.
     fs = FallibleStore()
 
-    setFallible(&fs, 1, 55) else fatal("setFallible ok")
+    setFallible(&fs, u32(1), u32(55)) else fatal("setFallible ok")
 
     errPut = i32(0)
 
-    setFallible(&fs, 2, 66) else e:
+    setFallible(&fs, u32(2), u32(66)) else e:
         errPut = e.errno()
 
-    fv = fs[1] else fatal("fs[1]")
+    fv = fs[u32(1)] else fatal("fs[1]")
 
     errGet = block:
-        _ = fs[2] else e:
+        _ = fs[u32(2)] else e:
             break e.errno()
 
         break i32(0)
 
-    need(fv == 55 and errPut == 8 and errGet == 7, 241)
+    need(fv == 55 and errPut == 8 and errGet == 7, i32(241))
 
     // Str @vec indexing and symmetric Str / []u8 comparison helpers.
     s = "hello"
     b = s.all()
 
-    need(s[0] == 'h' and s[4] == 'o', 242)
-    need(s == b and b == b and b == s and s == b, 243)
-    need(s.begins("he") and s.begins("he".all()) and b.begins("he".all()), 243)
-    need(s.ends("lo") and s.ends("lo".all()) and b.ends("lo"), 243)
+    need(s[0] == 'h' and s[4] == 'o', i32(242))
+    need(s == b and b == b and b == s and s == b, i32(243))
+
+    need(
+        s.begins("he") and s.begins("he".all()) and b.begins("he".all()),
+        i32(243)
+    )
+
+    need(s.ends("lo") and s.ends("lo".all()) and b.ends("lo"), i32(243))
 
 
 // ---- interfaces -------------------------------------------------------------
@@ -3537,7 +3649,7 @@ fn diaR(d: *DiaBox) -> u32 return d.v + 20
 
 
 fn localConstTable(i: usize) -> *u32:
-    const tbl = [u32(10), 20, 30]
+    const tbl = [u32(10), u32(20), u32(30)]
 
     return &tbl[i]
 
@@ -3597,7 +3709,10 @@ fn close(m: *mut IfaceMem) m.closed = true
 fn sizeOf(m: *IfaceMem) -> usize return m.src.data.size()
 fn labelOf(m: *IfaceMem) -> Str return "mem"
 fn noop(_: *IfaceMem) return
-fn bigOf(m: *IfaceMem) -> IfaceBig return IfaceBig(u64(m.src.data.size()), 7, 9)
+
+
+fn bigOf(m: *IfaceMem) -> IfaceBig:
+    return IfaceBig(u64(m.src.data.size()), u64(7), u64(9))
 
 
 struct IfaceDualSink:
@@ -3614,7 +3729,7 @@ fn sizeOf(p: *?*u32) -> usize:
     if q = *p:
         return usize(*q)
 
-    return 0
+    return u32(0)
 
 
 interface IfaceVec<T>:
@@ -3684,21 +3799,21 @@ fn interfaces():
 
     got = readAll(Reader(&br)) else fatal("iface readAll")
 
-    need(got.all() == "abcdef", 244)
+    need(got.all() == "abcdef", i32(244))
 
     br2 = BytesReader("0123456789".all())
     dst = Buffer()
 
     copied = copy(Writer(&dst), Reader(&br2)) else fatal("iface copy")
 
-    need(copied == 10 and dst.all() == "0123456789", 245)
+    need(copied == 10 and dst.all() == "0123456789", i32(245))
 
     writeAll(Writer(&dst), "!".all()) else fatal("iface writeAll")
 
-    need(dst.all() == "0123456789!", 246)
+    need(dst.all() == "0123456789!", i32(246))
 
     // Embedded interfaces & multi-level narrowing.
-    mem = IfaceMem(BytesReader("hello".all()), Buffer(), false, 0)
+    mem = IfaceMem(BytesReader("hello".all()), Buffer(), false, i32(0))
     rwc = ReadWriteCloser(&mem)
 
     writeAll(Writer(rwc), "world".all()) else fatal("iface rwc write")
@@ -3706,10 +3821,14 @@ fn interfaces():
     out = readAll(Reader(rwc)) else fatal("iface rwc read")
 
     Closer(rwc).close()
-    need(out.all() == "hello" and mem.dst.all() == "world" and mem.closed, 247)
+
+    need(
+        out.all() == "hello" and mem.dst.all() == "world" and mem.closed,
+        i32(247)
+    )
 
     // Throwing implementation caught across interface boundary.
-    bad = IfaceMem(BytesReader("x".all()), Buffer(), false, 42)
+    bad = IfaceMem(BytesReader("x".all()), Buffer(), false, i32(42))
 
     err = block:
         _ = readAll(Reader(&bad)) else e:
@@ -3717,18 +3836,18 @@ fn interfaces():
 
         break i32(0)
 
-    need(err == 42, 248)
+    need(err == 42, i32(248))
 
     // Read-only interfaces (*I and I) accepting *T (const pointer).
-    need(readConst(&mem) == 8, 249)
+    need(readConst(&mem) == 8, i32(249))
 
     // Generic interfaces with multiple instantiations on the same struct.
     dual = IfaceDualSink()
     su   = IfaceSink<u32>(&dual)
     ss   = IfaceSink<Str>(&dual)
 
-    su.pushTo(11)
-    su.pushTo(22)
+    su.pushTo(u32(11))
+    su.pushTo(u32(22))
     ss.pushTo("a")
     ss.pushTo("bc")
 
@@ -3738,56 +3857,57 @@ fn interfaces():
         and dual.nums[1] == 22
         and dual.strs.size() == 2
         and dual.strs[1] == "bc",
-        250
+        i32(250)
     )
 
     // Nullable ?I and ??I.
     mr = ?Reader()
 
-    need(mr == null, 251)
+    need(mr == null, i32(251))
 
     br3 = BytesReader("ok".all())
 
     mr = Reader(&br3)
 
-    need(mr != null, 252)
+    need(mr != null, i32(252))
 
     if r = mr:
         b = readAll(r) else fatal("iface mr")
 
-        need(b.all() == "ok", 253)
+        need(b.all() == "ok", i32(253))
 
     mmr = ??Reader()
 
-    need(mmr == null, 254)
+    need(mmr == null, i32(254))
 
     mmr = mr
 
-    need(mmr != null, 255)
+    need(mmr != null, i32(255))
 
     if inner = mmr if r2 = inner:
         b2 = readAll(r2) else fatal("iface mmr")
 
-        need(b2.size() == 0, 256)
+        need(b2.size() == 0, i32(256))
 
     // Large (non-few) struct return value through interface.
     bigI = IfaceBigRes(&mem)
     bigV = bigI.bigOf()
 
-    need(bigV.a == 5 and bigV.b == 7 and bigV.d == 9, 257)
+    need(bigV.a == 5 and bigV.b == 7 and bigV.d == 9, i32(257))
 
     // Tail call & tail call with defer through interface.
     br4 = BytesReader("tail".all())
     tb  = [4]u8()
 
-    n1 = readAllTail(Reader(&br4), tb.part(0, 2)) else fatal("iface tail")
+    n1 = readAllTail(Reader(&br4), tb.part(u32(0), u32(2))) else:
+        fatal("iface tail")
 
     done = false
 
-    n2 = readAllTailDefer(Reader(&br4), tb.part(2, 2), &done) else:
+    n2 = readAllTailDefer(Reader(&br4), tb.part(u32(2), u32(2)), &done) else:
         fatal("iface tail defer")
 
-    need(n1 == 2 and n2 == 2 and done and tb.all() == "tail", 258)
+    need(n1 == 2 and n2 == 2 and done and tb.all() == "tail", i32(258))
 
     // Non-struct types adapted to interfaces (u32, ?*u32, Buffer).
     num_ = u32(123)
@@ -3795,59 +3915,59 @@ fn interfaces():
 
     optP = &num_
 
-    need(IfaceSizer(&num_).sizeOf() == 123, 259)
-    need(IfaceSizer(&optP).sizeOf() == 123, 260)
+    need(IfaceSizer(&num_).sizeOf() == 123, i32(259))
+    need(IfaceSizer(&optP).sizeOf() == 123, i32(260))
 
     // Duck-typed indexing (indexAt / indexGet / indexPut) on interfaces &
     // hybrid.
-    v  = Vec([u32(10), 20, 30])
+    v  = Vec([u32(10), u32(20), u32(30)])
     iv = IfaceVec<u32>(&v)
 
-    iv[1] = 99
+    iv[u32(1)] = u32(99)
 
-    need(iv[0] == 10 and iv[1] == 99 and v[1] == 99, 261)
+    need(iv[u32(0)] == 10 and iv[u32(1)] == 99 and v[1] == 99, i32(261))
 
     mp = Map<Str, u32>()
     im = IfaceMap(&mp)
 
-    im["k"] = 77
+    im["k"] = u32(77)
 
     kv = im["k"] else fatal("iface map")
 
     mv = mp["k"] else fatal("iface map orig")
 
-    need(kv == 77 and mv == 77, 262)
+    need(kv == 77 and mv == 77, i32(262))
 
-    hbBox = HybridBox(10, 20)
+    hbBox = HybridBox(u32(10), u32(20))
 
-    hbBox[u64(0)]  = 11
+    hbBox[u64(0)]  = u32(11)
     hbBox[u64(1)] += 5
-    hbBox["lo"]    = 33
+    hbBox["lo"]    = u32(33)
 
     hl = hbBox["lo"] else fatal("hybrid lo")
 
     hh = hbBox["hi"] else fatal("hybrid hi")
 
-    need(hl == 33 and hh == 25 and hbBox[u64(0)] == 33, 262)
+    need(hl == 33 and hh == 25 and hbBox[u64(0)] == 33, i32(262))
 
     // Duck-typed for / else / if x = y on interfaces and Result<T, E>.
-    cs    = CountStream(4)
+    cs    = CountStream(u32(4))
     istrm = IfaceStream(&cs)
     sumI  = u32(0)
 
     for x in istrm:
         sumI += x
 
-    need(sumI == 10, 262)
+    need(sumI == 10, i32(262))
 
-    srOk  = SimpleResult(true, 88, 0)
-    srBad = SimpleResult(false, 0, 17)
+    srOk  = SimpleResult(true, u32(88), u32(0))
+    srBad = SimpleResult(false, u32(0), u32(17))
     irOk  = IfaceResult(&srOk)
     irBad = IfaceResult(&srBad)
 
     gotOk = irOk else fatal("irOk")
 
-    need(gotOk == 88, 262)
+    need(gotOk == 88, i32(262))
 
     gotErr = block:
         _ = irBad else e:
@@ -3855,7 +3975,7 @@ fn interfaces():
 
         break u32(0)
 
-    need(gotErr == 17, 262)
+    need(gotErr == 17, i32(262))
 
     gotIf = u32(0)
 
@@ -3866,7 +3986,7 @@ fn interfaces():
         gotIf = x
 
     resOk = Result<u32, Str>:
-        ok = 123
+        ok = u32(123)
 
     resBad = Result<u32, Str>:
         err = "nope"
@@ -3879,7 +3999,7 @@ fn interfaces():
     if x = resBad:
         resGot = x
 
-    need(gotIf == 88 and resGot == 123, 262)
+    need(gotIf == 88 and resGot == 123, i32(262))
 
     // Heap-allocated interface pointer (new I(&x)) and escaping local.
     br5 = BytesReader("heap".all())
@@ -3888,13 +4008,13 @@ fn interfaces():
 
     hn = pr.read(hb.all()) else fatal("iface heap ptr")
 
-    need(hn == 4 and hb.all() == "heap", 263)
+    need(hn == 4 and hb.all() == "heap", i32(263))
 
     er = makeEscapingReader()
 
     eb = readAll(er) else fatal("iface escape")
 
-    need(eb.all() == "escaped!", 264)
+    need(eb.all() == "escaped!", i32(264))
 
     // Embedded empty/void-return interface.
     be = IfaceBare(&mem)
@@ -3902,7 +4022,7 @@ fn interfaces():
     IfaceEmpty(be).noop()
 
     // Diamond interface embedding and narrowing along all paths.
-    db  = DiaBox(5)
+    db  = DiaBox(u32(5))
     da  = DiaAll(&db)
     dl  = DiaLeft(da)
     dr  = DiaRight(da)
@@ -3919,7 +4039,7 @@ fn interfaces():
         and db0.diaVal() == 5
         and db1.diaVal() == 5
         and db2.diaVal() == 5,
-        265
+        i32(265)
     )
 
     // Function pointer to an interface method.
@@ -3928,16 +4048,16 @@ fn interfaces():
 
     fnN = callReadFn(read, Reader(&br6), fb.all()) else fatal("iface fn ptr")
 
-    need(fnN == 2 and fb.all() == "fn", 266)
+    need(fnN == 2 and fb.all() == "fn", i32(266))
 
     // Function-local static const table (and compiles check with rollback).
     need(
-        *localConstTable(0) == 10
-        and *localConstTable(1) == 20
-        and *localConstTable(2) == 30
+        *localConstTable(u32(0)) == 10
+        and *localConstTable(u32(1)) == 20
+        and *localConstTable(u32(2)) == 30
         and compiles(Reader(&br6))
         and not compiles(Reader(&db)),
-        267
+        i32(267)
     )
 
 
@@ -3945,8 +4065,8 @@ fn interfaces():
 
 
 fn pythonic():
-    xs = [u32(3), 1, 4, 1, 5, 9, 2, 6]
-    ys = [u32(10), 20, 30]
+    xs = [u32(3), u32(1), u32(4), u32(1), u32(5), u32(9), u32(2), u32(6)]
+    ys = [u32(10), u32(20), u32(30)]
     bs = [false, true, false]
 
     // all / any (including short-circuiting)
@@ -3957,180 +4077,192 @@ fn pythonic():
 
         return x < 4
 
-    need(all(x > 0 for x in xs), 3001)
-    need(not all(x < 5 for x in xs), 3002)
-    need(all(x > 0 for x in range(u32(0))), 3003)
-    need(any(x == 9 for x in xs) and not any(x == 7 for x in xs), 3004)
-    need(any(bs.all()) and not any([false, false].all()), 3005)
-    need(not all(checkLess(x) for x in xs) and seen == 3, 3006)
+    need(all(x > 0 for x in xs), i32(3001))
+    need(not all(x < 5 for x in xs), i32(3002))
+    need(all(x > 0 for x in range(u32(0))), i32(3003))
+    need(any(x == 9 for x in xs) and not any(x == 7 for x in xs), i32(3004))
+    need(any(bs.all()) and not any([false, false].all()), i32(3005))
+    need(not all(checkLess(x) for x in xs) and seen == 3, i32(3006))
 
     // sum / min / max / count / first / last / fold
-    need(sum(xs.all()) == 31 and sum(xs.all(), u32(100)) == 131, 3007)
-    need(sum(x * 2 for x in xs if x > 3) == 48, 3008)
-    need(sum((x for x in xs), u32(9)) == 40, 3009)
-    need(min(xs.all()).orElse(0) == 1 and max(xs.all()).orElse(0) == 9, 3010)
+    need(sum(xs.all()) == 31 and sum(xs.all(), u32(100)) == 131, i32(3007))
+    need(sum(x * 2 for x in xs if x > 3) == 48, i32(3008))
+    need(sum((x for x in xs), u32(9)) == 40, i32(3009))
 
     need(
-        min(x for x in xs if x > 4).orElse(0) == 5
-        and max(x for x in xs if x < 4).orElse(0) == 3,
-        3011
+        min(xs.all()).orElse(u32(0)) == 1 and max(xs.all()).orElse(u32(0)) == 9,
+        i32(3010)
     )
 
-    need(min(x for x in range(u32(0))) == null, 3012)
+    need(
+        min(x for x in xs if x > 4).orElse(u32(0)) == 5
+        and max(x for x in xs if x < 4).orElse(u32(0)) == 3,
+        i32(3011)
+    )
+
+    need(min(x for x in range(u32(0))) == null, i32(3012))
 
     need(
         count(x for x in xs if x > 3) == 4 and xs.all().count(u32(1)) == 2,
-        3013
+        i32(3013)
     )
 
     need(
-        first(x for x in xs if x > 4).orElse(0) == 5
-        and last(x for x in xs if x < 5).orElse(0) == 2
-        and first(xs.all()).orElse(0) == 3
-        and last(xs.all()).orElse(0) == 6,
-        3014
+        first(x for x in xs if x > 4).orElse(u32(0)) == 5
+        and last(x for x in xs if x < 5).orElse(u32(0)) == 2
+        and first(xs.all()).orElse(u32(0)) == 3
+        and last(xs.all()).orElse(u32(0)) == 6,
+        i32(3014)
     )
 
-    need(fold(xs.all(), u32(0), fn(a, x) return a + x) == 31, 3015)
-    need(fold((x for x in ys), u32(1), fn(a, x) return a * x) == 6000, 3016)
+    need(fold(xs.all(), u32(0), fn(a, x) return a + x) == 31, i32(3015))
+
+    need(
+        fold((x for x in ys), u32(1), fn(a, x) return a * x) == 6000,
+        i32(3016)
+    )
 
     // enumerate / zip / reversed / stepped range
     idxSum = usize(0)
     valSum = u32(0)
 
-    for i, v in enumerate(ys.all(), 10):
+    for i, v in enumerate(ys.all(), u32(10)):
         idxSum += i
         valSum += v
 
-    need(idxSum == 33 and valSum == 60, 3017)
+    need(idxSum == 33 and valSum == 60, i32(3017))
 
     zSum = u32(0)
 
     for a, b in zip(xs.all(), ys.all()):
         zSum += a * b
 
-    need(zSum == 30 + 20 + 120, 3018)
+    need(zSum == 30 + 20 + 120, i32(3018))
 
     zIter = u32(0)
 
     for a, b in zip((x + 1 for x in xs), ys.all()):
         zIter += a * b
 
-    need(zIter == 40 + 40 + 150, 3019)
+    need(zIter == 40 + 40 + 150, i32(3019))
 
     zIter2 = u32(0)
 
     for a, b in zip(ys.all(), (x * 2 for x in xs)):
         zIter2 += a + b
 
-    need(zIter2 == 16 + 22 + 38, 3020)
+    need(zIter2 == 16 + 22 + 38, i32(3020))
 
     rev = Vec(reversed(ys.all()))
 
-    need(rev.size() == 3 and rev[0] == 30 and rev[2] == 10, 3021)
+    need(rev.size() == 3 and rev[0] == 30 and rev[2] == 10, i32(3021))
 
-    stepped = Vec(range(u8(0), 255, 100))
+    stepped = Vec(range(u8(0), u8(255), u8(100)))
 
-    need(stepped.size() == 3 and stepped[0] == 0 and stepped[2] == 200, 3022)
+    need(
+        stepped.size() == 3 and stepped[0] == 0 and stepped[2] == 200,
+        i32(3022)
+    )
 
-    down = Vec(range(i32(10), 0, -3))
+    down = Vec(range(i32(10), i32(0), i32(-3)))
 
-    need(down.size() == 4 and down[0] == 10 and down[3] == 1, 3023)
+    need(down.size() == 4 and down[0] == 10 and down[3] == 1, i32(3023))
 
     // take / drop / takeWhile / dropWhile / chain / repeat / chunks / windows /
     // pairwise / filter / mapped
-    need(sum(take((x for x in xs), 3)) == 8, 3024)
-    need(sum(drop((x for x in xs), 6)) == 8, 3025)
-    need(count(takeWhile((x for x in xs), fn(x) return x < 5)) == 4, 3026)
+    need(sum(take((x for x in xs), u32(3))) == 8, i32(3024))
+    need(sum(drop((x for x in xs), u32(6))) == 8, i32(3025))
+    need(count(takeWhile((x for x in xs), fn(x) return x < 5)) == 4, i32(3026))
 
     need(
-        first(dropWhile((x for x in xs), fn(x) return x < 5)).orElse(0) == 5,
-        3027
+        first(dropWhile((x for x in xs), fn(x) return x < 5)).orElse(u32(0))
+        == 5,
+        i32(3027)
     )
 
-    need(count(chain(ys.all(), ys.all())) == 6, 3028)
-    need(sum(repeat(u32(7), 4)) == 28, 3029)
+    need(count(chain(ys.all(), ys.all())) == 6, i32(3028))
+    need(sum(repeat(u32(7), u32(4))) == 28, i32(3029))
 
-    ch = Vec(part.size() for part in chunks(xs.all(), 3))
+    ch = Vec(part.size() for part in chunks(xs.all(), u32(3)))
 
-    need(ch.size() == 3 and ch[0] == 3 and ch[1] == 3 and ch[2] == 2, 3030)
+    need(ch.size() == 3 and ch[0] == 3 and ch[1] == 3 and ch[2] == 2, i32(3030))
 
-    ws = Vec(sum(w) for w in windows(ys.all(), 2))
+    ws = Vec(sum(w) for w in windows(ys.all(), u32(2)))
 
-    need(ws.size() == 2 and ws[0] == 30 and ws[1] == 50, 3031)
+    need(ws.size() == 2 and ws[0] == 30 and ws[1] == 50, i32(3031))
 
     diffs = Vec(b - a for a, b in pairwise(ys.all()))
 
-    need(diffs.size() == 2 and diffs[0] == 10 and diffs[1] == 10, 3032)
-    need(sum(filter(xs.all(), fn(x) return x % 2 == 1)) == 19, 3033)
-    need(sum(mapped(ys.all(), fn(x) return x / 10)) == 6, 3034)
+    need(diffs.size() == 2 and diffs[0] == 10 and diffs[1] == 10, i32(3032))
+    need(sum(filter(xs.all(), fn(x) return x % 2 == 1)) == 19, i32(3033))
+    need(sum(mapped(ys.all(), fn(x) return x / 10)) == 6, i32(3034))
 
     // sort (both small <=16 and large >16 heapsort) / sorted / reverse / has /
     // indexOf / bisect
     s1 = sorted(xs.all())
 
-    need(s1.size() == 8 and s1[0] == 1 and s1[1] == 1 and s1[7] == 9, 3035)
+    need(s1.size() == 8 and s1[0] == 1 and s1[1] == 1 and s1[7] == 9, i32(3035))
 
     big = Vec<u32>()
 
-    for i in range(u32(0), 64):
+    for i in range(u32(0), u32(64)):
         big.pushBack((i * 37 + 13) % 64)
 
     big.all().sort()
 
-    for i in range(u32(0), 64):
-        need(big[i] == i, 3036)
+    for i in range(u32(0), u32(64)):
+        need(big[i] == i, i32(3036))
 
     big.all().reverse()
-    need(big[0] == 63 and big[63] == 0, 3037)
+    need(big[0] == 63 and big[63] == 0, i32(3037))
 
     s2 = sorted((x for x in ys), fn(a, b) return a > b)
 
-    need(s2[0] == 30 and s2[2] == 10, 3038)
-    need(xs.all().has(u32(9)) and not xs.all().has(u32(7)), 3039)
+    need(s2[0] == 30 and s2[2] == 10, i32(3038))
+    need(xs.all().has(u32(9)) and not xs.all().has(u32(7)), i32(3039))
 
     need(
-        xs.all().indexOf(u32(5)).orElse(99) == 4
+        xs.all().indexOf(u32(5)).orElse(u32(99)) == 4
         and xs.all().indexOf(u32(7)) == null,
-        3040
+        i32(3040)
     )
 
     need(
         s1.all().bisect(u32(4)) == 4
         and s1.all().bisect(u32(0)) == 0
         and s1.all().bisect(u32(99)) == 8,
-        3041
+        i32(3041)
     )
 
-    need(s1.all().bisect(fn(x) return x >= 5) == 5, 3042)
+    need(s1.all().bisect(fn(x) return x >= 5) == 5, i32(3042))
 
     // abs / clamp / divMod / orElse
-    need(abs(i32(-7)) == 7 and abs(i32(4)) == 4, 3043)
+    need(abs(i32(-7)) == 7 and abs(i32(4)) == 4, i32(3043))
 
     need(
-        clamp(u32(15), 0, 10) == 10
-        and clamp(i32(-5), 0, 10) == 0
-        and clamp(u32(5), 0, 10) == 5,
-        3044
+        clamp(u32(15), u32(0), u32(10)) == 10
+        and clamp(i32(-5), i32(0), i32(10)) == 0
+        and clamp(u32(5), u32(0), u32(10)) == 5,
+        i32(3044)
     )
 
-    q, r = divMod(u32(17), 5)
+    q, r = divMod(u32(17), u32(5))
 
-    need(q == 3 and r == 2, 3045)
+    need(q == 3 and r == 2, i32(3045))
 
     // join / strip / splitLines / splitWords / splitOnce / replace / toStr /
     // Str forwarders
     words_ = ["alpha", "beta", "gamma"]
 
-    need(", ".join(words_.all()) == "alpha, beta, gamma", 3046)
+    need(", ".join(words_.all()) == "alpha, beta, gamma", i32(3046))
 
     need(
         "-".join(w for w in words_ if not w.begins("b")) == "alpha-gamma",
-        3047
+        i32(3047)
     )
 
-    need("  \t hello \r\n ".strip() == "hello", 3048)
-    need("xxhelloxy".strip("xy") == "hello", 3049)
+    need("  \t hello \r\n ".strip() == "hello", i32(3048))
+    need("xxhelloxy".strip("xy") == "hello", i32(3049))
 
     lines = Vec(splitLines("a\r\nb\nc\n"))
 
@@ -4139,44 +4271,44 @@ fn pythonic():
         and lines[0] == "a"
         and lines[1] == "b"
         and lines[2] == "c",
-        3050
+        i32(3050)
     )
 
     ws2 = Vec(splitWords("  one\ttwo\n  three  "))
 
-    need(ws2.size() == 3 and ws2[0] == "one" and ws2[2] == "three", 3051)
+    need(ws2.size() == 3 and ws2[0] == "one" and ws2[2] == "three", i32(3051))
 
-    k, v = "key=a=b".splitOnce('=')
+    k, v = "key=a=b".splitOnce(u8('='))
 
-    need(k == "key" and v.orElse("") == "a=b", 3052)
+    need(k == "key" and v.orElse("") == "a=b", i32(3052))
 
-    k2, v2 = "plain".splitOnce('=')
+    k2, v2 = "plain".splitOnce(u8('='))
 
-    need(k2 == "plain" and v2 == null, 3053)
-    need("a-b-a".replace("a", "XYZ") == "XYZ-b-XYZ", 3054)
-    need(toStr(u32(0)) == "0" and toStr(u32(42)) == "42", 3055)
+    need(k2 == "plain" and v2 == null, i32(3053))
+    need("a-b-a".replace("a", "XYZ") == "XYZ-b-XYZ", i32(3054))
+    need(toStr(u32(0)) == "0" and toStr(u32(42)) == "42", i32(3055))
 
     need(
         toStr(i32(-2147483648)) == "-2147483648"
         and toStr(i64(-9000000000000)) == "-9000000000000",
-        3056
+        i32(3056)
     )
 
-    need(toStr(true) == "true" and toStr(false) == "false", 3057)
+    need(toStr(true) == "true" and toStr(false) == "false", i32(3057))
 
     need(
         "file.sk".ends(".sk")
-        and "abc".has('b')
-        and "123".number().orElse(0) == 123,
-        3058
+        and "abc".has(u8('b'))
+        and "123".number().orElse(u32(0)) == 123,
+        i32(3058)
     )
 
-    need("pre:val".after("pre:").orElse("") == "val", 3059)
+    need("pre:val".after("pre:").orElse("") == "val", i32(3059))
 
     need(
         words_.all().has("beta")
-        and words_.all().indexOf("gamma").orElse(99) == 2,
-        3060
+        and words_.all().indexOf("gamma").orElse(u32(99)) == 2,
+        i32(3060)
     )
 
 
@@ -4192,7 +4324,7 @@ struct FamItemTest:
 
 fn famConstSum(f: *Fam<FamHeadTest, FamItemTest>, n: usize) -> i64:
     h = f.head() else:
-        return -1
+        return i64(-1)
 
     total = i64(h.tag)
     xs    = block unsafe break f.items(h, n)
@@ -4207,111 +4339,114 @@ fn famConstSum(f: *Fam<FamHeadTest, FamItemTest>, n: usize) -> i64:
 fn fams():
     f = Fam<FamHeadTest, FamItemTest>()
 
-    need(f.head() == null and famConstSum(&f, 0) == -1, 3070)
+    need(f.head() == null and famConstSum(&f, u32(0)) == -1, i32(3070))
 
-    unsafe f.resizeRaw(0, 4)
+    unsafe f.resizeRaw(u32(0), u32(4))
 
     h = f.head() else abort()
 
-    need(h.tag == 0 and h.msg == "", 3071)
+    need(h.tag == 0 and h.msg == "", i32(3071))
 
-    h.tag = 10
+    h.tag = u32(10)
     h.msg = "fam"
 
-    s = block unsafe break f.items(h, 4)
+    s = block unsafe break f.items(h, u32(4))
 
-    need(s.size() == 4 and s[0].k == 0 and s[3].v == 0, 3072)
+    need(s.size() == 4 and s[0].k == 0 and s[3].v == 0, i32(3072))
 
-    s[0] = FamItemTest(1, 100)
-    s[2] = FamItemTest(3, 300)
+    s[0] = FamItemTest(u32(1), i64(100))
+    s[2] = FamItemTest(u32(3), i64(300))
 
-    need(famConstSum(&f, 4) == 410, 3073)
+    need(famConstSum(&f, u32(4)) == 410, i32(3073))
 
     // Value copy before resizeRaw keeps old snapshot intact.
     snap = f
 
-    unsafe f.resizeRaw(3, 6)
+    unsafe f.resizeRaw(u32(3), u32(6))
 
     h2 = f.head() else abort()
 
-    need(h2.tag == 10 and h2.msg == "fam", 3074)
+    need(h2.tag == 10 and h2.msg == "fam", i32(3074))
 
-    s2 = block unsafe break f.items(h2, 6)
+    s2 = block unsafe break f.items(h2, u32(6))
 
     need(
         s2.size() == 6 and s2[0].v == 100 and s2[2].v == 300 and s2[5].v == 0,
-        3075
+        i32(3075)
     )
 
-    s2[0].v = 999
+    s2[0].v = i64(999)
 
-    need(famConstSum(&snap, 4) == 410 and famConstSum(&f, 6) == 1309, 3076)
+    need(
+        famConstSum(&snap, u32(4)) == 410 and famConstSum(&f, u32(6)) == 1309,
+        i32(3076)
+    )
 
     // Resizing to 0 clears back to empty.
-    unsafe f.resizeRaw(6, 0)
+    unsafe f.resizeRaw(u32(6), u32(0))
 
-    need(f.head() == null and famConstSum(&snap, 4) == 410, 3077)
+    need(f.head() == null and famConstSum(&snap, u32(4)) == 410, i32(3077))
 
     // Unit header + byte tail.
     u = Fam<Unit, u8>()
 
-    need(u.head() == null, 3078)
+    need(u.head() == null, i32(3078))
 
-    unsafe u.resizeRaw(0, 5)
+    unsafe u.resizeRaw(u32(0), u32(5))
 
     hu = u.head() else abort()
 
-    bu = block unsafe break u.items(hu, 5)
+    bu = block unsafe break u.items(hu, u32(5))
 
     bu.copy("hello".all())
 
-    buCheck = block unsafe break u.items(hu, 5)
+    buCheck = block unsafe break u.items(hu, u32(5))
 
-    need(buCheck == "hello", 3079)
+    need(buCheck == "hello", i32(3079))
 
-    unsafe u.resizeRaw(5, 2)
+    unsafe u.resizeRaw(u32(5), u32(2))
 
     hu2 = u.head() else abort()
 
-    bu2 = block unsafe break u.items(hu2, 2)
+    bu2 = block unsafe break u.items(hu2, u32(2))
 
-    need(bu2 == "he", 3080)
+    need(bu2 == "he", i32(3080))
 
 
 // Path helpers, Set/HashSet, endian helpers, and unified number() parsing.
 fn stdlibExtras():
     // path.sk
-    need(pathJoin("a/b", "c.sk") == "a/b/c.sk", 3081)
-    need(pathJoin("a/b/", "c.sk") == "a/b/c.sk", 3081)
-    need(pathJoin("/", "etc") == "/etc", 3081)
-    need(pathJoin("a", "/abs") == "/abs", 3081)
-    need(pathJoin("", "rel") == "rel" and pathJoin("a", "") == "a", 3081)
-    need(pathDir("") == "." and pathDir("foo") == ".", 3082)
-    need(pathDir("/") == "/" and pathDir("///") == "/", 3082)
-    need(pathDir("/foo") == "/" and pathDir("a/b/c") == "a/b", 3082)
-    need(pathDir("a/b/") == "a" and pathDir("a//b") == "a", 3082)
-    need(pathBase("") == "." and pathBase("/") == "/", 3083)
-    need(pathBase("a/b/c.sk") == "c.sk" and pathBase("a/b/") == "b", 3083)
-    need(pathExt("a/b/foo.sk") == ".sk" and pathExt("a.b/foo") == "", 3084)
-    need(pathExt(".bashrc") == "" and pathExt("foo.tar.gz") == ".gz", 3084)
-    need(pathExt("foo.") == "." and pathExt("..") == "", 3084)
-    need(pathStem("dir/foo.wasm") == "foo", 3085)
-    need(pathStem(".bashrc") == ".bashrc", 3085)
-    need(pathStem("a/b/foo.tar.gz") == "foo.tar", 3085)
-    need(pathClean("") == "." and pathClean("/") == "/", 3086)
-    need(pathClean("///a//b/./c/..") == "/a/b", 3086)
-    need(pathClean("a/b/../c") == "a/c" and pathClean("a/..") == ".", 3086)
-    need(pathClean("../a/..") == ".." and pathClean("/../a") == "/a", 3086)
+    need(pathJoin("a/b", "c.sk") == "a/b/c.sk", i32(3081))
+    need(pathJoin("a/b/", "c.sk") == "a/b/c.sk", i32(3081))
+    need(pathJoin("/", "etc") == "/etc", i32(3081))
+    need(pathJoin("a", "/abs") == "/abs", i32(3081))
+    need(pathJoin("", "rel") == "rel" and pathJoin("a", "") == "a", i32(3081))
+    need(pathDir("") == "." and pathDir("foo") == ".", i32(3082))
+    need(pathDir("/") == "/" and pathDir("///") == "/", i32(3082))
+    need(pathDir("/foo") == "/" and pathDir("a/b/c") == "a/b", i32(3082))
+    need(pathDir("a/b/") == "a" and pathDir("a//b") == "a", i32(3082))
+    need(pathBase("") == "." and pathBase("/") == "/", i32(3083))
+    need(pathBase("a/b/c.sk") == "c.sk" and pathBase("a/b/") == "b", i32(3083))
+    need(pathExt("a/b/foo.sk") == ".sk" and pathExt("a.b/foo") == "", i32(3084))
+    need(pathExt(".bashrc") == "" and pathExt("foo.tar.gz") == ".gz", i32(3084))
+    need(pathExt("foo.") == "." and pathExt("..") == "", i32(3084))
+    need(pathStem("dir/foo.wasm") == "foo", i32(3085))
+    need(pathStem(".bashrc") == ".bashrc", i32(3085))
+    need(pathStem("a/b/foo.tar.gz") == "foo.tar", i32(3085))
+    need(pathClean("") == "." and pathClean("/") == "/", i32(3086))
+    need(pathClean("///a//b/./c/..") == "/a/b", i32(3086))
+    need(pathClean("a/b/../c") == "a/c" and pathClean("a/..") == ".", i32(3086))
+    need(pathClean("../a/..") == ".." and pathClean("/../a") == "/a", i32(3086))
 
     // Set<T> (insertion-ordered)
     s = Set<Str>()
 
-    need(s.size() == 0 and not s.has("a"), 3087)
+    need(s.size() == 0 and not s.has("a"), i32(3087))
     s.add("b")
     s.add("a")
     s.add("b")
     s.add("c")
-    need(s.size() == 3 and s.has("a") and s.has("b".all()), 3088)
+    need(s.size() == 3 and s.has("a") and s.has("b".all()), i32(3088))
 
     order = Vec<Str>()
 
@@ -4323,31 +4458,37 @@ fn stdlibExtras():
         and order[0] == "b"
         and order[1] == "a"
         and order[2] == "c",
-        3089
+        i32(3089)
     )
 
-    need(s.remove("a") and not s.remove("a") and s.size() == 2, 3090)
+    need(s.remove("a") and not s.remove("a") and s.size() == 2, i32(3090))
     s.clear()
-    need(s.size() == 0 and not s.has("b"), 3091)
+    need(s.size() == 0 and not s.has("b"), i32(3091))
 
     // Zero-init + shared header once populated + slice/Iter constructors.
     s1 = Set<u32>()
 
-    s1.add(1)
+    s1.add(u32(1))
 
     s2 = s1
 
-    s2.add(7)
-    need(s1.size() == 2 and s1.has(7), 3092)
-    need(s1.remove(7) and s1.size() == 1, 3092)
+    s2.add(u32(7))
+    need(s1.size() == 2 and s1.has(u32(7)), i32(3092))
+    need(s1.remove(u32(7)) and s1.size() == 1, i32(3092))
 
-    s3 = Set<u32>([u32(3), 1, 3, 2].all())
+    s3 = Set<u32>([u32(3), u32(1), u32(3), u32(2)].all())
 
-    need(s3.size() == 3 and s3.has(1) and s3.has(2) and s3.has(3), 3093)
+    need(
+        s3.size() == 3 and s3.has(u32(1)) and s3.has(u32(2)) and s3.has(u32(3)),
+        i32(3093)
+    )
 
-    s4 = Set<u32>(x * 2 for x in range(u32(1), 4))
+    s4 = Set<u32>(x * 2 for x in range(u32(1), u32(4)))
 
-    need(s4.size() == 3 and s4.has(2) and s4.has(4) and s4.has(6), 3093)
+    need(
+        s4.size() == 3 and s4.has(u32(2)) and s4.has(u32(4)) and s4.has(u32(6)),
+        i32(3093)
+    )
 
     // HashSet<T> (unordered)
     hs = HashSet<Str>()
@@ -4355,81 +4496,81 @@ fn stdlibExtras():
     hs.add("x")
     hs.add("y")
     hs.add("x")
-    need(hs.size() == 2 and hs.has("x") and hs.has("y".all()), 3094)
-    need(hs.remove("x") and not hs.has("x") and hs.size() == 1, 3095)
+    need(hs.size() == 2 and hs.has("x") and hs.has("y".all()), i32(3094))
+    need(hs.remove("x") and not hs.has("x") and hs.size() == 1, i32(3095))
     hs.clear()
-    need(hs.size() == 0, 3096)
+    need(hs.size() == 0, i32(3096))
 
     hs1 = HashSet<u32>()
 
-    hs1.add(1)
+    hs1.add(u32(1))
 
     hs2 = hs1
 
-    hs2.add(42)
-    need(hs1.size() == 2 and hs1.has(42), 3097)
-    need(hs1.remove(42) and hs1.size() == 1, 3097)
+    hs2.add(u32(42))
+    need(hs1.size() == 2 and hs1.has(u32(42)), i32(3097))
+    need(hs1.remove(u32(42)) and hs1.size() == 1, i32(3097))
 
-    hs3 = HashSet<u32>([u32(9), 5, 9].all())
+    hs3 = HashSet<u32>([u32(9), u32(5), u32(9)].all())
     hs4 = HashSet<u32>(x + 10 for x in range(u32(3)))
 
-    need(hs3.size() == 2 and hs3.has(5) and hs3.has(9), 3097)
-    need(hs4.size() == 3 and hs4.has(10) and hs4.has(12), 3097)
+    need(hs3.size() == 2 and hs3.has(u32(5)) and hs3.has(u32(9)), i32(3097))
+    need(hs4.size() == 3 and hs4.has(u32(10)) and hs4.has(u32(12)), i32(3097))
 
     // endian.sk
     raw = [16]u8()
 
-    putU16Le(raw.all(), 0, 0x1234)
-    putU32Le(raw.all(), 2, 0x89ab_cdef)
-    putU64Le(raw.all(), 6, 0x0123_4567_89ab_cdef)
+    putU16Le(raw.all(), u32(0), u16(0x1234))
+    putU32Le(raw.all(), u32(2), u32(0x89ab_cdef))
+    putU64Le(raw.all(), u32(6), u64(0x0123_4567_89ab_cdef))
 
     need(
         raw[0] == 0x34
         and raw[1] == 0x12
-        and getU16Le(raw.all(), 0) == 0x1234
-        and getU32Le(raw.all(), 2) == 0x89ab_cdef
-        and getU64Le(raw.all(), 6) == 0x0123_4567_89ab_cdef,
-        3098
+        and getU16Le(raw.all(), u32(0)) == 0x1234
+        and getU32Le(raw.all(), u32(2)) == 0x89ab_cdef
+        and getU64Le(raw.all(), u32(6)) == 0x0123_4567_89ab_cdef,
+        i32(3098)
     )
 
-    putU16Be(raw.all(), 0, 0x1234)
-    putU32Be(raw.all(), 2, 0x89ab_cdef)
-    putU64Be(raw.all(), 6, 0x0123_4567_89ab_cdef)
+    putU16Be(raw.all(), u32(0), u16(0x1234))
+    putU32Be(raw.all(), u32(2), u32(0x89ab_cdef))
+    putU64Be(raw.all(), u32(6), u64(0x0123_4567_89ab_cdef))
 
     need(
         raw[0] == 0x12
         and raw[1] == 0x34
-        and getU16Be(raw.all(), 0) == 0x1234
-        and getU32Be(raw.all(), 2) == 0x89ab_cdef
-        and getU64Be(raw.all(), 6) == 0x0123_4567_89ab_cdef,
-        3099
+        and getU16Be(raw.all(), u32(0)) == 0x1234
+        and getU32Be(raw.all(), u32(2)) == 0x89ab_cdef
+        and getU64Be(raw.all(), u32(6)) == 0x0123_4567_89ab_cdef,
+        i32(3099)
     )
 
     eb = Buffer()
 
-    eb.pushU16Le(0xabcd)
-    eb.pushU32Le(0x1122_3344)
-    eb.pushU64Le(0x0102_0304_0506_0708)
-    eb.pushU16Be(0xabcd)
-    eb.pushU32Be(0x1122_3344)
-    eb.pushU64Be(0x0102_0304_0506_0708)
+    eb.pushU16Le(u16(0xabcd))
+    eb.pushU32Le(u32(0x1122_3344))
+    eb.pushU64Le(u64(0x0102_0304_0506_0708))
+    eb.pushU16Be(u16(0xabcd))
+    eb.pushU32Be(u32(0x1122_3344))
+    eb.pushU64Be(u64(0x0102_0304_0506_0708))
 
     need(
         eb.size() == 28
-        and getU16Le(eb.all(), 0) == 0xabcd
-        and getU32Le(eb.all(), 2) == 0x1122_3344
-        and getU64Le(eb.all(), 6) == 0x0102_0304_0506_0708
-        and getU16Be(eb.all(), 14) == 0xabcd
-        and getU32Be(eb.all(), 16) == 0x1122_3344
-        and getU64Be(eb.all(), 20) == 0x0102_0304_0506_0708,
-        3100
+        and getU16Le(eb.all(), u32(0)) == 0xabcd
+        and getU32Le(eb.all(), u32(2)) == 0x1122_3344
+        and getU64Le(eb.all(), u32(6)) == 0x0102_0304_0506_0708
+        and getU16Be(eb.all(), u32(14)) == 0xabcd
+        and getU32Be(eb.all(), u32(16)) == 0x1122_3344
+        and getU64Be(eb.all(), u32(20)) == 0x0102_0304_0506_0708,
+        i32(3100)
     )
 
     // Unified number() via parseAccumU64.
-    need("0".number().orElse(9) == 0, 3101)
-    need("4294967295".number().orElse(0) == 0xffff_ffff, 3101)
-    need("4294967296".number() == null and "".number() == null, 3101)
-    need("+1".number() == null and "12a".number() == null, 3101)
+    need("0".number().orElse(u32(9)) == 0, i32(3101))
+    need("4294967295".number().orElse(u32(0)) == 0xffff_ffff, i32(3101))
+    need("4294967296".number() == null and "".number() == null, i32(3101))
+    need("+1".number() == null and "12a".number() == null, i32(3101))
 
 
 @error("custom")
@@ -4456,10 +4597,10 @@ fn throwKind(which: u32) throws -> u32:
         throw "bad config"
 
     if which == 3:
-        throw CustomFail(404, "missing")
+        throw CustomFail(u32(404), "missing")
 
     if which == 5:
-        cf = &CustomFail(500, "ptr")
+        cf = &CustomFail(u32(500), "ptr")
 
         throw cf
 
@@ -4473,7 +4614,7 @@ fn rethrowKind(which: u32) throws -> u32:
 
 fn checkRes(n: u32) -> Result<u32, CustomFail>:
     if n == 0:
-        return resultErr<u32, CustomFail>(CustomFail(7, "zero"))
+        return resultErr<u32, CustomFail>(CustomFail(u32(7), "zero"))
 
     return resultOk<u32, CustomFail>(n + 1)
 
@@ -4503,7 +4644,7 @@ fn visitValue(h: *mut EvHandler, name: Str, n: u32) -> u32:
 fn visitValue(h: *mut EvHandler, _: Str, _: Unit) -> u32:
     h.closed = true
 
-    return 0
+    return u32(0)
 
 
 struct ThrowVis
@@ -4516,7 +4657,7 @@ fn visitValue(_: ThrowVis, name: Str, n: u32) throws -> u32:
     return n + 1
 
 
-fn visitValue(_: ThrowVis, _: Str, _: Unit) -> u32 return 0
+fn visitValue(_: ThrowVis, _: Str, _: Unit) -> u32 return u32(0)
 
 
 fn resultsAndErrs():
@@ -4524,77 +4665,77 @@ fn resultsAndErrs():
     gotCode = i32(0)
     gotWhat = ""
 
-    rethrowKind(1) else e:
+    rethrowKind(u32(1)) else e:
         gotCode = e.errno()
         gotWhat = e.what()
 
-    need(gotCode == c.ENOENT and gotWhat.size() > 0, 3200)
+    need(gotCode == c.ENOENT and gotWhat.size() > 0, i32(3200))
 
     // Str variant
     gotMsg = ""
 
-    rethrowKind(2) else e:
-        need(e.code == null and e.errno() == 0, 3201)
+    rethrowKind(u32(2)) else e:
+        need(e.code == null and e.errno() == 0, i32(3201))
 
         gotMsg = e.what()
 
-    need(gotMsg == "bad config", 3202)
+    need(gotMsg == "bad config", i32(3202))
 
     // @error("custom") struct variant (auto-boxed to *CustomFail)
     gotFail  = ""
     gotFCode = u32(0)
 
-    rethrowKind(3) else e:
-        need(e.code == null and e.msg == null, 3203)
+    rethrowKind(u32(3)) else e:
+        need(e.code == null and e.msg == null, i32(3203))
 
         cf = e.custom else fatal("expected custom")
 
         gotFCode = cf.code
         gotFail  = e.what()
 
-    need(gotFCode == 404 and gotFail == "missing#404", 3204)
+    need(gotFCode == 404 and gotFail == "missing#404", i32(3204))
 
     // Throwing *CustomFail directly (zero-copy)
     gotPtr = ""
 
-    rethrowKind(5) else e:
+    rethrowKind(u32(5)) else e:
         gotPtr = e.what()
 
-    need(gotPtr == "ptr#500", 3204)
+    need(gotPtr == "ptr#500", i32(3204))
 
     // Success path
-    ok = rethrowKind(4) else fatal("ok path")
+    ok = rethrowKind(u32(4)) else fatal("ok path")
 
-    need(ok == 40, 3205)
+    need(ok == 40, i32(3205))
 
     // Err(...) construction for inline and boxed @error types
     e1 = Err("wrapped")
-    e2 = Err(CustomFail(9, "nine"))
+    e2 = Err(CustomFail(u32(9), "nine"))
 
-    need(e1.what() == "wrapped" and e2.what() == "nine#9", 3206)
+    need(e1.what() == "wrapped" and e2.what() == "nine#9", i32(3206))
 
     // Result<T, E> with duck-typed else e:
-    rOk = checkRes(5) else fatal("result ok")
+    rOk = checkRes(u32(5)) else fatal("result ok")
 
-    need(rOk == 6, 3207)
+    need(rOk == 6, i32(3207))
 
     resCode = u32(0)
     resWhat = ""
 
-    checkRes(0) else e:
+    checkRes(u32(0)) else e:
         resCode = e.code
         resWhat = e.what()
 
-    need(resCode == 7 and resWhat == "zero#7", 3208)
+    need(resCode == 7 and resWhat == "zero#7", i32(3208))
 
     // Union visit with stateful closure + disambiguating duplicate field types
     h = EvHandler()
 
     evR = VisitEv:
-        read = 3
+        read = u32(3)
 
     evW = VisitEv:
-        write = 4
+        write = u32(4)
 
     evC = VisitEv:
         close = Unit()
@@ -4605,20 +4746,20 @@ fn resultsAndErrs():
         and evC.visit(&h) == 0
         and h.total == 43
         and h.closed,
-        3218
+        i32(3218)
     )
 
     // Union visit with throwing visitor
     tvOk = evR.visit(ThrowVis()) else fatal("tvOk")
 
-    need(tvOk == 4, 3219)
+    need(tvOk == 4, i32(3219))
 
     tvErr = ""
 
     evW.visit(ThrowVis()) else e:
         tvErr = e.what()
 
-    need(tvErr == "bad write", 3220)
+    need(tvErr == "bad write", i32(3220))
 
     // Nested unions sharing tag slot (misaligned payAt, 3-level, const,
     // Result<T, Err>).
@@ -4626,37 +4767,47 @@ fn resultsAndErrs():
 
     zs = zMixed.small else fatal("zero FlatMixed.small")
 
-    need(zs.a.orElse(99) == 0 and zs.b == null and zMixed.big == null, 3209)
+    need(
+        zs.a.orElse(u8(99)) == 0 and zs.b == null and zMixed.big == null,
+        i32(3209)
+    )
 
     fm1 = FlatMixed:
         small = FlatSmall:
-            b = 42
+            b = u8(42)
 
     fm2 = FlatMixed:
-        big = 0x1122_3344_5566_7788
+        big = u64(0x1122_3344_5566_7788)
 
     s1 = fm1.small else fatal("fm1.small")
 
-    need(s1.b.orElse(0) == 42 and s1.a == null and fm1.big == null, 3210)
-    need(fm2.small == null and fm2.big.orElse(0) == 0x1122_3344_5566_7788, 3211)
+    need(
+        s1.b.orElse(u8(0)) == 42 and s1.a == null and fm1.big == null,
+        i32(3210)
+    )
+
+    need(
+        fm2.small == null and fm2.big.orElse(u64(0)) == 0x1122_3344_5566_7788,
+        i32(3211)
+    )
 
     cs = CONST_MIXED_A.small else fatal("const mixed small")
 
-    need(cs.b.orElse(0) == 77 and CONST_MIXED_A.big == null, 3212)
+    need(cs.b.orElse(u8(0)) == 77 and CONST_MIXED_A.big == null, i32(3212))
 
     need(
-        CONST_MIXED_B.small == null and CONST_MIXED_B.big.orElse(0) == 999,
-        3213
+        CONST_MIXED_B.small == null and CONST_MIXED_B.big.orElse(u64(0)) == 999,
+        i32(3213)
     )
 
     flA = FlatL3:
         l2 = FlatL2:
             l1 = FlatL1:
-                y = 55
+                y = u32(55)
 
     flB = FlatL3:
         l2 = FlatL2:
-            z = 66
+            z = u32(66)
 
     flC = FlatL3:
         w = "deep"
@@ -4665,12 +4816,19 @@ fn resultsAndErrs():
 
     l1a = l2a.l1 else fatal("flA.l1")
 
-    need(l1a.y.orElse(0) == 55 and l1a.x == null and flA.w == null, 3214)
+    need(
+        l1a.y.orElse(u32(0)) == 55 and l1a.x == null and flA.w == null,
+        i32(3214)
+    )
 
     l2b = flB.l2 else fatal("flB.l2")
 
-    need(l2b.l1 == null and l2b.z.orElse(0) == 66 and flB.w == null, 3215)
-    need(flC.l2 == null and flC.w.orElse("") == "deep", 3216)
+    need(
+        l2b.l1 == null and l2b.z.orElse(u32(0)) == 66 and flB.w == null,
+        i32(3215)
+    )
+
+    need(flC.l2 == null and flC.w.orElse("") == "deep", i32(3216))
 
     // Result<u32, Err> shares Err's tag slot on wasm and works with else e:.
     rErr = resultErr<u32, Err>(Err("boom"))
@@ -4679,7 +4837,7 @@ fn resultsAndErrs():
     rErr else e:
         rMsg = e.what()
 
-    need(rMsg == "boom", 3217)
+    need(rMsg == "boom", i32(3217))
 
 
 union FlatSmall:
@@ -4694,11 +4852,11 @@ union FlatMixed:
 
 const CONST_MIXED_A = FlatMixed:
     small = FlatSmall:
-        b = 77
+        b = u8(77)
 
 
 const CONST_MIXED_B = FlatMixed:
-    big = 999
+    big = u64(999)
 
 
 union FlatL1:
@@ -4776,7 +4934,7 @@ fn bumpU32Ptr(p: *mut u32, d: u32) -> u32:
 
 
 fn makeEscapedRval(n: u32, label: Str) -> *mut RvalBuilder:
-    return RvalBuilder(n, "").tag(label).add(7)
+    return RvalBuilder(n, "").tag(label).add(u32(7))
 
 
 fn tryRvalBuilder(ok: bool, n: u32) throws -> RvalBuilder:
@@ -4787,56 +4945,67 @@ fn tryRvalBuilder(ok: bool, n: u32) throws -> RvalBuilder:
 
 
 fn callTryRval(ok: bool, n: u32) throws -> u32:
-    return tryRvalBuilder(ok, n).add(5).done()
+    return tryRvalBuilder(ok, n).add(u32(5)).done()
 
 
 fn rvalueReceivers():
     // g().all() and g().size() on rvalue Vec<u32> without intermediate local
-    need(makeRvalVec(10, 20, 30).size() == 3, 4501)
-    need(sumSliceRval(makeRvalVec(10, 20, 30).all()) == 60, 4502)
-    need(doubleSliceRval(makeRvalVec(1, 2, 3).all()) == 12, 4503)
+    need(makeRvalVec(u32(10), u32(20), u32(30)).size() == 3, i32(4501))
+
+    need(
+        sumSliceRval(makeRvalVec(u32(10), u32(20), u32(30)).all()) == 60,
+        i32(4502)
+    )
+
+    need(
+        doubleSliceRval(makeRvalVec(u32(1), u32(2), u32(3)).all()) == 12,
+        i32(4503)
+    )
 
     // Chaining *mut T -> *mut T -> *T on rvalue struct (stays on stack)
-    need(RvalBuilder(10, "a").add(5).add(27).done() == 42, 4504)
+    need(
+        RvalBuilder(u32(10), "a").add(u32(5)).add(u32(27)).done() == 42,
+        i32(4504)
+    )
 
     // Escaping pointer to materialized rvalue (GC heap-promoted on Wasm)
-    ep = makeEscapedRval(100, "esc")
+    ep = makeEscapedRval(u32(100), "esc")
 
-    need(ep.total == 107 and ep.label == "esc", 4505)
+    need(ep.total == 107 and ep.label == "esc", i32(4505))
 
     // Rvalue fixed array [3]u32 passed to []u32 and []mut u32 receivers
-    need(makeFixedArrRval(10).sumSliceRval() == 33, 4506)
-    need(makeFixedArrRval(10).doubleSliceRval() == 66, 4507)
+    need(makeFixedArrRval(u32(10)).sumSliceRval() == 33, i32(4506))
+    need(makeFixedArrRval(u32(10)).doubleSliceRval() == 66, i32(4507))
 
     // Generic *T and scalar *mut u32 rvalue receivers
-    need(RvalBuilder(9, "g").readPtrGeneric().total == 9, 4508)
-    need(u32(40).bumpU32Ptr(2) == 42, 4509)
+    need(RvalBuilder(u32(9), "g").readPtrGeneric().total == 9, i32(4508))
+    need(u32(40).bumpU32Ptr(u32(2)) == 42, i32(4509))
 
     // Rvalue receiver in a loop (fresh temporary each iteration)
     loopSum = u32(0)
 
     for i in range(u32(5)):
-        loopSum += RvalBuilder(i, "").add(10).done()
+        loopSum += RvalBuilder(i, "").add(u32(10)).done()
 
-    need(loopSum == 60, 4510)
+    need(loopSum == 60, i32(4510))
 
     // Throwing rvalue expression as receiver
-    gotOk = callTryRval(true, 15) else:
-        need(false, 4511)
+    gotOk = callTryRval(true, u32(15)) else:
+        need(false, i32(4511))
 
         return
 
-    need(gotOk == 20, 4512)
+    need(gotOk == 20, i32(4512))
 
     failed = false
 
     block done:
-        _ = callTryRval(false, 1) else e:
+        _ = callTryRval(false, u32(1)) else e:
             failed = e.what() == "rval fail"
 
             break done
 
-    need(failed, 4513)
+    need(failed, i32(4513))
 
 
 struct CountingSink:
@@ -4870,77 +5039,84 @@ struct FmtQuoted:
 
 
 fn output(f: *mut Fmt, q: FmtQuoted) throws:
-    _ = f.outChar('"').out(q.text).outChar('"')
+    _ = f.outChar(u8('"')).out(q.text).outChar(u8('"'))
 
 
 fn runFmtTests() throws:
     // 1. Buffer.next / Buffer.commit directly
     rawBuf = Buffer()
-    s0     = rawBuf.next(5)
+    s0     = rawBuf.next(u32(5))
 
-    need(s0.size() >= 5, 4601)
+    need(s0.size() >= 5, i32(4601))
 
-    s0[0] = 'h'
-    s0[1] = 'e'
-    s0[2] = 'l'
-    s0[3] = 'l'
-    s0[4] = 'o'
+    s0[0] = u8('h')
+    s0[1] = u8('e')
+    s0[2] = u8('l')
+    s0[3] = u8('l')
+    s0[4] = u8('o')
 
-    rawBuf.commit(5)
-    rawBuf.commit(0)
+    rawBuf.commit(u32(5))
+    rawBuf.commit(u32(0))
 
-    s1 = rawBuf.next(2)
+    s1 = rawBuf.next(u32(2))
 
-    s1[0] = '!'
+    s1[0] = u8('!')
 
-    rawBuf.commit(1)
-    need(rawBuf.all() == "hello!", 4602)
+    rawBuf.commit(u32(1))
+    need(rawBuf.all() == "hello!", i32(4602))
 
     // 2. Writer.asBuffered() promotion vs fallback
     sink = CountingSink()
 
-    need(Writer(&sink).asBuffered() == null, 4603)
-    need(Writer(&rawBuf).asBuffered() != null, 4604)
+    need(Writer(&sink).asBuffered() == null, i32(4603))
+    need(Writer(&rawBuf).asBuffered() != null, i32(4604))
 
-    bwTest = BufWriter(Writer(&sink), 8)
+    bwTest = BufWriter(Writer(&sink), u32(8))
 
-    need(Writer(&bwTest).asBuffered() != null, 4605)
+    need(Writer(&bwTest).asBuffered() != null, i32(4605))
 
     // 3. BufWriter chunking, direct write bypass, and next/commit auto-flush
     _ = bwTest.write("abc".all())
     _ = bwTest.write("de".all())
 
-    need(sink.writes == 0, 4606)
+    need(sink.writes == 0, i32(4606))
 
     // Next 4 bytes cross chunk=8 -> flushes "abcde" (write #1), buffers "fghi"
     _ = bwTest.write("fghi".all())
 
-    need(sink.writes == 1 and sink.data.all() == "abcde", 4607)
+    need(sink.writes == 1 and sink.data.all() == "abcde", i32(4607))
 
     // Big write >= chunk flushes "fghi" (write #2) then writes direct (write
     // #3)
     _ = bwTest.write("0123456789".all())
 
-    need(sink.writes == 3 and sink.data.all() == "abcdefghi0123456789", 4608)
+    need(
+        sink.writes == 3 and sink.data.all() == "abcdefghi0123456789",
+        i32(4608)
+    )
 
     // next/commit on BufWriter
-    p = bwTest.next(3)
+    p = bwTest.next(u32(3))
 
-    p[0] = 'X'
-    p[1] = 'Y'
-    p[2] = 'Z'
+    p[0] = u8('X')
+    p[1] = u8('Y')
+    p[2] = u8('Z')
 
-    bwTest.commit(3)
-    need(sink.writes == 3, 4609)
+    bwTest.commit(u32(3))
+    need(sink.writes == 3, i32(4609))
     bwTest.flush()
-    need(sink.writes == 4 and sink.data.all() == "abcdefghi0123456789XYZ", 4610)
+
+    need(
+        sink.writes == 4 and sink.data.all() == "abcdefghi0123456789XYZ",
+        i32(4610)
+    )
 
     // 4. io.copy zero-copy path into Buffer
     src    = BytesReader("zero-copy stream".all())
     dstBuf = Buffer()
     copied = copy(Writer(&dstBuf), Reader(&src))
 
-    need(copied == 16 and dstBuf.all() == "zero-copy stream", 4611)
+    need(copied == 16 and dstBuf.all() == "zero-copy stream", i32(4611))
 
     // 5. Fmt chaining on rvalue over plain Writer (auto-creates BufWriter)
     plain = CountingSink()
@@ -4949,62 +5125,62 @@ fn runFmtTests() throws:
         .out("x=")
         .out(42)
         .out(" hex=")
-        .outHex(0x1a)
+        .outHex(u32(0x1a))
         .out(" HEX=")
-        .outHEX(0x1a, 4)
+        .outHEX(u32(0x1a), u32(4))
         .out(" bin=")
-        .outBin(u8(5), 4)
+        .outBin(u8(5), u32(4))
         .out(" oct=")
         .outOct(u32(63))
         .out(" dec=")
-        .outDec(u32(7), 3)
+        .outDec(u32(7), u32(3))
         .nl()
         .flush()
 
-    need(plain.writes == 1, 4612)
+    need(plain.writes == 1, i32(4612))
 
     need(
         plain.data.all() == "x=42 hex=1a HEX=001A bin=0101 oct=77 dec=007\n",
-        4613
+        i32(4613)
     )
 
     // 6. Fmt over Buffer (promotes directly, no adapter) +
     // signed/bool/Err/custom
     buf = Buffer()
-    pt  = FmtPoint(-3, 7)
+    pt  = FmtPoint(i32(-3), i32(7))
 
     Fmt(&buf)
         .out(i64(-9223372036854775807 - 1))
-        .outChar(' ')
+        .outChar(u8(' '))
         .out(true)
-        .outChar(' ')
+        .outChar(u8(' '))
         .out(false)
-        .outChar(' ')
+        .outChar(u8(' '))
         .out(&pt)
-        .outChar(' ')
+        .outChar(u8(' '))
         .out(FmtQuoted("hi"))
         .out(" ")
         .out(Err("boom"))
         .out(" [")
-        .outLeft("ab", 5)
+        .outLeft("ab", u32(5))
         .out("|")
-        .outRight("cd", 4)
+        .outRight("cd", u32(4))
         .out("]")
         .flush()
 
     need(
         buf.all()
         == "-9223372036854775808 true false (-3, 7) \"hi\" boom [ab   |  cd]",
-        4614
+        i32(4614)
     )
 
     // 7. fmtStr for non-throwing callers
     s = fmtStr(fn(f) _ = f.out("val=").outHex(u64(0xdeadbeef)))
 
-    need(s == "val=deadbeef", 4615)
+    need(s == "val=deadbeef", i32(4615))
 
     // 8. Error propagation on throwing sink
-    bad    = CountingSink(Buffer(), 0, 1)
+    bad    = CountingSink(Buffer(), u32(0), u32(1))
     gotErr = false
 
     block errCheck:
@@ -5013,7 +5189,7 @@ fn runFmtTests() throws:
 
             break errCheck
 
-    need(gotErr, 4616)
+    need(gotErr, i32(4616))
 
 
 struct GridMap:
@@ -5071,56 +5247,56 @@ fn flush(_: *mut MiniBuf) return
 
 fn cleanupsRun() throws:
     // Compound assignment on indexGet + indexPut evaluates base & key once.
-    g = GridMap([10, 20, 30, 40], 0)
+    g = GridMap([u32(10), u32(20), u32(30), u32(40)], u32(0))
 
-    g[1]  += 5
-    g[2] <<= 1
+    g[u32(1)]  += 5
+    g[u32(2)] <<= 1
 
-    need(g[1] == 25 and g[2] == 60, 4620)
+    need(g[u32(1)] == 25 and g[u32(2)] == 60, i32(4620))
 
-    pickGrid(&g)[pickIdx(&g, 3)] += 7
+    pickGrid(&g)[pickIdx(&g, u32(3))] += 7
 
-    need(g[3] == 47 and g.hits == 11, 4621)
+    need(g[u32(3)] == 47 and g.hits == 11, i32(4621))
 
     // Addressable [N]T -> []T / []mut T and exact [N]T overload priority.
-    arr = [u32(3), 4, 5]
+    arr = [u32(3), u32(4), u32(5)]
 
-    need(pickSliceOver(arr) == 4, 4622)
+    need(pickSliceOver(arr) == 4, i32(4622))
 
     s = []u32()
 
     s = arr
 
-    need(pickSliceOver(s) == 103, 4623)
+    need(pickSliceOver(s) == 103, i32(4623))
 
     ms = []mut u32()
 
     ms    = arr
-    ms[1] = 40
+    ms[1] = u32(40)
 
-    need(arr[1] == 40, 4624)
+    need(arr[1] == 40, i32(4624))
 
     // Void-returning union visit.
     tot = u32(0)
 
     u1 = VisitBox:
-        num = 12
+        num = u32(12)
 
     u2 = VisitBox:
         msg = "hello"
 
     u1.visit(VoidAcc(&tot))
     u2.visit(VoidAcc(&tot))
-    need(tot == 17, 4625)
+    need(tot == 17, i32(4625))
 
     // Custom BufferedWriter auto-promotes via compiles(...) in Fmt &
     // asBuffered.
     mb = MiniBuf()
     w  = Writer(&mb)
 
-    need(w.asBuffered() != null, 4626)
+    need(w.asBuffered() != null, i32(4626))
     Fmt(&mb).out("ok=").out(u32(99)).flush()
-    need(mb.raw.all() == "ok=99", 4628)
+    need(mb.raw.all() == "ok=99", i32(4628))
 
 
 @nozero
@@ -5129,7 +5305,7 @@ struct InitCounter:
     extra: u32
 
 
-fn construct(me: *mut InitCounter) me.val = 7
+fn construct(me: *mut InitCounter) me.val = u32(7)
 
 
 struct InitOuter:
@@ -5140,7 +5316,7 @@ struct InitOuter:
 fn construct(o: *mut InitOuter):
     construct(&o.cnt)
 
-    o.tag = 3
+    o.tag = u32(3)
 
 
 struct InitWrap<T>:
@@ -5148,7 +5324,7 @@ struct InitWrap<T>:
 
 
 fn construct(w: *mut InitWrap<T>) construct(&w.item)
-fn makeInitBase() -> u32 return 30
+fn makeInitBase() -> u32 return u32(30)
 
 var RT_SUM  = RT_BASE + 12
 var RT_BASE = makeInitBase()
@@ -5157,7 +5333,7 @@ var RT_CTR  = InitCounter()
 
 fn initModelTests():
     // Runtime global initializers (including reverse order & @nozero ctor).
-    need(RT_BASE == 30 and RT_SUM == 42 and RT_CTR.val == 7, 4701)
+    need(RT_BASE == 30 and RT_SUM == 42 and RT_CTR.val == 7, i32(4701))
 
     // @nozero struct, outer wrapper using construct(&o.cnt), generic wrapper.
     c0 = InitCounter()
@@ -5172,7 +5348,7 @@ fn initModelTests():
         and o0.tag == 3
         and wU.item == 0
         and wC.item.val == 7,
-        4702
+        i32(4702)
     )
 
     // Direct construct(&x, ...) across primitives, zeroable, fieldwise, copy,
@@ -5180,56 +5356,56 @@ fn initModelTests():
     num_ = u32(5)
 
     construct(&num_)
-    need(num_ == 5, 4703)
+    need(num_ == 5, i32(4703))
 
     d = Dual()
 
     construct(&d)
-    need(d.a == 0 and d.b == 0, 4704)
+    need(d.a == 0 and d.b == 0, i32(4704))
     construct(&d, u32(3), u32(4))
-    need(d.a == 3 and d.b == 4, 4705)
+    need(d.a == 3 and d.b == 4, i32(4705))
 
     d2 = Dual()
 
     construct(&d2, d)
-    need(d2.a == 3 and d2.b == 4, 4706)
+    need(d2.a == 3 and d2.b == 4, i32(4706))
 
-    c1 = InitCounter(99, 55)
+    c1 = InitCounter(u32(99), u32(55))
 
     construct(&c1)
-    need(c1.val == 7 and c1.extra == 55, 4707)
+    need(c1.val == 7 and c1.extra == 55, i32(4707))
 
     // Vec<InitCounter> resize & added invoke 0-arg construct on all backends.
     vc = Vec<InitCounter>()
 
-    vc.resize(3)
+    vc.resize(u32(3))
 
     need(
         vc.size() == 3 and vc[0].val == 7 and vc[1].val == 7 and vc[2].val == 7,
-        4708
+        i32(4708)
     )
 
-    vc[1].val = 20
+    vc[1].val = u32(20)
 
-    vc.resize(5)
+    vc.resize(u32(5))
 
     need(
         vc.size() == 5
         and vc[1].val == 20
         and vc[3].val == 7
         and vc[4].val == 7,
-        4709
+        i32(4709)
     )
 
     slot = vc.added()
 
-    need(vc.size() == 6 and slot.val == 7 and vc[5].val == 7, 4710)
+    need(vc.size() == 6 and slot.val == 7 and vc[5].val == 7, i32(4710))
 
     // Tuple Make syntax.
     tp     = (u8, ?u32)()
     ta, tb = tp
 
-    need(ta == 0 and tb == null, 4711)
+    need(ta == 0 and tb == null, i32(4711))
 
 
 struct SemVer:
@@ -5257,7 +5433,8 @@ fn addK(x: u32, k: Int) -> u32 return x + u32(k)
 
 
 fn alignUp(x: usize, align: Int) -> usize:
-    assert(align > 0 and align & align - 1 == 0, "align must be power of 2")
+    if not (align > 0 and (align & (align - 1)) == 0):
+        notFits()
 
     return x + usize(align - 1) & ~usize(align - 1)
 
@@ -5268,11 +5445,11 @@ const CMP_CONST     = 1 < 2 and 1 << 40 > 0 and u32(5) == 5 and u8(4) != 5
 
 fn compareAndIntTests():
     // Compile-time Int specialization and const folding.
-    need(CMP_CONST, 4720)
-    need(ALIGNED_CONST == 16, 4721)
-    need(addK(u32(10), 5) == 15, 4722)
-    need(alignUp(usize(17), 8) == 24, 4723)
-    need(alignUp(usize(16), 8) == 16, 4724)
+    need(CMP_CONST, i32(4720))
+    need(ALIGNED_CONST == 16, i32(4721))
+    need(addK(u32(10), 5) == 15, i32(4722))
+    need(alignUp(usize(17), 8) == 24, i32(4723))
+    need(alignUp(usize(16), 8) == 16, i32(4724))
 
     // Cross-width numeric comparisons via lib/sk/compare.sk.
     u8v  = u8(5)
@@ -5282,21 +5459,21 @@ fn compareAndIntTests():
     i8v  = i8(-3)
     i64v = i64(5)
 
-    need(u8v == u16v and u8v < u32v and u32v == u64v, 4725)
-    need(u8v == i64v and i8v < i64v and u8v <= i64v and i64v >= u8v, 4726)
-    need(u8v == 5 and 5 == u8v and u8v != 6 and 6 > u8v, 4727)
+    need(u8v == u16v and u8v < u32v and u32v == u64v, i32(4725))
+    need(u8v == i64v and i8v < i64v and u8v <= i64v and i64v >= u8v, i32(4726))
+    need(u8v == 5 and 5 == u8v and u8v != 6 and 6 > u8v, i32(4727))
 
     // Str and []u8 equality & ordering via same/compare.
     sa = Str("apple")
     sb = Str("banana")
     sc = Str("app")
 
-    need(sa == "apple" and "apple" == sa and sa != sb, 4728)
-    need(sa.all() == "apple" and "apple" == sa.all(), 4729)
-    need(sa.all() == sa.all() and sa.all() != sb.all(), 4730)
-    need(sc < sa and sa < sb and sc <= sa and sb > sa and sb >= sa, 4731)
-    need(sa < sb.all() and sc.all() < sa and sc.all() < sb.all(), 4732)
-    need(min(sb, sa) == "apple" and max(sa, sb) == "banana", 4733)
+    need(sa == "apple" and "apple" == sa and sa != sb, i32(4728))
+    need(sa.all() == "apple" and "apple" == sa.all(), i32(4729))
+    need(sa.all() == sa.all() and sa.all() != sb.all(), i32(4730))
+    need(sc < sa and sa < sb and sc <= sa and sb > sa and sb >= sa, i32(4731))
+    need(sa < sb.all() and sc.all() < sa and sc.all() < sb.all(), i32(4732))
+    need(min(sb, sa) == "apple" and max(sa, sb) == "banana", i32(4733))
 
     words = Vec<Str>()
 
@@ -5313,58 +5490,64 @@ fn compareAndIntTests():
         and ord[1] == "apple"
         and ord[2] == "banana"
         and ord[3] == "cherry",
-        4734
+        i32(4734)
     )
 
     // User struct with same + compare: all 6 ops, sort, min/max, Map, Set,
     // has/indexOf.
-    v1 = SemVer(1, 2)
-    v2 = SemVer(1, 10)
-    v3 = SemVer(2, 0)
+    v1 = SemVer(u32(1), u32(2))
+    v2 = SemVer(u32(1), u32(10))
+    v3 = SemVer(u32(2), u32(0))
 
-    need(v1 == SemVer(1, 2) and v1 != v2, 4735)
-    need(v1 < v2 and v2 < v3 and v1 <= v1 and v3 > v2 and v3 >= v3, 4736)
-    need(min(v2, v1) == v1 and max(v1, v3) == v3, 4737)
+    need(v1 == SemVer(u32(1), u32(2)) and v1 != v2, i32(4735))
+    need(v1 < v2 and v2 < v3 and v1 <= v1 and v3 > v2 and v3 >= v3, i32(4736))
+    need(min(v2, v1) == v1 and max(v1, v3) == v3, i32(4737))
 
     vers = [v3, v1, v2]
 
     vers.all().sort()
-    need(vers[0] == v1 and vers[1] == v2 and vers[2] == v3, 4738)
-    need(vers.all().has(v2) and vers.all().indexOf(v2).orElse(99) == 1, 4739)
+    need(vers[0] == v1 and vers[1] == v2 and vers[2] == v3, i32(4738))
+
+    need(
+        vers.all().has(v2) and vers.all().indexOf(v2).orElse(u32(99)) == 1,
+        i32(4739)
+    )
 
     vm = Map<SemVer, u32>()
 
-    vm[v1] = 10
-    vm[v2] = 20
+    vm[v1] = u32(10)
+    vm[v2] = u32(20)
 
     need(
-        vm[v1].orElse(0) == 10 and vm[v2].orElse(0) == 20 and vm[v3] == null,
-        4740
+        vm[v1].orElse(u32(0)) == 10
+        and vm[v2].orElse(u32(0)) == 20
+        and vm[v3] == null,
+        i32(4740)
     )
 
     vs = Set<SemVer>()
 
     vs.add(v1)
     vs.add(v2)
-    need(vs.has(v1) and vs.has(v2) and not vs.has(v3), 4741)
+    need(vs.has(v1) and vs.has(v2) and not vs.has(v3), i32(4741))
 
     // Null comparisons across ?u32, ?*T, and ?Interface.
     ou = ?u32(null)
 
-    need(ou == null and null == ou and not (ou != null), 4742)
+    need(ou == null and null == ou and not (ou != null), i32(4742))
 
-    ou = 7
+    ou = u32(7)
 
-    need(ou != null and null != ou, 4743)
+    need(ou != null and null != ou, i32(4743))
 
-    pt  = SemVer(3, 4)
+    pt  = SemVer(u32(3), u32(4))
     opt = ?*SemVer(&pt)
 
-    need(opt != null and opt == &pt and &pt == opt, 4744)
+    need(opt != null and opt == &pt and &pt == opt, i32(4744))
 
     opt = null
 
-    need(opt == null and opt != &pt, 4745)
+    need(opt == null and opt != &pt, i32(4745))
 
 
 fn strSearchCaseUtf8Tests():
@@ -5372,202 +5555,224 @@ fn strSearchCaseUtf8Tests():
     s = "banana"
     b = s.all()
 
-    need(s.find('b').orElse(99) == 0, 4750)
-    need(s.find('a').orElse(99) == 1, 4751)
-    need(s.find('z') == null, 4752)
-    need(b.find('n').orElse(99) == 2, 4753)
-    need(b.find('z') == null, 4754)
-    need(s.rfind('a').orElse(99) == 5, 4755)
-    need(s.rfind('b').orElse(99) == 0, 4756)
-    need(s.rfind('z') == null, 4757)
-    need(b.rfind('n').orElse(99) == 4, 4758)
-    need(b.rfind('z') == null, 4759)
-    need(s.find("").orElse(99) == 0 and "".find("").orElse(99) == 0, 4760)
-    need(s.rfind("").orElse(99) == 6 and "".rfind("").orElse(99) == 0, 4761)
-    need(s.find("ba").orElse(99) == 0, 4762)
-    need(s.find("ana").orElse(99) == 1, 4763)
-    need(s.rfind("ana").orElse(99) == 3, 4764)
-    need(s.rfind("na").orElse(99) == 4, 4765)
-    need(s.find("nan").orElse(99) == 2, 4766)
-    need(s.find("band") == null and s.rfind("band") == null, 4767)
-    need(s.find("bananas") == null and s.rfind("bananas") == null, 4768)
-    need(b.find("ana").orElse(99) == 1 and b.rfind("ana").orElse(99) == 3, 4769)
+    need(s.find(u8('b')).orElse(u32(99)) == 0, i32(4750))
+    need(s.find(u8('a')).orElse(u32(99)) == 1, i32(4751))
+    need(s.find(u8('z')) == null, i32(4752))
+    need(b.find(u8('n')).orElse(u32(99)) == 2, i32(4753))
+    need(b.find(u8('z')) == null, i32(4754))
+    need(s.rfind(u8('a')).orElse(u32(99)) == 5, i32(4755))
+    need(s.rfind(u8('b')).orElse(u32(99)) == 0, i32(4756))
+    need(s.rfind(u8('z')) == null, i32(4757))
+    need(b.rfind(u8('n')).orElse(u32(99)) == 4, i32(4758))
+    need(b.rfind(u8('z')) == null, i32(4759))
 
     need(
-        s.find("na".all()).orElse(99) == 2
-        and s.rfind("na".all()).orElse(99) == 4,
-        4770
+        s.find("").orElse(u32(99)) == 0 and "".find("").orElse(u32(99)) == 0,
+        i32(4760)
     )
 
     need(
-        b.find("an".all()).orElse(99) == 1
-        and b.rfind("an".all()).orElse(99) == 3,
-        4771
+        s.rfind("").orElse(u32(99)) == 6 and "".rfind("").orElse(u32(99)) == 0,
+        i32(4761)
     )
 
-    need(s.contains('n') and not s.contains('z'), 4772)
-    need(b.contains('a') and not b.contains('q'), 4773)
-    need(s.contains("ana") and s.contains("") and not s.contains("xyz"), 4774)
-    need(s.contains("nan".all()) and not s.contains("bananas".all()), 4775)
+    need(s.find("ba").orElse(u32(99)) == 0, i32(4762))
+    need(s.find("ana").orElse(u32(99)) == 1, i32(4763))
+    need(s.rfind("ana").orElse(u32(99)) == 3, i32(4764))
+    need(s.rfind("na").orElse(u32(99)) == 4, i32(4765))
+    need(s.find("nan").orElse(u32(99)) == 2, i32(4766))
+    need(s.find("band") == null and s.rfind("band") == null, i32(4767))
+    need(s.find("bananas") == null and s.rfind("bananas") == null, i32(4768))
+
+    need(
+        b.find("ana").orElse(u32(99)) == 1
+        and b.rfind("ana").orElse(u32(99)) == 3,
+        i32(4769)
+    )
+
+    need(
+        s.find("na".all()).orElse(u32(99)) == 2
+        and s.rfind("na".all()).orElse(u32(99)) == 4,
+        i32(4770)
+    )
+
+    need(
+        b.find("an".all()).orElse(u32(99)) == 1
+        and b.rfind("an".all()).orElse(u32(99)) == 3,
+        i32(4771)
+    )
+
+    need(s.contains(u8('n')) and not s.contains(u8('z')), i32(4772))
+    need(b.contains(u8('a')) and not b.contains(u8('q')), i32(4773))
+
+    need(
+        s.contains("ana") and s.contains("") and not s.contains("xyz"),
+        i32(4774)
+    )
+
+    need(s.contains("nan".all()) and not s.contains("bananas".all()), i32(4775))
 
     need(
         b.contains("na") and b.contains("ba".all()) and not b.contains("zz"),
-        4776
+        i32(4776)
     )
 
-    arr = [u8('h'), 'e', 'l', 'l', 'o']
+    arr = [u8('h'), u8('e'), u8('l'), u8('l'), u8('o')]
 
-    need(arr.find("ll").orElse(99) == 2 and arr.contains("lo"), 4777)
-    need("aaa".replace("aa", "b") == "ba", 4778)
-    need("hello".replace("xyz", "!") == "hello", 4779)
+    need(arr.find("ll").orElse(u32(99)) == 2 and arr.contains("lo"), i32(4777))
+    need("aaa".replace("aa", "b") == "ba", i32(4778))
+    need("hello".replace("xyz", "!") == "hello", i32(4779))
 
     // ---- ASCII toLower / toUpper --------------------------------------------
-    need(u8('A').toLower() == 'a' and u8('Z').toLower() == 'z', 4780)
+    need(u8('A').toLower() == 'a' and u8('Z').toLower() == 'z', i32(4780))
 
     need(
         u8('a').toLower() == 'a'
         and u8('@').toLower() == '@'
         and u8('[').toLower() == '[',
-        4781
+        i32(4781)
     )
 
-    need(u8('a').toUpper() == 'A' and u8('z').toUpper() == 'Z', 4782)
+    need(u8('a').toUpper() == 'A' and u8('z').toUpper() == 'Z', i32(4782))
 
     need(
         u8('A').toUpper() == 'A'
         and u8('`').toUpper() == '`'
         and u8('{').toUpper() == '{',
-        4783
+        i32(4783)
     )
 
-    need("Hello, World! 123".toLower() == "hello, world! 123", 4784)
-    need("Hello, World! 123".toUpper() == "HELLO, WORLD! 123", 4785)
-    need("already lower".toLower() == "already lower", 4786)
-    need("ALREADY UPPER".toUpper() == "ALREADY UPPER", 4787)
-    need("".toLower() == "" and "".toUpper() == "", 4788)
+    need("Hello, World! 123".toLower() == "hello, world! 123", i32(4784))
+    need("Hello, World! 123".toUpper() == "HELLO, WORLD! 123", i32(4785))
+    need("already lower".toLower() == "already lower", i32(4786))
+    need("ALREADY UPPER".toUpper() == "ALREADY UPPER", i32(4787))
+    need("".toLower() == "" and "".toUpper() == "", i32(4788))
 
     need(
         "AbC".all().toLower() == "abc" and "AbC".all().toUpper() == "ABC",
-        4789
+        i32(4789)
     )
 
     // ---- UTF-8 codec, validation, and rune iteration ------------------------
-    need(utf8Len(0) == 1 and utf8Len(0x7f) == 1, 4790)
-    need(utf8Len(0x80) == 2 and utf8Len(0x7ff) == 2, 4791)
+    need(utf8Len(u32(0)) == 1 and utf8Len(u32(0x7f)) == 1, i32(4790))
+    need(utf8Len(u32(0x80)) == 2 and utf8Len(u32(0x7ff)) == 2, i32(4791))
 
     need(
-        utf8Len(0x800) == 3
-        and utf8Len(0xd7ff) == 3
-        and utf8Len(0xe000) == 3
-        and utf8Len(0xffff) == 3,
-        4792
+        utf8Len(u32(0x800)) == 3
+        and utf8Len(u32(0xd7ff)) == 3
+        and utf8Len(u32(0xe000)) == 3
+        and utf8Len(u32(0xffff)) == 3,
+        i32(4792)
     )
 
-    need(utf8Len(0x1_0000) == 4 and utf8Len(0x10_ffff) == 4, 4793)
+    need(
+        utf8Len(u32(0x1_0000)) == 4 and utf8Len(u32(0x10_ffff)) == 4,
+        i32(4793)
+    )
 
     need(
-        utf8Len(0xd800) == 0
-        and utf8Len(0xdfff) == 0
-        and utf8Len(0x11_0000) == 0,
-        4794
+        utf8Len(u32(0xd800)) == 0
+        and utf8Len(u32(0xdfff)) == 0
+        and utf8Len(u32(0x11_0000)) == 0,
+        i32(4794)
     )
 
     // Roundtrip all scalar boundary codepoints through pushUtf8 + decodeUtf8 +
     // runes.
     cps = [
         u32(0),
-        0x41,
-        0x7f,
-        0x80,
-        0x041f,
-        0x7ff,
-        0x800,
-        0x20ac,
-        0xd7ff,
-        0xe000,
-        0xfffd,
-        0xffff,
-        0x1_0000,
-        0x1_f600,
-        0x10_ffff
+        u32(0x41),
+        u32(0x7f),
+        u32(0x80),
+        u32(0x041f),
+        u32(0x7ff),
+        u32(0x800),
+        u32(0x20ac),
+        u32(0xd7ff),
+        u32(0xe000),
+        u32(0xfffd),
+        u32(0xffff),
+        u32(0x1_0000),
+        u32(0x1_f600),
+        u32(0x10_ffff)
     ]
 
     ub = Buffer()
 
     for cp in cps:
-        need(pushUtf8(&ub, cp), 4795)
+        need(pushUtf8(&ub, cp), i32(4795))
 
     need(
-        not pushUtf8(&ub, 0xd800)
-        and not pushUtf8(&ub, 0xdfff)
-        and not pushUtf8(&ub, 0x11_0000),
-        4796
+        not pushUtf8(&ub, u32(0xd800))
+        and not pushUtf8(&ub, u32(0xdfff))
+        and not pushUtf8(&ub, u32(0x11_0000)),
+        i32(4796)
     )
 
-    need(ub.all().isValidUtf8(), 4797)
+    need(ub.all().isValidUtf8(), i32(4797))
 
     us = Str(ub.all())
 
-    need(us.isValidUtf8() and us.runeCount() == cps.size(), 4798)
+    need(us.isValidUtf8() and us.runeCount() == cps.size(), i32(4798))
 
     decoded = Vec(us.runes())
 
-    need(decoded.size() == cps.size(), 4799)
+    need(decoded.size() == cps.size(), i32(4799))
 
     for i in range(cps.size()):
-        need(decoded[i] == cps[i], 4800)
+        need(decoded[i] == cps[i], i32(4800))
 
     // Empty and valid U+FFFD (length 3 vs invalid length 1).
     ecp, en = "".decodeUtf8()
 
-    need(ecp == UTF8_REPLACEMENT and en == 0, 4801)
+    need(ecp == UTF8_REPLACEMENT and en == 0, i32(4801))
 
-    repBytes = [u8(0xef), 0xbf, 0xbd]
+    repBytes = [u8(0xef), u8(0xbf), u8(0xbd)]
     rcp, rn  = repBytes.all().decodeUtf8()
 
     need(
         rcp == UTF8_REPLACEMENT and rn == 3 and repBytes.all().isValidUtf8(),
-        4802
+        i32(4802)
     )
 
     // Non-ASCII preserved by ASCII toLower/toUpper.
     mix = Buffer()
-    _   = pushUtf8(&mix, 0x041f)
+    _   = pushUtf8(&mix, u32(0x041f))
 
     mix.append("AbC")
 
-    _    = pushUtf8(&mix, 0x20ac)
+    _    = pushUtf8(&mix, u32(0x20ac))
     mixS = Str(mix.all())
 
     need(
         mixS.toLower().runeCount() == 5 and mixS.toUpper().runeCount() == 5,
-        4803
+        i32(4803)
     )
 
     need(
         mixS.toLower().contains("abc") and mixS.toUpper().contains("ABC"),
-        4804
+        i32(4804)
     )
 
     // RFC 3629 ill-formed sequences: overlong, surrogate, >U+10FFFF, truncated,
     // bad cont.
     bad0  = [u8(0x80)]
-    bad1  = [u8(0xc0), 0xaf]
-    bad2  = [u8(0xc1), 0xbf]
-    bad3  = [u8(0xe0), 0x80, 0xaf]
-    bad4  = [u8(0xe0), 0x9f, 0xbf]
-    bad5  = [u8(0xed), 0xa0, 0x80]
-    bad6  = [u8(0xed), 0xbf, 0xbf]
-    bad7  = [u8(0xf0), 0x80, 0x80, 0x80]
-    bad8  = [u8(0xf0), 0x8f, 0xbf, 0xbf]
-    bad9  = [u8(0xf4), 0x90, 0x80, 0x80]
-    bad10 = [u8(0xf5), 0x80, 0x80, 0x80]
+    bad1  = [u8(0xc0), u8(0xaf)]
+    bad2  = [u8(0xc1), u8(0xbf)]
+    bad3  = [u8(0xe0), u8(0x80), u8(0xaf)]
+    bad4  = [u8(0xe0), u8(0x9f), u8(0xbf)]
+    bad5  = [u8(0xed), u8(0xa0), u8(0x80)]
+    bad6  = [u8(0xed), u8(0xbf), u8(0xbf)]
+    bad7  = [u8(0xf0), u8(0x80), u8(0x80), u8(0x80)]
+    bad8  = [u8(0xf0), u8(0x8f), u8(0xbf), u8(0xbf)]
+    bad9  = [u8(0xf4), u8(0x90), u8(0x80), u8(0x80)]
+    bad10 = [u8(0xf5), u8(0x80), u8(0x80), u8(0x80)]
     bad11 = [u8(0xc2)]
-    bad12 = [u8(0xe2), 0x82]
-    bad13 = [u8(0xf0), 0x9f, 0x98]
-    bad14 = [u8(0xc2), 0x20]
-    bad15 = [u8(0xe2), 0x20, 0xac]
-    bad16 = [u8(0xf0), 0x9f, 0x20, 0x80]
+    bad12 = [u8(0xe2), u8(0x82)]
+    bad13 = [u8(0xf0), u8(0x9f), u8(0x98)]
+    bad14 = [u8(0xc2), u8(0x20)]
+    bad15 = [u8(0xe2), u8(0x20), u8(0xac)]
+    bad16 = [u8(0xf0), u8(0x9f), u8(0x20), u8(0x80)]
 
     bads = [
         bad0.all(),
@@ -5592,15 +5797,15 @@ fn strSearchCaseUtf8Tests():
     for bad in bads:
         bcp, bn = bad.decodeUtf8()
 
-        need(bcp == UTF8_REPLACEMENT and bn == 1, 4805)
-        need(not bad.isValidUtf8(), 4806)
+        need(bcp == UTF8_REPLACEMENT and bn == 1, i32(4805))
+        need(not bad.isValidUtf8(), i32(4806))
 
     // Mixed valid + invalid bytes: runes() replaces bad bytes with U+FFFD and
     // resumes.
-    mixedBad = [u8('A'), 0xff, 0xc3, 0xa9, 0x80, 'Z']
+    mixedBad = [u8('A'), u8(0xff), u8(0xc3), u8(0xa9), u8(0x80), u8('Z')]
     mr       = Vec(mixedBad.all().runes())
 
-    need(mr.size() == 5 and mixedBad.all().runeCount() == 5, 4807)
+    need(mr.size() == 5 and mixedBad.all().runeCount() == 5, i32(4807))
 
     need(
         mr[0] == 'A'
@@ -5608,16 +5813,16 @@ fn strSearchCaseUtf8Tests():
         and mr[2] == 0xe9
         and mr[3] == UTF8_REPLACEMENT
         and mr[4] == 'Z',
-        4808
+        i32(4808)
     )
 
 
 fn bufferedAndFmt():
     runFmtTests() else:
-        need(false, 4699)
+        need(false, i32(4699))
 
     cleanupsRun() else:
-        need(false, 4700)
+        need(false, i32(4700))
 
     initModelTests()
     compareAndIntTests()
@@ -5627,13 +5832,13 @@ fn bufferedAndFmt():
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
-        ended_by(5, which)
+        ended_by(u32(5), which)
 
     overloads()
     defers()
     containers()
     errors()
-    numbers(5)
+    numbers(u32(5))
     loops()
     ranges()
     hashMaps()

@@ -41,9 +41,9 @@ fn find(t: *Tree, n: u32) -> u32:
             break found
 
         if x > n:
-            return 100
+            return u32(100)
 
-    return 1
+    return u32(1)
 
 
 @cold
@@ -72,29 +72,29 @@ fn main(args: []Str) -> i32:
     a = kept(n)
     b = keptMut(n)
 
-    b[0] = 9
+    b[0] = u32(9)
 
-    tree = &Tree(&Tree(null, null, 1), &Tree(null, null, 9), 5)
+    tree = &Tree(&Tree(null, null, u32(1)), &Tree(null, null, u32(9)), u32(5))
 
     if (
         a[3] != n + 3
         or b[0] != 9
-        or find(tree, 5) != 1
-        or find(tree, 4) != 100
-        or find(tree, 10) != 1
+        or find(tree, u32(5)) != 1
+        or find(tree, u32(4)) != 100
+        or find(tree, u32(10)) != 1
     ):
-        return 1
+        return i32(1)
 
     nothings = [4]Nothing()
     _        = nothingAt(nothings, n)
 
     if none(nothings, Nothing(), n) != n + 4 or noneKept(nothings).size() != 4:
-        return 2
+        return i32(2)
 
     if (
-        shifts(n, 3, 0x100, n + 3)
+        shifts(n, u64(3), u64(0x100), n + 3)
         != 8 * u64(n) + (u64(0x100) >> (n + 3)) + 0xff
     ):
-        return 3
+        return i32(3)
 
-    return 0
+    return i32(0)

@@ -2,101 +2,103 @@
 // helpers.
 
 
-fn getU16Le(s: []u8, at: usize) -> u16 return u16(s[at]) | u16(s[at + 1]) << 8
+fn getU16Le(s: []u8, at: usize) -> u16:
+    return u16(s[at]) | u16(s[at + 1]) << i32(8)
 
 
 fn getU32Le(s: []u8, at: usize) -> u32:
     return (
         u32(s[at])
-        | u32(s[at + 1]) << 8
-        | u32(s[at + 2]) << 16
-        | u32(s[at + 3]) << 24
+        | u32(s[at + 1]) << i32(8)
+        | u32(s[at + 2]) << i32(16)
+        | u32(s[at + 3]) << i32(24)
     )
 
 
 fn getU64Le(s: []u8, at: usize) -> u64:
-    return u64(getU32Le(s, at)) | u64(getU32Le(s, at + 4)) << 32
+    return u64(getU32Le(s, at)) | u64(getU32Le(s, at + 4)) << i32(32)
 
 
-fn getU16Be(s: []u8, at: usize) -> u16 return u16(s[at]) << 8 | u16(s[at + 1])
+fn getU16Be(s: []u8, at: usize) -> u16:
+    return u16(s[at]) << i32(8) | u16(s[at + 1])
 
 
 fn getU32Be(s: []u8, at: usize) -> u32:
     return (
-        u32(s[at]) << 24
-        | u32(s[at + 1]) << 16
-        | u32(s[at + 2]) << 8
+        u32(s[at]) << i32(24)
+        | u32(s[at + 1]) << i32(16)
+        | u32(s[at + 2]) << i32(8)
         | u32(s[at + 3])
     )
 
 
 fn getU64Be(s: []u8, at: usize) -> u64:
-    return u64(getU32Be(s, at)) << 32 | u64(getU32Be(s, at + 4))
+    return u64(getU32Be(s, at)) << i32(32) | u64(getU32Be(s, at + 4))
 
 
 fn putU16Le(s: []mut u8, at: usize, n: u16):
     s[at]     = u8(n & 0xff)
-    s[at + 1] = u8(n >> 8 & 0xff)
+    s[at + 1] = u8(n >> i32(8) & 0xff)
 
 
 fn putU32Le(s: []mut u8, at: usize, n: u32):
     s[at]     = u8(n & 0xff)
-    s[at + 1] = u8(n >> 8 & 0xff)
-    s[at + 2] = u8(n >> 16 & 0xff)
-    s[at + 3] = u8(n >> 24 & 0xff)
+    s[at + 1] = u8(n >> i32(8) & 0xff)
+    s[at + 2] = u8(n >> i32(16) & 0xff)
+    s[at + 3] = u8(n >> i32(24) & 0xff)
 
 
 fn putU64Le(s: []mut u8, at: usize, n: u64):
     putU32Le(s, at, u32(n & 0xffff_ffff))
-    putU32Le(s, at + 4, u32(n >> 32))
+    putU32Le(s, at + 4, u32(n >> i32(32)))
 
 
 fn putU16Be(s: []mut u8, at: usize, n: u16):
-    s[at]     = u8(n >> 8 & 0xff)
+    s[at]     = u8(n >> i32(8) & 0xff)
     s[at + 1] = u8(n & 0xff)
 
 
 fn putU32Be(s: []mut u8, at: usize, n: u32):
-    s[at]     = u8(n >> 24 & 0xff)
-    s[at + 1] = u8(n >> 16 & 0xff)
-    s[at + 2] = u8(n >> 8 & 0xff)
+    s[at]     = u8(n >> i32(24) & 0xff)
+    s[at + 1] = u8(n >> i32(16) & 0xff)
+    s[at + 2] = u8(n >> i32(8) & 0xff)
     s[at + 3] = u8(n & 0xff)
 
 
 fn putU64Be(s: []mut u8, at: usize, n: u64):
-    putU32Be(s, at, u32(n >> 32))
+    putU32Be(s, at, u32(n >> i32(32)))
     putU32Be(s, at + 4, u32(n & 0xffff_ffff))
 
 
 fn pushU16Le(b: *mut Buffer, n: u16):
     b.pushBack(u8(n & 0xff))
-    b.pushBack(u8(n >> 8 & 0xff))
+    b.pushBack(u8(n >> i32(8) & 0xff))
 
 
 fn pushU32Le(b: *mut Buffer, n: u32):
     b.pushBack(u8(n & 0xff))
-    b.pushBack(u8(n >> 8 & 0xff))
-    b.pushBack(u8(n >> 16 & 0xff))
-    b.pushBack(u8(n >> 24 & 0xff))
+    b.pushBack(u8(n >> i32(8) & 0xff))
+    b.pushBack(u8(n >> i32(16) & 0xff))
+    b.pushBack(u8(n >> i32(24) & 0xff))
 
 
 fn pushU64Le(b: *mut Buffer, n: u64):
     b.pushU32Le(u32(n & 0xffff_ffff))
-    b.pushU32Le(u32(n >> 32))
+    b.pushU32Le(u32(n >> i32(32)))
 
 
 fn pushU16Be(b: *mut Buffer, n: u16):
-    b.pushBack(u8(n >> 8 & 0xff))
+    b.pushBack(u8(n >> i32(8) & 0xff))
     b.pushBack(u8(n & 0xff))
 
 
 fn pushU32Be(b: *mut Buffer, n: u32):
-    b.pushBack(u8(n >> 24 & 0xff))
-    b.pushBack(u8(n >> 16 & 0xff))
-    b.pushBack(u8(n >> 8 & 0xff))
+    b.pushBack(u8(n >> i32(24) & 0xff))
+    b.pushBack(u8(n >> i32(16) & 0xff))
+    b.pushBack(u8(n >> i32(8) & 0xff))
     b.pushBack(u8(n & 0xff))
 
 
 fn pushU64Be(b: *mut Buffer, n: u64):
-    b.pushU32Be(u32(n >> 32))
+    b.pushU32Be(u32(n >> i32(32)))
     b.pushU32Be(u32(n & 0xffff_ffff))

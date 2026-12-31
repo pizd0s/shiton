@@ -27,10 +27,10 @@ fn monkeyAsked():
     MONKEY_ASKED = true
 
     if said = envOf("SK_MONKEY"):
-        MONKEY_AT = said.number().orElse(0)
+        MONKEY_AT = said.number().orElse(u32(0))
 
     // The calls that asking was are not among those that fail.
-    MONKEY_CALLS = 0
+    MONKEY_CALLS = u32(0)
 
 
 // Whether this call of the system fails.

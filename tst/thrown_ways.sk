@@ -49,7 +49,7 @@ fn closed(n: u32) throws -> u32:
     f = fn(k: u32) throws -> u32:
         throw i32(k + n)
 
-    return f(1)
+    return f(u32(1))
 
 
 // Why a number is not one that fails() gives, or an error of its own.
@@ -80,25 +80,25 @@ fn caught(f: fn(u32) throws -> u32, n: u32) -> i32:
 
 @entry
 fn main(args: []Str) -> i32:
-    if caught(again, 2) != -2 or caught(again, 9) != 9:
-        return 1
+    if caught(again, u32(2)) != -2 or caught(again, u32(9)) != 9:
+        return i32(1)
 
-    if caught(named, 2) != -2 or caught(named, 9) != 9:
-        return 2
+    if caught(named, u32(2)) != -2 or caught(named, u32(9)) != 9:
+        return i32(2)
 
-    if caught(asked, 2) != -2 or caught(asked, 9) != 9:
-        return 3
+    if caught(asked, u32(2)) != -2 or caught(asked, u32(9)) != 9:
+        return i32(3)
 
-    if caught(through, 7) != 7:
-        return 4
+    if caught(through, u32(7)) != 7:
+        return i32(4)
 
-    if caught(told, 7) != 8:
-        return 5
+    if caught(told, u32(7)) != 8:
+        return i32(5)
 
-    if caught(closed, 7) != 8:
-        return 6
+    if caught(closed, u32(7)) != 8:
+        return i32(6)
 
-    if caught(passed, 2) != -2 or caught(passed, 9) != 9:
-        return 7
+    if caught(passed, u32(2)) != -2 or caught(passed, u32(9)) != 9:
+        return i32(7)
 
     return i32(args.size()) - 1

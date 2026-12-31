@@ -15,7 +15,7 @@ fn it(n: u32) -> u32 return n
 
 
 @cold
-fn pair(n: u32) -> (u32, u32) return (n, 8)
+fn pair(n: u32) -> (u32, u32) return (n, u32(8))
 
 
 @cold
@@ -41,7 +41,7 @@ fn byBreak(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -57,7 +57,7 @@ fn byBlock(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -77,7 +77,7 @@ fn byNamed(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -89,11 +89,11 @@ fn byTest(n: u32) -> u32:
             if it(block if x > 100 break out else break n) & 1:
                 break g n + 3
 
-            break g 3
+            break g u32(3)
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -109,7 +109,7 @@ fn byThen(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -127,7 +127,7 @@ fn byOther(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -148,7 +148,7 @@ fn byEach(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -166,7 +166,7 @@ fn byOf(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -187,7 +187,7 @@ fn byLoop(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -205,7 +205,7 @@ fn byWhile(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -223,7 +223,7 @@ fn byStep(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -242,7 +242,7 @@ fn byStepped(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -257,7 +257,7 @@ fn byLocal(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -272,7 +272,7 @@ fn byNames(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -284,7 +284,7 @@ fn byAssign(n: u32) -> u32:
             y = u32(0)
 
             if n & 1:
-                y = 1
+                y = u32(1)
 
             y = it(block if x > 100 break out else break n)
 
@@ -292,7 +292,7 @@ fn byAssign(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -301,7 +301,7 @@ fn byTo(n: u32) -> u32:
 
     block out:
         x = block g:
-            all = [u32(0), 0]
+            all = [u32(0), u32(0)]
 
             all[it(block if x > 100 break out else break n) & 1] = n
 
@@ -309,7 +309,7 @@ fn byTo(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -326,7 +326,7 @@ fn byChange(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -341,7 +341,7 @@ fn bySay(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -357,7 +357,7 @@ fn byReturn(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -373,7 +373,7 @@ fn byTail(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -383,13 +383,13 @@ fn byElse(n: u32) -> u32:
     block out:
         x = block g:
             y = may(it(block if x > 100 break out else break n)) else:
-                break g 0
+                break g u32(0)
 
             break g y + 19
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -402,13 +402,13 @@ fn byElsed(n: u32) -> u32:
                 if x > 100:
                     break out
 
-                break g 0
+                break g u32(0)
 
             break g y + 20
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -423,11 +423,11 @@ fn byGot(n: u32) -> u32:
 
                 break g y + 21
 
-            break g 0
+            break g u32(0)
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -446,7 +446,7 @@ fn byLater(n: u32) -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -461,7 +461,7 @@ fn byYield(n: u32) -> u32:
 
         yield x
 
-    yield 0
+    yield u32(0)
 
 
 @cold
@@ -477,7 +477,7 @@ fn byThrow(n: u32) throws -> u32:
 
         return x
 
-    return 0
+    return u32(0)
 
 
 @cold
@@ -559,7 +559,7 @@ fn byGiven(n: u32) -> u32:
     z = block big:
         x = block g:
             break big may(x) else:
-                break g 7
+                break g u32(7)
 
         break big x + 27
 
@@ -574,9 +574,9 @@ fn byInner(n: u32) -> u32:
     z = block big:
         x = block g:
             if x > 5:
-                break big 3
+                break big u32(3)
 
-            break g 7
+            break g u32(7)
 
         break big x + 27
 
@@ -587,126 +587,126 @@ fn byInner(n: u32) -> u32:
 fn main(args: []Str) -> i32:
     n = u32(args.size())
 
-    if byBreak(n) != n + 1 or byBreak(201) != 0:
-        return 1
+    if byBreak(n) != n + 1 or byBreak(u32(201)) != 0:
+        return i32(1)
 
-    if byBlock(n) != n + 2 or byBlock(201) != 0:
-        return 2
+    if byBlock(n) != n + 2 or byBlock(u32(201)) != 0:
+        return i32(2)
 
-    if byNamed(n) != n + 22 or byNamed(201) != 0:
-        return 3
+    if byNamed(n) != n + 22 or byNamed(u32(201)) != 0:
+        return i32(3)
 
-    if byTest(n) != n + 3 or byTest(201) != 0:
-        return 4
+    if byTest(n) != n + 3 or byTest(u32(201)) != 0:
+        return i32(4)
 
-    if byThen(n) != n + 4 or byThen(201) != 0:
-        return 5
+    if byThen(n) != n + 4 or byThen(u32(201)) != 0:
+        return i32(5)
 
-    if byOther(n) != n + 5 or byOther(201) != 0:
-        return 6
+    if byOther(n) != n + 5 or byOther(u32(201)) != 0:
+        return i32(6)
 
-    if byEach(n) != n * (n + 1) / 2 + n + 1 + 6 or byEach(201) != 0:
-        return 7
+    if byEach(n) != n * (n + 1) / 2 + n + 1 + 6 or byEach(u32(201)) != 0:
+        return i32(7)
 
-    if byOf(n) != n * (n + 1) / 2 + 7 or byOf(201) != 0:
-        return 8
+    if byOf(n) != n * (n + 1) / 2 + 7 or byOf(u32(201)) != 0:
+        return i32(8)
 
-    if byLoop(n) != 2 * n + 2 + 8 or byLoop(201) != 0:
-        return 9
+    if byLoop(n) != 2 * n + 2 + 8 or byLoop(u32(201)) != 0:
+        return i32(9)
 
-    if byWhile(n) != 2 * n + 9 or byWhile(201) != 0:
-        return 10
+    if byWhile(n) != 2 * n + 9 or byWhile(u32(201)) != 0:
+        return i32(10)
 
-    if byStep(n) != 2 * n + 2 + 10 or byStep(201) != 0:
-        return 11
+    if byStep(n) != 2 * n + 2 + 10 or byStep(u32(201)) != 0:
+        return i32(11)
 
-    if byStepped(n) != (1 + n) / n + n + 10 or byStepped(201) != 0:
-        return 12
+    if byStepped(n) != (1 + n) / n + n + 10 or byStepped(u32(201)) != 0:
+        return i32(12)
 
-    if byLocal(n) != n + 12 or byLocal(201) != 0:
-        return 14
+    if byLocal(n) != n + 12 or byLocal(u32(201)) != 0:
+        return i32(14)
 
-    if byNames(n) != n + 13 or byNames(201) != 0:
-        return 15
+    if byNames(n) != n + 13 or byNames(u32(201)) != 0:
+        return i32(15)
 
-    if byAssign(n) != n + 14 or byAssign(201) != 0:
-        return 16
+    if byAssign(n) != n + 14 or byAssign(u32(201)) != 0:
+        return i32(16)
 
-    if byTo(n) != n + 15 or byTo(201) != 0:
-        return 17
+    if byTo(n) != n + 15 or byTo(u32(201)) != 0:
+        return i32(17)
 
-    if byChange(n) != n + 16 or byChange(201) != 0:
-        return 18
+    if byChange(n) != n + 16 or byChange(u32(201)) != 0:
+        return i32(18)
 
-    if bySay(n) != n + 17 or bySay(201) != 0:
-        return 19
+    if bySay(n) != n + 17 or bySay(u32(201)) != 0:
+        return i32(19)
 
-    if byReturn(n) != n + 18 or byReturn(202) != 0:
-        return 20
+    if byReturn(n) != n + 18 or byReturn(u32(202)) != 0:
+        return i32(20)
 
-    if byTail(n) != n + 24 or byTail(202) != 0:
-        return 21
+    if byTail(n) != n + 24 or byTail(u32(202)) != 0:
+        return i32(21)
 
-    if byElse(n) != n + 19 or byElse(201) != 0:
-        return 22
+    if byElse(n) != n + 19 or byElse(u32(201)) != 0:
+        return i32(22)
 
-    if byElsed(n) != n + 20 or byElsed(2001) != 0:
-        return 23
+    if byElsed(n) != n + 20 or byElsed(u32(2001)) != 0:
+        return i32(23)
 
-    if byGot(n) != n + 21 or byGot(201) != 0:
-        return 24
+    if byGot(n) != n + 21 or byGot(u32(201)) != 0:
+        return i32(24)
 
-    if byLater(n) != n * (n + 1) / 2 + 25 or byLater(201) != 0:
-        return 25
+    if byLater(n) != n * (n + 1) / 2 + 25 or byLater(u32(201)) != 0:
+        return i32(25)
 
     total = u32(0)
 
     for y in byYield(n):
         total = total * 10 + y
 
-    for y in byYield(201):
+    for y in byYield(u32(201)):
         total = total * 10 + y
 
     if total != (n * 10 + n + 1) * 100:
-        return 40
+        return i32(40)
 
     a = byThrow(n) else:
-        return 41
+        return i32(41)
 
-    b = byThrow(202) else:
-        return 42
+    b = byThrow(u32(202)) else:
+        return i32(42)
 
     c_ = block got:
-        y = byThrow(2) else e:
+        y = byThrow(u32(2)) else e:
             break got u32(e.errno())
 
         break got y
 
     if a != n + 26 or b != 0 or c_ != 2:
-        return 43
+        return i32(43)
 
     if usedEach(n) != n * (n + 1):
-        return 60
+        return i32(60)
 
     if usedLoop(n) != n * (n + 1):
-        return 61
+        return i32(61)
 
     if usedDefer(n) != n + 28:
-        return 62
+        return i32(62)
 
     if usedInFn(n) != 2 * n:
-        return 63
+        return i32(63)
 
     if usedByFn(n) != n + 1:
-        return 64
+        return i32(64)
 
-    if byGiven(n) != n or byGiven(2001) != 34:
-        return 70
+    if byGiven(n) != n or byGiven(u32(2001)) != 34:
+        return i32(70)
 
     if byInner(n) != 34 or byInner(n + 5) != 3:
-        return 71
+        return i32(71)
 
     if SEEN != 2 * n:
-        return 50
+        return i32(50)
 
-    return 0
+    return i32(0)

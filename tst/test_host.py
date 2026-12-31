@@ -57,7 +57,7 @@ HOST = """{
 
 PROGRAM = """
 const NONE  = c.NOTHING
-const WORDS = [u8('a'), 'b', 'c', 0, 'd', 'e']
+const WORDS = [u8('a'), u8('b'), u8('c'), u8(0), u8('d'), u8('e')]
 
 var PAUSE = block unsafe break c.pause
 
@@ -84,7 +84,7 @@ fn given() -> bool:
 
     e = c.Either()
 
-    e.i = 7
+    e.i = i32(7)
 
     one = Mixed:
         either = e
@@ -94,7 +94,7 @@ fn given() -> bool:
 
     more = Vec<*Mixed>()
 
-    for _ in range(2000):
+    for _ in range(u32(2000)):
         more.pushBack(&Mixed())
 
     match one:
@@ -127,7 +127,7 @@ fn other(n: u32) -> i32:
     if f = cast<c.pauser>(c.quit) if n > 100:
         return f()
 
-    return 0
+    return i32(0)
 
 
 // What C has for bytes is done here, with no call, and so is asked of no host:
@@ -139,7 +139,7 @@ fn copied(n: u32) -> bool:
     a = [8]u8()
     b = [8]u8()
 
-    c.memset(&a[0], 7, 8)
+    c.memset(&a[0], i32(7), u32(8))
 
     to = c.memcpy(&b[0], &a[0], n + 5)
 
@@ -179,18 +179,18 @@ fn named(n: u32) -> bool:
 
     name = of.name
 
-    *name = 'x'
+    *name = u8('x')
 
     return bytes[4] == 'x' and bytes[0] == u8(n)
 
 
 @unsafe
 fn bits(h: *mut c.Head) -> u64:
-    h.id    = 513
-    h.flag  = 1
-    h.level = -3
-    h.wide  = 0x12_3456_789a
-    h.far   = -70_000
+    h.id    = u32(513)
+    h.flag  = u32(1)
+    h.level = i32(-3)
+    h.wide  = u64(0x12_3456_789a)
+    h.far   = i64(-70_000)
 
     return u64(h.id) + u64(h.flag) + u64(h.level + 3) + h.wide + u64(h.far + 70_000)
 
@@ -203,8 +203,8 @@ fn say(text: Str) -> u32:
 
     wrote = u32(0)
 
-    if c.put(1, &iov, &wrote):
-        return 0
+    if c.put(i32(1), &iov, &wrote):
+        return u32(0)
 
     return wrote
 
@@ -231,7 +231,7 @@ fn laterBy(f: c.pauser) -> i32:
     if by = f:
         tail by()
 
-    return 1
+    return i32(1)
 
 
 @unsafe
@@ -249,56 +249,56 @@ fn main(args: []Str) -> i32:
         h = c.Head()
 
         if bits(&h) != 513 + 1 + 0x12_3456_789a:
-            return 1
+            return i32(1)
 
         made = c.Head:
-            flag  = 1
-            level = -16
-            far   = 5
+            flag  = u32(1)
+            level = i32(-16)
+            far   = i64(5)
 
         if made.flag != 1 or made.level != -16 or made.far != 5 or made.id:
-            return 2
+            return i32(2)
 
         fresh = &c.Head:
-            id   = 0xffff
-            wide = 0xff_ffff_ffff
+            id   = u32(0xffff)
+            wide = u64(0xff_ffff_ffff)
 
         if fresh.id != 0xffff or fresh.wide != 0xff_ffff_ffff or fresh.flag:
-            return 3
+            return i32(3)
 
         if say("put\\n") != 4:
-            return 4
+            return i32(4)
 
         iov = c.wasi_ciovec:
             buf     = "out\\n".all().items()
-            buf_len = 4
+            buf_len = u32(4)
 
-        if c.out(1, &iov, 1, u32(0)) or c.out(1, &iov, 1, u8(0), u64(0), args.size()):
-            return 5
+        if c.out(i32(1), &iov, u32(1), u32(0)) or c.out(i32(1), &iov, u32(1), u8(0), u64(0), args.size()):
+            return i32(5)
 
-        if c.out(99, &iov, 1) == 0 or c.res(0, u64(0)) or c.res(99) == 0:
-            return 6
+        if c.out(i32(99), &iov, u32(1)) == 0 or c.res(u32(0), u64(0)) or c.res(u32(99)) == 0:
+            return i32(6)
 
         f    = c.pause
         done = u32(0)
 
-        if f() or PAUSE() or later() or laterStill(&done) or laterBy(f) or known(1) or done != 1:
-            return 7
+        if f() or PAUSE() or later() or laterStill(&done) or laterBy(f) or known(u32(1)) or done != 1:
+            return i32(7)
 
         c.tally += 1
 
         if c.tally != 1 or c.tally > c.LIMIT or c.texts[1] != null:
-            return 8
+            return i32(8)
 
         bytes = [8]u8()
 
         if c.fill(&bytes[0]) or not given():
-            return 9
+            return i32(9)
 
         n = u32(args.size())
 
         if not copied(n) or not named(n):
-            return 10
+            return i32(10)
 
         a = c.Reals()
         b = c.Reals()
@@ -306,12 +306,12 @@ fn main(args: []Str) -> i32:
         reals(&a, &b)
 
         if *cast<*u32>(&WORDS[4]) & 0xffff != 0x6564 or past(n) != 0x6564:
-            return 11
+            return i32(11)
 
         if other(n):
-            return 12
+            return i32(12)
 
-        c.quit(0)
+        c.quit(i32(0))
 """
 
 # What is not made wasm, and why.
@@ -342,8 +342,8 @@ struct Tagged:
     name: Str
 
 
-const SHORT  = [u8('a'), 'b']
-const TAGGED = Tagged([u8('a'), 'b', 'c', 'd'], "name")
+const SHORT  = [u8('a'), u8('b')]
+const TAGGED = Tagged([u8('a'), u8('b'), u8('c'), u8('d')], "name")
 
 
 @entry

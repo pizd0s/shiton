@@ -14,7 +14,7 @@ fn failUnit(bad: bool) throws:
         throw "unit-boom"
 
 
-fn takeUnit(_: Unit) -> u32 return 7
+fn takeUnit(_: Unit) -> u32 return u32(7)
 fn callDiscard(bad: bool) throws _ = failUnit(bad)
 fn callArg(bad: bool) throws -> u32 return takeUnit(failUnit(bad))
 
@@ -41,7 +41,7 @@ fn callNeverStmt(bad: bool) throws -> u32:
     if bad:
         failNever()
 
-    return 11
+    return u32(11)
 
 
 // Recursive union visit with throwing visitor (autoThrows + mutual recursion).
@@ -169,12 +169,12 @@ fn main(args: []Str) -> i32:
 
     // Bug #8a: recursive visit with throwing visitor must propagate error.
     leafBad = &TreeNode:
-        leaf = 99
+        leaf = u32(99)
 
     rootBad = &TreeNode:
         node = leafBad
 
-    vis     = CheckVis(10)
+    vis     = CheckVis(u32(10))
     caught7 = false
 
     block b7:
@@ -186,7 +186,7 @@ fn main(args: []Str) -> i32:
     need(caught7, "recursive visit did not throw")
 
     leafOk = &TreeNode:
-        leaf = 5
+        leaf = u32(5)
 
     rootOk = &TreeNode:
         node = leafOk
@@ -198,7 +198,7 @@ fn main(args: []Str) -> i32:
 
     // Bug #8a (harder): inferred-return-type mutually recursive visitValue <->
     // visit.
-    infVis  = InferredVis(10)
+    infVis  = InferredVis(u32(10))
     caught8 = false
 
     block b8:
@@ -214,4 +214,4 @@ fn main(args: []Str) -> i32:
 
     need(r8 == 5, "inferred recursive visit wrong value")
 
-    return 0
+    return i32(0)

@@ -28,41 +28,41 @@ fn testEmpty():
     need(max(none.all()) == null, "max of nothing")
     need(first(none.all()) == null, "first of no items")
     need(last(none.all()) == null, "last of no items")
-    need(first(upTo(0)) == null, "first of an empty iterator")
-    need(first(upTo(3)).orElse(9) == 0, "first of an iterator")
+    need(first(upTo(u32(0))) == null, "first of an empty iterator")
+    need(first(upTo(u32(3))).orElse(u32(9)) == 0, "first of an iterator")
 
 
 fn testEnumerate():
-    v     = Vec<u32>([10, 20, 30])
+    v     = Vec<u32>([u32(10), u32(20), u32(30)])
     total = usize(0)
 
-    for i, x in enumerate(upTo(3), 5):
+    for i, x in enumerate(upTo(u32(3)), u32(5)):
         total += i * 10 + usize(x)
 
     need(total == 183, "enumerate of an iterator from 5")
 
-    total = 0
+    total = u32(0)
 
-    for i, x in enumerate(upTo(3)):
+    for i, x in enumerate(upTo(u32(3))):
         total += i + usize(x)
 
     need(total == 6, "enumerate of an iterator")
 
-    total = 0
+    total = u32(0)
 
     for i, x in enumerate(v.all()):
         total += i * usize(x)
 
     need(total == 80, "enumerate of a slice")
 
-    total = 0
+    total = u32(0)
 
-    for i, x in enumerate(&v, 1):
+    for i, x in enumerate(&v, u32(1)):
         total += i * usize(x)
 
     need(total == 140, "enumerate of a Vec from 1")
 
-    total = 0
+    total = u32(0)
 
     for i, x in enumerate(&v):
         total += i * usize(x)
@@ -71,8 +71,8 @@ fn testEnumerate():
 
 
 fn testZip():
-    a     = Vec<u32>([1, 2, 3])
-    b     = Vec<u32>([10, 20, 30, 40])
+    a     = Vec<u32>([u32(1), u32(2), u32(3)])
+    b     = Vec<u32>([u32(10), u32(20), u32(30), u32(40)])
     total = u32(0)
 
     for x, y in zip(&a, &b):
@@ -80,23 +80,23 @@ fn testZip():
 
     need(total == 140, "zip of two Vecs")
 
-    total = 0
+    total = u32(0)
 
-    for x, y in zip(upTo(3), &b):
+    for x, y in zip(upTo(u32(3)), &b):
         total += x * y
 
     need(total == 80, "zip of an iterator and a Vec")
 
-    total = 0
+    total = u32(0)
 
-    for x, y in zip(&a, upTo(2)):
+    for x, y in zip(&a, upTo(u32(2))):
         total += x + y
 
     need(total == 4, "zip of a Vec and an iterator")
 
 
 fn testOthers():
-    v     = Vec<u32>([1, 2, 3])
+    v     = Vec<u32>([u32(1), u32(2), u32(3)])
     total = u32(0)
 
     for x in reversed(&v):
@@ -104,42 +104,42 @@ fn testOthers():
 
     need(total == 321, "reversed of a Vec")
 
-    total = 0
+    total = u32(0)
 
-    for x in take(upTo(5), 0):
+    for x in take(upTo(u32(5)), u32(0)):
         total += x + 1
 
     need(total == 0, "take of none")
 
-    total = 0
+    total = u32(0)
 
-    for x in chain(upTo(3), upTo(2)):
+    for x in chain(upTo(u32(3)), upTo(u32(2))):
         total = total * 10 + x
 
     need(total == 1201, "chain of two iterators")
 
     count = usize(0)
 
-    for part_ in chunks(v.all(), 0):
+    for part_ in chunks(v.all(), u32(0)):
         count += part_.size() + 1
 
-    for w in windows(v.all(), 0):
+    for w in windows(v.all(), u32(0)):
         count += w.size() + 1
 
-    for w in windows(v.all(), 4):
+    for w in windows(v.all(), u32(4)):
         count += w.size() + 1
 
     need(count == 0, "chunks and windows of no size")
 
-    total = 0
+    total = u32(0)
 
-    for x in filter(upTo(6), isOdd):
+    for x in filter(upTo(u32(6)), isOdd):
         total = total * 10 + x
 
     need(total == 135, "filter of an iterator")
 
     // A step that goes round the end of the type is the last one.
-    total = 0
+    total = u32(0)
 
     for x in range(u8(250), u8(255), u8(10)):
         total += u32(x)
@@ -158,7 +158,7 @@ fn testOthers():
 
 
 fn testAlgo():
-    v = sorted(chain(upTo(3), upTo(2)))
+    v = sorted(chain(upTo(u32(3)), upTo(u32(2))))
 
     need(
         v.size() == 5 and v[0] == 0 and v[1] == 0 and v[4] == 2,
@@ -168,8 +168,12 @@ fn testAlgo():
     w = sorted(v.all(), fn(a, b) return a > b)
 
     need(w[0] == 2 and w[4] == 0, "sorted of a slice by a rule")
-    need(find(upTo(9), isOdd).orElse(0) == 1, "find in an iterator")
-    need(find(upTo(1), isOdd) == null, "find of what is not in an iterator")
+    need(find(upTo(u32(9)), isOdd).orElse(u32(0)) == 1, "find in an iterator")
+
+    need(
+        find(upTo(u32(1)), isOdd) == null,
+        "find of what is not in an iterator"
+    )
 
 
 // ---- ring -------------------------------------------------------------------
@@ -182,7 +186,7 @@ fn testRing():
     none = Ring<u32>()
 
     need(none.size() == 0 and none.left() == 0, "a ring of no room")
-    need(not none.push(1), "push to a ring of no room")
+    need(not none.push(u32(1)), "push to a ring of no room")
     need(none.pop() == null, "pop of a ring of no room")
 
     need(
@@ -200,7 +204,7 @@ fn testRing():
     none.clear()
     need(noEnds(&none), "ends of a ring of no room that is not to change")
 
-    r = Ring<u32>(4)
+    r = Ring<u32>(u32(4))
 
     need(r.first() == null and r.last() == null, "ends of an empty ring")
     need(noEnds(&r), "ends of an empty ring that is not to change")
@@ -209,8 +213,8 @@ fn testRing():
     for i in range(u32(4)):
         need(r.push(i + 1), "push")
 
-    need(r.left() == 0 and r.pop().orElse(0) == 1, "a full ring")
-    need(r.push(5), "push round the end")
+    need(r.left() == 0 and r.pop().orElse(u32(0)) == 1, "a full ring")
+    need(r.push(u32(5)), "push round the end")
 
     total = u32(0)
 
@@ -243,4 +247,4 @@ fn main(_: []Str) -> i32:
     testAlgo()
     testRing()
 
-    return 0
+    return i32(0)

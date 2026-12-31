@@ -14,7 +14,7 @@ fn pickMay(m: ??u32) -> u32:
     if x = m if y = x:
         return y
 
-    return 7
+    return u32(7)
 
 
 // What a function in a line gives needs a line of its own before it.
@@ -63,7 +63,7 @@ fn raised(r: Row, by: fn(a: u32) -> u32) -> Row:
 fn movedRow(n: u32) -> u32:
     r = Row(n, n)
 
-    r.m = 4
+    r.m = u32(4)
     r   = raised(r, fn(a: u32) -> u32 return a + n)
 
     return r.n + r.m
@@ -95,7 +95,7 @@ fn later(n: u32) -> u32:
     v.pushBack(n)
     v.pushBack(n + 1)
 
-    it    = listed(v, 10)
+    it    = listed(v, u32(10))
     total = u32(0)
 
     for x in it:
@@ -124,18 +124,18 @@ fn main(args: []Str) -> i32:
         two = true
 
     if ofVariant(one, n) != 6 or ofVariant(two, n) != 8:
-        return 1
+        return i32(1)
 
     if moved(n) != 5 or movedRow(n) != 6:
-        return 2
+        return i32(2)
 
-    if picked(n, true) or not picked(4, true) or picked(4, false):
-        return 3
+    if picked(n, true) or not picked(u32(4), true) or picked(u32(4), false):
+        return i32(3)
 
     if later(n) != 23:
-        return 4
+        return i32(4)
 
-    if counted(n) != 1 or counted(2) != 3:
-        return 5
+    if counted(n) != 1 or counted(u32(2)) != 3:
+        return i32(5)
 
-    return 0
+    return i32(0)

@@ -54,7 +54,7 @@ struct BytesReader:
 
 fn construct(r: *mut BytesReader, data: []u8):
     r.data = data
-    r.pos  = 0
+    r.pos  = u32(0)
 
 
 fn read(r: *mut BytesReader, buf: []mut u8) -> usize:
@@ -88,7 +88,7 @@ struct BufWriter:
 
 fn construct(b: *mut BufWriter, sink: Writer):
     b.sink  = sink
-    b.chunk = IO_BUF_SIZE
+    b.chunk = u32(IO_BUF_SIZE)
 
 
 fn construct(b: *mut BufWriter, sink: Writer, chunk: usize):
@@ -98,7 +98,7 @@ fn construct(b: *mut BufWriter, sink: Writer, chunk: usize):
 
 fn flush(b: *mut BufWriter) throws:
     if b.buf.size():
-        defer b.buf.cut(0)
+        defer b.buf.cut(u32(0))
 
         writeAll(b.sink, b.buf.all())
 
@@ -119,7 +119,7 @@ fn commit(b: *mut BufWriter, n: usize) throws:
 
 fn write(b: *mut BufWriter, data: []u8) throws -> usize:
     if not data.size():
-        return 0
+        return u32(0)
 
     if b.buf.size() + data.size() < b.chunk:
         b.buf.append(data)
@@ -168,11 +168,11 @@ fn copy(dst: Writer, src: Reader) throws -> usize:
     total = usize(0)
 
     if bw = dst.asBuffered() loop:
-        room = bw.next(IO_BUF_SIZE)
+        room = bw.next(u32(IO_BUF_SIZE))
         n    = src.read(room)
 
         if not n:
-            bw.commit(0)
+            bw.commit(u32(0))
 
             return total
 
@@ -188,7 +188,7 @@ fn copy(dst: Writer, src: Reader) throws -> usize:
         if not n:
             return total
 
-        writeAll(dst, buf.part(0, n))
+        writeAll(dst, buf.part(u32(0), n))
 
         total += n
 

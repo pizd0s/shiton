@@ -21,7 +21,7 @@ fn testOverlapCopy():
         buf[i] = u8(i + 1)
 
     // Shift 10 bytes right by 1 (size 10 <= 32, dst > src).
-    buf.all().part(1, 10).copy(buf.all().part(0, 10))
+    buf.all().part(u32(1), u32(10)).copy(buf.all().part(u32(0), u32(10)))
     need(buf[0] == 1, "overlap u8 [0]")
 
     for i in range(usize(10)):
@@ -30,9 +30,9 @@ fn testOverlapCopy():
     need(buf[11] == 12, "overlap u8 tail")
 
     // Shift 4 u32s right by 1 (size 16 <= 32, dst > src).
-    nums = [u32(10), 20, 30, 40, 50, 60]
+    nums = [u32(10), u32(20), u32(30), u32(40), u32(50), u32(60)]
 
-    nums.all().part(1, 4).copy(nums.all().part(0, 4))
+    nums.all().part(u32(1), u32(4)).copy(nums.all().part(u32(0), u32(4)))
 
     need(
         nums[0] == 10
@@ -55,11 +55,11 @@ struct SlotData:
     d:    u64
 
 
-var FALLBACK_SLOT = SlotData(1, 2, 3, 4)
+var FALLBACK_SLOT = SlotData(u64(1), u64(2), u64(3), u64(4))
 
 
 @cold
-fn zero64() -> u64 return 0
+fn zero64() -> u64 return u64(0)
 
 
 @cold
@@ -68,10 +68,22 @@ fn touchSlot(p: *SlotData) -> u64 return p.a + p.b + p.cVal + p.d
 
 @cold
 fn clobberAndRead(p: *SlotData) -> u64:
-    s1 = SlotData(0xdeadbeef, 0xdeadbeef, 0xdeadbeef, 0xdeadbeef)
-    s2 = SlotData(0xcafebabe, 0xcafebabe, 0xcafebabe, 0xcafebabe)
-    _  = touchSlot(&s1)
-    _  = touchSlot(&s2)
+    s1 = SlotData(
+        u64(0xdeadbeef),
+        u64(0xdeadbeef),
+        u64(0xdeadbeef),
+        u64(0xdeadbeef)
+    )
+
+    s2 = SlotData(
+        u64(0xcafebabe),
+        u64(0xcafebabe),
+        u64(0xcafebabe),
+        u64(0xcafebabe)
+    )
+
+    _ = touchSlot(&s1)
+    _ = touchSlot(&s2)
 
     return p.a + p.b + p.cVal + p.d
 
@@ -87,8 +99,8 @@ fn shrinkWrapCaller(fast: bool, useLocal: bool) -> u64:
 
     p = block:
         if useLocal:
-            _     = allocOne(7)
-            local = SlotData(100, 200, 300, 400)
+            _     = allocOne(u64(7))
+            local = SlotData(u64(100), u64(200), u64(300), u64(400))
 
             break &local
 
@@ -250,7 +262,7 @@ fn main(args: []Str) -> i32:
     // Bug #17.
     leakViaDirectIter(u64(0x1122334455667788) + n)
 
-    _ = trashStack(0x99999999)
+    _ = trashStack(u64(0x99999999))
 
     lb = LEAKED_BOX else:
         fatal("LEAKED_BOX was null")
@@ -267,7 +279,7 @@ fn main(args: []Str) -> i32:
     callYieldThrow(u64(0x2233445566778899) + n) else e if bp = e.boxPtr:
         caughtPtr = bp
 
-    _ = trashStack(0x77777777)
+    _ = trashStack(u64(0x77777777))
 
     cp = caughtPtr else:
         fatal("caughtPtr was null")
@@ -278,4 +290,4 @@ fn main(args: []Str) -> i32:
         "DoEach.err UAF"
     )
 
-    return 0
+    return i32(0)

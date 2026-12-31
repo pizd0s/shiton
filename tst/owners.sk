@@ -61,21 +61,21 @@ fn main(args: []Str) -> i32:
     b = Box:
         size = n
 
-    b.put(&Left(2))
-    b.put(&Right(3))
+    b.put(&Left(u32(2)))
+    b.put(&Right(u32(3)))
 
     if b.max_() != 10 or b.put_Left != 0:
-        return 1
+        return i32(1)
 
     h    = Holder()
     node = Node(&h, n)
 
     if h.node.n != 1 or node.n != 2:
-        return 2
+        return i32(2)
 
     v = c.wasi_ciovec()
 
     if lenOf(&v) != 0:
-        return 3
+        return i32(3)
 
-    return 0
+    return i32(0)

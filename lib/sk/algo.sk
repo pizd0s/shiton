@@ -6,10 +6,10 @@
 
 fn siftDown(s: []mut T, start: usize, end: usize, less: fn(a: T, b: T) -> bool):
     root = start
-    half = end >> 1
+    half = end >> i32(1)
 
     while root < half:
-        child = (root << 1) + 1
+        child = (root << i32(1)) + 1
 
         if child + 1 < end and less(s[child], s[child + 1]):
             child += 1
@@ -26,7 +26,7 @@ fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
     n = s.size()
 
     if n <= 16:
-        for i in range(1, n):
+        for i in range(u32(1), n):
             j = i
 
             while j and less(s[j], s[j - 1]) step j -= 1:
@@ -47,7 +47,7 @@ fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
         end -= 1
 
         swap(&s[0], &s[end])
-        siftDown(s, 0, end, less)
+        siftDown(s, u32(0), end, less)
 
 
 fn sort(s: []mut T) sort(s, fn(a, b) return a < b)

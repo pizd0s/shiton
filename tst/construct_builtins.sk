@@ -1,0 +1,382 @@
+// sk:flags coverage
+
+
+// End-to-end tests for unified `fn construct(dst: *mut T, ...)` on built-in
+// primitives, arrays, tuples, `bool` condition desugaring, `&T(...)`, direct
+// `construct(&x, ...)`, and all checked narrowing traps across Wasm, LLVM, Go,
+// and Python.
+
+
+struct Flag:
+    bits: u32
+
+
+fn construct(dst: *mut bool, f: Flag) *dst = (f.bits & 1) != 0
+
+
+fn construct(dst: *mut u32, hi: u16, lo: u16):
+    *dst = (u32(hi) << i32(16)) | u32(lo)
+
+
+fn construct(dst: *mut [2]u32, seed: u32):
+    (*dst)[0] = seed
+    (*dst)[1] = seed + 10
+
+
+fn construct(dst: *mut (u32, u32), base: u32) *dst = (base, base * 2)
+
+
+fn need(ok: bool, msg: Str):
+    if not ok:
+        fatal(msg)
+
+
+fn checkCustomConstructs(zero: u32):
+    // Multi-arg custom constructor on primitive u32 (value, heap `&T(...)`,
+    // and direct `construct(&x, ...)`).
+    packed = u32(u16(0x1234 + zero), u16(0x5678))
+
+    need(packed == 0x1234_5678, "u32(hi, lo)")
+
+    heapPacked = &u32(u16(0xabcd), u16(0xef01 + zero))
+
+    need(*heapPacked == 0xabcd_ef01, "&u32(hi, lo)")
+
+    direct = u32(0)
+
+    construct(&direct, u16(0x0011), u16(0x2233 + zero))
+    need(direct == 0x0011_2233, "construct(&u32, hi, lo)")
+
+    // Direct @intrinsic("widen") via construct(&dst, src).
+    widened = u32(0)
+
+    construct(&widened, u8(250 + zero))
+    need(widened == 250, "construct(&u32, u8)")
+
+    // Custom constructor on fixed array and tuple.
+    arr     = [2]u32(u32(7 + zero))
+    heapArr = &[2]u32(u32(20 + zero))
+
+    need(arr[0] == 7 and arr[1] == 17, "[2]u32(seed)")
+    need((*heapArr)[0] == 20 and (*heapArr)[1] == 30, "&[2]u32(seed)")
+    construct(&arr, u32(50 + zero))
+    need(arr[0] == 50 and arr[1] == 60, "construct(&[2]u32, seed)")
+
+    pair = (u32, u32)(u32(9 + zero))
+    a, b = pair
+
+    need(a == 9 and b == 18, "(u32, u32)(base)")
+
+    // Custom `bool` constructor used automatically by `if`, `not`, `and`/`or`.
+    on    = Flag(u32(3 + zero))
+    off   = Flag(u32(2 + zero))
+    taken = false
+
+    if on:
+        taken = true
+
+    need(taken, "if Flag(3)")
+    need(not off, "not Flag(2)")
+    need((on and not off) and bool(on) and not bool(off), "Flag logic")
+
+
+fn checkValidBoundaries(z: u32):
+    z8   = u8(z)
+    z16  = u16(z)
+    z32  = z
+    z64  = u64(z)
+    zi8  = i8(z)
+    zi16 = i16(z)
+    zi32 = i32(z)
+    zi64 = i64(z)
+
+    // Widening from bool
+    t = z == 0
+    f = z != 0
+
+    need(
+        u8(t) == 1
+        and u16(t) == 1
+        and u32(t) == 1
+        and u64(t) == 1
+        and i8(t) == 1
+        and i16(t) == 1
+        and i32(t) == 1
+        and i64(t) == 1,
+        "bool(true) widen"
+    )
+
+    need(
+        u8(f) == 0
+        and u16(f) == 0
+        and u32(f) == 0
+        and u64(f) == 0
+        and i8(f) == 0
+        and i16(f) == 0
+        and i32(f) == 0
+        and i64(f) == 0,
+        "bool(false) widen"
+    )
+
+    // Widening across integer widths
+    bMax  = u8(255) - z8
+    u16Mx = u16(65535) - z16
+    u32Mx = u32(0xffff_ffff) - z32
+    i8Mn  = i8(-128) + zi8
+    i16Mn = i16(-32768) + zi16
+    i32Mn = i32(-0x8000_0000) + zi32
+
+    need(
+        u16(bMax) == 255
+        and u32(bMax) == 255
+        and u64(bMax) == 255
+        and i16(bMax) == 255
+        and i32(bMax) == 255
+        and i64(bMax) == 255,
+        "u8 widen"
+    )
+
+    need(
+        u32(u16Mx) == 65535
+        and u64(u16Mx) == 65535
+        and i32(u16Mx) == 65535
+        and i64(u16Mx) == 65535,
+        "u16 widen"
+    )
+
+    need(u64(u32Mx) == 0xffff_ffff and i64(u32Mx) == 0xffff_ffff, "u32 widen")
+
+    need(
+        i16(i8Mn) == -128 and i32(i8Mn) == -128 and i64(i8Mn) == -128,
+        "i8 widen"
+    )
+
+    need(i32(i16Mn) == -32768 and i64(i16Mn) == -32768, "i16 widen")
+    need(i64(i32Mn) == -0x8000_0000, "i32 widen")
+
+    // Checked narrowing at exact valid maxima/minima across all 38 pairs
+    need(u8(u16(255) + z16) == 255, "u16->u8")
+    need(u8(u32(255) + z32) == 255, "u32->u8")
+    need(u8(u64(255) + z64) == 255, "u64->u8")
+    need(u16(u32(65535) + z32) == 65535, "u32->u16")
+    need(u16(u64(65535) + z64) == 65535, "u64->u16")
+    need(u32(u64(0xffff_ffff) + z64) == 0xffff_ffff, "u64->u32")
+    need(i8(u8(127) + z8) == 127, "u8->i8")
+    need(i8(u16(127) + z16) == 127, "u16->i8")
+    need(i8(u32(127) + z32) == 127, "u32->i8")
+    need(i8(u64(127) + z64) == 127, "u64->i8")
+    need(i16(u16(32767) + z16) == 32767, "u16->i16")
+    need(i16(u32(32767) + z32) == 32767, "u32->i16")
+    need(i16(u64(32767) + z64) == 32767, "u64->i16")
+    need(i32(u32(0x7fff_ffff) + z32) == 0x7fff_ffff, "u32->i32")
+    need(i32(u64(0x7fff_ffff) + z64) == 0x7fff_ffff, "u64->i32")
+
+    need(
+        i64(u64(0x7fff_ffff_ffff_ffff) + z64) == 0x7fff_ffff_ffff_ffff,
+        "u64->i64"
+    )
+
+    p8  = i8(127) + zi8
+    p16 = i16(32767) + zi16
+    p32 = i32(0x7fff_ffff) + zi32
+    p64 = i64(0x7fff_ffff_ffff_ffff) + zi64
+
+    need(
+        u8(p8) == 127 and u16(p8) == 127 and u32(p8) == 127 and u64(p8) == 127,
+        "i8->u*"
+    )
+
+    need(
+        u8(i16(255) + zi16) == 255
+        and u16(p16) == 32767
+        and u32(p16) == 32767
+        and u64(p16) == 32767,
+        "i16->u*"
+    )
+
+    need(
+        u8(i32(255) + zi32) == 255
+        and u16(i32(65535) + zi32) == 65535
+        and u32(p32) == 0x7fff_ffff
+        and u64(p32) == 0x7fff_ffff,
+        "i32->u*"
+    )
+
+    need(
+        u8(i64(255) + zi64) == 255
+        and u16(i64(65535) + zi64) == 65535
+        and u32(i64(0xffff_ffff) + zi64) == 0xffff_ffff
+        and u64(p64) == 0x7fff_ffff_ffff_ffff,
+        "i64->u*"
+    )
+
+    need(i8(i16(-128) + zi16) == -128 and i8(i16(127) + zi16) == 127, "i16->i8")
+    need(i8(i32(-128) + zi32) == -128 and i8(i32(127) + zi32) == 127, "i32->i8")
+    need(i8(i64(-128) + zi64) == -128 and i8(i64(127) + zi64) == 127, "i64->i8")
+
+    need(
+        i16(i32(-32768) + zi32) == -32768 and i16(i32(32767) + zi32) == 32767,
+        "i32->i16"
+    )
+
+    need(
+        i16(i64(-32768) + zi64) == -32768 and i16(i64(32767) + zi64) == 32767,
+        "i64->i16"
+    )
+
+    need(
+        i32(i64(-0x8000_0000) + zi64) == -0x8000_0000
+        and i32(i64(0x7fff_ffff) + zi64) == 0x7fff_ffff,
+        "i64->i32"
+    )
+
+    // bool constructors on all integer widths & ?T
+    need(
+        bool(u8(1) + z8)
+        and bool(u16(1) + z16)
+        and bool(u32(1) + z32)
+        and bool(u64(1) + z64)
+        and bool(i8(-1) + zi8)
+        and bool(i16(-1) + zi16)
+        and bool(i32(-1) + zi32)
+        and bool(i64(-1) + zi64)
+        and not bool(z8)
+        and not bool(zi64),
+        "bool(ints)"
+    )
+
+    someVal = ?u32(u32(0) + z32)
+    noneVal = ?u32()
+
+    need(bool(someVal) and not bool(noneVal) and bool(true), "bool(?u32)")
+
+
+fn triggerTrap(which: Str, z: u32):
+    if which == "u16-to-u8":
+        _ = u8(u16(256) + u16(z))
+
+    if which == "u32-to-u8":
+        _ = u8(u32(256) + z)
+
+    if which == "u64-to-u8":
+        _ = u8(u64(256) + u64(z))
+
+    if which == "u32-to-u16":
+        _ = u16(u32(65536) + z)
+
+    if which == "u64-to-u16":
+        _ = u16(u64(65536) + u64(z))
+
+    if which == "u64-to-u32":
+        _ = u32(u64(0x1_0000_0000) + u64(z))
+
+    if which == "u8-to-i8":
+        _ = i8(u8(128) + u8(z))
+
+    if which == "u16-to-i8":
+        _ = i8(u16(128) + u16(z))
+
+    if which == "u32-to-i8":
+        _ = i8(u32(128) + z)
+
+    if which == "u64-to-i8":
+        _ = i8(u64(128) + u64(z))
+
+    if which == "u16-to-i16":
+        _ = i16(u16(32768) + u16(z))
+
+    if which == "u32-to-i16":
+        _ = i16(u32(32768) + z)
+
+    if which == "u64-to-i16":
+        _ = i16(u64(32768) + u64(z))
+
+    if which == "u32-to-i32":
+        _ = i32(u32(0x8000_0000) + z)
+
+    if which == "u64-to-i32":
+        _ = i32(u64(0x8000_0000) + u64(z))
+
+    if which == "u64-to-i64":
+        _ = i64(u64(0x8000_0000_0000_0000) + u64(z))
+
+    if which == "i8-to-u8":
+        _ = u8(i8(-1) + i8(z))
+
+    if which == "i8-to-u16":
+        _ = u16(i8(-1) + i8(z))
+
+    if which == "i8-to-u32":
+        _ = u32(i8(-1) + i8(z))
+
+    if which == "i8-to-u64":
+        _ = u64(i8(-1) + i8(z))
+
+    if which == "i16-to-u8":
+        _ = u8(i16(-1) + i16(z))
+
+    if which == "i16-to-u16":
+        _ = u16(i16(-1) + i16(z))
+
+    if which == "i16-to-u32":
+        _ = u32(i16(-1) + i16(z))
+
+    if which == "i16-to-u64":
+        _ = u64(i16(-1) + i16(z))
+
+    if which == "i32-to-u8":
+        _ = u8(i32(256) + i32(z))
+
+    if which == "i32-to-u16":
+        _ = u16(i32(-1) + i32(z))
+
+    if which == "i32-to-u32":
+        _ = u32(i32(-1) + i32(z))
+
+    if which == "i32-to-u64":
+        _ = u64(i32(-1) + i32(z))
+
+    if which == "i64-to-u8":
+        _ = u8(i64(-1) + i64(z))
+
+    if which == "i64-to-u16":
+        _ = u16(i64(65536) + i64(z))
+
+    if which == "i64-to-u32":
+        _ = u32(i64(-1) + i64(z))
+
+    if which == "i64-to-u64":
+        _ = u64(i64(-1) + i64(z))
+
+    if which == "i16-to-i8":
+        _ = i8(i16(-129) + i16(z))
+
+    if which == "i32-to-i8":
+        _ = i8(i32(128) + i32(z))
+
+    if which == "i64-to-i8":
+        _ = i8(i64(-129) + i64(z))
+
+    if which == "i32-to-i16":
+        _ = i16(i32(-32769) + i32(z))
+
+    if which == "i64-to-i16":
+        _ = i16(i64(32768) + i64(z))
+
+    if which == "i64-to-i32":
+        _ = i32(i64(0x8000_0000) + i64(z))
+
+
+@entry
+fn main(args: []Str) -> i32:
+    zero = args.size() >> i32(20)
+
+    if args.size() == 2:
+        triggerTrap(args[1], zero)
+
+        return i32(0)
+
+    checkCustomConstructs(zero)
+    checkValidBoundaries(zero)
+
+    return i32(0)

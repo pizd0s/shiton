@@ -17,7 +17,7 @@ fn size(v: *Vec<T>) -> usize:
     if h = v.data.head():
         return h.count
 
-    return 0
+    return u32(0)
 
 
 fn all(v: *Vec<T>) -> []T:
@@ -43,7 +43,7 @@ fn room(v: *Vec<T>) -> usize:
     if h = v.data.head():
         return h.cap
 
-    return 0
+    return usize(0)
 
 
 @cold
@@ -76,14 +76,14 @@ fn reserve(v: *mut Vec<T>, count: usize):
         if count > h.cap:
             _ = v.grow(count)
     else if count:
-        _ = v.growTo(0, max(count, minRoom<T>()))
+        _ = v.growTo(u32(0), max(count, minRoom<T>()))
 
 
 // As many items as a count: those past what there was are zeros.
 fn resize(v: *mut Vec<T>, count: usize):
     h = v.data.head() else:
         if count:
-            h = v.growTo(0, max(count, minRoom<T>()))
+            h = v.growTo(u32(0), max(count, minRoom<T>()))
 
             unsafe:
                 items = v.data.items(h, count)
@@ -119,7 +119,7 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
         if h = v.data.head() if h.count:
             unsafe clearSlice(v.data.items(h, h.count))
 
-            h.count = 0
+            h.count = u32(0)
 
         return
 
@@ -130,16 +130,16 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
     else:
         fresh = true
 
-        break v.growTo(0, max(count, minRoom<T>()))
+        break v.growTo(u32(0), max(count, minRoom<T>()))
 
     if count > h.cap:
         room_ = max(h.cap, minRoom<T>())
 
         while room_ < count block _ room_ *= 2
 
-        unsafe v.data.resizeRaw(0, 0)
+        unsafe v.data.resizeRaw(u32(0), u32(0))
 
-        h     = v.growTo(0, room_)
+        h     = v.growTo(u32(0), room_)
         fresh = true
     else if count < h.count unsafe:
         clearSlice(v.data.items(h, h.cap).part(count, h.count - count))
@@ -168,7 +168,7 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
 fn cut(v: *mut Vec<T>, count: usize):
     h = v.data.head() else:
         if count:
-            outside(count, 0)
+            outside(count, u32(0))
 
         return
 
@@ -188,7 +188,7 @@ fn pushSlow(v: *mut Vec<T>, item: T):
 
     unsafe v.data.items(h, h.cap)[n] = item
 
-    h.count = wrapAdd(n, 1)
+    h.count = wrapAdd(n, u32(1))
 
 
 @inline
@@ -199,7 +199,7 @@ fn pushBack(v: *mut Vec<T>, item: T):
         if n < h.cap:
             unsafe v.data.items(h, h.cap)[n] = item
 
-            h.count = wrapAdd(n, 1)
+            h.count = wrapAdd(n, u32(1))
 
             return
 
@@ -208,7 +208,11 @@ fn pushBack(v: *mut Vec<T>, item: T):
 
 // One more, of zeros: where it is.
 fn added(v: *mut Vec<T>) -> *mut T:
-    h = block if existing = v.data.head() break existing else break v.grow(1)
+    h = block if existing = v.data.head():
+        break existing
+    else:
+        break v.grow(u32(1))
+
     n = h.count
 
     if n >= h.cap:
@@ -219,7 +223,7 @@ fn added(v: *mut Vec<T>) -> *mut T:
     unsafe:
         items = v.data.items(h, h.cap)
 
-        zeroSlice(items.part(n, 1))
+        zeroSlice(items.part(n, u32(1)))
 
         return &items[n]
 
@@ -240,7 +244,7 @@ fn pop(v: *mut Vec<T>) -> ?T:
         items = v.data.items(h, h.cap)
         x     = items[n]
 
-        clearSlice(items.part(n, 1))
+        clearSlice(items.part(n, u32(1)))
 
         return x
 
@@ -252,7 +256,7 @@ fn append(v: *mut Vec<T>, items: []T):
     h = block if existing = v.data.head():
         break existing
     else:
-        break v.growTo(0, max(items.size(), minRoom<T>()))
+        break v.growTo(u32(0), max(items.size(), minRoom<T>()))
 
     count = h.count + items.size()
 
@@ -268,7 +272,7 @@ fn indexAt(v: *Vec<T>, i: usize) -> *T return &v.all()[i]
 fn indexAt(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
 
 // No items, and no backing memory.
-fn clear(v: *mut Vec<T>) unsafe v.data.resizeRaw(0, 0)
+fn clear(v: *mut Vec<T>) unsafe v.data.resizeRaw(u32(0), u32(0))
 
 
 // Returns at least `need` writable bytes past the current end without changing
@@ -292,7 +296,7 @@ fn commit(b: *mut Buffer, n: usize):
         return
 
     h = b.data.head() else:
-        outside(n, 0)
+        outside(n, u32(0))
 
     if n > h.cap - h.count:
         outside(h.count + n, h.cap)

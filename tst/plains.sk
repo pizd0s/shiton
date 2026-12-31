@@ -21,7 +21,7 @@ fn inLoop(n: u32) -> u32:
         for i in range(n) if i > 2:
             break g i
 
-        break g 0
+        break g u32(0)
 
     return x + 1
 
@@ -44,7 +44,7 @@ fn lastWhen(n: u32) -> u32:
 fn deep(m: ??u32, n: u32) -> u32:
     x = block g:
         if a = m:
-            break g a.orElse(7)
+            break g a.orElse(u32(7))
 
         break g n
 
@@ -71,7 +71,7 @@ fn leftIn(n: u32) -> u32:
         if n > 3:
             break out
 
-        note(1)
+        note(u32(1))
 
         when sk.go:
             break out
@@ -87,7 +87,7 @@ fn leftEmpty(n: u32) -> u32:
         if n > 3:
             break out
 
-        note(2)
+        note(u32(2))
 
         when sk.monkey:
             note(n)
@@ -113,25 +113,25 @@ fn givenEmpty(n: u32) -> u32:
 fn main(args: []Str) -> i32:
     n = u32(args.size())
 
-    if inLoop(n) != 1 or inLoop(5) != 4:
-        return 1
+    if inLoop(n) != 1 or inLoop(u32(5)) != 4:
+        return i32(1)
 
-    if lastWhen(n) != 2 or lastWhen(4) != 1:
-        return 2
+    if lastWhen(n) != 2 or lastWhen(u32(4)) != 1:
+        return i32(2)
 
-    if deep(null, n) != 1 or deep(??u32(maybe(5)), n) != 5:
-        return 3
+    if deep(null, n) != 1 or deep(??u32(maybe(u32(5))), n) != 5:
+        return i32(3)
 
-    if deep(??u32(maybe(200)), n) != 7:
-        return 3
+    if deep(??u32(maybe(u32(200))), n) != 7:
+        return i32(3)
 
-    if leftOut(n) != 1 or leftOut(4) != 1:
-        return 4
+    if leftOut(n) != 1 or leftOut(u32(4)) != 1:
+        return i32(4)
 
-    if leftIn(n) != 2 or leftIn(4) != 2:
-        return 5
+    if leftIn(n) != 2 or leftIn(u32(4)) != 2:
+        return i32(5)
 
-    if leftEmpty(n) != 4 or givenEmpty(n) != 1 or givenEmpty(4) != 2:
-        return 6
+    if leftEmpty(n) != 4 or givenEmpty(n) != 1 or givenEmpty(u32(4)) != 2:
+        return i32(6)
 
-    return 0
+    return i32(0)

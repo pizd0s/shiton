@@ -3,7 +3,7 @@
 
 // Scalar kinds reported by TomlSink.
 enum:
-    TOML_STRING
+    TOML_STRING = u8(0)
     TOML_INT
     TOML_FLOAT
     TOML_BOOL
@@ -73,7 +73,7 @@ fn size(v: TomlValue) -> usize:
     if t = v.table:
         return t.size()
 
-    return 0
+    return u32(0)
 
 
 fn get(v: TomlValue, key: Str) -> ?TomlValue:
@@ -107,7 +107,7 @@ fn parseTomlInt(text: []u8) -> ?i64:
         else:
             break u32(2)
 
-        wide = parseU64Base(text.rest(2), base) else:
+        wide = parseU64Base(text.rest(u32(2)), base) else:
             return null
 
         if wide > u64(0x7fff_ffff_ffff_ffff):
@@ -517,7 +517,7 @@ fn writeTomlTagged(f: *mut Fmt, kind: Str, val: Str) throws:
 
     writeJsonString(f, val.all())
 
-    _ = f.outChar('}')
+    _ = f.outChar(u8('}'))
 
 
 fn writeTomlTestJson(f: *mut Fmt, v: TomlValue) throws:
@@ -538,32 +538,32 @@ fn writeTomlTestJson(f: *mut Fmt, v: TomlValue) throws:
     else if tl = v.timeLocal:
         writeTomlTagged(f, "time-local", tl)
     else if arr = v.items:
-        _ = f.outChar('[')
+        _ = f.outChar(u8('['))
 
         for i in range(arr.size()):
             if i:
-                _ = f.outChar(',')
+                _ = f.outChar(u8(','))
 
             writeTomlTestJson(f, arr[i])
 
-        _ = f.outChar(']')
+        _ = f.outChar(u8(']'))
     else if tbl = v.table:
-        _     = f.outChar('{')
+        _     = f.outChar(u8('{'))
         first = true
 
         for k, child in tbl:
             if not first:
-                _ = f.outChar(',')
+                _ = f.outChar(u8(','))
 
             first = false
 
             writeJsonString(f, k.all())
 
-            _ = f.outChar(':')
+            _ = f.outChar(u8(':'))
 
             writeTomlTestJson(f, child)
 
-        _ = f.outChar('}')
+        _ = f.outChar(u8('}'))
 
 
 fn formatTomlTestJson(v: TomlValue) -> Str:

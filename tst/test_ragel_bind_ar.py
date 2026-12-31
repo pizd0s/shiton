@@ -83,15 +83,15 @@ fn main(args: []Str) -> i32:
     b1, e1, f1 = runCtrl("a!b".all())
 
     if e1 != 1 or b1 != 1 or f1 != 1:
-        return 1
+        return i32(1)
 
     // Normal match "ab": no error, 1 b, 1 eof.
     b2, e2, f2 = runCtrl("ab".all())
 
     if e2 != 0 or b2 != 1 or f2 != 1:
-        return 2
+        return i32(2)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         ran = compile_and_run_ragel(args, Path(td), "ctrl", rl)
@@ -144,24 +144,24 @@ fn main(args: []Str) -> i32:
     %% write exec;
 
     if eofRan != 1 or cs != EOFCALL_EN_DONE_ST or subRan != 0:
-        return 1
+        return i32(1)
 
     // Now trigger $err(call_sub) on '!' -> calls sub -> consumes 'x' -> fret!
     data   = "a!x".all()
-    p      = 0
+    p      = usize(0)
     pe     = data.size()
     eof    = data.size()
-    top    = 0
-    subRan = 0
-    eofRan = 0
+    top    = usize(0)
+    subRan = u32(0)
+    eofRan = u32(0)
 
     %% write init;
     %% write exec;
 
     if subRan != 1:
-        return 2
+        return i32(2)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         ran = compile_and_run_ragel(args, Path(td), "eofcall", rl)
@@ -208,46 +208,46 @@ fn main(args: []Str) -> i32:
     %% write exec;
 
     if tokA != 0 or tokAb != 0:
-        return 1
+        return i32(1)
 
     pe = data.size()
 
     %% write exec;
 
     if tokAb != 1 or tokA != 0:
-        return 2
+        return i32(2)
 
     _ = ts
 
     // Part B: leaf rule using fc on "xy" and on 1-byte "x" (must not read next byte or OOB!).
     data   = "xy".all()
-    p      = 0
+    p      = usize(0)
     pe     = data.size()
     eof    = data.size()
-    tokX   = 0
-    tokY   = 0
-    lastFc = 0
+    tokX   = u32(0)
+    tokY   = u32(0)
+    lastFc = u8(0)
 
     %% write init;
     %% write exec;
 
     if tokX != 1 or tokY != 1 or lastFc != 'x':
-        return 3
+        return i32(3)
 
     data   = "x".all()
-    p      = 0
+    p      = usize(0)
     pe     = data.size()
     eof    = data.size()
-    tokX   = 0
-    lastFc = 0
+    tokX   = u32(0)
+    lastFc = u8(0)
 
     %% write init;
     %% write exec;
 
     if tokX != 1 or lastFc != 'x':
-        return 4
+        return i32(4)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         ran = compile_and_run_ragel(args, Path(td), "scan", rl)
@@ -284,9 +284,9 @@ fn main(args: []Str) -> i32:
     %% write exec;
 
     if marked == 0:
-        return 1
+        return i32(1)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         ran = compile_and_run_ragel(args, Path(td), "eps", rl)
@@ -326,21 +326,21 @@ fn main(args: []Str) -> i32:
     _ = args
 
     if not matchPair("]b".all()):
-        return 1
+        return i32(1)
 
     if not matchPair("ab".all()):
-        return 2
+        return i32(2)
 
     if matchPair("bb".all()):
-        return 3
+        return i32(3)
 
     if matchPair("]]".all()):
-        return 4
+        return i32(4)
 
     if matchPair("aa".all()):
-        return 5
+        return i32(5)
 
-    return 0
+    return i32(0)
 """
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -435,8 +435,8 @@ def test_ar_mixed_abs_rel_paths(args):
         other.mkdir()
         f_rel = td_path / "dup.sk"
         f_abs = other / "dup.sk"
-        f_rel.write_text("fn fromRel() -> u32 return 10\n")
-        f_abs.write_text("fn fromAbs() -> u32 return 20\n")
+        f_rel.write_text("fn fromRel() -> u32 return u32(10)\n")
+        f_abs.write_text("fn fromAbs() -> u32 return u32(20)\n")
 
         ar_out = td_path / "mixed.a"
         res = run.run_cmd(
@@ -459,8 +459,8 @@ def test_ar_mixed_abs_rel_paths(args):
             "fn main(args: []Str) -> i32:\n"
             "    _ = args\n\n"
             "    if fromRel() + fromAbs() != 30:\n"
-            "        return 1\n\n"
-            "    return 0\n"
+            "        return i32(1)\n\n"
+            "    return i32(0)\n"
         )
         wasm_out = td_path / "use.wasm"
         cc = run.run_cmd([args.shiton, "cc", "-o", str(wasm_out), args.libsk, str(ar_out), str(caller)])

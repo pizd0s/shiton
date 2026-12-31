@@ -76,7 +76,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 
         break k.bound([x], s.body, &then)
     else:
-        test = test.truth()
+        test = k.truth(test)
 
         break k.block_(s.body, &then)
 
@@ -157,7 +157,7 @@ fn step_(k: *mut Checker, s: *Match, at: *Token) throws -> Done:
 
             break k.bound([x], arm.body, &then)
         else:
-            test = test.truth()
+            test = k.truth(test)
 
             break k.block_(arm.body, &then)
 
@@ -286,7 +286,7 @@ fn knows(k: *mut Checker, e: *Expr, who: Str) throws -> bool:
 
             return is_ == (of.op == "==")
 
-    v = k.value(e).truth()
+    v = k.p.foldConst(k.truth(k.value(e)), true)
 
     n = v.known() else:
         throw e.at.error(
@@ -334,10 +334,15 @@ fn asserted(k: *mut Checker, e: *Call, at: *Token) throws:
     msg = ?Str()
 
     if args.size() == 2:
-        if not args[1].isString():
-            throw args[1].at.error("assert's message is a string")
+        if args[1].isString():
+            msg = args[1].at.string()
+        else:
+            mv = k.p.foldConst(k.value(&args[1]), true)
 
-        msg = args[1].at.string()
+            text = mv.is.vText else:
+                throw args[1].at.error("assert's message is a string")
+
+            msg = text
 
     if not k.knows(&args[0], "assert"):
         if text = msg:
@@ -546,7 +551,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     of    = k.value(&s.of, null, BY_FOR).some()
 
     if of.t.kind == IS_LIST for i in range(of.of.size()):
-        if not of.of[i].isNumber() and of.of[i].t.kind != IS_NULL:
+        if of.of[i].t.kind != IS_NULL:
             of.of[i] = k.concrete(of.of[i])
 
     if of.t.iterated():
@@ -605,11 +610,7 @@ fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
         throw at.error("a const block does not yield")
 
     if frame.gather:
-        v = k.value(&s.value).some()
-
-        if not v.isNumber():
-            v = k.concrete(v)
-
+        v    = k.concrete(k.value(&s.value).some())
         made = &DoYield(v, null)
 
         frame.puts = made
@@ -634,7 +635,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
     if name = v.fnName():
         v = k.functionOf(v, name)
-    else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
+    else if v.t.kind != IS_NULL:
         v = k.concrete(v)
 
     made = &DoYield(v, null)
@@ -648,7 +649,7 @@ fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
     test = ?*mut Value()
 
     if e = s.test:
-        test = k.value(&e).truth()
+        test = k.truth(k.value(&e))
 
     body = Vec<Act>()
     _    = k.block_(s.body, &body)
@@ -784,12 +785,7 @@ fn valued(
     t = block if of = want_ break of else break agreed(at, label)
 
     for x in label.gives if v = x.value:
-        got = block if t.kind == IS_NUMBER:
-            break v
-        else:
-            break k.given(v, t, v.at)
-
-        x.value = got
+        x.value = k.given(v, t, v.at)
 
     name = block if e.name.all().size() != 0 break e.name else break "block"
     made = &VBlock(name, label, body)
@@ -805,12 +801,6 @@ fn goes(v: *mut Value, t: *Type) throws -> bool:
         return true
 
     if t.kind == IS_MAYBE if s.kind == IS_NULL or v.goes(t.to()):
-        return true
-
-    if s.kind == IS_NUMBER:
-        return v.suits(t)
-
-    if s.kind == IS_INT and t.kind == IS_INT and s.widens(t):
         return true
 
     if s.kind == IS_LIST:
@@ -846,12 +836,9 @@ fn agreedValues(
         if not there_:
             types.pushBack(v.t)
 
-    if types.size() == 1 and types[0].kind == IS_NUMBER:
-        return types[0]
-
     ways_ = Vec<*Type>()
 
-    for t in types if t.kind != IS_NUMBER and t.kind != IS_NULL:
+    for t in types if t.kind != IS_NULL:
         ways_.pushBack(t)
 
     count = ways_.size()
@@ -943,9 +930,6 @@ fn finishFrame(
             false
         )
 
-        if t.kind == IS_NUMBER:
-            t = int(I32)
-
         if t == nothing() or t == basic(IS_NEVER):
             throw at.error(
                 "% says what it yields: fn %(...) -> T",
@@ -981,9 +965,6 @@ fn finishFrame(
         "-> T",
         false
     )
-
-    if t.kind == IS_NUMBER:
-        t = int(I32)
 
     if bare = frame.bare if t != nothing():
         throw bare.error("% gives a %", [frame.name, said(t)])
@@ -1031,7 +1012,7 @@ fn give(
         v = k.given(v, t, v.at)
     else if name = v.fnName():
         v = k.functionOf(v, name)
-    else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
+    else if v.t.kind != IS_NULL:
         v = k.concrete(v)
 
     made = &DoBreak(label, v)
@@ -1059,18 +1040,13 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
         if not frame.result and not frame.bare:
             frame.bare = at
 
-        if lbl = frame.inlineTo:
-            lbl.used = true
-
-            return Done(asAct(&DoBreak(lbl, null), at), true)
-
         return Done(asAct(&DoReturn(null, false), at), true)
 
     k.gives(at)
 
     by = u32(
         block
-        if frame.result == null and frame.named and frame.inlineTo == null
+        if frame.result == null and frame.named
         break PENDING
         else
         break NOBODY
@@ -1104,27 +1080,6 @@ fn gives(k: *mut Checker, at: *Token) throws:
 fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     frame = k.frame()
 
-    if lbl = frame.inlineTo:
-        lbl.used = true
-
-        got = block if t = frame.result:
-            break k.given(v, t, v.at)
-        else:
-            g = v.some()
-
-            if name = g.fnName():
-                g = k.functionOf(g, name)
-            else if g.t.kind != IS_NUMBER and g.t.kind != IS_NULL:
-                g = k.concrete(g)
-
-            break g
-
-        br = &DoBreak(lbl, got)
-
-        lbl.gives.pushBack(br)
-
-        return Done(asAct(br, at), true)
-
     if t = frame.result:
         got = k.given(v, t, v.at)
 
@@ -1149,11 +1104,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
 
     if name = got.fnName():
         got = k.functionOf(got, name)
-    else if (
-        got.t.kind != IS_NUMBER
-        and got.t.kind != IS_NULL
-        and got.t.kind != IS_PENDING
-    ):
+    else if got.t.kind != IS_NULL and got.t.kind != IS_PENDING:
         got = k.concrete(got)
 
     made = &DoReturn(got, false)
@@ -1173,9 +1124,6 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
     if frame.constBlock:
         throw at.error("a const block has no tail call")
 
-    if frame.inlineTo != null:
-        throw at.error("a function with an Int parameter has no tail call")
-
     // What a for gives has no statement of its own, and so no call that is the
     // last.
     if k.isYielding():
@@ -1188,6 +1136,10 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
         else
         break TAKEN
     )
+
+    k.inTail = true
+
+    defer k.inTail = false
 
     v = k.value(&s.value, null, by)
 
@@ -1229,11 +1181,11 @@ fn toThrown(
     want: *Type,
     at: *Token
 ) throws -> *mut Value:
-    if got = k.fitted(of, want, true):
+    if got = k.fitted(of, want):
         return got
 
     if want.isRecord():
-        makers = k.p.constructOverloads(want.name, at)
+        makers = k.p.constructOverloads(want, want.name, at)
         fns    = &Fns()
 
         for f in makers.of if f.maker == MAKER_NONE and not f.throws_:
@@ -1249,7 +1201,7 @@ fn toThrown(
                 at
             )
 
-            got.of.append(one_.values.all().rest(1))
+            got.of.append(one_.values.all().rest(u32(1)))
 
             return got
 
@@ -1287,6 +1239,8 @@ fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:
     if v.t.kind == IS_LIST or v.t.kind == IS_LAMBDA:
         v = k.concrete(v)
 
+    v = k.p.foldConst(v, true)
+
     if not v.isConstant():
         throw s.value.at.error("a const's value is one the compiler knows")
 
@@ -1298,9 +1252,7 @@ fn step_(k: *mut Checker, s: *Const, at: *Token) throws -> Done:
             [name, name]
         )
 
-    // A number of no type is one, as it is of a const of the file.
-    if t.kind != IS_NUMBER:
-        k.p.sound(t, s.name)
+    k.p.sound(t, s.name)
 
     k.p.count += 1
 
@@ -1405,7 +1357,7 @@ fn checkPlace(
             of.changed = true
 
             // One made in this call changes what is another's.
-            for i in range(1, k.frames.size()):
+            for i in range(u32(1), k.frames.size()):
                 of.shared = of.shared or of.depth <= k.frames[i].depth
 
         return place
@@ -1498,7 +1450,8 @@ fn assign(
             atFit = k.indexFits("indexAt", [v, i])
 
             if atFit.size():
-                gotAt = k.chosen("indexAt", to_.at, [i], v, [])
+                ats   = k.p.functions["indexAt"].orElse(&Fns())
+                gotAt = k.chosenFrom("indexAt", to_.at, ats, [i], v, [], true)
 
                 k.resolved(gotAt)
 
@@ -1630,7 +1583,7 @@ fn rootOf(e: *Expr) -> ?Str:
 
 
 fn hoistVal(k: *mut Checker, v: *mut Value, ahead: *mut Vec<Act>) -> *mut Value:
-    if v.t.kind >= IS_NUMBER or v.known() != null or v.is.vLocal != null:
+    if v.t.kind >= IS_NULL or v.known() != null or v.is.vLocal != null:
         return v
 
     k.count += 1
@@ -1709,40 +1662,25 @@ fn compound(
 
                 got = k.finishIndexCall(got, "indexGet", to_.at)
 
-                got.numeric(at)
-
-                op     = Str(opText.all().part(0, opText.all().size() - 1))
+                op     = Str(opText.all().part(u32(0), opText.all().size() - 1))
                 shifts = op == "<<" or op == ">>"
                 want   = ?*Type()
 
                 if not shifts:
                     want = got.t
 
-                rhsRaw = block match given_:
+                rhsVal = block match given_:
                     g = got:
-                        break g.numeric(at)
+                        break g.some()
 
                     re = said:
-                        break k.value(re, want).numeric(at)
+                        break k.value(re, want).some()
 
-                rhs = block if shifts:
-                    break k.concrete(rhsRaw)
-                else:
-                    break k.given(rhsRaw, got.t, rhsRaw.at)
-
-                if n = rhs.known():
-                    wrong_ = block if shifts:
-                        break n.below or n.size >= got.t.count
-                    else:
-                        break n.isZero() and (op == "/" or op == "%")
-
-                    if wrong_:
-                        throw at.error(
-                            "% % of a %",
-                            [opText, said(n), said(got.t)]
-                        )
-
-                res = asValue(kBinary(op), got.t, at).with(got).with(rhs)
+                res = k.given(
+                    k.mathBinary(op, got, rhsVal, at),
+                    got.t,
+                    rhsVal.at
+                )
 
                 put = k.finishIndexCall(
                     k.chosen(
@@ -1816,25 +1754,53 @@ fn change(
     if bits = place.is.vBits:
         throw at.error("% is some bits: it is given what it is by =", bits.name)
 
-    place.numeric(at)
+    op        = Str(op_.all().part(u32(0), op_.all().size() - 1))
+    rhs       = of.some()
+    placeRead = place.copied()
 
-    t      = place.t
-    op     = Str(op_.all().part(0, op_.all().size() - 1))
-    shifts = op == "<<" or op == ">>"
-    v      = of.numeric(at)
+    placeRead.place   = false
+    placeRead.changes = false
 
-    v = block if shifts break k.concrete(v) else break k.given(v, t, v.at)
+    rawRes = k.mathBinary(op, placeRead, rhs, at)
+    res    = k.given(rawRes, place.t, rhs.at)
 
-    if n = v.known():
-        wrong_ = block if shifts:
-            break n.below or n.size >= t.count
-        else:
-            break n.isZero() and (op == "/" or op == "%")
+    if binOp = res.is.vBinary:
+        if binOp == op and res.t == place.t and res.of[0] == placeRead:
+            return asAct(DoChange(place, res.of[1], op), at)
 
-        if wrong_:
-            throw at.error("% % of a %", [op_, said(n), said(t)])
+    if place.is.vLocal != null or place.is.vGlobal != null:
+        return asAct(DoAssign(place, res), at)
 
-    return asAct(DoChange(place, v, op), at)
+    k.count += 1
+
+    name   = filled("place__%", said(num(k.count)).all())
+    ptrVal = place.address(place.at)
+    ptrVar = variable(name, ptrVal.t, place.at, k.depth())
+
+    ptrVar.number = k.count
+    ptrVar.read   = true
+
+    k.frame().vars.pushBack(ptrVar)
+
+    readPtr = asValue(kLocal(ptrVar), ptrVar.t, place.at)
+
+    placeRead.is = kDeref()
+
+    placeRead.of.clear()
+    placeRead.of.pushBack(readPtr)
+
+    lhsPtr = asValue(kLocal(ptrVar), ptrVar.t, place.at)
+    lhs    = asValue(kDeref(), place.t, place.at).with(lhsPtr)
+
+    lhs.place   = true
+    lhs.changes = true
+
+    acts = Vec<Act>()
+
+    acts.pushBack(asAct(DoLocal(ptrVar, ptrVal), place.at))
+    acts.pushBack(asAct(DoAssign(lhs, res), at))
+
+    return asAct(&DoBlock("_", null, acts), at)
 
 
 // Whether what is given a value is a new local.
@@ -1896,11 +1862,15 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
     )
 
     if (
-        not v.is.vCall
-        and v.is.vCallOfC == null
-        and not v.is.vThrough
-        and not v.raises
-        and not inlinedCall
+        e.is.binary != null
+        or e.is.unary != null
+        or (
+            not v.is.vCall
+            and v.is.vCallOfC == null
+            and not v.is.vThrough
+            and not v.raises
+            and not inlinedCall
+        )
     ):
         throw at.error("this says nothing by itself")
 

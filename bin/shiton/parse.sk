@@ -54,18 +54,19 @@ struct Args:
 // What is said of a function or struct above it: that it is seldom called, and
 // is not in who calls it; that it is in all who do.
 struct Said:
-    cold:       bool
-    inline:     bool
-    opaque:     bool
-    zero:       bool
-    nozero:     bool
-    entry:      bool
-    unsafe_:    bool
-    intrinsic:  ?Str
-    errorName:  ?Str
-    errorAt:    ?*Token
-    auto_:      bool
-    autoThrows: bool
+    cold:        bool
+    inline:      bool
+    opaque:      bool
+    zero:        bool
+    nozero:      bool
+    entry:       bool
+    unsafe_:     bool
+    intrinsic:   ?Str
+    errorName:   ?Str
+    errorAt:     ?*Token
+    auto_:       bool
+    autoThrows:  bool
+    fromArchive: bool
 
 
 // A block around what is read, and whether it gives a value: one that does need
@@ -239,7 +240,7 @@ fn member(p: *mut Parser) throws -> *Token:
 
 // c.NAME, one of C's.
 fn ofC(p: *mut Parser) throws -> Str:
-    if not p.ahead(1).says("."):
+    if not p.ahead(u32(1)).says("."):
         p.name()
 
     p.i += 2
@@ -249,7 +250,7 @@ fn ofC(p: *mut Parser) throws -> Str:
 
 // sk.NAME, a flag of the compilation.
 fn flag(p: *mut Parser) throws -> Str:
-    if not p.ahead(1).says("."):
+    if not p.ahead(u32(1)).says("."):
         throw p.now()
             .error("sk is what the flags of the compiler are said by, sk.wasm")
 
@@ -365,7 +366,7 @@ fn head(p: *mut Parser, named: bool, typed: bool) throws -> *Head:
     while not p.takes(")"):
         param = Param()
 
-        if named or p.ahead(1).says(":"):
+        if named or p.ahead(u32(1)).says(":"):
             param.name = p.name()
 
             if typed:
@@ -390,7 +391,7 @@ fn head(p: *mut Parser, named: bool, typed: bool) throws -> *Head:
 // ---- expressions ------------------------------------------------------------
 
 
-fn expression(p: *mut Parser) throws -> Expr return p.expression(1, false)
+fn expression(p: *mut Parser) throws -> Expr return p.expression(u32(1), false)
 
 
 // An expression of what binds so much at least; gives is whether a block may be
@@ -399,7 +400,7 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
     at = p.now()
 
     left = block if p.takes("not"):
-        break asExpr(&Unary(at.text, p.expression(NOT, gives)), at)
+        break asExpr(&Unary(at.text, p.expression(u32(NOT), gives)), at)
     else:
         break p.unary(gives)
 
@@ -408,14 +409,20 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
         if gives and p.ended():
             return left
 
-        op     = p.now()
-        shifts = op.says(">") and p.ahead(1).says(">") and touch(op, p.ahead(1))
-        binds  = block if shifts break SHIFTS else break op.binds
+        op = p.now()
+
+        shifts = (
+            op.says(">")
+            and p.ahead(u32(1)).says(">")
+            and touch(op, p.ahead(u32(1)))
+        )
+
+        binds = block if shifts break u32(SHIFTS) else break op.binds
 
         if binds < least:
             return left
 
-        p.i += block if shifts break 2 else break 1
+        p.i += block if shifts break u32(2) else break u32(1)
 
         word  = block if shifts break ">>" else break op.text
         right = p.expression(binds + 1, gives)
@@ -690,7 +697,10 @@ fn argument(p: *mut Parser) throws -> Expr:
     p.inIf    = false
     p.inside += 1
 
-    made = block if p.sees("fn") break p.made() else break p.expression(1, true)
+    made = block if p.sees("fn"):
+        break p.made()
+    else:
+        break p.expression(u32(1), true)
 
     p.inside -= 1
     p.inIf    = was
@@ -764,22 +774,22 @@ fn value(p: *mut Parser) throws -> Expr:
 
     p.i = i
 
-    return p.given(p.expression(1, true))
+    return p.given(p.expression(u32(1), true))
 
 
 // Whether under a ':' are parts of a value, name = ... or [i] = ..., and not
 // what a call is given.
 fn fields(p: *Parser) -> bool:
-    if p.ahead(1).kind != NEWLINE or p.ahead(2).kind != INDENT:
+    if p.ahead(u32(1)).kind != NEWLINE or p.ahead(u32(2)).kind != INDENT:
         return true
 
     i    = usize(3)
-    deep = 0
+    deep = i32(0)
 
     if p.ahead(i).says("[") block done while p.ahead(i).kind != NEWLINE:
         step i += 1:
-            deep += block if p.ahead(i).says("[") break 1 else break 0
-            deep -= block if p.ahead(i).says("]") break 1 else break 0
+            deep += block if p.ahead(i).says("[") break i32(1) else break i32(0)
+            deep -= block if p.ahead(i).says("]") break i32(1) else break i32(0)
 
             if deep == 0:
                 break done
@@ -931,7 +941,7 @@ fn isHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in HEADERS.all().split(' ') if t.text == word:
+    for word in HEADERS.all().split(u8(' ')) if t.text == word:
         return true
 
     return t.text == "return" or t.text == "yield" or t.text == "tail"
@@ -945,7 +955,7 @@ fn isBodyHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in BODY_HEADERS.all().split(' ') if t.text == word:
+    for word in BODY_HEADERS.all().split(u8(' ')) if t.text == word:
         return true
 
     return false
@@ -1002,7 +1012,7 @@ fn isAssign(t: *Token) -> bool:
     if t.kind != PUNCT:
         return false
 
-    for op in ASSIGNS.all().split(' ') if t.text == op:
+    for op in ASSIGNS.all().split(u8(' ')) if t.text == op:
         return true
 
     return false
@@ -1136,8 +1146,12 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
         return asStep(&Const(name, of), name, at)
 
-    if at.kind == IDENT and p.ahead(1).says(":") and p.ahead(2).kind != NEWLINE:
-        throw p.ahead(1).error("say % = T(), not %: T", [at.text, at.text])
+    if (
+        at.kind == IDENT
+        and p.ahead(u32(1)).says(":")
+        and p.ahead(u32(2)).kind != NEWLINE
+    ):
+        throw p.ahead(u32(1)).error("say % = T(), not %: T", [at.text, at.text])
 
     left = p.given(p.expression())
 
@@ -1154,7 +1168,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
     of = block if op.text == "=":
         break p.value()
     else:
-        break p.expression(1, true)
+        break p.expression(u32(1), true)
 
     return p.otherwise(asStep(&Assign(op.text, left, of), op, at), of)
 
@@ -1241,7 +1255,7 @@ fn otherwise(p: *mut Parser, of: Step, says: ?Expr) throws -> Step:
         return of
 
     error = ?*Token()
-    then  = p.ahead(1)
+    then  = p.ahead(u32(1))
 
     if (
         p.now().kind == IDENT
@@ -1277,7 +1291,7 @@ fn tested(p: *mut Parser, body: *Body) throws -> Step:
     at   = p.tokens[p.i - 1]
     name = ?*Token()
 
-    if p.now().kind == IDENT and p.ahead(1).says("="):
+    if p.now().kind == IDENT and p.ahead(u32(1)).says("="):
         name = p.name()
 
         p.need("=")

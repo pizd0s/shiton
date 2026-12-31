@@ -55,7 +55,7 @@ fn testKinds():
         "the root is a table"
     )
 
-    need(doc.size() > 10 and doc.get(0) == null, "the parts of a table")
+    need(doc.size() > 10 and doc.get(u32(0)) == null, "the parts of a table")
 
     quoted = doc["quoted key"] else fatal("a quoted key")
 
@@ -77,7 +77,10 @@ fn testKinds():
     arr = doc["arr"] else fatal("an array")
 
     need(
-        arr.isArray() and arr.size() == 2 and arr[1] != null and arr[2] == null,
+        arr.isArray()
+        and arr.size() == 2
+        and arr[u32(1)] != null
+        and arr[u32(2)] == null,
         "the items of an array"
     )
 
@@ -86,9 +89,21 @@ fn testKinds():
 
         need(v.asDatetime() != null, "a date or a time")
 
-    need(doc["hex"].orElse(arr).asInt().orElse(0) == 255, "a number of base 16")
-    need(doc["oct"].orElse(arr).asInt().orElse(0) == 15, "a number of base 8")
-    need(doc["bin"].orElse(arr).asInt().orElse(0) == 5, "a number of base 2")
+    need(
+        doc["hex"].orElse(arr).asInt().orElse(i64(0)) == 255,
+        "a number of base 16"
+    )
+
+    need(
+        doc["oct"].orElse(arr).asInt().orElse(i64(0)) == 15,
+        "a number of base 8"
+    )
+
+    need(
+        doc["bin"].orElse(arr).asInt().orElse(i64(0)) == 5,
+        "a number of base 2"
+    )
+
     need(parseTomlInt("0xzz".all()) == null, "digits that are none of base 16")
 
     need(
@@ -127,14 +142,14 @@ fn testKinds():
     need(has(said, "\"many\":[{") and has(said, "\"arr\":[{"), "arrays, said")
 
     for kind in [
-        TOML_STRING,
-        TOML_INT,
-        TOML_FLOAT,
-        TOML_BOOL,
-        TOML_DATETIME,
-        TOML_DATETIME_LOCAL,
-        TOML_DATE_LOCAL,
-        TOML_TIME_LOCAL
+        i32(TOML_STRING),
+        i32(TOML_INT),
+        i32(TOML_FLOAT),
+        i32(TOML_BOOL),
+        i32(TOML_DATETIME),
+        i32(TOML_DATETIME_LOCAL),
+        i32(TOML_DATE_LOCAL),
+        i32(TOML_TIME_LOCAL)
     ]:
         need(tomlTypeName(u8(kind)).size() > 0, "the name of a kind")
 
@@ -201,25 +216,25 @@ fn testMistakes():
     deep.append("a = ".all())
 
     for _ in range(600):
-        deep.pushBack('[')
+        deep.pushBack(u8('['))
 
     need(tomlFails(Str(deep.all())) != "", "arrays too deep")
-    deep.cut(0)
+    deep.cut(u32(0))
     deep.append("a = ".all())
 
     for _ in range(600):
         deep.append("{a = ".all())
 
     need(tomlFails(Str(deep.all())) != "", "tables too deep")
-    deep.cut(0)
-    deep.pushBack('a')
+    deep.cut(u32(0))
+    deep.pushBack(u8('a'))
 
     for _ in range(600):
         deep.append(".a".all())
 
     deep.append(" = 1\n".all())
     need(tomlFails(Str(deep.all())) != "", "a key of too many parts")
-    deep.cut(0)
+    deep.cut(u32(0))
     deep.append("\"a\"".all())
 
     for _ in range(600):
@@ -227,7 +242,7 @@ fn testMistakes():
 
     deep.append(" = 1\n".all())
     need(tomlFails(Str(deep.all())) != "", "a key of too many parts in quotes")
-    deep.cut(0)
+    deep.cut(u32(0))
 
     // 64 parts are as many as there may be, and a number with a dot is two
     // more.
@@ -241,7 +256,10 @@ fn testMistakes():
         "a key of too many parts, the last of them a number"
     )
 
-    need(tomlTypeName(99) == "string", "the name of a kind there is none of")
+    need(
+        tomlTypeName(u8(99)) == "string",
+        "the name of a kind there is none of"
+    )
 
 
 // What builds the tree of a document is told what the document has, in turn:
@@ -303,7 +321,7 @@ fn events(text: Str) -> u32:
 
             return n
 
-    return 100
+    return u32(100)
 
 
 fn testSink():
@@ -320,4 +338,4 @@ fn main(_: []Str) -> i32:
     testBuilder()
     testSink()
 
-    return 0
+    return i32(0)

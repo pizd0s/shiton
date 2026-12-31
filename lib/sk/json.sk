@@ -11,7 +11,7 @@ const JSON_MAX_DEPTH = usize(512)
 
 
 enum:
-    JSON_M_VALUE
+    JSON_M_VALUE = u8(0)
     JSON_M_ARRAY_FIRST
     JSON_M_ARRAY_NEXT
     JSON_M_OBJECT_FIRST
@@ -22,7 +22,7 @@ enum:
 
 
 enum:
-    JSON_CTX_ARRAY
+    JSON_CTX_ARRAY = u8(0)
     JSON_CTX_OBJECT
 
 
@@ -217,15 +217,15 @@ fn hex4(digits: []u8) -> u32:
     n = u32(0)
 
     for ch in digits:
-        n = n << 4 | parseHexDigit(ch).orElse(0)
+        n = n << i32(4) | parseHexDigit(ch).orElse(u32(0))
 
     return n
 
 
 fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
-    inner = raw.part(1, raw.size() - 2)
+    inner = raw.part(u32(1), raw.size() - 2)
 
-    p.scratch.cut(0)
+    p.scratch.cut(u32(0))
 
     at = usize(0)
 
@@ -242,7 +242,7 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
             esc = inner[at]
 
             if esc == 'u':
-                cp = hex4(inner.part(at + 1, 4))
+                cp = hex4(inner.part(at + 1, u32(4)))
 
                 at += 5
 
@@ -255,13 +255,13 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
                     ):
                         return p.fail("unpaired high surrogate escape")
 
-                    lo = hex4(inner.part(at + 2, 4))
+                    lo = hex4(inner.part(at + 2, u32(4)))
 
                     if lo < 0xdc00 or lo > 0xdfff:
                         return p.fail("invalid low surrogate escape")
 
                     at += 6
-                    cp  = 0x1_0000 + ((cp - 0xd800) << 10) + (lo - 0xdc00)
+                    cp  = 0x1_0000 + ((cp - 0xd800) << i32(10)) + (lo - 0xdc00)
                 else if cp >= 0xdc00 and cp <= 0xdfff:
                     return p.fail("unpaired low surrogate escape")
 
@@ -272,15 +272,15 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
                 out = esc
 
                 if esc == 'b':
-                    out = 0x08
+                    out = u8(0x08)
                 else if esc == 'f':
-                    out = 0x0c
+                    out = u8(0x0c)
                 else if esc == 'n':
-                    out = '\n'
+                    out = u8('\n')
                 else if esc == 'r':
-                    out = '\r'
+                    out = u8('\r')
                 else if esc == 't':
-                    out = '\t'
+                    out = u8('\t')
 
                 p.scratch.pushBack(out)
 
@@ -296,10 +296,10 @@ fn onString(p: *mut JsonParser, raw: []u8) -> bool:
         return p.fail("unexpected string")
 
     // Fast path: unescaped string needs no copy into scratch buffer.
-    inner = raw.part(1, raw.size() - 2)
+    inner = raw.part(u32(1), raw.size() - 2)
     text  = inner
 
-    if inner.has('\\'):
+    if inner.has(u8('\\')):
         if not p.decodeJsonString(raw):
             return false
 
@@ -328,7 +328,7 @@ fn onString(p: *mut JsonParser, raw: []u8) -> bool:
 fn parseJson(text: []u8, sink: JsonSink) throws:
     parser = JsonParser:
         sink    = sink
-        line    = 1
+        line    = u32(1)
         mode    = JSON_M_VALUE
         message = "syntax error"
 

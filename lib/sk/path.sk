@@ -12,14 +12,14 @@ fn pathJoin(a: Str, b: Str) -> Str:
     sa = a.all()
 
     while sa.size() > 1 and sa[sa.size() - 1] == '/':
-        sa = sa.part(0, sa.size() - 1)
+        sa = sa.part(u32(0), sa.size() - 1)
 
     out = Buffer()
 
     out.append(sa)
 
     if sa[sa.size() - 1] != '/':
-        out.pushBack('/')
+        out.pushBack(u8('/'))
 
     out.append(b)
 
@@ -34,7 +34,7 @@ fn pathDir(path: Str) -> Str:
         return "."
 
     while s.size() > 1 and s[s.size() - 1] == '/':
-        s = s.part(0, s.size() - 1)
+        s = s.part(u32(0), s.size() - 1)
 
     if s.size() == 1 and s[0] == '/':
         return "/"
@@ -53,7 +53,7 @@ fn pathDir(path: Str) -> Str:
     while slash > 1 and s[slash - 1] == '/':
         slash -= 1
 
-    return Str(s.part(0, slash))
+    return Str(s.part(u32(0), slash))
 
 
 // Last path component (trailing '/' stripped; "/" -> "/", "" -> ".").
@@ -64,7 +64,7 @@ fn pathBase(path: Str) -> Str:
         return "."
 
     while s.size() > 1 and s[s.size() - 1] == '/':
-        s = s.part(0, s.size() - 1)
+        s = s.part(u32(0), s.size() - 1)
 
     if s.size() == 1 and s[0] == '/':
         return "/"
@@ -103,7 +103,7 @@ fn pathStem(path: Str) -> Str:
     base = pathBase(path)
     ext  = pathExt(base)
 
-    return Str(base.all().part(0, base.size() - ext.size()))
+    return Str(base.all().part(u32(0), base.size() - ext.size()))
 
 
 // Lexical path normalization: collapses '//', removes '.', resolves '..'.
@@ -116,7 +116,7 @@ fn pathClean(path: Str) -> Str:
     abs   = s[0] == '/'
     parts = Vec<[]u8>()
 
-    for seg in s.split('/') if seg.size() and seg != ".":
+    for seg in s.split(u8('/')) if seg.size() and seg != ".":
         if seg == "..":
             if parts.size() and parts[parts.size() - 1] != "..":
                 _ = parts.pop()
@@ -134,11 +134,11 @@ fn pathClean(path: Str) -> Str:
     b = Buffer()
 
     if abs:
-        b.pushBack('/')
+        b.pushBack(u8('/'))
 
     for i in range(parts.size()):
         if i:
-            b.pushBack('/')
+            b.pushBack(u8('/'))
 
         b.append(parts[i])
 

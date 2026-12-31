@@ -43,6 +43,15 @@ struct VGot:
     node: u32
 
 
+struct VFam:
+    head:  ?*mut Value
+    items: Vec<*mut Value>
+
+
+struct VBig:
+    val: Int
+
+
 // What a value is; what it is of are the parts of the Value.
 union Kind:
     vConst:    Num
@@ -50,6 +59,8 @@ union Kind:
     vNull:     Unit
     vText:     Str
     vEmbed:    Str
+    vFam:      *mut VFam
+    vBig:      *mut VBig
     vFunction: *mut Instance
     vOfC:      VOfC
     vPlaceOfC: VOfC
@@ -61,11 +72,8 @@ union Kind:
     // What a call that throws comes to: its error goes on, or this is an Error
     // of it, for who asks that. errors.sk leaves neither.
     vAs:           Unit
-    vWiden:        Unit
     vWrap:         Unit
-    vTo:           Unit
     vCast:         Unit
-    vTruth:        Unit
     vNot:          Unit
     vLogic:        Str
     vCompare:      Str
@@ -119,6 +127,16 @@ fn kEmbed(bytes: Str) -> Kind:
         vEmbed = bytes
 
 
+fn kFam(of: *mut VFam) -> Kind:
+    return Kind:
+        vFam = of
+
+
+fn kBig(of: *mut VBig) -> Kind:
+    return Kind:
+        vBig = of
+
+
 fn kFunction(of: *mut Instance) -> Kind:
     return Kind:
         vFunction = of
@@ -164,29 +182,14 @@ fn kAs() -> Kind:
         vAs = Unit()
 
 
-fn kWiden() -> Kind:
-    return Kind:
-        vWiden = Unit()
-
-
 fn kWrap() -> Kind:
     return Kind:
         vWrap = Unit()
 
 
-fn kTo() -> Kind:
-    return Kind:
-        vTo = Unit()
-
-
 fn kCast() -> Kind:
     return Kind:
         vCast = Unit()
-
-
-fn kTruth() -> Kind:
-    return Kind:
-        vTruth = Unit()
 
 
 fn kNot() -> Kind:
@@ -339,6 +342,12 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
         y = vEmbed:
             return o.onEmbed(y, v)
 
+        y = vFam:
+            return o.onFam(y, v)
+
+        y = vBig:
+            return o.onBig(y, v)
+
         y = vFunction:
             return o.onFunction(y, v)
 
@@ -366,20 +375,11 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
         vAs:
             return o.onAs(v)
 
-        vWiden:
-            return o.onWiden(v)
-
         vWrap:
             return o.onWrap(v)
 
-        vTo:
-            return o.onTo(v)
-
         vCast:
             return o.onCast(v)
-
-        vTruth:
-            return o.onTruth(v)
 
         vNot:
             return o.onNot(v)
@@ -477,6 +477,12 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
         y = vEmbed:
             return o.onEmbed(y, v, to)
 
+        y = vFam:
+            return o.onFam(y, v, to)
+
+        y = vBig:
+            return o.onBig(y, v, to)
+
         y = vFunction:
             return o.onFunction(y, v, to)
 
@@ -504,20 +510,11 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
         vAs:
             return o.onAs(v, to)
 
-        vWiden:
-            return o.onWiden(v, to)
-
         vWrap:
             return o.onWrap(v, to)
 
-        vTo:
-            return o.onTo(v, to)
-
         vCast:
             return o.onCast(v, to)
-
-        vTruth:
-            return o.onTruth(v, to)
 
         vNot:
             return o.onNot(v, to)

@@ -34,4 +34,4 @@ fn parseToml(text: []u8, sink: TomlSink) throws:
         return sink.onInlineEnd()
 
     if err = msg:
-        throw ParseError(1, 1, err)
+        throw ParseError(u32(1), u32(1), err)

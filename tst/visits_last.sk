@@ -15,7 +15,7 @@ struct Vis:
 
 fn visitValue(v: *Vis, _: Str, x: u32) throws:
     if x > v.limit:
-        throw 5
+        throw i32(5)
 
     return x
 
@@ -54,19 +54,19 @@ fn main(args: []Str) -> i32:
     two = &TreeNode:
         node = under
 
-    got = visit(two, &Vis(10)) else:
-        return 1
+    got = visit(two, &Vis(u32(10))) else:
+        return i32(1)
 
     if got != 4 + n:
-        return 2
+        return i32(2)
 
-    _ = visit(over, &Vis(10)) else e:
-        if e.code.orElse(0) != 5:
-            return 3
+    _ = visit(over, &Vis(u32(10))) else e:
+        if e.code.orElse(i32(0)) != 5:
+            return i32(3)
 
         if visit(two, &Deep(n)) != 6 + 2 * n:
-            return 4
+            return i32(4)
 
-        return 0
+        return i32(0)
 
-    return 5
+    return i32(5)

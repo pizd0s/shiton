@@ -62,17 +62,19 @@ fn size(m: *HashMap<K, V>) -> usize:
     if d = m.data:
         return d.count
 
-    return 0
+    return u32(0)
 
 
 // Where a key is. What has no room has none, and what has room has a head of
 // each of the two: one way out is for all that is not found.
 fn which(d: *HashMapData<K, V>, key: Q) -> ?usize:
+    assert(K == Int or Q != Int, "a HashMap takes a key of its own type")
+
     if d.cap != 0 if hc = d.ctrl.head() if hs = d.slots.head():
         ctrl  = block unsafe break d.ctrl.items(hc, d.cap)
         slots = block unsafe break d.slots.items(hs, d.cap)
         h     = hash(key)
-        tag   = u8(0x80 | h >> 25)
+        tag   = u8(0x80 | h >> i32(25))
         mask  = d.cap - 1
         at    = h & mask
 
@@ -96,15 +98,22 @@ fn hasBy(m: *HashMap<K, V>, key: Q) -> bool:
 
 
 fn has(m: *HashMap<K, V>, key: K) -> bool return m.hasBy(key)
-fn has(m: *HashMap<K, V>, key: Q) -> bool return m.hasBy(key)
+
+
+fn has(m: *HashMap<K, V>, key: Q) -> bool:
+    assert(K == Int or Q != Int, "a HashMap takes a key of its own type")
+
+    return m.hasBy(key)
 
 
 fn getVal(d: *HashMapData<K, V>, key: Q) -> ?V:
+    assert(K == Int or Q != Int, "a HashMap takes a key of its own type")
+
     if d.cap != 0 if hc = d.ctrl.head() if hs = d.slots.head():
         ctrl  = block unsafe break d.ctrl.items(hc, d.cap)
         slots = block unsafe break d.slots.items(hs, d.cap)
         h     = hash(key)
-        tag   = u8(0x80 | h >> 25)
+        tag   = u8(0x80 | h >> i32(25))
         mask  = d.cap - 1
         at    = h & mask
 
@@ -129,7 +138,12 @@ fn getBy(m: *HashMap<K, V>, key: Q) -> ?V:
 
 
 fn indexGet(m: *HashMap<K, V>, key: K) -> ?V return m.getBy(key)
-fn indexGet(m: *HashMap<K, V>, key: Q) -> ?V return m.getBy(key)
+
+
+fn indexGet(m: *HashMap<K, V>, key: Q) -> ?V:
+    assert(K == Int or Q != Int, "a HashMap takes a key of its own type")
+
+    return m.getBy(key)
 
 
 @inline
@@ -137,14 +151,17 @@ fn get(m: *HashMap<K, V>, key: K) -> ?V return m.indexGet(key)
 
 
 @inline
-fn get(m: *HashMap<K, V>, key: Q) -> ?V return m.indexGet(key)
+fn get(m: *HashMap<K, V>, key: Q) -> ?V:
+    assert(K == Int or Q != Int, "a HashMap takes a key of its own type")
+
+    return m.indexGet(key)
 
 
 fn rehash(d: *mut HashMapData<K, V>, cap: usize):
     newCtrl  = Fam<Unit, u8>()
     newSlots = Fam<Unit, HashSlot<K, V>>()
-    hc       = block unsafe break newCtrl.grownRaw(0, cap)
-    hs       = block unsafe break newSlots.grownRaw(0, cap)
+    hc       = block unsafe break newCtrl.grownRaw(u32(0), cap)
+    hs       = block unsafe break newSlots.grownRaw(u32(0), cap)
     oldC     = d.ctrlSlice()
     oldS     = d.slotsSlice()
     mask     = cap - 1
@@ -154,7 +171,7 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
     for i in range(oldC.size()) if oldC[i] >= 0x80:
         slot = oldS[i]
         h    = hash(slot.key)
-        tag  = u8(0x80 | h >> 25)
+        tag  = u8(0x80 | h >> i32(25))
         at   = h & mask
 
         while ctrl[at] >= 0x80:
@@ -171,7 +188,7 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
 
 fn grow(d: *mut HashMapData<K, V>):
     if not d.cap:
-        d.rehash(8)
+        d.rehash(u32(8))
     else if d.count * 2 < d.cap:
         d.rehash(d.cap)
     else:
@@ -192,7 +209,7 @@ fn indexPut(m: *mut HashMap<K, V>, key: K, value: V):
         d.grow()
 
     h     = hash(key)
-    tag   = u8(0x80 | h >> 25)
+    tag   = u8(0x80 | h >> i32(25))
     ctrl  = d.ctrlMut()
     slots = d.slotsMut()
     mask  = d.cap - 1
@@ -229,9 +246,9 @@ fn removeBy(m: *mut HashMap<K, V>, key: Q) -> bool:
     at = d.which(key) else:
         return false
 
-    d.ctrlMut()[at] = 1
+    d.ctrlMut()[at] = u8(1)
 
-    clearSlice(d.slotsMut().part(at, 1))
+    clearSlice(d.slotsMut().part(at, u32(1)))
 
     d.count -= 1
 
@@ -239,15 +256,20 @@ fn removeBy(m: *mut HashMap<K, V>, key: Q) -> bool:
 
 
 fn remove(m: *mut HashMap<K, V>, key: K) -> bool return m.removeBy(key)
-fn remove(m: *mut HashMap<K, V>, key: Q) -> bool return m.removeBy(key)
+
+
+fn remove(m: *mut HashMap<K, V>, key: Q) -> bool:
+    assert(K == Int or Q != Int, "a HashMap takes a key of its own type")
+
+    return m.removeBy(key)
 
 
 fn clear(m: *mut HashMap<K, V>):
     if d = m.data:
         unsafe:
-            d.ctrl.resizeRaw(d.cap, 0)
-            d.slots.resizeRaw(d.cap, 0)
+            d.ctrl.resizeRaw(d.cap, u32(0))
+            d.slots.resizeRaw(d.cap, u32(0))
 
-        d.cap   = 0
-        d.count = 0
-        d.used  = 0
+        d.cap   = u32(0)
+        d.count = u32(0)
+        d.used  = u32(0)

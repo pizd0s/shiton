@@ -36,7 +36,7 @@ fn noise(n: u32) NOISE += n
 @cold
 fn mixed(n: u32) -> u64:
     e = Either:
-        wide = u64(n) << 33
+        wide = u64(n) << i32(33)
 
     if n & 1:
         e = Either:
@@ -92,7 +92,7 @@ fn met(n: u32, a: u32) -> u32:
 @cold
 fn asked(n: u32) -> u32:
     if n > 100:
-        return 0
+        return u32(0)
 
     b = n + 5
     r = read(&b, n)
@@ -134,18 +134,18 @@ fn main(args: []Str) -> i32:
     n = u32(args.size())
 
     if mixed(n) != 0 or mixed(n + 1) != u64(4) << 32:
-        return 1
+        return i32(1)
 
     if looped(n) != 1 + 2 + 3 + 3 * 6:
-        return 2
+        return i32(2)
 
-    if met(n, 9) != 9 or met(n, 2) != 1 or met(n + 1, 2) != 2:
-        return 3
+    if met(n, u32(9)) != 9 or met(n, u32(2)) != 1 or met(n + 1, u32(2)) != 2:
+        return i32(3)
 
     if asked(n) != 3 * n + 10 or asked(n + 1) != 2 * n + 7:
-        return 4
+        return i32(4)
 
     if not given(n) or given(n + 1) or NOISE != 2 * n + 1:
-        return 5
+        return i32(5)
 
-    return 0
+    return i32(0)

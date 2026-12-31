@@ -182,18 +182,18 @@ fn main(args: []Str) -> i32:
 
     // Test error action $!onErr on bad byte '@'.
     data2 = "AB:@".all()
-    p     = 0
+    p     = usize(0)
     pe    = data2.size()
     eof   = pe
     data  = data2
-    errs  = 0
+    errs  = u32(0)
 
     %% write init;
     %% write exec;
 
     need(cs == GEN_ERROR and errs == 1, "gen err action")
 
-    return 0
+    return i32(0)
 """
     )
 
@@ -280,7 +280,7 @@ fn main(args: []Str) -> i32:
     ok3, _ = runOps("ab")
     need(not ok3, "ops intersect rejects len 2")
 
-    return 0
+    return i32(0)
 """
     )
     ops_sk = tmp / "ops.sk"
@@ -296,7 +296,7 @@ def test_real_repo_json_files(skrun, shiton, libsk, tmp):
     checker_sk = tmp / "json_check.sk"
     checker_sk.write_text(
         """fn readAllPath(path: Str) throws -> Buffer:
-    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0))
+    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, i32(0)))
 
     defer f.close()
 
@@ -311,16 +311,16 @@ fn main(args: []Str) -> i32:
     out = sysO()
 
     for i in range(usize(1), args.size()):
-        raw = readAllPath(args[i]) else return 1
+        raw = readAllPath(args[i]) else return i32(1)
 
         doc = parseJson(raw.all()) else e:
             said("json: ", e.what())
 
-            return 1
+            return i32(1)
 
-        dumpDoc(&out, doc) else return 1
+        dumpDoc(&out, doc) else return i32(1)
 
-    return 0
+    return i32(0)
 """
     )
     run([shiton, "fmt", str(checker_sk)])

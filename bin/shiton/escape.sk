@@ -14,7 +14,7 @@ const ESC_INF_LOOP = u32(0xffff_ffff)
 
 // Fixed node indices in every per-function escape graph.
 enum:
-    NODE_NONE
+    NODE_NONE = u32(0)
     NODE_HEAP
     NODE_RET
     NODE_TAIL
@@ -120,7 +120,7 @@ struct Escape:
 
 
 enum:
-    BASE_LOCAL
+    BASE_LOCAL = u32(0)
     BASE_INDIRECT
     BASE_STATIC
     BASE_RVALUE
@@ -509,7 +509,7 @@ fn evalForeign(
     if id == INT_FAM_HEAD or id == INT_FAM_GROWN:
         p = e.eval(g, args[0])
 
-        for i in range(1, args.size()):
+        for i in range(u32(1), args.size()):
             _ = e.eval(g, args[i])
 
         if p == NODE_NONE:
@@ -667,7 +667,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
     if is_.vThrough != null:
         g.addEdge(e.eval(g, v.of[0]), NODE_HEAP)
 
-        for i in range(1, v.of.size()):
+        for i in range(u32(1), v.of.size()):
             g.addEdge(e.eval(g, v.of[i]), NODE_HEAP)
 
         return NODE_NONE
@@ -878,7 +878,7 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
 
             g.addEdge(calleeNode, NODE_TAIL)
 
-            for i in range(1, v.of.size()):
+            for i in range(u32(1), v.of.size()):
                 g.addEdge(e.eval(g, v.of[i]), NODE_HEAP)
     else if s = is_.doLocal:
         ev = e.addVar(g, s.named)

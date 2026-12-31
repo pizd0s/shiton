@@ -38,12 +38,146 @@ struct Str:
     data: Fam<StrHead, u8>
 
 
+struct IntHead:
+    signLen: i32
+
+
+@intrinsic("int")
+struct Int:
+    data: Fam<IntHead, u32>
+
+
+@intrinsic("fam.head")
+fn head(f: *Fam<S, T>) -> ?*S
+
+
+@intrinsic("fam.items")
+@unsafe
+fn items(f: *Fam<S, T>, h: *S, count: usize) -> []T
+
+
 @intrinsic("cmp")
 fn compare(a: u32, b: u32) -> i32
 
 
 @intrinsic("eq")
 fn same(a: u32, b: u32) -> bool
+
+
+@intrinsic("eq")
+fn same(a: ?*T, b: ?*T) -> bool
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u32, x: bool)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u32, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i32, x: u8)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut u64, x: u32)
+
+
+@intrinsic("widen")
+fn construct(dst: *mut i64, x: u32)
+
+
+fn intU32(x: Int) -> u32:
+    if h = x.data.head():
+        s = block unsafe break x.data.items(h, u32(true))
+
+        if p = s.ptr:
+            return *p
+
+    return u32()
+
+
+fn construct(dst: *mut u8, x: Int) *dst = wrap<u8>(intU32(x))
+fn construct(dst: *mut u32, x: Int) *dst = intU32(x)
+fn construct(dst: *mut u64, x: Int) *dst = u64(intU32(x))
+fn construct(dst: *mut i32, x: Int) *dst = wrap<i32>(intU32(x))
+fn construct(dst: *mut i64, x: Int) *dst = i64(intU32(x))
+fn asIndex(i: Int) -> usize return u32(i)
+@inline
+fn construct(dst: *mut i32, x: u32) *dst = wrap<i32>(x)
+@inline
+fn construct(dst: *mut i32, x: u64) *dst = wrap<i32>(x)
+@inline
+fn construct(dst: *mut i32, x: i64) *dst = wrap<i32>(x)
+@inline
+fn construct(dst: *mut bool, x: u32) *dst = x != u32()
+@inline
+fn construct(dst: *mut bool, x: ?*T) *dst = x != ?*T()
+
+
+@intrinsic("math.add")
+fn add(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.add")
+fn add(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.add")
+fn add(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.sub")
+fn sub(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.sub")
+fn sub(a: i32, b: i32) -> i32
+
+
+@intrinsic("math.sub")
+fn sub(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.mul")
+fn mul(a: u64, b: u64) -> u64
+
+
+@intrinsic("math.mul")
+fn mul(a: i64, b: i64) -> i64
+
+
+@intrinsic("math.div")
+fn div(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.bitAnd")
+fn bitAnd(a: u32, b: u32) -> u32
+
+
+@intrinsic("math.shr")
+fn shr(a: u32, b: u32) -> u32
+
+
+@inline
+fn same(a: u32, b: Int) -> bool return same(a, u32(b))
+@inline
+fn shr(a: u32, b: Int) -> u32 return shr(a, u32(b))
+@inline
+fn add(a: u32, b: Int) -> u32 return add(a, u32(b))
+@inline
+fn add(a: u64, b: Int) -> u64 return add(a, u64(b))
+@inline
+fn add(a: Int, b: i32) -> i32 return add(i32(a), b)
+@inline
+fn sub(a: i32, b: Int) -> i32 return sub(a, i32(b))
+@inline
+fn sub(a: i64, b: Int) -> i64 return sub(a, i64(b))
+@inline
+fn div(a: Int, b: u32) -> u32 return div(u32(a), b)
+@inline
+fn bitAnd(a: u32, b: Int) -> u32 return bitAnd(a, u32(b))
 
 
 struct Kept:
@@ -80,7 +214,7 @@ var KEPT_HEAP = Heap()
 @unsafe
 fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     made = c.gc_new(size, map) else:
-        c.proc_exit(70)
+        c.proc_exit(i32(70))
 
     return cast<*mut Kept>(made)
 """,
@@ -89,7 +223,7 @@ fn newKept(size: usize, map: ?*u8) -> *mut Kept:
 @unsafe
 fn moreKept(size: usize, map: ?*u8) -> *mut Kept:
     made = c.gc_new(size, map) else:
-        c.proc_exit(70)
+        c.proc_exit(i32(70))
 
     return cast<*mut Kept>(made)
 """,
@@ -114,7 +248,7 @@ fn pushed(map: *KeptMap) -> *mut u8:
 @unsafe
 fn marked(to: *u8, size: usize):
     if size:
-        *cast<*mut u8>(cast<usize>(to) >> 12 & 0xffff) = 1
+        *cast<*mut u8>(cast<usize>(to) >> u32(12) & 0xffff) = u8(1)
 """,
     "gc.room": """
 @intrinsic("gc.room")
@@ -123,14 +257,14 @@ fn moreRoom(size: usize) c.gc_room(cast<*mut u8>(&KEPT_HEAP), size)
 """,
     "trap.notFits": """
 @intrinsic("trap.notFits")
-fn notFits() -> Never unsafe c.proc_exit(71)
+fn notFits() -> Never unsafe c.proc_exit(i32(71))
 """,
     "rt.started": """
 @intrinsic("rt.started")
 fn started() -> []Str:
-    unsafe c.gc_room(cast<*mut u8>(&KEPT_HEAP), 0)
+    unsafe c.gc_room(cast<*mut u8>(&KEPT_HEAP), u32(0))
 
-    return Span<Str>(null, 0)
+    return Span<Str>(null, u32(0))
 """,
     "rt.ended": """
 @intrinsic("rt.ended")
@@ -155,24 +289,24 @@ fn sizeOf(k: ?*Kept) -> usize:
         if y = q:
             return *y
 
-    return 0
+    return usize(0)
 
 
 @entry
 fn main(args: []Str) -> i32:
     unsafe:
-        made = newKept(8, null)
+        made = newKept(u32(8), null)
         at   = cast<*mut u8>(cast<usize>(made))
 
-        *at = 1
+        *at = u8(1)
 
         if cast<?*u8>(usize(0)) or cast<?*u8>(?*Kept()):
-            return 1
+            return i32(1)
 
-        made.size = 5
+        made.size = usize(5)
 
         if sizeOf(made) != 5 or sizeOf(null) != 0:
-            return 2
+            return i32(2)
 
         return i32(args.len) + i32(*at) - 1
 """
@@ -188,20 +322,11 @@ fn outside(i: u32, n: u32) -> Never:
     unsafe c.proc_exit(72 + i32(i & n & 0))
 
 
-@intrinsic("fam.head")
-fn head(f: *Fam<S, T>) -> ?*S
-
-
-@intrinsic("fam.items")
-@unsafe
-fn items(f: *Fam<S, T>, h: *S, count: usize) -> []T
-
-
 fn all(s: Str) -> []u8:
     if h = s.data.head() unsafe:
         return s.data.items(h, h.count)
 
-    return Span<u8>(null, 0)
+    return Span<u8>(null, usize(0))
 
 
 @intrinsic("span.same")
@@ -227,10 +352,10 @@ fn same(a: Str, b: Str) -> bool return same(all(a), all(b))
 @entry
 fn main(args: []Str) -> i32:
     if not same(TEXT, "abcde") or same(TEXT, "abcdf") or same(TEXT, "abcd"):
-        return 3
+        return i32(3)
 
     if not same(all(TEXT), all("abcde")) or same(all(TEXT), all("abcdx")):
-        return 4
+        return i32(4)
 
     return i32(args.len)
 """
@@ -255,10 +380,10 @@ fn same(_: Str, b: usize) -> bool:
 @entry
 fn main(args: []Str) -> i32:
     if same(TEXT, "abcde"):
-        return 3
+        return i32(3)
 
-    if not same(TEXT, 5):
-        return 4
+    if not same(TEXT, usize(5)):
+        return i32(4)
 
     return i32(args.len)
 """
@@ -281,9 +406,9 @@ fn zeroed(to: *mut u8, size: usize):
     i = usize(0)
 
     while i < size:
-        *cast<*mut u32>(wrapAdd(cast<usize>(to), i)) = 0
+        *cast<*mut u32>(wrapAdd(cast<usize>(to), i)) = u32(0)
 
-        i = wrapAdd(i, 4)
+        i = wrapAdd(i, usize(4))
 
 
 // What is made is of what is left of the heap, with no call while there is
@@ -293,7 +418,7 @@ fn zeroed(to: *mut u8, size: usize):
 @inline
 fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     at  = KEPT_HEAP.top
-    all = wrapAdd(size, 15) & 0xffff_fff8
+    all = wrapAdd(size, usize(15)) & 0xffff_fff8
 
     if wrapSub(KEPT_HEAP.end, at) < all:
         return moreKept(size, map)
@@ -301,7 +426,7 @@ fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     KEPT_HEAP.top        = wrapAdd(at, all)
     *cast<*mut Kept>(at) = Kept(cast<usize>(map), size)
 
-    made = cast<*mut u8>(wrapAdd(at, 8))
+    made = cast<*mut u8>(wrapAdd(at, usize(8)))
 
     zeroed(made, size)
 
@@ -337,25 +462,25 @@ fn main(args: []Str) -> i32:
     p = pair(n + 3)
 
     if p.value != 4:
-        return 1
+        return i32(1)
 
     if x = p.next:
         if x.value != 3:
-            return 2
+            return i32(2)
     else:
-        return 3
+        return i32(3)
 
-    q = &Node(null, 9)
+    q = &Node(null, u32(9))
 
     unsafe:
         if cast<usize>(odd(n + 4096, q, p)) != 4096:
-            return 4
+            return i32(4)
 
     if y = q.next:
         if y.value != 4:
-            return 5
+            return i32(5)
     else:
-        return 6
+        return i32(6)
 
     return i32(n)
 """
@@ -364,7 +489,7 @@ fn main(args: []Str) -> i32:
 MAKES = """
 @intrinsic("trap.notFits")
 fn notFits() -> Never:
-    held = &Kept(0, 71)
+    held = &Kept(u32(0), u32(71))
 
     unsafe c.proc_exit(i32(held.size))
 """
@@ -397,12 +522,12 @@ fn copy(to: []mut T, from: []T)
 
 @entry
 fn main(args: []Str) -> i32:
-    a = [u8(1), 2]
+    a = [u8(1), u8(2)]
     b = [2]u8()
 
-    copy(MutSpan(&b[0], 2), Span(&a[0], 2))
+    copy(MutSpan(&b[u32(0)], u32(2)), Span(&a[u32(0)], u32(2)))
 
-    return i32(b[1]) - 2 + i32(args.len)
+    return i32(b[u32(1)]) - 2 + i32(args.len)
 """,
 }
 
@@ -435,7 +560,7 @@ fn text() -> Str return "x"
 """
 ONE_FIELD = 'text.sk:%d:8: @intrinsic("str") has one field of Fam<H, u8> with H = usize\n'
 LONE = (
-    ("an entry with no text at all", "@entry\nfn main() -> i32 return 0\n", "text.sk:2:4: @entry is fn(args: []Str) -> i32\n"),
+    ("an entry with no text at all", "@entry\nfn main() -> i32 return i32()\n", "text.sk:2:4: @entry is fn(args: []Str) -> i32\n"),
     ("a text of two fields", FAM % "usize" + TEXT % "Fam<StrHead, u8>\n    more: u32", ONE_FIELD % 11),
     ("a text of a number", FAM % "usize" + TEXT % "u32", ONE_FIELD % 11),
     ("a text of wider letters", FAM % "usize" + TEXT % "Fam<StrHead, u16>", ONE_FIELD % 11),

@@ -40,7 +40,7 @@ fn named(n: u32) -> u32:
 // And with one given what an error of the program's own is.
 fn own(n: u32) -> u32:
     x = risky(n) else:
-        m = error(n, 2)
+        m = error(n, u32(2))
 
         return m
 
@@ -73,7 +73,7 @@ fn held(n: u32) -> u32:
     x = risky(n) else e:
         more = fn(by: u32) -> u32 return u32(e.errno()) + by
 
-        return more(2)
+        return more(u32(2))
 
     return x
 
@@ -82,22 +82,22 @@ fn held(n: u32) -> u32:
 fn main(args: []Str) -> i32:
     n = u32(args.size())
 
-    if quiet(n) != 0 or quiet(4) != 0:
-        return 1
+    if quiet(n) != 0 or quiet(u32(4)) != 0:
+        return i32(1)
 
-    if named(n) != 2 or named(4) != 104:
-        return 2
+    if named(n) != 2 or named(u32(4)) != 104:
+        return i32(2)
 
-    if own(n) != 2 or own(4) != 6:
-        return 3
+    if own(n) != 2 or own(u32(4)) != 6:
+        return i32(3)
 
-    if single(n) != 2 or single(4) != 54:
-        return 4
+    if single(n) != 2 or single(u32(4)) != 54:
+        return i32(4)
 
-    if pointed(n) != 2 or pointed(4) != 7:
-        return 5
+    if pointed(n) != 2 or pointed(u32(4)) != 7:
+        return i32(5)
 
-    if held(n) != 2 or held(4) != 9:
-        return 6
+    if held(n) != 2 or held(u32(4)) != 9:
+        return i32(6)
 
-    return 0
+    return i32(0)

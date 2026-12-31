@@ -36,7 +36,7 @@ struct Kept:
 @inline
 fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     at  = KEPT_HEAP.top
-    all = wrapAdd(size, 15) & 0xffff_fff8
+    all = wrapAdd(size, u32(15)) & 0xffff_fff8
 
     if wrapSub(KEPT_HEAP.end, at) < all or size > 0x4000_0000:
         return moreKept(size, map)
@@ -103,8 +103,11 @@ fn marked(to: *u8, size: usize):
     if size:
         at = cast<usize>(to)
 
-        for page in range(at >> 12, (wrapAdd(at, size - 1) >> 12) + 1):
-            *cast<*mut u8>(page & 0xffff) = 1
+        for page in range(
+            at >> i32(12),
+            (wrapAdd(at, size - 1) >> i32(12)) + 1
+        ):
+            *cast<*mut u8>(page & 0xffff) = u8(1)
 
 
 @intrinsic("gc.room")
@@ -140,7 +143,7 @@ fn resizedFam(
         copyBytes = min(tailOff + min(count, had) * size, oldSize)
 
     atTop = KEPT_HEAP.top
-    all   = wrapAdd(total, 15) & 0xffff_fff8
+    all   = wrapAdd(total, u32(15)) & 0xffff_fff8
 
     if wrapSub(KEPT_HEAP.end, atTop) >= all and total <= 0x4000_0000:
         KEPT_HEAP.top           = atTop + all
@@ -173,14 +176,14 @@ fn gcManual(on: bool) unsafe:
 
 @cold
 fn gcCollect():
-    unsafe c.gc_collect(0)
+    unsafe c.gc_collect(u32(0))
 
     GC_MARK = KEPT_HEAP.top
 
 
 @cold
 fn gcCollectAll():
-    unsafe c.gc_collect(1)
+    unsafe c.gc_collect(u32(1))
 
     GC_MARK = KEPT_HEAP.top
 

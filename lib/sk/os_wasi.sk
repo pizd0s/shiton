@@ -39,7 +39,11 @@ fn wasiInitPaths():
 
             if ps.name_len:
                 err2 = block unsafe:
-                    break c.fd_prestat_dir_name(fd, name.at(0), ps.name_len)
+                    break c.fd_prestat_dir_name(
+                        fd,
+                        name.at(u32(0)),
+                        ps.name_len
+                    )
 
                 if failed(err2) != 0:
                     ok = false
@@ -87,12 +91,14 @@ fn envOf(name: Str) -> ?Str:
         ptrs.resize(count)
         buf.resize(bufSize)
 
-        err2 = failed(block unsafe break c.environ_get(ptrs.at(0), buf.at(0)))
+        err2 = failed(
+            block unsafe break c.environ_get(ptrs.at(u32(0)), buf.at(u32(0)))
+        )
 
         if err2 != 0:
             return null
 
-        base = block unsafe break cast<usize>(buf.at(0))
+        base = block unsafe break cast<usize>(buf.at(u32(0)))
 
         for i in range(count):
             off = usize(ptrs[i] - u32(base))
@@ -129,7 +135,7 @@ fn left(status: i32) -> i32:
     return status
 
 
-fn abort() -> Never leave(134)
+fn abort() -> Never leave(i32(134))
 
 
 fn wasiStderr(bytes: []u8):
@@ -142,7 +148,7 @@ fn wasiStderr(bytes: []u8):
 
     written = u32()
 
-    unsafe _ = c.fd_write(c.STDERR_FILENO, &iov, 1, &written)
+    unsafe _ = c.fd_write(c.STDERR_FILENO, &iov, u32(1), &written)
 
 
 fn said(what: Str, text: Str):
@@ -159,7 +165,7 @@ fn saidOf(n: u32):
 
 fn fatal(text: Str) -> Never:
     said("", text)
-    leave(1)
+    leave(i32(1))
 
 
 fn fatal(text: Str, number: i32) -> Never:
@@ -168,12 +174,12 @@ fn fatal(text: Str, number: i32) -> Never:
 
     saidOf(
         wrap<u32>(
-            block if number < 0 break wrapSub(0, number) else break number
+            block if number < 0 break wrapSub(i32(0), number) else break number
         )
     )
 
     said("", "")
-    leave(1)
+    leave(i32(1))
 
 
 @intrinsic("trap.outside")
@@ -258,7 +264,7 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
         dirfd = WASI_ROOT_FD
 
         while rel.size() and rel[0] == '/':
-            rel = rel.rest(1)
+            rel = rel.rest(u32(1))
 
         if not rel.size():
             rel = ".".all()
@@ -270,11 +276,11 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
         cwd = WASI_CWD.all()
 
         while cwd.size() and cwd[0] == '/':
-            cwd = cwd.rest(1)
+            cwd = cwd.rest(u32(1))
 
         if cwd.size():
             joined.append(cwd)
-            joined.pushBack('/')
+            joined.pushBack(u8('/'))
 
         joined.append(s)
 
@@ -332,7 +338,7 @@ fn started() -> []Str:
     out = Vec<Str>()
 
     when sk.wasm:
-        unsafe moreRoom(0)
+        unsafe moreRoom(u32(0))
 
         when sk.monkey:
             monkeyAsked()
@@ -354,12 +360,14 @@ fn started() -> []Str:
         buf.resize(bufSize)
 
         if bufSize:
-            err2 = failed(block unsafe break c.args_get(ptrs.at(0), buf.at(0)))
+            err2 = failed(
+                block unsafe break c.args_get(ptrs.at(u32(0)), buf.at(u32(0)))
+            )
 
             if err2 != 0:
                 return []
 
-            base = block unsafe break cast<usize>(buf.at(0))
+            base = block unsafe break cast<usize>(buf.at(u32(0)))
 
             for i in range(argc):
                 ptrs[i] -= u32(base)

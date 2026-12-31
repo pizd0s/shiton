@@ -20,7 +20,7 @@ fn construct(r: *mut Ring<T>, room: usize):
 
 fn size(r: *Ring<T>) -> usize:
     d = r.data else:
-        return 0
+        return usize(0)
 
     return d.count
 
@@ -28,16 +28,17 @@ fn size(r: *Ring<T>) -> usize:
 // How many more it takes.
 fn left(r: *Ring<T>) -> usize:
     d = r.data else:
-        return 0
+        return usize(0)
 
     return d.items.size() - d.count
 
 
 // Where the item i is.
 fn ringPlace(d: *RingData<T>, i: usize) -> usize:
-    at = d.from + i
+    at  = d.from + i
+    sub = block if at < d.items.size() break usize(0) else break d.items.size()
 
-    return at - (block if at < d.items.size() break 0 else break d.items.size())
+    return at - sub
 
 
 // Puts one after the others: false when there is no room for it.
@@ -66,7 +67,7 @@ fn pop(r: *mut Ring<T>) -> ?T:
     zero = T()
 
     d.items[d.from]  = zero
-    d.from           = ringPlace(d, 1)
+    d.from           = ringPlace(d, usize(1))
     d.count         -= 1
 
     return x
@@ -75,20 +76,24 @@ fn pop(r: *mut Ring<T>) -> ?T:
 // Takes as many as there are and go there.
 fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
     d = r.data else:
-        return 0
+        return usize(0)
 
     count = min(d.count, to.size())
     head  = min(count, d.items.size() - d.from)
 
     to.copy(d.items.part(d.from, head))
-    to.rest(head).copy(d.items.part(0, count - head))
+    to.rest(head).copy(d.items.part(usize(0), count - head))
 
     zero = T()
 
     for i in range(count):
         d.items[ringPlace(d, i)] = zero
 
-    d.from   = block if count == d.count break 0 else break ringPlace(d, count)
+    d.from = block if count == d.count:
+        break usize(0)
+    else:
+        break ringPlace(d, count)
+
     d.count -= count
 
     return count
@@ -151,5 +156,5 @@ fn clear(r: *mut Ring<T>):
     for i in range(d.count):
         d.items[ringPlace(d, i)] = zero
 
-    d.from  = 0
-    d.count = 0
+    d.from  = usize(0)
+    d.count = usize(0)

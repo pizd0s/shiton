@@ -1,0 +1,1019 @@
+// Target-agnostic Int constructors, shifts, formatting, parsing, and
+// cross-type comparisons.
+
+
+// ---- constructors: primitives -> Int ----------------------------------------
+
+
+@inline
+fn construct(dst: *mut Int, x: bool) *dst = Int(u64(x))
+
+
+@inline
+fn construct(dst: *mut Int, x: u8) *dst = Int(u64(x))
+
+
+@inline
+fn construct(dst: *mut Int, x: u16) *dst = Int(u64(x))
+
+
+@inline
+fn construct(dst: *mut Int, x: u32) *dst = Int(u64(x))
+
+
+@inline
+fn construct(dst: *mut Int, x: i8) *dst = Int(i64(x))
+
+
+@inline
+fn construct(dst: *mut Int, x: i16) *dst = Int(i64(x))
+
+
+@inline
+fn construct(dst: *mut Int, x: i32) *dst = Int(i64(x))
+
+
+// ---- constructors: Int -> primitives ----------------------------------------
+
+
+@inline
+fn construct(dst: *mut bool, x: Int) *dst = x != Int()
+
+
+@inline
+fn construct(dst: *mut u8, x: Int) *dst = u8(u64(x))
+
+
+@inline
+fn construct(dst: *mut u16, x: Int) *dst = u16(u64(x))
+
+
+@inline
+fn construct(dst: *mut u32, x: Int) *dst = u32(u64(x))
+
+
+@inline
+fn construct(dst: *mut i8, x: Int) *dst = i8(i64(x))
+
+
+@inline
+fn construct(dst: *mut i16, x: Int) *dst = i16(i64(x))
+
+
+@inline
+fn construct(dst: *mut i32, x: Int) *dst = i32(i64(x))
+
+
+// ---- shifts and helpers -----------------------------------------------------
+
+
+@inline
+fn asIndex(i: usize) -> usize return i
+
+
+@inline
+fn asIndex(i: Int) -> usize return usize(i)
+
+
+@inline
+fn indexAt(v: *Vec<T>, i: Int) -> *T return indexAt(v, usize(i))
+
+
+@inline
+fn indexAt(v: *mut Vec<T>, i: Int) -> *mut T return indexAt(v, usize(i))
+
+
+@inline
+fn irange(high: Int) -> Iter<usize> return irange(usize(high))
+
+
+@inline
+fn irange(low: Int, high: Int) -> Iter<usize>:
+    return irange(usize(low), usize(high))
+
+
+@inline
+fn irange(low: Int, high: usize) -> Iter<usize> return irange(usize(low), high)
+
+
+@inline
+fn irange(low: usize, high: Int) -> Iter<usize> return irange(low, usize(high))
+
+
+fn abs(x: Int) -> Int:
+    if x < Int():
+        return neg(x)
+
+    return x
+
+
+fn shl(a: Int, by: u32) -> Int:
+    if by == 0 or a == Int():
+        return a
+
+    if by > u32(0x3fff_ffff):
+        pastShift()
+
+    return intShlU32(a, by)
+
+
+fn shl(a: Int, by: Int) -> Int:
+    if by < Int():
+        pastShift()
+
+    if by == Int() or a == Int():
+        return a
+
+    if by > Int(u64(0x3fff_ffff)):
+        pastShift()
+
+    return intShlU32(a, u32(by))
+
+
+fn shr(a: Int, by: u32) -> Int:
+    if by == 0 or a == Int():
+        return a
+
+    if by > u32(0x3fff_ffff):
+        if a < Int():
+            return Int(i64(-1))
+
+        return Int()
+
+    return intShrU32(a, by)
+
+
+fn shr(a: Int, by: Int) -> Int:
+    if by < Int():
+        pastShift()
+
+    if by == Int() or a == Int():
+        return a
+
+    if by > Int(u64(0x3fff_ffff)):
+        if a < Int():
+            return Int(i64(-1))
+
+        return Int()
+
+    return intShrU32(a, u32(by))
+
+
+fn intShiftBits(by: Int) -> u32:
+    if by < Int() or by >= Int(u64(64)):
+        pastShift()
+
+    return u32(u64(by))
+
+
+@inline
+fn shl(a: Int, by: u8) -> Int return shl(a, u32(by))
+
+
+@inline
+fn shl(a: Int, by: u16) -> Int return shl(a, u32(by))
+
+
+@inline
+fn shl(a: Int, by: u64) -> Int return shl(a, Int(by))
+
+
+@inline
+fn shl(a: Int, by: i8) -> Int return shl(a, Int(by))
+
+
+@inline
+fn shl(a: Int, by: i16) -> Int return shl(a, Int(by))
+
+
+@inline
+fn shl(a: Int, by: i32) -> Int return shl(a, Int(by))
+
+
+@inline
+fn shl(a: Int, by: i64) -> Int return shl(a, Int(by))
+
+
+@inline
+fn shr(a: Int, by: u8) -> Int return shr(a, u32(by))
+
+
+@inline
+fn shr(a: Int, by: u16) -> Int return shr(a, u32(by))
+
+
+@inline
+fn shr(a: Int, by: u64) -> Int return shr(a, Int(by))
+
+
+@inline
+fn shr(a: Int, by: i8) -> Int return shr(a, Int(by))
+
+
+@inline
+fn shr(a: Int, by: i16) -> Int return shr(a, Int(by))
+
+
+@inline
+fn shr(a: Int, by: i32) -> Int return shr(a, Int(by))
+
+
+@inline
+fn shr(a: Int, by: i64) -> Int return shr(a, Int(by))
+
+
+@inline
+fn shl(a: u8, by: Int) -> u8 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shl(a: u16, by: Int) -> u16 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shl(a: u32, by: Int) -> u32 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shl(a: u64, by: Int) -> u64 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shl(a: i8, by: Int) -> i8 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shl(a: i16, by: Int) -> i16 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shl(a: i32, by: Int) -> i32 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shl(a: i64, by: Int) -> i64 return shl(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: u8, by: Int) -> u8 return shr(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: u16, by: Int) -> u16 return shr(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: u32, by: Int) -> u32 return shr(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: u64, by: Int) -> u64 return shr(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: i8, by: Int) -> i8 return shr(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: i16, by: Int) -> i16 return shr(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: i32, by: Int) -> i32 return shr(a, intShiftBits(by))
+
+
+@inline
+fn shr(a: i64, by: Int) -> i64 return shr(a, intShiftBits(by))
+
+
+// ---- cross-type arithmetic & bitwise (narrows Int -> T like Int) ------------
+
+
+@inline
+fn add(a: u8, b: Int) -> u8 return add(a, u8(b))
+
+
+@inline
+fn add(a: Int, b: u8) -> u8 return add(u8(a), b)
+
+
+@inline
+fn add(a: u16, b: Int) -> u16 return add(a, u16(b))
+
+
+@inline
+fn add(a: Int, b: u16) -> u16 return add(u16(a), b)
+
+
+@inline
+fn add(a: u32, b: Int) -> u32 return add(a, u32(b))
+
+
+@inline
+fn add(a: Int, b: u32) -> u32 return add(u32(a), b)
+
+
+@inline
+fn add(a: u64, b: Int) -> u64 return add(a, u64(b))
+
+
+@inline
+fn add(a: Int, b: u64) -> u64 return add(u64(a), b)
+
+
+@inline
+fn add(a: i8, b: Int) -> i8 return add(a, i8(b))
+
+
+@inline
+fn add(a: Int, b: i8) -> i8 return add(i8(a), b)
+
+
+@inline
+fn add(a: i16, b: Int) -> i16 return add(a, i16(b))
+
+
+@inline
+fn add(a: Int, b: i16) -> i16 return add(i16(a), b)
+
+
+@inline
+fn add(a: i32, b: Int) -> i32 return add(a, i32(b))
+
+
+@inline
+fn add(a: Int, b: i32) -> i32 return add(i32(a), b)
+
+
+@inline
+fn add(a: i64, b: Int) -> i64 return add(a, i64(b))
+
+
+@inline
+fn add(a: Int, b: i64) -> i64 return add(i64(a), b)
+
+
+@inline
+fn sub(a: u8, b: Int) -> u8 return sub(a, u8(b))
+
+
+@inline
+fn sub(a: Int, b: u8) -> u8 return sub(u8(a), b)
+
+
+@inline
+fn sub(a: u16, b: Int) -> u16 return sub(a, u16(b))
+
+
+@inline
+fn sub(a: Int, b: u16) -> u16 return sub(u16(a), b)
+
+
+@inline
+fn sub(a: u32, b: Int) -> u32 return sub(a, u32(b))
+
+
+@inline
+fn sub(a: Int, b: u32) -> u32 return sub(u32(a), b)
+
+
+@inline
+fn sub(a: u64, b: Int) -> u64 return sub(a, u64(b))
+
+
+@inline
+fn sub(a: Int, b: u64) -> u64 return sub(u64(a), b)
+
+
+@inline
+fn sub(a: i8, b: Int) -> i8 return sub(a, i8(b))
+
+
+@inline
+fn sub(a: Int, b: i8) -> i8 return sub(i8(a), b)
+
+
+@inline
+fn sub(a: i16, b: Int) -> i16 return sub(a, i16(b))
+
+
+@inline
+fn sub(a: Int, b: i16) -> i16 return sub(i16(a), b)
+
+
+@inline
+fn sub(a: i32, b: Int) -> i32 return sub(a, i32(b))
+
+
+@inline
+fn sub(a: Int, b: i32) -> i32 return sub(i32(a), b)
+
+
+@inline
+fn sub(a: i64, b: Int) -> i64 return sub(a, i64(b))
+
+
+@inline
+fn sub(a: Int, b: i64) -> i64 return sub(i64(a), b)
+
+
+@inline
+fn mul(a: u8, b: Int) -> u8 return mul(a, u8(b))
+
+
+@inline
+fn mul(a: Int, b: u8) -> u8 return mul(u8(a), b)
+
+
+@inline
+fn mul(a: u16, b: Int) -> u16 return mul(a, u16(b))
+
+
+@inline
+fn mul(a: Int, b: u16) -> u16 return mul(u16(a), b)
+
+
+@inline
+fn mul(a: u32, b: Int) -> u32 return mul(a, u32(b))
+
+
+@inline
+fn mul(a: Int, b: u32) -> u32 return mul(u32(a), b)
+
+
+@inline
+fn mul(a: u64, b: Int) -> u64 return mul(a, u64(b))
+
+
+@inline
+fn mul(a: Int, b: u64) -> u64 return mul(u64(a), b)
+
+
+@inline
+fn mul(a: i8, b: Int) -> i8 return mul(a, i8(b))
+
+
+@inline
+fn mul(a: Int, b: i8) -> i8 return mul(i8(a), b)
+
+
+@inline
+fn mul(a: i16, b: Int) -> i16 return mul(a, i16(b))
+
+
+@inline
+fn mul(a: Int, b: i16) -> i16 return mul(i16(a), b)
+
+
+@inline
+fn mul(a: i32, b: Int) -> i32 return mul(a, i32(b))
+
+
+@inline
+fn mul(a: Int, b: i32) -> i32 return mul(i32(a), b)
+
+
+@inline
+fn mul(a: i64, b: Int) -> i64 return mul(a, i64(b))
+
+
+@inline
+fn mul(a: Int, b: i64) -> i64 return mul(i64(a), b)
+
+
+@inline
+fn div(a: u8, b: Int) -> u8 return div(a, u8(b))
+
+
+@inline
+fn div(a: Int, b: u8) -> u8 return div(u8(a), b)
+
+
+@inline
+fn div(a: u16, b: Int) -> u16 return div(a, u16(b))
+
+
+@inline
+fn div(a: Int, b: u16) -> u16 return div(u16(a), b)
+
+
+@inline
+fn div(a: u32, b: Int) -> u32 return div(a, u32(b))
+
+
+@inline
+fn div(a: Int, b: u32) -> u32 return div(u32(a), b)
+
+
+@inline
+fn div(a: u64, b: Int) -> u64 return div(a, u64(b))
+
+
+@inline
+fn div(a: Int, b: u64) -> u64 return div(u64(a), b)
+
+
+@inline
+fn div(a: i8, b: Int) -> i8 return div(a, i8(b))
+
+
+@inline
+fn div(a: Int, b: i8) -> i8 return div(i8(a), b)
+
+
+@inline
+fn div(a: i16, b: Int) -> i16 return div(a, i16(b))
+
+
+@inline
+fn div(a: Int, b: i16) -> i16 return div(i16(a), b)
+
+
+@inline
+fn div(a: i32, b: Int) -> i32 return div(a, i32(b))
+
+
+@inline
+fn div(a: Int, b: i32) -> i32 return div(i32(a), b)
+
+
+@inline
+fn div(a: i64, b: Int) -> i64 return div(a, i64(b))
+
+
+@inline
+fn div(a: Int, b: i64) -> i64 return div(i64(a), b)
+
+
+@inline
+fn rem(a: u8, b: Int) -> u8 return rem(a, u8(b))
+
+
+@inline
+fn rem(a: Int, b: u8) -> u8 return rem(u8(a), b)
+
+
+@inline
+fn rem(a: u16, b: Int) -> u16 return rem(a, u16(b))
+
+
+@inline
+fn rem(a: Int, b: u16) -> u16 return rem(u16(a), b)
+
+
+@inline
+fn rem(a: u32, b: Int) -> u32 return rem(a, u32(b))
+
+
+@inline
+fn rem(a: Int, b: u32) -> u32 return rem(u32(a), b)
+
+
+@inline
+fn rem(a: u64, b: Int) -> u64 return rem(a, u64(b))
+
+
+@inline
+fn rem(a: Int, b: u64) -> u64 return rem(u64(a), b)
+
+
+@inline
+fn rem(a: i8, b: Int) -> i8 return rem(a, i8(b))
+
+
+@inline
+fn rem(a: Int, b: i8) -> i8 return rem(i8(a), b)
+
+
+@inline
+fn rem(a: i16, b: Int) -> i16 return rem(a, i16(b))
+
+
+@inline
+fn rem(a: Int, b: i16) -> i16 return rem(i16(a), b)
+
+
+@inline
+fn rem(a: i32, b: Int) -> i32 return rem(a, i32(b))
+
+
+@inline
+fn rem(a: Int, b: i32) -> i32 return rem(i32(a), b)
+
+
+@inline
+fn rem(a: i64, b: Int) -> i64 return rem(a, i64(b))
+
+
+@inline
+fn rem(a: Int, b: i64) -> i64 return rem(i64(a), b)
+
+
+@inline
+fn bitAnd(a: u8, b: Int) -> u8 return bitAnd(a, u8(b))
+
+
+@inline
+fn bitAnd(a: Int, b: u8) -> u8 return bitAnd(u8(a), b)
+
+
+@inline
+fn bitAnd(a: u16, b: Int) -> u16 return bitAnd(a, u16(b))
+
+
+@inline
+fn bitAnd(a: Int, b: u16) -> u16 return bitAnd(u16(a), b)
+
+
+@inline
+fn bitAnd(a: u32, b: Int) -> u32 return bitAnd(a, u32(b))
+
+
+@inline
+fn bitAnd(a: Int, b: u32) -> u32 return bitAnd(u32(a), b)
+
+
+@inline
+fn bitAnd(a: u64, b: Int) -> u64 return bitAnd(a, u64(b))
+
+
+@inline
+fn bitAnd(a: Int, b: u64) -> u64 return bitAnd(u64(a), b)
+
+
+@inline
+fn bitAnd(a: i8, b: Int) -> i8 return bitAnd(a, i8(b))
+
+
+@inline
+fn bitAnd(a: Int, b: i8) -> i8 return bitAnd(i8(a), b)
+
+
+@inline
+fn bitAnd(a: i16, b: Int) -> i16 return bitAnd(a, i16(b))
+
+
+@inline
+fn bitAnd(a: Int, b: i16) -> i16 return bitAnd(i16(a), b)
+
+
+@inline
+fn bitAnd(a: i32, b: Int) -> i32 return bitAnd(a, i32(b))
+
+
+@inline
+fn bitAnd(a: Int, b: i32) -> i32 return bitAnd(i32(a), b)
+
+
+@inline
+fn bitAnd(a: i64, b: Int) -> i64 return bitAnd(a, i64(b))
+
+
+@inline
+fn bitAnd(a: Int, b: i64) -> i64 return bitAnd(i64(a), b)
+
+
+@inline
+fn bitOr(a: u8, b: Int) -> u8 return bitOr(a, u8(b))
+
+
+@inline
+fn bitOr(a: Int, b: u8) -> u8 return bitOr(u8(a), b)
+
+
+@inline
+fn bitOr(a: u16, b: Int) -> u16 return bitOr(a, u16(b))
+
+
+@inline
+fn bitOr(a: Int, b: u16) -> u16 return bitOr(u16(a), b)
+
+
+@inline
+fn bitOr(a: u32, b: Int) -> u32 return bitOr(a, u32(b))
+
+
+@inline
+fn bitOr(a: Int, b: u32) -> u32 return bitOr(u32(a), b)
+
+
+@inline
+fn bitOr(a: u64, b: Int) -> u64 return bitOr(a, u64(b))
+
+
+@inline
+fn bitOr(a: Int, b: u64) -> u64 return bitOr(u64(a), b)
+
+
+@inline
+fn bitOr(a: i8, b: Int) -> i8 return bitOr(a, i8(b))
+
+
+@inline
+fn bitOr(a: Int, b: i8) -> i8 return bitOr(i8(a), b)
+
+
+@inline
+fn bitOr(a: i16, b: Int) -> i16 return bitOr(a, i16(b))
+
+
+@inline
+fn bitOr(a: Int, b: i16) -> i16 return bitOr(i16(a), b)
+
+
+@inline
+fn bitOr(a: i32, b: Int) -> i32 return bitOr(a, i32(b))
+
+
+@inline
+fn bitOr(a: Int, b: i32) -> i32 return bitOr(i32(a), b)
+
+
+@inline
+fn bitOr(a: i64, b: Int) -> i64 return bitOr(a, i64(b))
+
+
+@inline
+fn bitOr(a: Int, b: i64) -> i64 return bitOr(i64(a), b)
+
+
+@inline
+fn bitXor(a: u8, b: Int) -> u8 return bitXor(a, u8(b))
+
+
+@inline
+fn bitXor(a: Int, b: u8) -> u8 return bitXor(u8(a), b)
+
+
+@inline
+fn bitXor(a: u16, b: Int) -> u16 return bitXor(a, u16(b))
+
+
+@inline
+fn bitXor(a: Int, b: u16) -> u16 return bitXor(u16(a), b)
+
+
+@inline
+fn bitXor(a: u32, b: Int) -> u32 return bitXor(a, u32(b))
+
+
+@inline
+fn bitXor(a: Int, b: u32) -> u32 return bitXor(u32(a), b)
+
+
+@inline
+fn bitXor(a: u64, b: Int) -> u64 return bitXor(a, u64(b))
+
+
+@inline
+fn bitXor(a: Int, b: u64) -> u64 return bitXor(u64(a), b)
+
+
+@inline
+fn bitXor(a: i8, b: Int) -> i8 return bitXor(a, i8(b))
+
+
+@inline
+fn bitXor(a: Int, b: i8) -> i8 return bitXor(i8(a), b)
+
+
+@inline
+fn bitXor(a: i16, b: Int) -> i16 return bitXor(a, i16(b))
+
+
+@inline
+fn bitXor(a: Int, b: i16) -> i16 return bitXor(i16(a), b)
+
+
+@inline
+fn bitXor(a: i32, b: Int) -> i32 return bitXor(a, i32(b))
+
+
+@inline
+fn bitXor(a: Int, b: i32) -> i32 return bitXor(i32(a), b)
+
+
+@inline
+fn bitXor(a: i64, b: Int) -> i64 return bitXor(a, i64(b))
+
+
+@inline
+fn bitXor(a: Int, b: i64) -> i64 return bitXor(i64(a), b)
+
+
+// ---- cross-type equality & ordering (narrows Int -> T like Int) -------------
+
+
+@inline
+fn same(a: u8, b: Int) -> bool return same(a, u8(b))
+
+
+@inline
+fn same(a: Int, b: u8) -> bool return same(u8(a), b)
+
+
+@inline
+fn same(a: u16, b: Int) -> bool return same(a, u16(b))
+
+
+@inline
+fn same(a: Int, b: u16) -> bool return same(u16(a), b)
+
+
+@inline
+fn same(a: u32, b: Int) -> bool return same(a, u32(b))
+
+
+@inline
+fn same(a: Int, b: u32) -> bool return same(u32(a), b)
+
+
+@inline
+fn same(a: u64, b: Int) -> bool return same(a, u64(b))
+
+
+@inline
+fn same(a: Int, b: u64) -> bool return same(u64(a), b)
+
+
+@inline
+fn same(a: i8, b: Int) -> bool return same(a, i8(b))
+
+
+@inline
+fn same(a: Int, b: i8) -> bool return same(i8(a), b)
+
+
+@inline
+fn same(a: i16, b: Int) -> bool return same(a, i16(b))
+
+
+@inline
+fn same(a: Int, b: i16) -> bool return same(i16(a), b)
+
+
+@inline
+fn same(a: i32, b: Int) -> bool return same(a, i32(b))
+
+
+@inline
+fn same(a: Int, b: i32) -> bool return same(i32(a), b)
+
+
+@inline
+fn same(a: i64, b: Int) -> bool return same(a, i64(b))
+
+
+@inline
+fn same(a: Int, b: i64) -> bool return same(i64(a), b)
+
+
+@inline
+fn compare(a: u8, b: Int) -> i32 return compare(a, u8(b))
+
+
+@inline
+fn compare(a: Int, b: u8) -> i32 return compare(u8(a), b)
+
+
+@inline
+fn compare(a: u16, b: Int) -> i32 return compare(a, u16(b))
+
+
+@inline
+fn compare(a: Int, b: u16) -> i32 return compare(u16(a), b)
+
+
+@inline
+fn compare(a: u32, b: Int) -> i32 return compare(a, u32(b))
+
+
+@inline
+fn compare(a: Int, b: u32) -> i32 return compare(u32(a), b)
+
+
+@inline
+fn compare(a: u64, b: Int) -> i32 return compare(a, u64(b))
+
+
+@inline
+fn compare(a: Int, b: u64) -> i32 return compare(u64(a), b)
+
+
+@inline
+fn compare(a: i8, b: Int) -> i32 return compare(a, i8(b))
+
+
+@inline
+fn compare(a: Int, b: i8) -> i32 return compare(i8(a), b)
+
+
+@inline
+fn compare(a: i16, b: Int) -> i32 return compare(a, i16(b))
+
+
+@inline
+fn compare(a: Int, b: i16) -> i32 return compare(i16(a), b)
+
+
+@inline
+fn compare(a: i32, b: Int) -> i32 return compare(a, i32(b))
+
+
+@inline
+fn compare(a: Int, b: i32) -> i32 return compare(i32(a), b)
+
+
+@inline
+fn compare(a: i64, b: Int) -> i32 return compare(a, i64(b))
+
+
+@inline
+fn compare(a: Int, b: i64) -> i32 return compare(i64(a), b)
+
+
+@inline
+fn indexAt(s: Str, i: Int) -> *u8 return indexAt(s, usize(i))
+
+
+// ---- decimal formatting and parsing -----------------------------------------
+
+
+fn output(f: *mut Fmt, x: Int) throws:
+    minI64 = Int(wrap<i64>(u64(1) << 63))
+    maxI64 = Int(i64(0x7fff_ffff_ffff_ffff))
+
+    if x >= minI64 and x <= maxI64:
+        f.fmtI64(i64(x))
+
+        return
+
+    mag = block if x < Int():
+        _ = f.outChar(u8('-'))
+
+        break neg(x)
+    else:
+        break x
+
+    base   = Int(u64(1_000_000_000))
+    chunks = Vec<u32>()
+    left   = mag
+
+    while left > Int():
+        chunks.pushBack(u32(rem(left, base)))
+
+        left = div(left, base)
+
+    top = chunks.size() - 1
+
+    f.fmtU64Base(u64(chunks[top]), u64(10), false, u32(0), u8('0'))
+
+    i = top
+
+    while i > 0:
+        i -= 1
+
+        f.fmtU64Base(u64(chunks[i]), u64(10), false, u32(9), u8('0'))
+
+
+fn toStr(x: Int) -> Str return fmtStr(fn(f) _ = f.out(x))
+
+
+fn parseBigInt(text: []u8, base: u32) -> ?Int:
+    if not text.size() or base < 2 or base > 36:
+        return null
+
+    isNeg = false
+    s     = text
+
+    if s[0] == '-' or s[0] == '+':
+        isNeg = s[0] == '-'
+        s     = s.rest(u32(1))
+
+    if not s.size():
+        return null
+
+    b   = Int(base)
+    acc = Int()
+
+    for ch in s:
+        d = u32(0)
+
+        if ch >= '0' and ch <= '9':
+            d = u32(ch - '0')
+        else if ch >= 'a' and ch <= 'z':
+            d = u32(ch - 'a') + 10
+        else if ch >= 'A' and ch <= 'Z':
+            d = u32(ch - 'A') + 10
+        else:
+            return null
+
+        if d >= base:
+            return null
+
+        acc = add(mul(acc, b), Int(d))
+
+    if isNeg:
+        return neg(acc)
+
+    return acc

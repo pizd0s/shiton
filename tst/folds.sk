@@ -68,7 +68,7 @@ fn chosen(n: u32) -> u32:
     else:
         break fn(a: u32) -> u32 return a * n
 
-    return f(3)
+    return f(u32(3))
 
 
 fn summed(a: u32, b: u32) -> u32:
@@ -80,7 +80,7 @@ fn summed(a: u32, b: u32) -> u32:
 
 // A way of an if that leaves more than the block.
 fn early(n: u32) -> u32:
-    x = block g if n > 3 return 9 else break g n
+    x = block g if n > 3 return u32(9) else break g n
 
     return x + 1
 
@@ -154,7 +154,7 @@ fn lines(n: u32) -> u32:
             if k > n:
                 break g k
 
-            break g 7
+            break g u32(7)
 
     stepped(n)
 
@@ -185,59 +185,72 @@ fn lines(n: u32) -> u32:
 @entry
 fn main(args: []Str) -> i32:
     n = u32(args.size())
-    p = &Point(n, 2)
+    p = &Point(n, u32(2))
     t = Row()
 
     t.of[0] = n
-    t.of[1] = 2
+    t.of[1] = u32(2)
 
-    v = Vec<u32>([n, 2])
+    v = Vec<u32>([n, u32(2)])
     w = n
 
-    if not ofLocal(n) or ofLocal(4) or notOfLocal(n) or not notOfLocal(3):
-        return 1
+    if (
+        not ofLocal(n)
+        or ofLocal(u32(4))
+        or notOfLocal(n)
+        or not notOfLocal(u32(3))
+    ):
+        return i32(1)
 
     if not ofGlobal() or ofGlobalOrLocal(n) or not ofLocalOrGlobal(n):
-        return 2
+        return i32(2)
 
     if not ofField(p) or not ofFieldOrLocal(p, n) or not ofTwoFields(p):
-        return 3
+        return i32(3)
 
-    if not ofFirst(&t, 1) or not ofAny(&t, 1) or not ofSame(&t):
-        return 4
+    if not ofFirst(&t, u32(1)) or not ofAny(&t, u32(1)) or not ofSame(&t):
+        return i32(4)
 
-    if not ofVec(&v, 0, 1) or not ofVecSame(&v, 0) or not ofThere(&w, &t):
-        return 5
+    if (
+        not ofVec(&v, u32(0), u32(1))
+        or not ofVecSame(&v, u32(0))
+        or not ofThere(&w, &t)
+    ):
+        return i32(5)
 
-    if not ofWider(u8(n)) or ofWider(7):
-        return 6
+    if not ofWider(u8(n)) or ofWider(u8(7)):
+        return i32(6)
 
-    if isBig(n) or not isBig(4) or not isSmall(n) or isSmall(4):
-        return 7
+    if isBig(n) or not isBig(u32(4)) or not isSmall(n) or isSmall(u32(4)):
+        return i32(7)
 
-    if chosen(n) != 3 or chosen(2) != 5 or summed(n, 2) != 6:
-        return 8
+    if chosen(n) != 3 or chosen(u32(2)) != 5 or summed(n, u32(2)) != 6:
+        return i32(8)
 
-    if notSo(true, n) or not notSo(false, n) or flipped(1, 3) != -6:
-        return 9
+    if notSo(true, n) or not notSo(false, n) or flipped(i32(1), i32(3)) != -6:
+        return i32(9)
 
-    if early(n) != 2 or early(4) != 9:
-        return 16
+    if early(n) != 2 or early(u32(4)) != 9:
+        return i32(16)
 
-    if notLess(true, n, 2) or not notLess(true, 2, n) or not notNot(true, n, 2):
-        return 17
+    if (
+        notLess(true, n, u32(2))
+        or not notLess(true, u32(2), n)
+        or not notNot(true, n, u32(2))
+    ):
+        return i32(17)
 
-    if twice(n) or twice(200):
-        return 10
+    if twice(n) or twice(u32(200)):
+        return i32(10)
 
     if isNone(true, p) or not isNone(true, null) or not isSome(true, p):
-        return 14
+        return i32(14)
 
-    if doubled(2) != 6 or tripled(n) != 9 or less(n) != 7:
-        return 15
+    if doubled(u32(2)) != 6 or tripled(n) != 9 or less(n) != 7:
+        return i32(15)
 
     if not isOver(n == 1) or isOver(n == 2) or twiceOver() != 6:
-        return 18
+        return i32(18)
 
     one = &Either:
         one = n
@@ -246,24 +259,24 @@ fn main(args: []Str) -> i32:
         two = *p
 
     if (
-        pick(one, null, true).orElse(9) != n
-        or pick(two, n, true).orElse(9) != 9
+        pick(one, null, true).orElse(u32(9)) != n
+        or pick(two, n, true).orElse(u32(9)) != 9
     ):
-        return 11
+        return i32(11)
 
-    if pick(one, null, false).orElse(9) != 9:
-        return 11
+    if pick(one, null, false).orElse(u32(9)) != 9:
+        return i32(11)
 
     may = &Deep:
         may = ?u32(n)
 
     got = pickMay(may, null, true) else:
-        return 12
+        return i32(12)
 
-    if got.orElse(9) != n or pickMay(may, null, false) != null:
-        return 12
+    if got.orElse(u32(9)) != n or pickMay(may, null, false) != null:
+        return i32(12)
 
     if lines(n) != 7:
-        return 13
+        return i32(13)
 
-    return 0
+    return i32(0)

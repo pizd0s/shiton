@@ -37,7 +37,7 @@ fn what(e: Errno) -> Str return words(e)
 fn what(s: Str) -> Str return s
 fn what(e: Err) -> Str return e.visit(What())
 fn words(e: Err) -> Str return e.what()
-fn errno(e: Err) -> Errno return e.code.orElse(0)
+fn errno(e: Err) -> Errno return e.code.orElse(i32(0))
 
 
 // Typed result union for domain-specific errors; works directly with `else e:`.
@@ -142,3 +142,25 @@ fn swap(a: *mut T, b: *mut T)
 // Puts items where others are: there is as much room, or the program ends.
 @intrinsic("copy")
 fn copy(to: []mut T, from: []T)
+
+
+// ---- the end of a program ---------------------------------------------------
+
+
+// Of what the language does not let be: a word of it, and an abort.
+@cold
+fn stopped(text: Str) -> Never:
+    said("sk: ", text)
+    abort()
+
+
+@intrinsic("trap.notFits")
+fn notFits() -> Never stopped("a number does not fit")
+
+
+@intrinsic("trap.byZero")
+fn byZero() -> Never stopped("a division by 0")
+
+
+@intrinsic("trap.pastShift")
+fn pastShift() -> Never stopped("a shift by more than there is")

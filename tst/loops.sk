@@ -11,22 +11,22 @@ fn counted(n: u32, x: u32, m: u64) -> u32:
     i = x + 100
 
     while i > x:
-        i = wrapSub(i, 1)
+        i = wrapSub(i, u32(1))
 
     j = u64(0)
 
     while j < m:
-        j = wrapAdd(j, 1)
+        j = wrapAdd(j, u64(1))
 
     d = x + 50
 
     while not (d <= x):
-        d = wrapSub(d, 1)
+        d = wrapSub(d, u32(1))
 
     u = u32(0)
 
     while not (n <= u):
-        u = wrapAdd(u, 1)
+        u = wrapAdd(u, u32(1))
 
     return n
 
@@ -37,7 +37,7 @@ fn given(n: u32) -> u32:
     i = u32(0)
 
     while i < n:
-        i = wrapAdd(i, 1)
+        i = wrapAdd(i, u32(1))
 
     return i
 
@@ -47,7 +47,7 @@ fn joined(n: u32) -> u32:
     i = u32(0)
 
     if n > 2 while i < n:
-        i = wrapAdd(i, 1)
+        i = wrapAdd(i, u32(1))
 
     return i
 
@@ -57,7 +57,7 @@ fn kept(n: u32) -> u32:
     i = u32(0)
 
     while i < n:
-        i = wrapAdd(i, 1)
+        i = wrapAdd(i, u32(1))
 
     SEEN = i
 
@@ -69,12 +69,12 @@ fn asked(n: u32) -> u32:
     i = u32(0)
 
     while i < n:
-        i = wrapAdd(i, 1)
+        i = wrapAdd(i, u32(1))
 
     if i == 7:
-        return 1
+        return u32(1)
 
-    return 0
+    return u32(0)
 
 
 // No count is asked whether it is over.
@@ -88,12 +88,12 @@ fn going(n: u32) -> u32:
     k = n
 
     while k & 7 != 0:
-        k = wrapAdd(k, 1)
+        k = wrapAdd(k, u32(1))
 
     t = u32(0)
 
     while t < n:
-        t = wrapAdd(t, 2)
+        t = wrapAdd(t, u32(2))
 
     return n
 
@@ -143,10 +143,10 @@ fn main(args: []Str) -> i32:
     n = u32(args.size())
 
     if counted(n, n + 4, u64(n) + 9) != n:
-        return 1
+        return i32(1)
 
     if given(n + 5) != n + 5 or joined(n + 5) != n + 5 or joined(n) != 0:
-        return 2
+        return i32(2)
 
     if (
         kept(n + 2) != n + 2
@@ -154,18 +154,21 @@ fn main(args: []Str) -> i32:
         or asked(n + 6) != 1
         or asked(n) != 0
     ):
-        return 3
+        return i32(3)
 
     if going(n + 5) != n + 5 or going(n) != n:
-        return 4
+        return i32(4)
 
     x = n
     y = n + 1
 
     if chased(&x, &y, n) != n or chased(&x, &x, n) != n:
-        return 5
+        return i32(5)
 
-    if told(n, n + 1, i32(n), 5) != 1 + 4 + 64 or told(n + 1, n, 0, 0) != 32:
-        return 6
+    if (
+        told(n, n + 1, i32(n), i32(5)) != 1 + 4 + 64
+        or told(n + 1, n, i32(0), i32(0)) != 32
+    ):
+        return i32(6)
 
-    return 0
+    return i32(0)
