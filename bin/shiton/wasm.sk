@@ -307,6 +307,8 @@ struct Func:
     // whether its pointers are where a collection finds them
     saved:    bool
     sretSize: u32 // non-zero byte size when param 0 is hidden sret
+    // what its @intrinsic says it is, when it has a body (INT_HOOK_...)
+    hook: u32
     // of what it is given, whether it may keep where that is
     keeps: Vec<bool>
 
@@ -2710,6 +2712,7 @@ fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:
     f.shape = w.formOf(false, of.params.all(), of.result, false)
     f.file  = fileOf(of.fn_.at.path)
     f.cold  = of.result.kind == IS_NEVER
+    f.hook  = of.fn_.intrinsic
 
     if item = of.fn_.of:
         f.cold   = f.cold or item.said.cold
@@ -6283,6 +6286,7 @@ fn anew(of: *Func) -> *mut Func:
         round    = of.round
         saved    = of.saved
         sretSize = of.sretSize
+        hook     = of.hook
 
     f.vals.reserve(of.vals.size() + 4)
     f.blocks.reserve(of.blocks.size() + 2)
@@ -6995,10 +6999,9 @@ fn whereOf(k: *mut Maker, v: u32, more: u64) -> Where_:
 fn isOwn(k: *Maker, slot: u32) -> bool return slot != 0 and k.own[slot - 1]
 
 
+// Whether something is what was made anew here. It is asked of what is there:
+// a cell is of what was made, and what is written is asked of before.
 fn isFreshAlloc(k: *Maker, base: u32) -> bool:
-    if not base or base == NOWHERE:
-        return false
-
     x = k.f.vals[base]
     n = u32(x.n)
 
@@ -7332,12 +7335,9 @@ fn readsFirst(k: *mut Maker, i: u32, entryEdge: *Edge) throws:
             for bj in all if bj == nextIdx:
                 inAll = true
 
-            already = false
-
-            for mi in range(nMust) if mustBlks[mi] == nextIdx:
-                already = true
-
-            if not inAll or already:
+            // One that is come to again is among them twice, which is as once:
+            // they are only asked whether a block is one of them.
+            if not inAll:
                 break walk
 
             mustBlks[nMust]  = nextIdx
@@ -7547,10 +7547,9 @@ fn triggerZeroJoin(k: *mut Maker, bVal: u32):
     if found == NOWHERE:
         return
 
+    // What is learned of a param is learned where it is used, and every way
+    // there is by the block it is of.
     zj = k.zeroJoins[found]
-
-    if not dominates(k.g, zj.blk, k.at):
-        return
 
     k.zeroJoins.at(found).paramVal = 0
 
@@ -8836,6 +8835,19 @@ fn evalOnEdge(k: *Maker, at: *Edge, b: *Basic, v: u32, deep: u32) -> ?u64:
     return null
 
 
+// Whether a block is where ways meet after another, and is no loop: more than
+// one go to it, and none from after it. A way is made one to such a block only:
+// what is read before a loop is to be on the way to it.
+fn meetsAfter(k: *Maker, i: u32, j: u32) -> bool:
+    if k.g.from[j].size() < 2 or j <= i:
+        return false
+
+    for x in k.g.from[j] if x >= j:
+        return false
+
+    return true
+
+
 // A way to a block that does nothing but go on (or branch on an already-known
 // incoming value) is one to where that goes.
 fn farther(k: *Maker, e: *Edge) -> *Edge:
@@ -8856,13 +8868,7 @@ fn farther(k: *Maker, e: *Edge) -> *Edge:
             for p in b.params if k.isGiven(p):
                 return at
 
-            // To no loop: what is read before it is to be on the way to it.
-            j = k.g.at(b.to[0].to)
-
-            if k.g.from[j].size() < 2 or j <= i:
-                return at
-
-            for x in k.g.from[j] if x >= j:
+            if not k.meetsAfter(i, k.g.at(b.to[0].to)):
                 return at
 
             at = b.to[0]
@@ -8877,12 +8883,8 @@ fn farther(k: *Maker, e: *Edge) -> *Edge:
                 return at
 
             taken = b.to[either(cond != 0, 0, 1)]
-            j     = k.g.at(taken.to)
 
-            if k.g.from[j].size() < 2 or j <= i:
-                return at
-
-            for x in k.g.from[j] if x >= j:
+            if not k.meetsAfter(i, k.g.at(taken.to)):
                 return at
 
             subGives = Vec<u32>()
@@ -9339,8 +9341,11 @@ fn tryFoldSliceSame(
     return true
 
 
-// Folds Str.same[Str](s, "lit") and []u8.same[[]u8](span, "lit") against short
-// constant .rodata literals into branchless zero-block select + load checks.
+// Folds same(s, "lit") of two Str and same(span, "lit") of two []u8 against
+// short constant .rodata literals into branchless zero-block select + load
+// checks. Which functions these are is said where they are, by
+// @intrinsic("str.same") and @intrinsic("span.same"): that says what each takes
+// and gives too, and that it is so of their bytes. A name says none of this.
 fn tryFoldStrSame(
     k: *mut Maker,
     o: *mut Old,
@@ -9349,16 +9354,10 @@ fn tryFoldStrSame(
     args: []u32,
     line: u32
 ) -> bool:
-    if args.size() == 4 and to_.name == "[]u8.same[[]u8]":
-        if to_.shape.takes.size() == 4 and to_.shape.gives.size() == 1:
-            return k.tryFoldSliceSame(o, v, args, line)
+    if to_.hook == INT_HOOK_SPAN_SAME:
+        return k.tryFoldSliceSame(o, v, args, line)
 
-        return false
-
-    if args.size() != 2 or to_.name != "Str.same[Str]":
-        return false
-
-    if to_.shape.takes.size() != 2 or to_.shape.gives.size() != 1:
+    if to_.hook != INT_HOOK_STR_SAME:
         return false
 
     litSide = NOWHERE
@@ -12363,7 +12362,6 @@ fn shareSlots(m: *Module, f: *mut Func):
     touchMask = Vec<u64>()
     killMask  = Vec<u64>()
     useMask   = Vec<u64>()
-    tmp2      = Vec<u32>()
 
     touchMask.resize(nb * cWords)
     killMask.resize(nb * cWords)
@@ -12394,72 +12392,19 @@ fn shareSlots(m: *Module, f: *mut Func):
                     if (touchMask[off] & bit) == 0:
                         touchMask[off] |= bit
 
-                        sl     = f.slots[s]
-                        isKill = false
+                        isKill = isSyncSlotKill(f, u, s)
 
-                        if (
-                            uop == OP_FILL
-                            and f.isConst(args[1], 0)
-                            and f.vals[args[0]].op == OP_SLOT
-                            and u32(f.vals[args[0]].n) == s
-                            and f.constOf(args[2]).orElse(0) == u64(sl.size)
-                        ):
-                            isKill = true
-                        else if (
-                            uop == OP_COPY
-                            and f.vals[args[0]].op == OP_SLOT
-                            and u32(f.vals[args[0]].n) == s
-                            and f.constOf(args[2]).orElse(0) == u64(sl.size)
-                        ):
-                            tmp2.cut(0)
-
-                            collectSlotsInVal(
-                                f,
-                                args[1],
-                                true,
-                                &canShare,
-                                &tmp2
-                            )
-
-                            inSrc = false
-
-                            for ss in tmp2 if ss == s:
-                                inSrc = true
-
-                            isKill = not inSrc
-                        else if uop == OP_CALL and args.size() > 0:
+                        // And a call that puts what it gives in all of it: no
+                        // call is given, to read, where what it gives goes.
+                        if uop == OP_CALL and args.size() > 0:
                             cal = m.funcs[u32(ux.n)]
 
                             if (
-                                cal.sretSize == sl.size
+                                cal.sretSize == f.slots[s].size
                                 and f.vals[args[0]].op == OP_SLOT
                                 and u32(f.vals[args[0]].n) == s
                             ):
-                                tmp2.cut(0)
-
-                                for k in range(1, args.size()):
-                                    collectSlotsInVal(
-                                        f,
-                                        args[k],
-                                        true,
-                                        &canShare,
-                                        &tmp2
-                                    )
-
-                                inRest = false
-
-                                for ss in tmp2 if ss == s:
-                                    inRest = true
-
-                                isKill = not inRest
-                        else if (
-                            uop == OP_STORE
-                            and ux.n == 0
-                            and STORED[ux.of].size == sl.size
-                            and f.vals[args[0]].op == OP_SLOT
-                            and u32(f.vals[args[0]].n) == s
-                        ):
-                            isKill = true
+                                isKill = true
 
                         if isKill:
                             killMask[off] |= bit
@@ -14112,13 +14057,10 @@ fn computeMustFresh(k: *mut Saver):
                 curTmp[aid >> 6] |= u64(1) << (aid & 63)
 
 
-fn isSyncSlotKill(
-    f: *Func,
-    u: u32,
-    s: u32,
-    canShare: *mut Vec<bool>,
-    tmp: *mut Vec<u32>
-) -> bool:
+// Whether something writes all of a slot, so that what was there is no more:
+// zeros, a copy, or one value of its size. What is copied there is not of the
+// slot itself: that is put in another slot first (hold).
+fn isSyncSlotKill(f: *Func, u: u32, s: u32) -> bool:
     ux   = f.vals[u]
     uop  = u32(ux.op)
     args = f.argsOf(u)
@@ -14139,12 +14081,6 @@ fn isSyncSlotKill(
         and u32(f.vals[args[0]].n) == s
         and f.constOf(args[2]).orElse(0) == u64(sl.size)
     ):
-        tmp.cut(0)
-        collectSlotsInVal(f, args[1], true, canShare, tmp)
-
-        for ss in *tmp if ss == s:
-            return false
-
         return true
 
     if (
@@ -14190,7 +14126,6 @@ fn computeLiveSlots(k: *mut Saver):
 
     canShare = Vec<bool>()
     tmp      = Vec<u32>()
-    tmp2     = Vec<u32>()
 
     canShare.resize(ns)
 
@@ -14321,7 +14256,7 @@ fn computeLiveSlots(k: *mut Saver):
                         or (
                             canShare[s]
                             and (uop == OP_STORE or uop == OP_COPY)
-                            and isSyncSlotKill(f, u, s, &canShare, &tmp2)
+                            and isSyncSlotKill(f, u, s)
                         )
                     ):
                         km |= bit
@@ -14506,7 +14441,7 @@ fn computeLiveSlots(k: *mut Saver):
                 cw  = pi >> 6
                 bit = u64(1) << (pi & 63)
 
-                if canShare[s] and isSyncSlotKill(f, u, s, &canShare, &tmp2):
+                if canShare[s] and isSyncSlotKill(f, u, s):
                     blkUse[base + cw]  &= ~bit
                     blkKill[base + cw] |= bit
                 else:
@@ -14620,10 +14555,7 @@ fn computeLiveSlots(k: *mut Saver):
                     cw  = pi >> 6
                     bit = u64(1) << (pi & 63)
 
-                    if (
-                        canShare[s]
-                        and isSyncSlotKill(f, u, s, &canShare, &tmp2)
-                    ):
+                    if canShare[s] and isSyncSlotKill(f, u, s):
                         curLive[cw] &= ~bit
                     else:
                         curLive[cw] |= bit

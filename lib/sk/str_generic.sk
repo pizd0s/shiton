@@ -49,6 +49,9 @@ fn all(s: Str) -> []u8:
 fn hash(s: Str) -> u32 return hash(s.all())
 
 
+// Whether two are the same letters. The compiler knows this one by what is said
+// here, and asks it of the bytes with no call when one of the two is known.
+@intrinsic("str.same")
 fn same(a: Str, b: Str) -> bool:
     if a.data.head() == b.data.head():
         return true

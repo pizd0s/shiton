@@ -155,6 +155,19 @@ fn probeOn(keys: []u32, h: u32, want: u32) -> u32:
     return cap
 
 
+// Asked whether it is 0 with the 0 first, each turn.
+fn zeroFirst(m: u32, n: u32) -> u32:
+    sum = u32(0)
+
+    for i in range(n):
+        if 0 == m:
+            sum += 1
+        else:
+            sum += i + 2
+
+    return sum
+
+
 @entry
 fn main(args: []Str) -> i32:
     n  = u32(args.size())
@@ -186,5 +199,8 @@ fn main(args: []Str) -> i32:
 
     if probeOn(xs, 10 * n, 9) != 4 or probeOn(xs, 14 * n, 1) != 8:
         return 9
+
+    if zeroFirst(n, n + 2) != 9 or zeroFirst(n - 1, n + 1) != 2:
+        return 10
 
     return 0

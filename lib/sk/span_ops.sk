@@ -24,6 +24,9 @@ fn rest(s: []mut T, off: usize) -> []mut T:
     return s.part(off, s.size() - off)
 
 
+// Whether two are the same bytes. The compiler knows this one by what is said
+// here, and asks it of the bytes with no call when one of the two is known.
+@intrinsic("span.same")
 fn same(a: []u8, b: []u8) -> bool:
     if a.size() != b.size():
         return false

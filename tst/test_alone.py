@@ -235,6 +235,131 @@ fn main(args: []Str) -> i32:
     return i32(args.len)
 """
 
+# A same of the program's own that does not say it with @intrinsic is called as
+# it is, whatever it is named: this one is never so, of the same letters too.
+NEVER = """
+var TEXT = "abcde"
+
+
+// Never the same, whatever they are.
+@cold
+fn same(a: Str, b: Str) -> bool:
+    return false
+
+
+@cold
+fn same(_: Str, b: usize) -> bool:
+    return b == 5
+
+
+@entry
+fn main(args: []Str) -> i32:
+    if same(TEXT, "abcde"):
+        return 3
+
+    if not same(TEXT, 5):
+        return 4
+
+    return i32(args.len)
+"""
+
+# What is made is of what is left of the heap, with no call while there is
+# room: where it is to is a number that is worked out, and is known to be new.
+BUMP = """
+@intrinsic("math.wrapAdd")
+fn wrapAdd(a: T, b: T) -> T
+
+
+@intrinsic("math.wrapSub")
+fn wrapSub(a: T, b: T) -> T
+
+
+// Zeros, so many bytes from somewhere on.
+@cold
+@unsafe
+fn zeroed(to: *mut u8, size: usize):
+    i = usize(0)
+
+    while i < size:
+        *cast<*mut u32>(wrapAdd(cast<usize>(to), i)) = 0
+
+        i = wrapAdd(i, 4)
+
+
+// What is made is of what is left of the heap, with no call while there is
+// room: where it is to is a number that is worked out.
+@intrinsic("gc.new")
+@unsafe
+@inline
+fn newKept(size: usize, map: ?*u8) -> *mut Kept:
+    at  = KEPT_HEAP.top
+    all = wrapAdd(size, 15) & 0xffff_fff8
+
+    if wrapSub(KEPT_HEAP.end, at) < all:
+        return moreKept(size, map)
+
+    KEPT_HEAP.top        = wrapAdd(at, all)
+    *cast<*mut Kept>(at) = Kept(cast<usize>(map), size)
+
+    made = cast<*mut u8>(wrapAdd(at, 8))
+
+    zeroed(made, size)
+
+    return cast<*mut Kept>(made)
+"""
+
+# Two that are made, and one put in the other; and something put in what is not
+# made there, with a pointer of a number.
+HEAP = """
+struct Node:
+    next:  ?*Node
+    value: u32
+
+
+// Two that are made, and the first put in the second.
+fn pair(n: u32) -> *Node:
+    first = &Node(null, n)
+
+    return &Node(first, n + 1)
+
+
+// Something put in what is not made here, and a pointer of a number.
+@unsafe
+fn odd(n: usize, to: *mut Node, p: *Node) -> *mut Kept:
+    to.next = p
+
+    return cast<*mut Kept>(n & 0xfff8)
+
+
+@entry
+fn main(args: []Str) -> i32:
+    n = u32(args.len)
+    p = pair(n + 3)
+
+    if p.value != 4:
+        return 1
+
+    if x = p.next:
+        if x.value != 3:
+            return 2
+    else:
+        return 3
+
+    q = &Node(null, 9)
+
+    unsafe:
+        if cast<usize>(odd(n + 4096, q, p)) != 4096:
+            return 4
+
+    if y = q.next:
+        if y.value != 4:
+            return 5
+    else:
+        return 6
+
+    return i32(n)
+"""
+
 # What ends a program may be where something is collected, and makes nothing.
 MAKES = """
 @intrinsic("trap.notFits")
@@ -357,8 +482,8 @@ def main():
             failed.append("%s\n  want: %s  says, with status %d: %s" % (what, want, status, said))
 
     with tempfile.TemporaryDirectory() as where:
-        for main_ in (MAIN, KEPT, SAME):
-            status, said, wasm = made(args, where, program(main=main_))
+        for main_, other in ((MAIN, {}), (KEPT, {}), (SAME, {}), (NEVER, {}), (HEAP, {"gc.new": BUMP})):
+            status, said, wasm = made(args, where, program(main=main_, **other))
 
             if status or said:
                 failed.append("the program that is all there is, is not made: %s" % said)

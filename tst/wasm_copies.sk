@@ -39,6 +39,11 @@ struct Node:
     value: u32
 
 
+struct Far:
+    before: [0x1000_0000]u8
+    rows:   Rows
+
+
 var COUNTED = u32(0)
 
 
@@ -341,6 +346,23 @@ fn sumWhile(p: ?*Node, n: u32) -> u32:
     return sum
 
 
+// A few that are far from where what they are in begins, copied out: so far
+// that it is not said with what reads them.
+@cold
+fn rowsOf(p: *Far) -> Rows return p.rows
+
+
+// No program is given this much, so it is not run: it is only made.
+@cold
+fn farRow(n: u32) -> u32:
+    if n > 5:
+        far = &Far()
+
+        return rowsOf(far).b[n & 3]
+
+    return 0
+
+
 @entry
 fn main(args: []Str) -> i32:
     n     = u32(args.size())
@@ -464,5 +486,8 @@ fn main(args: []Str) -> i32:
 
     if sumWhile(&first, n + 2) != 24 or sumWhile(null, n) != 0:
         return 27
+
+    if farRow(n) != 0:
+        return 28
 
     return 0
