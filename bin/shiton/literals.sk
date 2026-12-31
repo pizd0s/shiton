@@ -8,13 +8,13 @@ const STRS_POOL_NAME = "__sk_strs"
 
 
 struct LitPools:
-    ints:   Vec<Int>
-    intMap: HashMap<Int, u32>
+    ints:   Vec<BigInt>
+    intMap: Map<BigInt, u32>
     strs:   Vec<Str>
     strMap: HashMap<Str, u32>
 
 
-fn internInt(lp: *mut LitPools, val: Int) -> u32:
+fn internInt(lp: *mut LitPools, val: BigInt) -> u32:
     if idx = lp.intMap[val]:
         return idx
 
@@ -58,16 +58,16 @@ fn poolRefExpr(poolName: Str, idx: u32, at: *Token) -> Expr:
     return asExpr(&Index(base, indexLitExpr(idx, at)), at)
 
 
-fn bigHexed(n: Int) -> Str:
-    if n == Int():
+fn bigHexed(n: BigInt) -> Str:
+    if n == BigInt():
         return "0x0"
 
     hexDigits = "0123456789abcdef".all()
     rev       = Vec<u8>()
     left      = n
-    mask      = Int(u32(15))
+    mask      = BigInt(u32(15))
 
-    while left > Int():
+    while left > BigInt():
         nib = usize(left & mask)
 
         rev.pushBack(hexDigits[nib])
@@ -84,7 +84,7 @@ fn bigHexed(n: Int) -> Str:
             _ = f.outChar(rev[i])
 
 
-fn bigNumber(at: *Token) throws -> Int:
+fn bigNumber(at: *Token) throws -> BigInt:
     s    = at.text.all()
     base = u32(10)
 
@@ -98,11 +98,11 @@ fn bigNumber(at: *Token) throws -> Int:
 
     digits  = s.rest(block if base == 10 break usize(0) else break usize(2))
     small   = u64(0)
-    big     = Int()
+    big     = BigInt()
     isBig   = false
-    bBig    = Int(base)
-    octal   = Int()
-    eight   = Int(u32(8))
+    bBig    = BigInt(base)
+    octal   = BigInt()
+    eight   = BigInt(u32(8))
     count   = u32(0)
     isOctal = true
     check8  = s[0] == '0' and base == 10
@@ -118,12 +118,12 @@ fn bigNumber(at: *Token) throws -> Int:
                 small = small * u64(base) + u64(x)
             else:
                 isBig = true
-                big   = Int(small) * bBig + Int(x)
+                big   = BigInt(small) * bBig + BigInt(x)
         else:
-            big = big * bBig + Int(x)
+            big = big * bBig + BigInt(x)
 
         if check8:
-            octal   = octal * eight + Int(x)
+            octal   = octal * eight + BigInt(x)
             isOctal = isOctal and x < 8
 
     if check8 and count > 1:
@@ -138,7 +138,7 @@ fn bigNumber(at: *Token) throws -> Int:
     if isBig:
         return big
 
-    return Int(small)
+    return BigInt(small)
 
 
 fn shapeHasArray(s: *Shape) -> bool:
@@ -385,7 +385,7 @@ fn desugarExpr(lp: *mut LitPools, e: Expr) throws -> Expr:
                 if s.all().size() != 1:
                     throw at.error("a character is one byte")
 
-                idx = lp.internInt(Int(u32(s[0])))
+                idx = lp.internInt(BigInt(u32(s[0])))
 
                 return poolRefExpr(INTS_POOL_NAME, idx, at)
 
@@ -619,11 +619,11 @@ fn desugarLiterals(items: *Vec<Item>) throws -> (Vec<Item>, *mut LitPools):
                             break lp.desugarExpr(given)
 
                         if j == 0:
-                            zIdx = lp.internInt(Int())
+                            zIdx = lp.internInt(BigInt())
 
                             break poolRefExpr(INTS_POOL_NAME, zIdx, mAt)
 
-                        oneIdx  = lp.internInt(Int(u32(1)))
+                        oneIdx  = lp.internInt(BigInt(u32(1)))
                         oneExpr = poolRefExpr(INTS_POOL_NAME, oneIdx, mAt)
                         prevRef = asExpr(Name(prevName), mAt)
 
@@ -673,74 +673,16 @@ fn intOf(p: *mut Program, at: *Token) throws -> *Type:
     r = p.intRecord[INT_T_INT] else:
         throw at.error("a number needs @intrinsic(\"int\")")
 
-    t = compound(IS_STRUCT, r.name, [])
-
-    if not p.intOk:
-        if not r.foreign:
-            fields = p.fieldsOf(t)
-
-            ok = block:
-                if fields.types.size() != 1:
-                    break false
-
-                famT = fields.types[0]
-
-                if p.typeIntrinsic(famT) != INT_T_FAM or famT.of.size() != 2:
-                    break false
-
-                if famT.of[1] != int(U32) or not famT.of[0].isRecord():
-                    break false
-
-                hf = p.fieldsOf(famT.of[0])
-
-                break hf.types.size() == 1 and hf.types[0] == int(I32)
-
-            if not ok:
-                throw r.at.error(
-                    "@intrinsic(\"int\") has one field of Fam<H, u32> with H = i32"
-                )
-
-        p.intOk = true
-
-    return t
+    return compound(IS_STRUCT, r.name, [])
 
 
 fn makeConstIntValue(
-    p: *mut Program,
-    val: Int,
+    _: *mut Program,
+    val: BigInt,
     intT: *Type,
     at: *Token
-) throws -> *mut Value:
-    if p.record(intT.name).foreign:
-        return asValue(kBig(&VBig(val)), intT, at)
-
-    fields = p.fieldsOf(intT)
-    famT   = fields.types[0]
-    headT  = famT.of[0]
-
-    if val == Int():
-        empty = Vec<*mut Value>()
-        famV  = asValue(kFam(&VFam(null, empty)), famT, at)
-
-        return asValue(kMake(), intT, at).with(famV)
-
-    neg   = val < Int()
-    mag   = block if neg break -val else break val
-    mask  = Int(u64(0xffff_ffff))
-    items = Vec<*mut Value>()
-
-    while mag > Int():
-        limb = u64(mag & mask)
-
-        items.pushBack(constant(num(limb), int(U32), at))
-
-        mag >>= u32(32)
-
-    headN   = signed(neg, u64(items.size()))
-    headVal = asValue(kMake(), headT, at).with(constant(headN, int(I32), at))
-    famVal  = asValue(kFam(&VFam(headVal, items)), famT, at)
-
-    return asValue(kMake(), intT, at).with(famVal)
+) -> *mut Value:
+    return asValue(kBig(&VBig(val)), intT, at)
 
 
 fn registerLitPools(p: *mut Program, lp: *mut LitPools):

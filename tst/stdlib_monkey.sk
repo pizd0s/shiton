@@ -87,7 +87,7 @@ fn main(args: []Str) -> i32:
     // Room, more than there is at first, so the system is asked for it.
     kept = Vec<Buffer>()
 
-    for _ in range(64):
+    for _ in irange(64):
         b = Buffer()
 
         b.resize(usize(1) << 16)

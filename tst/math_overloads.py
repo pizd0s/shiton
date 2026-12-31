@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
 """Driver for tst/math_overloads.sk: verifies operator desugaring (+ - * / %
-& | ^ << >> - ~ and op=) on Int, user structs, custom indexGet/indexPut,
-and single evaluation of side-effecting places across Wasm, Wasm-chaos, LLVM,
+& | ^ << >> - ~ and op=) on @comptime Int, runtime BigInt, user structs,
+custom indexGet/indexPut, single evaluation of side-effecting places, and
+compile-time + runtime overflow/shift traps across Wasm, Wasm-chaos, LLVM,
 Go, and Python.
 """
+import tempfile
+from pathlib import Path
+
 import run
 
 TRAPS = (
     ("shift-big", "sk: a shift by more than there is", False),
-    ("shift-64", "sk: a shift by more than there is", True),
     ("shift-huge", "sk: a shift by more than there is", True),
     ("shift-neg", "sk: a shift by more than there is", True),
-    ("narrow-arg-overflow", "sk: a number does not fit", True),
     ("narrow-add-overflow", "sk: a number does not fit", False),
+)
+
+COMPTIME_TRAPS = (
+    ("fn f(x: u32) -> u32 return x << 40\n", "a shift by 40 of a u32"),
+    ("fn f(x: u32) -> u32 return x << (1 << 100)\n", "a shift by more than there is"),
+    ("fn f(x: u32) -> u32 return x >> -1\n", "a shift by more than there is"),
+    ("fn f(x: u8) -> u8 return x + 300\n", "300 is no u8"),
+    ("fn f() -> u8 return u8(200) + 100\n", "300 is no u8"),
 )
 
 
@@ -38,6 +48,18 @@ def main():
                 wrong.append(
                     f"[{label}] {trap}: exited {res.returncode}, stderr={said!r}"
                 )
+
+    if args.shiton and args.libsk:
+        with tempfile.TemporaryDirectory() as td:
+            for idx, (code, expect) in enumerate(COMPTIME_TRAPS):
+                src = Path(td) / f"bad_{idx}.sk"
+                src.write_text(code, encoding="utf-8")
+                res = run.run_cmd([args.shiton, "check", args.libsk, str(src)])
+                said = res.stderr.decode(errors="replace")
+                if res.returncode == 0 or expect not in said:
+                    wrong.append(
+                        f"[comptime-trap #{idx}] rc={res.returncode}, stderr={said!r}"
+                    )
 
     if wrong:
         raise SystemExit("\n\n".join(wrong))

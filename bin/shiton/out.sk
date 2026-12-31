@@ -138,8 +138,9 @@ fn given(of: *Instance, i: usize) -> ?*mut Var:
 // What a block is left with by its last step, when that step is its one way
 // out; and the steps before that.
 fn lastOf(s: *VBlock) -> ?*mut Value:
-    if s.label.last if left = s.body[s.body.size() - 1].is.doBreak:
-        return left.value
+    if s.label.last and s.body.size() > 0:
+        if left = s.body[s.body.size() - 1].is.doBreak:
+            return left.value
 
     return null
 

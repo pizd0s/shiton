@@ -371,6 +371,7 @@ struct Record:
     fields:    Vec<Column>
     foreign:   bool
     isUnion:   bool
+    comptime:  bool
     opaque:    bool
     zero:      bool
     nozero:    bool

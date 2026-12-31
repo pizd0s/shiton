@@ -43,8 +43,9 @@ const PY_WORDS = [
     "ord os pass pow print property quit raise range repr return",
     "reversed round set setattr slice sorted staticmethod str sum super",
     "sys threading time try tuple type vars while with yield zip",
-    "Thrown_ ended_ G Struct_ Union_ Box_ Field_ Item_ Iter_ PtrKey_ Buf_ run_",
-    "signed_ quot_ rem_ cmp_ copy_ copy_slice_ span_new_ part_ rest_ set_ swap_",
+    "Thrown_ ended_ G Struct_ Union_ Box_ Field_ Item_ Span_ Iter_ PtrKey_",
+    "Buf_ run_ signed_ quot_ rem_ cmp_ copy_ copy_slice_ span_new_ span_mut_",
+    "part_ part_mut_ rest_ rest_mut_ set_ swap_",
     "swap_box_ filled_ pop_ pop_double_ cut_ buf_next_ buf_commit_ resize_buf_",
     "resize_vec_ added_ added_box_ added_buf_ only_ only_box_ put_ get_double_",
     "find_map_ remove_ map_iter_ map_ptr_iter_ set_iter_ set_ptr_iter_",
@@ -222,7 +223,6 @@ fn isSet(y: *Py, t: *Type) -> bool:
 
 
 fn isStr(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_STR
-fn isBigInt(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_INT
 
 
 fn isOwnRecord(y: *Py, t: *Type) -> bool:
@@ -237,7 +237,6 @@ fn isOwnRecord(y: *Py, t: *Type) -> bool:
         and ti != INT_T_SET
         and ti != INT_T_HASHSET
         and ti != INT_T_STR
-        and ti != INT_T_INT
     )
 
 
@@ -393,9 +392,6 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
     if y.isStr(t):
         return "b''"
 
-    if y.isBigInt(t):
-        return "0"
-
     if y.isOwnRecord(t):
         return filled("%()", [y.className(t)])
 
@@ -487,6 +483,9 @@ fn throwsPair(all: []Act, i: usize) -> ?ThrowsPair:
 
 // Checks if body[0] of a throws-else is `e = error(asked)`.
 fn errorBind(body: []Act, asked: *Var) -> ?*mut Var:
+    if not body.size():
+        return null
+
     if loc = body[0].is.doLocal if v = loc.value if cal = v.is.vCall:
         if cal.fn_.name == "error" and v.of.size() == 1:
             arg = v.of[0]
@@ -1208,22 +1207,6 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Buffer) -> bool:
                 and id != INT_SPAN_BEGINS
                 and id != INT_SPAN_ENDS
                 and id != INT_SPAN_HAS
-                and id != INT_INT_FROM_U64
-                and id != INT_INT_FROM_I64
-                and id != INT_INT_TO_U64
-                and id != INT_INT_TO_I64
-                and id != INT_INT_NEG
-                and id != INT_INT_BIT_NOT
-                and id != INT_INT_ADD
-                and id != INT_INT_SUB
-                and id != INT_INT_MUL
-                and id != INT_INT_DIV
-                and id != INT_INT_REM
-                and id != INT_INT_BIT_AND
-                and id != INT_INT_BIT_OR
-                and id != INT_INT_BIT_XOR
-                and id != INT_INT_SHL
-                and id != INT_INT_SHR
             ):
                 return false
 
@@ -1670,6 +1653,9 @@ fn isTernaryBlock(x: *VBlock) -> bool return x.ternaryOf() != null
 fn unwrapSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
     n = all.size()
 
+    if not n:
+        return null
+
     for i in range(n - 1) if hasBreakTo(&all[i], label):
         return null
 
@@ -1707,6 +1693,9 @@ fn pureSingleBreak(all: []Act, label: *Label) -> ?*mut Value:
 
 fn emitSingleBreakPrefix(y: *mut Py, all: []Act) throws:
     n = all.size()
+
+    if not n:
+        return
 
     if n > 1:
         y.steps(all.part(u32(0), n - 1))
@@ -2180,34 +2169,8 @@ fn precOf(y: *Py, v: *Value) -> u32:
     if x = is_.vCall if x.fn_.foreign:
         id = x.fn_.intrinsic
 
-        if (
-            id == INT_SPAN_ALL
-            or id == INT_STR_ALL
-            or id == INT_INT_FROM_U64
-            or id == INT_INT_FROM_I64
-        ):
+        if id == INT_SPAN_ALL or id == INT_STR_ALL:
             return y.precOf(v.of[0])
-
-        if id == INT_INT_NEG or id == INT_INT_BIT_NOT:
-            return u32(90)
-
-        if id == INT_INT_MUL:
-            return u32(80)
-
-        if id == INT_INT_ADD or id == INT_INT_SUB:
-            return u32(70)
-
-        if id == INT_INT_SHL or id == INT_INT_SHR:
-            return u32(60)
-
-        if id == INT_INT_BIT_AND:
-            return u32(55)
-
-        if id == INT_INT_BIT_XOR:
-            return u32(50)
-
-        if id == INT_INT_BIT_OR:
-            return u32(45)
 
         if id == INT_VEC_ALL:
             if not (y.isBuffer(x.params[0].behind()) and not v.t.sliceMut()):
@@ -2452,23 +2415,16 @@ fn onFam(_: *mut Py, _: *VFam, _: *mut Value) throws -> Str:
     fatal("shiton: VFam in Python")
 
 
-fn onBig(_: *mut Py, x: *VBig, _: *mut Value) throws -> Str:
-    s = toStr(x.val)
-
-    if x.val < Int():
-        return filled("(%)", [s])
-
-    return s
+fn onBig(_: *mut Py, _: *VBig, _: *mut Value) throws -> Str:
+    fatal("shiton: VBig in Python")
 
 
 fn inPython(s: []u8) -> Str:
-    quote = u8(
-        block
-        if s.has(u8('\'')) and not s.has(u8('"'))
-        break '"'
-        else
-        break '\''
-    )
+    quote = block -> u8:
+        if s.has(u8('\'')) and not s.has(u8('"')):
+            break u8('"')
+
+        break u8('\'')
 
     return fmtStr fn(o):
         _ = o.outChar(u8('b')).outChar(quote)
@@ -2920,8 +2876,6 @@ fn sameIdleExpr(a: *Value, b: *Value) -> bool:
                 or id == INT_STR_ALL
                 or id == INT_SPAN_ALL
                 or id == INT_VEC_ALL
-                or id == INT_INT_FROM_U64
-                or id == INT_INT_FROM_I64
             ):
                 for i in range(a.of.size()):
                     if not sameIdleExpr(a.of[i], b.of[i]):
@@ -2976,25 +2930,14 @@ fn isIdleEqLhs(v: *Value) -> bool:
     if x = is_.vCall if x.fn_.foreign:
         id = x.fn_.intrinsic
 
-        if (
-            id == INT_STR_ALL
-            or id == INT_SPAN_ALL
-            or id == INT_VEC_ALL
-            or id == INT_INT_FROM_U64
-            or id == INT_INT_FROM_I64
-        ):
+        if id == INT_STR_ALL or id == INT_SPAN_ALL or id == INT_VEC_ALL:
             return isIdleEqLhs(v.of[0])
 
     return false
 
 
 fn isIdleEqRhs(v: *Value) -> bool:
-    if (
-        v.known() != null
-        or v.is.vBig != null
-        or v.is.vText != null
-        or v.is.vEmbed != null
-    ):
+    if v.known() != null or v.is.vText != null or v.is.vEmbed != null:
         return true
 
     return isIdleEqLhs(v)
@@ -3548,6 +3491,9 @@ fn foreignOf(
         return args[0]
 
     if id == INT_VEC_PART:
+        if v.t.sliceMut():
+            return filled("part_mut_(%, %, %)", [args[0], args[1], args[2]])
+
         sliced = filled("part_(%, %, %)", [args[0], args[1], args[2]])
 
         if y.isBuffer(b0) and not v.t.sliceMut():
@@ -3819,99 +3765,6 @@ fn foreignOf(
     if id == INT_STR_HASH:
         return filled("(hash(%) & 0xffffffff)", [args[0]])
 
-    if id == INT_INT_FROM_U64 or id == INT_INT_FROM_I64:
-        return args[0]
-
-    if id == INT_INT_TO_U64:
-        return filled("int_to_u64_(%)", [args[0]])
-
-    if id == INT_INT_TO_I64:
-        return filled("int_to_i64_(%)", [args[0]])
-
-    if id == INT_INT_NEG:
-        return filled("-%", [y.paren(args[0], v.of[0], u32(91))])
-
-    if id == INT_INT_BIT_NOT:
-        return filled("~%", [y.paren(args[0], v.of[0], u32(91))])
-
-    if id == INT_INT_ADD:
-        return filled(
-            "% + %",
-            [
-                y.paren(args[0], v.of[0], u32(70)),
-                y.paren(args[1], v.of[1], u32(71))
-            ]
-        )
-
-    if id == INT_INT_SUB:
-        return filled(
-            "% - %",
-            [
-                y.paren(args[0], v.of[0], u32(70)),
-                y.paren(args[1], v.of[1], u32(71))
-            ]
-        )
-
-    if id == INT_INT_MUL:
-        return filled(
-            "% * %",
-            [
-                y.paren(args[0], v.of[0], u32(80)),
-                y.paren(args[1], v.of[1], u32(81))
-            ]
-        )
-
-    if id == INT_INT_DIV:
-        return filled("quot_(%, %)", [args[0], args[1]])
-
-    if id == INT_INT_REM:
-        return filled("rem_(%, %)", [args[0], args[1]])
-
-    if id == INT_INT_BIT_AND:
-        return filled(
-            "% & %",
-            [
-                y.paren(args[0], v.of[0], u32(55)),
-                y.paren(args[1], v.of[1], u32(56))
-            ]
-        )
-
-    if id == INT_INT_BIT_OR:
-        return filled(
-            "% | %",
-            [
-                y.paren(args[0], v.of[0], u32(45)),
-                y.paren(args[1], v.of[1], u32(46))
-            ]
-        )
-
-    if id == INT_INT_BIT_XOR:
-        return filled(
-            "% ^ %",
-            [
-                y.paren(args[0], v.of[0], u32(50)),
-                y.paren(args[1], v.of[1], u32(51))
-            ]
-        )
-
-    if id == INT_INT_SHL:
-        return filled(
-            "% << %",
-            [
-                y.paren(args[0], v.of[0], u32(60)),
-                y.paren(args[1], v.of[1], u32(61))
-            ]
-        )
-
-    if id == INT_INT_SHR:
-        return filled(
-            "% >> %",
-            [
-                y.paren(args[0], v.of[0], u32(60)),
-                y.paren(args[1], v.of[1], u32(61))
-            ]
-        )
-
     if id == INT_JSON_PARSE:
         return filled(
             "py_parse_json_(%, %, %, %)",
@@ -3959,6 +3812,9 @@ fn foreignOf(
         if v.of[0].is.vNull:
             return y.zero(st)
 
+        if st.sliceMut():
+            return filled("span_mut_(%, %, %)", [args[0], args[1], y.zero(st)])
+
         return filled("span_new_(%, %, %)", [args[0], args[1], y.zero(st)])
 
     if id == INT_SPAN_SIZE:
@@ -3979,9 +3835,15 @@ fn foreignOf(
         return filled("Iter_(iter, %)", [args[0]])
 
     if id == INT_SPAN_PART:
+        if v.t.sliceMut():
+            return filled("part_mut_(%, %, %)", [args[0], args[1], args[2]])
+
         return filled("part_(%, %, %)", [args[0], args[1], args[2]])
 
     if id == INT_SPAN_REST:
+        if v.t.sliceMut():
+            return filled("rest_mut_(%, %)", [args[0], args[1]])
+
         return filled("rest_(%, %)", [args[0], args[1]])
 
     if id == INT_SPAN_SAME:
@@ -4001,7 +3863,12 @@ fn foreignOf(
     if id == INT_SPAN_ENDS:
         r0 = y.paren(args[0], v.of[0], u32(100))
 
-        return filled("%.endswith(%)", [r0, args[1]])
+        a1 = block if y.isExactBytes(v.of[1]):
+            break args[1]
+        else:
+            break filled("bytes(%)", [args[1]])
+
+        return filled("%.endswith(%)", [r0, a1])
 
     if id == INT_SPAN_HAS:
         return filled(
@@ -6639,9 +6506,6 @@ fn fieldDefault(y: *mut Py, t: *Type) throws -> Str:
 
     if y.isStr(t):
         return "b''"
-
-    if y.isBigInt(t):
-        return "0"
 
     if y.isOwnRecord(t):
         cname = y.className(t)

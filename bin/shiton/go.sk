@@ -248,7 +248,7 @@ fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
     if kind == IS_STRUCT:
         ti = g.p.typeIntrinsic(t)
 
-        if ti == INT_T_STR or ti == INT_T_INT:
+        if ti == INT_T_STR:
             return true
 
         if (
@@ -277,9 +277,6 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
 
     if ti == INT_T_STR:
         return "string"
-
-    if ti == INT_T_INT:
-        return "bigInt__"
 
     if ti == INT_T_VEC:
         return filled("[]%", [g.goType(t.to())])
@@ -564,37 +561,8 @@ fn onFam(_: *mut Go, _: *VFam, _: *mut Value) throws -> Str:
     fatal("shiton: VFam in Go")
 
 
-fn onBig(_: *mut Go, x: *VBig, _: *mut Value) throws -> Str:
-    val    = x.val
-    minI64 = Int(wrap<i64>(u64(1) << 63))
-    maxI64 = Int(i64(0x7fff_ffff_ffff_ffff))
-
-    if val >= minI64 and val <= maxI64:
-        iv = i64(val)
-
-        if iv == 0:
-            return "bigInt__{}"
-
-        return filled("bigInt__{small: %}", [toStr(iv)])
-
-    signStr = block if val < Int() break "-1" else break "1"
-    mag     = abs(val)
-    le      = Vec<u8>()
-
-    while mag > Int():
-        le.pushBack(u8(mag & Int(u32(0xff))))
-
-        mag >>= u32(8)
-
-    be = Vec<u8>()
-    i  = le.size()
-
-    while i > 0:
-        i -= 1
-
-        be.pushBack(le[i])
-
-    return filled("bigInt__{small: %, big: %}", [signStr, inGo(be.all())])
+fn onBig(_: *mut Go, _: *VBig, _: *mut Value) throws -> Str:
+    fatal("shiton: VBig in Go")
 
 
 // A string as Go has it: a byte that is no letter of ASCII is \xNN there.
@@ -1356,62 +1324,8 @@ fn foreign(
         if id == INT_FS_READ_DIR:
             break "fsReadDir"
 
-        if id == INT_OS_GET_ENV:
-            break "osGetEnv"
-
-        if id == INT_INT_FROM_U64:
-            break "bigFromU64"
-
-        if id == INT_INT_FROM_I64:
-            break "bigFromI64"
-
-        if id == INT_INT_TO_U64:
-            break "bigToU64"
-
-        if id == INT_INT_TO_I64:
-            break "bigToI64"
-
-        if id == INT_INT_NEG:
-            break "bigNeg"
-
-        if id == INT_INT_BIT_NOT:
-            break "bigBitNot"
-
-        if id == INT_INT_ADD:
-            break "bigAdd"
-
-        if id == INT_INT_SUB:
-            break "bigSub"
-
-        if id == INT_INT_MUL:
-            break "bigMul"
-
-        if id == INT_INT_DIV:
-            break "bigDiv"
-
-        if id == INT_INT_REM:
-            break "bigRem"
-
-        if id == INT_INT_BIT_AND:
-            break "bigBitAnd"
-
-        if id == INT_INT_BIT_OR:
-            break "bigBitOr"
-
-        if id == INT_INT_BIT_XOR:
-            break "bigBitXor"
-
-        if id == INT_INT_SHL:
-            break "bigShl"
-
-        if id == INT_INT_SHR:
-            break "bigShr"
-
-        if id == INT_INT_CMP:
-            break "bigCmp"
-
         // What is left is the last of what the runtime has by a name.
-        break "bigHash"
+        break "osGetEnv"
 
     return filled("%__(%)", [helper, args.listed()])
 

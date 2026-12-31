@@ -2014,15 +2014,9 @@ fn fit(all: *Links, depth: usize) -> usize:
     used  = depth
 
     for i in range(all.size()):
-        used += (
-            all[i].text.flat().all().width()
-            + (block if i == 0 break 0 else break 1)
-        )
+        used += all[i].text.flat().all().width() + usize(i != 0)
 
-        if (
-            i
-            and used + (block if all[i].isUnder() break 1 else break 0) <= WIDTH
-        ):
+        if i and used + usize(all[i].isUnder()) <= WIDTH:
             count = i + 1
 
     if all[count - 1].isUnder() for i in range(u32(1), count) if all[i].leaves:
@@ -2262,6 +2256,7 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
     if struct_ = item.is.struct_:
         return (
             struct_.fields.size() > 0
+            or struct_.said.comptime
             or struct_.said.opaque
             or struct_.said.intrinsic != null
             or struct_.said.errorName != null
@@ -2316,6 +2311,9 @@ fn attributes(f: *Function) -> Str:
 
 
 fn attributes(s: *Struct) -> Str:
+    if s.said.comptime:
+        yield "@comptime"
+
     if id = s.said.intrinsic:
         yield filled("@intrinsic(\"%\")", [id])
 
@@ -2612,7 +2610,8 @@ fn styled(y: *mut Styler) throws -> Str:
 
         rows.addLines(
             &lines,
-            r.depth + (block if r.inside break STEP else break 0)
+            r.depth
+            + (block -> usize if r.inside break usize(STEP) else break usize(0))
         )
 
         y.insert(at, &rows)

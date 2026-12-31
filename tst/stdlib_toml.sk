@@ -215,21 +215,21 @@ fn testMistakes():
 
     deep.append("a = ".all())
 
-    for _ in range(600):
+    for _ in irange(600):
         deep.pushBack(u8('['))
 
     need(tomlFails(Str(deep.all())) != "", "arrays too deep")
     deep.cut(u32(0))
     deep.append("a = ".all())
 
-    for _ in range(600):
+    for _ in irange(600):
         deep.append("{a = ".all())
 
     need(tomlFails(Str(deep.all())) != "", "tables too deep")
     deep.cut(u32(0))
     deep.pushBack(u8('a'))
 
-    for _ in range(600):
+    for _ in irange(600):
         deep.append(".a".all())
 
     deep.append(" = 1\n".all())
@@ -237,7 +237,7 @@ fn testMistakes():
     deep.cut(u32(0))
     deep.append("\"a\"".all())
 
-    for _ in range(600):
+    for _ in irange(600):
         deep.append(".\"a\"".all())
 
     deep.append(" = 1\n".all())
@@ -246,7 +246,7 @@ fn testMistakes():
 
     // 64 parts are as many as there may be, and a number with a dot is two
     // more.
-    for _ in range(64):
+    for _ in irange(64):
         deep.append("a.".all())
 
     deep.append("1.5 = 1\n".all())

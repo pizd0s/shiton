@@ -49,7 +49,7 @@ struct VFam:
 
 
 struct VBig:
-    val: Int
+    val: BigInt
 
 
 // What a value is; what it is of are the parts of the Value.

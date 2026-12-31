@@ -36,12 +36,18 @@ struct CtMemo:
     val:      ?*mut Value
     trapKind: u32
     trapMsg:  Str
+    hits:     Vec<u32>
 
 
 struct CtfeState:
-    purity:   HashMap<u32, u32>
-    memo:     HashMap<Str, CtMemo>
-    fastMemo: HashMap<u64, CtMemo>
+    purity:             HashMap<u32, u32>
+    memo:               HashMap<Str, CtMemo>
+    fastMemo:           HashMap<u64, CtMemo>
+    comptimeCache:      HashMap<*Type, bool>
+    specs:              HashMap<Str, *mut Instance>
+    specializedInsts:   HashSet<u32>
+    ctfeEvaluatedInsts: HashSet<u32>
+    propAllConsts:      bool
 
 
 struct CtNum:
@@ -55,7 +61,7 @@ struct CtBytes:
 
 
 struct CtBigVal:
-    val: Int
+    val: BigInt
     t:   *Type
 
 
@@ -270,7 +276,7 @@ fn ctBytesVal(s: Str, t: *Type) -> CtVal:
             ctBytes = CtBytes(s, t)
 
 
-fn ctBigVal(b: Int, t: *Type) -> CtVal:
+fn ctBigVal(b: BigInt, t: *Type) -> CtVal:
     return ctVal:
         CtKind:
             ctBig = CtBigVal(b, t)
@@ -510,7 +516,7 @@ fn zeroCtVal(m: *mut CtMachine, t: *Type) -> ?CtVal:
                 return ctBytesVal("", t)
 
             if intId == INT_T_INT:
-                return ctBigVal(Int(), t)
+                return ctBigVal(BigInt(), t)
 
             if intId == INT_T_SPAN or intId == INT_T_MUT_SPAN:
                 return ctVal:
@@ -575,7 +581,7 @@ fn zeroConstValue(p: *mut Program, t: *Type, at: *Token) -> ?*mut Value:
         return asValue(kFam(&VFam(null, Vec<*mut Value>())), t, at)
 
     if intId == INT_T_INT and p.record(t.name).foreign:
-        return asValue(kBig(&VBig(Int())), t, at)
+        return asValue(kBig(&VBig(BigInt())), t, at)
 
     return asValue(kWhole(&VWhole()), t, at)
 
@@ -1034,6 +1040,55 @@ fn valueToCt(m: *mut CtMachine, v: *Value) -> ?CtVal:
 
             return base
 
+    if is_.vAddress != null:
+        ptr = m.evalPlace(v.of[0]) else:
+            return null
+
+        return ctPtrVal(ptr)
+
+    if is_.vItems != null:
+        ptr = m.evalPlace(v.of[0]) else:
+            return null
+
+        return ctPtrVal(ptrWithStep(&ptr, CT_STEP_INDEX, u32(0)))
+
+    if is_.vSlice != null:
+        baseT = v.of[0].t
+
+        if baseT.kind != IS_ARRAY:
+            return null
+
+        if baseT.count == 0:
+            return m.makeSliceCt(v.t, ctNullPtr(), u32(0))
+
+        ptr = m.evalPlace(v.of[0]) else:
+            return null
+
+        return m.makeSliceCt(
+            v.t,
+            ptrWithStep(&ptr, CT_STEP_INDEX, u32(0)),
+            baseT.count
+        )
+
+    if is_.vListed != null:
+        av = m.valueToCt(v.of[0]) else:
+            return null
+
+        ca = av.is.ctArray else:
+            return null
+
+        n = ca.items.size()
+
+        if n == 0:
+            return m.makeSliceCt(v.t, ctNullPtr(), u32(0))
+
+        slot = m.allocSlot(av, true)
+        path = Vec<CtStep>()
+
+        path.pushBack(CtStep(CT_STEP_INDEX, u32(0)))
+
+        return m.makeSliceCt(v.t, CtPtr(slot, path, false), n)
+
     return null
 
 
@@ -1122,27 +1177,7 @@ fn ctToValue(m: *mut CtMachine, val: CtVal, at: *Token) -> ?*mut Value:
             if cf.empty:
                 return asValue(kFam(&VFam(null, Vec<*mut Value>())), cf.t, at)
 
-            if cf.headSlot >= m.slots.size() or cf.itemsSlot >= m.slots.size():
-                return null
-
-            hVal = m.ctToValue(m.slots[cf.headSlot], at) else:
-                return null
-
-            arr = m.slots[cf.itemsSlot].is.ctArray else:
-                return null
-
-            items = Vec<*mut Value>()
-
-            for i in range(cf.count):
-                if i >= arr.items.size():
-                    return null
-
-                iv = m.ctToValue(arr.items[i], at) else:
-                    return null
-
-                items.pushBack(iv)
-
-            return asValue(kFam(&VFam(hVal, items)), cf.t, at)
+            return null
 
         cs = ctStruct:
             if cs.t.isSlice():
@@ -1945,14 +1980,14 @@ fn evalIntrinsicCall(
 
         return ctNumVal(num(b1.all().has(u8(ch.n.size))), boolean())
 
-    // ---- Int intrinsics (Go / Python) ---------------------------------------
+    // ---- Int intrinsics (@comptime) -----------------------------------------
     if id == INT_INT_FROM_U64:
         cn = args[0].is.ctNum else:
             m.aborted = true
 
             return null
 
-        return ctBigVal(Int(cn.n.size), resT)
+        return ctBigVal(BigInt(cn.n.size), resT)
 
     if id == INT_INT_FROM_I64:
         cn = args[0].is.ctNum else:
@@ -1962,7 +1997,7 @@ fn evalIntrinsicCall(
 
         iv = wrap<i64>(cn.n.bitsOf())
 
-        return ctBigVal(Int(iv), resT)
+        return ctBigVal(BigInt(iv), resT)
 
     if id == INT_INT_TO_U64:
         bg = args[0].is.ctBig else:
@@ -1970,9 +2005,9 @@ fn evalIntrinsicCall(
 
             return null
 
-        maxU = Int(u64(0xffff_ffff_ffff_ffff))
+        maxU = BigInt(u64(0xffff_ffff_ffff_ffff))
 
-        if bg.val < Int() or bg.val > maxU:
+        if bg.val < BigInt() or bg.val > maxU:
             return ctVal:
                 CtKind:
                     ctMaybe = &CtMaybe(resT, false, ctUnitVal())
@@ -1991,8 +2026,8 @@ fn evalIntrinsicCall(
 
             return null
 
-        minI = Int(wrap<i64>(u64(1) << 63))
-        maxI = Int(i64(0x7fff_ffff_ffff_ffff))
+        minI = BigInt(wrap<i64>(u64(1) << 63))
+        maxI = BigInt(i64(0x7fff_ffff_ffff_ffff))
 
         if bg.val < minI or bg.val > maxI:
             return ctVal:
@@ -2046,7 +2081,7 @@ fn evalIntrinsicCall(
 
             return null
 
-        if (id == INT_INT_DIV or id == INT_INT_REM) and b.val == Int():
+        if (id == INT_INT_DIV or id == INT_INT_REM) and b.val == BigInt():
             m.recordTrap(TRAP_BY_ZERO, "a division by 0")
 
             return null
@@ -2116,6 +2151,22 @@ fn evalIntrinsicCall(
             break num(0)
 
         return ctNumVal(r, int(I32))
+
+    if id == INT_INT_HASH:
+        bg = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        return ctNumVal(num(hash(bg.val)), int(U32))
+
+    if id == INT_INT_TO_STR:
+        bg = args[0].is.ctBig else:
+            m.aborted = true
+
+            return null
+
+        return ctBytesVal(toStr(bg.val), resT)
 
     // ---- Vec intrinsics (Go / Python) ---------------------------------------
     if (
@@ -2294,6 +2345,8 @@ fn evalInstance(
         m.aborted = true
 
         return null
+
+    m.p.ctfeState().ctfeEvaluatedInsts.add(inst.id)
 
     m.callDepth += 1
 
@@ -3687,6 +3740,54 @@ fn appendConstKey(b: *mut Buffer, v: *Value):
 
         return
 
+    if g = is_.vGlobal:
+        b.pushBack(u8('G'))
+        b.append(g.name)
+        b.pushBack(u8(';'))
+
+        return
+
+    if wf = is_.vField:
+        b.pushBack(u8('.'))
+        b.append(toStr(wf.index))
+        b.pushBack(u8(':'))
+        appendConstKey(b, v.of[0])
+
+        return
+
+    if is_.vIndex != null:
+        b.pushBack(u8('I'))
+        appendConstKey(b, v.of[0])
+        b.pushBack(u8('['))
+        appendConstKey(b, v.of[1])
+        b.pushBack(u8(']'))
+
+        return
+
+    if is_.vAddress != null:
+        b.pushBack(u8('&'))
+        appendConstKey(b, v.of[0])
+
+        return
+
+    if is_.vSlice != null:
+        b.pushBack(u8('L'))
+        appendConstKey(b, v.of[0])
+
+        return
+
+    if is_.vItems != null:
+        b.pushBack(u8('M'))
+        appendConstKey(b, v.of[0])
+
+        return
+
+    if is_.vListed != null:
+        b.pushBack(u8('A'))
+        appendConstKey(b, v.of[0])
+
+        return
+
     if w = is_.vWhole:
         b.pushBack(u8('W'))
 
@@ -3726,54 +3827,35 @@ fn memoKeyOf(tag: Str, inst: *Instance, args: []*mut Value) -> Str:
     return Str(b.all())
 
 
-fn constNumText(p: *Program, v: *Value) -> ?Str:
+fn constNumText(_: *Program, v: *Value) -> ?Str:
     if n = v.known():
         return said(n)
 
     if bg = v.is.vBig:
         return toStr(bg.val)
 
-    if p.typeIntrinsic(v.t) == INT_T_INT:
-        if v.is.vWhole != null and not v.of.size():
-            return "0"
-
-        if v.is.vMake != null and v.of.size() == 1 if fam = v.of[0].is.vFam:
-            h = fam.head else:
-                return "0"
-
-            if h.of.size() == 1 if sn = h.of[0].known():
-                sv  = wrap<i32>(sn.bitsOf())
-                acc = Int()
-                i   = fam.items.size()
-
-                while i > 0:
-                    i -= 1
-
-                    ln = fam.items[i].known() else:
-                        return null
-
-                    acc = (acc << u32(32)) | Int(u64(u32(ln.size)))
-
-                if sv < 0:
-                    acc = -acc
-
-                return toStr(acc)
-
     return null
 
 
-fn reatConst(v: *Value, at: *Token) -> *mut Value:
+fn reatConstSub(v: *Value, at: *Token) -> *mut Value:
     made = v.copied()
 
     made.at      = at
-    made.place   = false
     made.changes = false
     made.root    = null
 
     made.of.clear()
 
     for sub in v.of:
-        made.of.pushBack(reatConst(sub, at))
+        made.of.pushBack(reatConstSub(sub, at))
+
+    return made
+
+
+fn reatConst(v: *Value, at: *Token) -> *mut Value:
+    made = reatConstSub(v, at)
+
+    made.place = false
 
     return made
 
@@ -3940,39 +4022,15 @@ fn fastArgKey(p: *Program, v: *Value) -> ?(u8, u64):
         return (u8(4), u64(0))
 
     if bg = is_.vBig:
-        limit = Int(u64(0xff_ffff_ffff))
+        limit = BigInt(u64(0xff_ffff_ffff))
 
-        if bg.val >= Int() and bg.val <= limit:
+        if bg.val >= BigInt() and bg.val <= limit:
             return (u8(5), u64(bg.val))
 
-        if bg.val < Int() and -bg.val <= limit:
+        if bg.val < BigInt() and -bg.val <= limit:
             return (u8(6), u64(-bg.val))
 
         return null
-
-    if p.typeIntrinsic(v.t) == INT_T_INT:
-        if is_.vWhole != null and not v.of.size():
-            return (u8(5), u64(0))
-
-        if is_.vMake != null and v.of.size() == 1 if fam = v.of[0].is.vFam:
-            h = fam.head else:
-                return (u8(5), u64(0))
-
-            if h.of.size() == 1 if sn = h.of[0].known():
-                if fam.items.size() == 1 if l0 = fam.items[0].known():
-                    tag = block if sn.below break u8(6) else break u8(5)
-
-                    return (tag, u64(u32(l0.size)))
-
-                if fam.items.size() == 2 if l0 = fam.items[0].known():
-                    if l1 = fam.items[1].known():
-                        tag = block if sn.below break u8(6) else break u8(5)
-
-                        bits = (
-                            (u64(u32(l1.size)) << i32(32)) | u64(u32(l0.size))
-                        )
-
-                        return (tag, bits)
 
     return null
 
@@ -4018,38 +4076,40 @@ fn evalConstructConst(
     if not p.canAttemptInst(inst):
         return null
 
-    for a in args if not a.isConstant():
+    for a in args if not isCtfeArgConst(a):
         return null
 
     st      = p.ctfeState()
     fastKey = tryFastMemoKey(p, false, inst, args)
     strKey  = ?Str()
 
-    if COVERING == null:
-        hitOpt = block -> ?CtMemo if fk = fastKey:
-            break st.fastMemo[fk]
-        else:
-            skey = memoKeyOf("C", inst, args)
+    hitOpt = block -> ?CtMemo if fk = fastKey:
+        break st.fastMemo[fk]
+    else:
+        skey = memoKeyOf("C", inst, args)
 
-            strKey = skey
+        strKey = skey
 
-            break st.memo[skey]
+        break st.memo[skey]
 
-        if hit = hitOpt:
-            if hit.trapKind != TRAP_NONE:
-                if hit.trapKind == TRAP_NOT_FITS and args.size() == 1:
-                    if nt = constNumText(p, args[0]):
-                        throw at.error("% is no %", [nt, said(madeT)])
+    if hit = hitOpt:
+        if hit.trapKind != TRAP_NONE:
+            if hit.trapKind == TRAP_NOT_FITS and args.size() == 1:
+                if nt = constNumText(p, args[0]):
+                    throw at.error("% is no %", [nt, said(madeT)])
 
-                if not allowTrapThrow:
-                    return null
+            if not allowTrapThrow:
+                return null
 
-                throw at.error("%", hit.trapMsg)
+            throw at.error("%", hit.trapMsg)
 
-            if v = hit.val:
-                return reatConst(v, at)
+        if v = hit.val:
+            if cv = COVERING for hid in hit.hits:
+                cv.all[hid].known = true
 
-            return null
+            return reatConst(v, at)
+
+        return null
 
     m = CtMachine:
         p = p
@@ -4065,8 +4125,8 @@ fn evalConstructConst(
     gotCt = m.evalConstructCt(inst, cArgs.all(), madeT, at)
 
     if m.trapKind != TRAP_NONE:
-        if p.probe == null and COVERING == null:
-            entry = CtMemo(true, null, m.trapKind, m.trapMsg)
+        if p.probe == null:
+            entry = CtMemo(true, null, m.trapKind, m.trapMsg, Vec<u32>())
 
             if fk = fastKey:
                 st.fastMemo[fk] = entry
@@ -4092,8 +4152,8 @@ fn evalConstructConst(
     else:
         break null
 
-    if p.probe == null and COVERING == null:
-        entry = CtMemo(true, outVal, TRAP_NONE, "")
+    if p.probe == null:
+        entry = CtMemo(true, outVal, TRAP_NONE, "", m.coverHits)
 
         if fk = fastKey:
             st.fastMemo[fk] = entry
@@ -4122,34 +4182,37 @@ fn evalCallConst(
     if not p.canAttemptInst(inst) or inst.result == nothing():
         return null
 
-    for a in args if not a.isConstant():
+    for a in args if not isCtfeArgConst(a):
         return null
 
     st      = p.ctfeState()
     fastKey = tryFastMemoKey(p, true, inst, args)
     strKey  = ?Str()
 
-    if COVERING == null:
-        hitOpt = block -> ?CtMemo if fk = fastKey:
-            break st.fastMemo[fk]
-        else:
-            skey = memoKeyOf("F", inst, args)
+    hitOpt = block -> ?CtMemo if fk = fastKey:
+        break st.fastMemo[fk]
+    else:
+        skey = memoKeyOf("F", inst, args)
 
-            strKey = skey
+        strKey = skey
 
-            break st.memo[skey]
+        break st.memo[skey]
 
-        if hit = hitOpt:
-            if hit.trapKind != TRAP_NONE:
-                if reportTrap:
-                    throw at.error("%", hit.trapMsg)
-
-                return null
-
-            if v = hit.val:
-                return reatConst(v, at)
+    if hit = hitOpt:
+        if hit.trapKind != TRAP_NONE:
+            if reportTrap:
+                throw at.error("%", hit.trapMsg)
 
             return null
+
+        if v = hit.val:
+            if cv = COVERING if mustFold or p.instHasComptime(inst):
+                for hid in hit.hits:
+                    cv.all[hid].known = true
+
+            return reatConst(v, at)
+
+        return null
 
     m = CtMachine:
         p = p
@@ -4178,8 +4241,8 @@ fn evalCallConst(
             break m.evalInstance(inst, cArgs.all(), null)
 
     if m.trapKind != TRAP_NONE:
-        if p.probe == null and COVERING == null:
-            entry = CtMemo(true, null, m.trapKind, m.trapMsg)
+        if p.probe == null:
+            entry = CtMemo(true, null, m.trapKind, m.trapMsg, Vec<u32>())
 
             if fk = fastKey:
                 st.fastMemo[fk] = entry
@@ -4201,8 +4264,8 @@ fn evalCallConst(
     else:
         break null
 
-    if p.probe == null and COVERING == null:
-        entry = CtMemo(true, outVal, TRAP_NONE, "")
+    if p.probe == null:
+        entry = CtMemo(true, outVal, TRAP_NONE, "", m.coverHits)
 
         if fk = fastKey:
             st.fastMemo[fk] = entry
@@ -4212,8 +4275,9 @@ fn evalCallConst(
             st.memo[skey] = entry
 
     if res = outVal:
-        if cv = COVERING if mustFold for hid in m.coverHits:
-            cv.all[hid].known = true
+        if cv = COVERING if mustFold or p.instHasComptime(inst):
+            for hid in m.coverHits:
+                cv.all[hid].known = true
 
         return reatConst(res, at)
 
@@ -4223,8 +4287,144 @@ fn evalCallConst(
 // ---- Pass 1 + 2: ConstLoadFold + CTFE over Value & Act trees ----------------
 
 
-fn resolveConstValue(p: *mut Program, v: *Value) -> ?*Value:
+fn isLeafNonComptimeType(t: *Type) -> bool:
+    return (
+        t.kind == IS_INT
+        or t.kind == IS_FLOAT
+        or t.kind == IS_BOOL
+        or t.kind == IS_VOID
+        or t.kind == IS_NEVER
+        or t.kind == IS_NULL
+        or t.kind == IS_LETTER
+    )
+
+
+fn enqueueType(
+    st: *CtfeState,
+    seen: *mut HashSet<*Type>,
+    work: *mut Vec<*Type>,
+    sub: *Type
+) -> bool:
+    if isLeafNonComptimeType(sub):
+        return false
+
+    if cached = st.comptimeCache[sub]:
+        return cached
+
+    if not seen.has(sub):
+        seen.add(sub)
+        work.pushBack(sub)
+
+    return false
+
+
+fn hasComptimeType(p: *mut Program, t: *Type) -> bool:
+    if isLeafNonComptimeType(t):
+        return false
+
+    st = p.ctfeState()
+
+    if cached = st.comptimeCache[t]:
+        return cached
+
+    seen = HashSet<*Type>()
+    work = Vec<*Type>()
+
+    seen.add(t)
+    work.pushBack(t)
+
+    wi = usize(0)
+
+    while wi < work.size() step wi += 1:
+        cur = work[wi]
+
+        if cur.isRecord():
+            if rec = p.records[cur.name] if rec.comptime:
+                st.comptimeCache[cur] = true
+                st.comptimeCache[t]   = true
+
+                return true
+
+            for sub in cur.of if enqueueType(st, &seen, &work, sub):
+                st.comptimeCache[t] = true
+
+                return true
+
+            if not cur.isSlice() if rec = p.records[cur.name]:
+                if not rec.foreign if fs = tryFieldsOf(p, cur):
+                    for ft in fs.types if enqueueType(st, &seen, &work, ft):
+                        st.comptimeCache[t] = true
+
+                        return true
+        else for sub in cur.of if enqueueType(st, &seen, &work, sub):
+            st.comptimeCache[t] = true
+
+            return true
+
+    for visited in work:
+        st.comptimeCache[visited] = false
+
+    return false
+
+
+fn instHasComptime(p: *mut Program, inst: *Instance) -> bool:
+    if p.hasComptimeType(inst.result):
+        return true
+
+    for pt in inst.params if p.hasComptimeType(pt):
+        return true
+
+    return false
+
+
+fn isConstPlace(v: *Value) -> bool:
+    if g = v.is.vGlobal:
+        return g.fixed
+
+    if v.is.vField != null:
+        return isConstPlace(v.of[0])
+
+    if v.is.vIndex != null and v.of[0].t.kind == IS_ARRAY:
+        if n = v.of[1].known():
+            return (
+                not n.below
+                and n.size < v.of[0].t.count
+                and isConstPlace(v.of[0])
+            )
+
+    return false
+
+
+fn isCtfeArgConst(v: *Value) -> bool:
     if v.isConstant():
+        return true
+
+    is_ = &v.is
+
+    if is_.vAddress != null or is_.vSlice != null or is_.vItems != null:
+        return isConstPlace(v.of[0])
+
+    if is_.vListed != null:
+        return isCtfeArgConst(v.of[0])
+
+    if (
+        is_.vWhole == null
+        and is_.vList == null
+        and is_.vMake == null
+        and is_.vTuple == null
+        and is_.vAs == null
+        and is_.vCast == null
+    ):
+        return false
+
+    for x in v.of if not isCtfeArgConst(x):
+        return false
+
+    return true
+
+
+fn resolveConstValue(p: *mut Program, v: *Value) -> ?*Value:
+    if isCtfeArgConst(v):
         return v
 
     if g = v.is.vGlobal if g.fixed and not g.open:
@@ -4268,7 +4468,7 @@ fn resolveConstValue(p: *mut Program, v: *Value) -> ?*Value:
     return null
 
 
-fn isInlineFoldableConst(p: *Program, t: *Type) -> bool:
+fn isInlineFoldableConst(p: *mut Program, t: *Type) -> bool:
     if (
         t == nothing()
         or t.kind == IS_INT
@@ -4283,7 +4483,10 @@ fn isInlineFoldableConst(p: *Program, t: *Type) -> bool:
 
     intId = p.typeIntrinsic(t)
 
-    return intId == INT_T_STR or intId == INT_T_INT or intId == INT_T_FAM
+    if intId == INT_T_STR or intId == INT_T_INT or intId == INT_T_FAM:
+        return true
+
+    return p.hasComptimeType(t)
 
 
 fn foldPlaceSubexprs(
@@ -4308,6 +4511,19 @@ fn foldPlaceSubexprs(
 
     if is_.vDeref != null:
         v.of[0] = p.foldValue(v.of[0], mustFold, inBranch)
+
+        return
+
+    if is_.vLocal != null or is_.vGlobal != null:
+        return
+
+    if blk = is_.vBlock:
+        p.foldActs(&blk.body, mustFold, inBranch)
+
+        return
+
+    for i in range(v.of.size()):
+        v.of[i] = p.foldValue(v.of[i], mustFold, inBranch)
 
 
 fn foldValue(
@@ -4357,6 +4573,10 @@ fn foldValue(
 
     if blk = is_.vBlock:
         p.foldActs(&blk.body, mustFold, inBranch)
+
+        if not mustFold if blk.body.size() == 1 if br = blk.body[0].is.doBreak:
+            if br.label == blk.label if bv = br.value if isCtfeArgConst(bv):
+                return reatConst(bv, v.at)
 
         return v
 
@@ -4415,6 +4635,13 @@ fn foldValue(
                 return asValue(kAs(), v.t, v.at).with(zv)
 
             return asValue(kNull(), v.t, v.at)
+
+        return v
+
+    if is_.vDeref != null:
+        if v.of[0].is.vAddress != null and isConstPlace(v.of[0].of[0]):
+            if cv = resolveConstValue(p, v.of[0].of[0]):
+                return reatConst(cv, v.at)
 
         return v
 
@@ -4526,7 +4753,7 @@ fn foldValue(
 
                 return constant(v.t.wrapped(num(raw)), v.t, v.at)
 
-        if mustFold or COVERING == null:
+        if mustFold or COVERING == null or p.instHasComptime(cal):
             reportTrap = mustFold or not inBranch
 
             if foldedCall = p.evalCallConst(
@@ -4653,6 +4880,1769 @@ fn foldProgram(p: *mut Program) throws:
 
     for inst in p.all if inst.state == INST_DONE:
         p.foldActs(&inst.body, false, false)
+
+    p.optimizeComptimeProgram()
+
+
+// ---- Pass 2b: Local Const-Prop, @comptime Specialization, Dead-Local DCE ----
+
+
+struct ClonedGot:
+    old: *VGot
+    new: *mut VGot
+
+
+struct CloneCtx:
+    vars:     HashMap<u32, *mut Var>
+    labels:   HashMap<u32, *mut Label>
+    gots:     Vec<ClonedGot>
+    curFrame: ?*mut Frame
+    wantPuts: ?*mut DoYield
+
+
+fn cloneVar(ctx: *mut CloneCtx, v: *Var) -> *mut Var:
+    if existing = ctx.vars[v.id]:
+        return existing
+
+    nv = variable(v.name, v.t, v.at, v.depth)
+
+    nv.fixed       = v.fixed
+    nv.param       = v.param
+    nv.read        = v.read
+    nv.number      = v.number
+    nv.changed     = v.changed
+    nv.shared      = v.shared
+    nv.escapes     = v.escapes
+    nv.boxed       = v.boxed
+    nv.global_     = v.global_
+    ctx.vars[v.id] = nv
+
+    return nv
+
+
+fn cloneLabel(ctx: *mut CloneCtx, lbl: *mut Label) -> *mut Label:
+    if existing = ctx.labels[lbl.id]:
+        return existing
+
+    nl = newLabel(lbl.used, lbl.want)
+
+    nl.last            = lbl.last
+    nl.passed          = lbl.passed
+    ctx.labels[lbl.id] = nl
+
+    return nl
+
+
+fn cloneGot(ctx: *mut CloneCtx, g: *mut VGot) -> *mut VGot:
+    for pair in ctx.gots if pair.old == g:
+        return pair.new
+
+    ng = &VGot:
+        text = g.text
+        home = g.home
+        node = g.node
+
+    ctx.gots.pushBack(ClonedGot(g, ng))
+
+    return ng
+
+
+fn cloneValue(ctx: *mut CloneCtx, v: *Value) -> *mut Value:
+    is_  = &v.is
+    kind = v.is
+
+    if loc = is_.vLocal:
+        if mapped = ctx.vars[loc.id]:
+            kind = kLocal(mapped)
+    else if gt = is_.vGot:
+        kind = kGot(ctx.cloneGot(gt))
+    else if blk = is_.vBlock:
+        nl    = ctx.cloneLabel(blk.label)
+        nbody = ctx.cloneActs(blk.body.all())
+
+        kind = kBlock(&VBlock(blk.name, nl, nbody))
+    else if lam = is_.vLambda:
+        nf = &Frame:
+            name       = lam.name
+            result     = lam.result
+            throws_    = lam.throws_
+            autoThrows = lam.autoThrows
+            threw      = lam.threw
+            deferred   = lam.deferred
+            inUnsafe   = lam.inUnsafe
+            gather     = lam.gather
+            constBlock = lam.constBlock
+            depth      = lam.depth
+            closes     = lam.closes
+            escapes    = lam.escapes
+            named      = lam.named
+            leaves     = lam.leaves
+            bare       = lam.bare
+            tree       = lam.tree
+
+        for lv in lam.vars:
+            nf.vars.pushBack(ctx.cloneVar(lv))
+
+        savedFrame = ctx.curFrame
+        savedPuts  = ctx.wantPuts
+
+        ctx.curFrame = nf
+        ctx.wantPuts = lam.puts
+        nf.body      = ctx.cloneActs(lam.body.all())
+        ctx.curFrame = savedFrame
+        ctx.wantPuts = savedPuts
+
+        if nf.puts == null if op = lam.puts:
+            nf.puts = &DoYield(ctx.cloneValue(op.value), null)
+
+        kind = kLambda(nf)
+    else if lat = is_.vLater:
+        kind = kLater(ctx.cloneValue(lat.call), lat.of)
+    else if fam = is_.vFam:
+        nh = ?*mut Value()
+
+        if h = fam.head:
+            nh = ctx.cloneValue(h)
+
+        nitems = Vec<*mut Value>()
+
+        for it in fam.items:
+            nitems.pushBack(ctx.cloneValue(it))
+
+        kind = kFam(&VFam(nh, nitems))
+    else if wh = is_.vWhole:
+        nw = &VWhole()
+
+        nw.which.append(wh.which.all())
+
+        kind = kWhole(nw)
+    else if vn = is_.vNew:
+        nn = &VNew()
+
+        nn.which.append(vn.which.all())
+
+        kind = kNew(nn)
+
+    out = &Value:
+        is      = kind
+        t       = v.t
+        at      = v.at
+        place   = v.place
+        changes = v.changes
+        escapes = v.escapes
+        throws_ = v.throws_
+        raises  = v.raises
+
+    if r = v.root:
+        if mr = ctx.vars[r.id]:
+            out.root = mr
+        else:
+            out.root = r
+
+    for sub in v.of:
+        out.of.pushBack(ctx.cloneValue(sub))
+
+    return out
+
+
+fn cloneAct(ctx: *mut CloneCtx, act: *Act) -> Act:
+    at  = act.at
+    is_ = &act.is
+
+    if s = is_.doLocal:
+        nv   = ctx.cloneVar(s.named)
+        nval = ?*mut Value()
+
+        if val = s.value:
+            nval = ctx.cloneValue(val)
+
+        return asAct(DoLocal(nv, nval), at)
+
+    if s = is_.doNames:
+        nn = &DoNames:
+            value = ctx.cloneValue(s.value)
+
+        for vr in s.named:
+            nn.named.pushBack(ctx.cloneVar(vr))
+
+        return asAct(nn, at)
+
+    if s = is_.doAssign:
+        return asAct(
+            DoAssign(ctx.cloneValue(s.to), ctx.cloneValue(s.value)),
+            at
+        )
+
+    if s = is_.doChange:
+        return asAct(
+            DoChange(ctx.cloneValue(s.to), ctx.cloneValue(s.value), s.op),
+            at
+        )
+
+    if s = is_.doSay:
+        return asAct(DoSay(ctx.cloneValue(s.value)), at)
+
+    if s = is_.doIf:
+        nv = ?*mut Var()
+
+        if vr = s.named:
+            nv = ctx.cloneVar(vr)
+
+        return asAct(
+            &DoIf(
+                nv,
+                ctx.cloneValue(s.test),
+                ctx.cloneActs(s.then.all()),
+                ctx.cloneActs(s.other.all())
+            ),
+            at
+        )
+
+    if s = is_.doLoop:
+        nt = ?*mut Value()
+
+        if tv = s.test:
+            nt = ctx.cloneValue(tv)
+
+        return asAct(&DoLoop(nt, ctx.cloneActs(s.body.all())), at)
+
+    if s = is_.doStep:
+        return asAct(
+            &DoStep(ctx.cloneActs(s.body.all()), ctx.cloneActs(s.steps.all())),
+            at
+        )
+
+    if s = is_.doBlock:
+        nl = ?*mut Label()
+
+        if lbl = s.label:
+            nl = ctx.cloneLabel(lbl)
+
+        return asAct(&DoBlock(s.name, nl, ctx.cloneActs(s.body.all())), at)
+
+    if s = is_.doDefer:
+        return asAct(&DoDefer(ctx.cloneActs(s.body.all())), at)
+
+    if s = is_.doBreak:
+        nl = ctx.cloneLabel(s.label)
+        nv = ?*mut Value()
+
+        if bv = s.value:
+            nv = ctx.cloneValue(bv)
+
+        nb = &DoBreak(nl, nv)
+
+        nl.gives.pushBack(nb)
+
+        return asAct(nb, at)
+
+    if s = is_.doYield:
+        ns = ?*mut Value()
+
+        if st = s.stop:
+            ns = ctx.cloneValue(st)
+
+        ny = &DoYield(ctx.cloneValue(s.value), ns)
+
+        if cf = ctx.curFrame:
+            cf.yields.pushBack(ny)
+
+            if wp = ctx.wantPuts if wp == s:
+                cf.puts = ny
+
+        return asAct(ny, at)
+
+    if s = is_.doReturn:
+        nv = ?*mut Value()
+
+        if rv = s.value:
+            nv = ctx.cloneValue(rv)
+
+        return asAct(&DoReturn(nv, s.thrown), at)
+
+    if s = is_.doTail:
+        return asAct(DoTail(ctx.cloneValue(s.value)), at)
+
+    if s = is_.doEach:
+        ne = &DoEach:
+            of = ctx.cloneValue(s.of)
+
+        for vr in s.named:
+            ne.named.pushBack(ctx.cloneVar(vr))
+
+        if er = s.err:
+            ne.err = ctx.cloneVar(er)
+
+        ne.body = ctx.cloneActs(s.body.all())
+
+        return asAct(ne, at)
+
+    if s = is_.doOtherwise:
+        ngot  = ctx.cloneValue(s.got)
+        ntold = ctx.cloneGot(s.told)
+        nthen = ?Act()
+
+        if th = s.then:
+            nthen = ctx.cloneAct(&th)
+
+        return asAct(
+            &DoOtherwise(
+                ctx.cloneValue(s.value),
+                ctx.cloneActs(s.body.all()),
+                nthen,
+                ngot,
+                ntold,
+                s.cold
+            ),
+            at
+        )
+
+    return *act
+
+
+fn cloneActs(ctx: *mut CloneCtx, acts: []Act) -> Vec<Act>:
+    out = Vec<Act>()
+
+    for i in range(acts.size()):
+        out.pushBack(ctx.cloneAct(&acts[i]))
+
+    return out
+
+
+struct SpecCall:
+    inst: *mut Instance
+    args: Vec<*mut Value>
+
+
+fn trySpecializeInst(
+    p: *mut Program,
+    cal: *mut Instance,
+    callArgs: []*mut Value,
+    isCtor: bool
+) throws -> ?SpecCall:
+    if cal.fn_.foreign:
+        return null
+
+    if not tryEnsureInst(p, cal):
+        return null
+
+    offset      = block if isCtor break usize(1) else break usize(0)
+    anyComptime = false
+
+    if cal.params.size() != callArgs.size() + offset:
+        return null
+
+    for i in range(offset, cal.params.size()):
+        if p.hasComptimeType(cal.params[i]):
+            anyComptime = true
+
+            if not isCtfeArgConst(callArgs[i - offset]):
+                return null
+
+    if not anyComptime:
+        return null
+
+    // Build memo key over callee instance ID and constant @comptime arguments.
+    kb = Buffer()
+
+    kb.append("S:")
+    kb.append(toStr(cal.id))
+    kb.pushBack(u8('('))
+
+    keptArgs = Vec<*mut Value>()
+
+    for i in range(offset, cal.params.size()):
+        arg = callArgs[i - offset]
+
+        if p.hasComptimeType(cal.params[i]):
+            kb.append(toStr(i))
+            kb.pushBack(u8('='))
+            appendConstKey(&kb, arg)
+            kb.pushBack(u8(';'))
+        else:
+            keptArgs.pushBack(arg)
+
+    kb.pushBack(u8(')'))
+
+    skey = Str(kb.all())
+    st   = p.ctfeState()
+
+    if existing = st.specs[skey]:
+        return SpecCall(existing, keptArgs)
+
+    ctx      = CloneCtx()
+    keptVars = Vec<*mut Var>()
+    bindVars = Vec<*mut Var>()
+    bindActs = Vec<Act>()
+
+    for vr in cal.vars:
+        _ = ctx.cloneVar(vr)
+
+    specFn = &Fn:
+        name        = cal.fn_.name
+        at          = cal.fn_.at
+        of          = cal.fn_.of
+        result      = cal.result
+        throws_     = cal.throws_
+        autoThrows  = cal.fn_.autoThrows
+        yields      = cal.fn_.yields
+        maker       = cal.fn_.maker
+        foreign     = false
+        unsafe_     = cal.fn_.unsafe_
+        inferred    = false
+        fromArchive = cal.fn_.fromArchive
+        intrinsic   = INT_NONE
+
+    specParams = Vec<*Type>()
+
+    for i in range(cal.params.size()):
+        pt = cal.params[i]
+
+        if i >= offset and p.hasComptimeType(pt):
+            if origVar = cal.given(i):
+                pVar = ctx.cloneVar(origVar)
+                cArg = callArgs[i - offset]
+
+                pVar.param = false
+                pVar.fixed = false
+
+                bindVars.pushBack(pVar)
+
+                bindActs.pushBack(
+                    asAct(DoLocal(pVar, reatConst(cArg, pVar.at)), pVar.at)
+                )
+        else:
+            if origVar = cal.given(i):
+                keptVars.pushBack(ctx.cloneVar(origVar))
+
+            specParams.pushBack(pt)
+            specFn.params.pushBack(pt)
+
+            if i < cal.fn_.names.size():
+                specFn.names.pushBack(cal.fn_.names[i])
+            else:
+                specFn.names.pushBack(null)
+
+    finalVars = Vec<*mut Var>()
+
+    finalVars.append(keptVars.all())
+    finalVars.append(bindVars.all())
+
+    for vr in cal.vars if not vr.param:
+        finalVars.pushBack(ctx.cloneVar(vr))
+
+    clonedBody = ctx.cloneActs(cal.body.all())
+    finalBody  = Vec<Act>()
+
+    finalBody.append(bindActs.all())
+    finalBody.append(clonedBody.all())
+
+    p.count += 1
+
+    specInst = &Instance:
+        fn_     = specFn
+        letters = &Letters()
+        params  = specParams
+        result  = cal.result
+        throws_ = cal.throws_
+        vars    = finalVars
+        body    = finalBody
+        leaves  = cal.leaves
+        gives   = cal.gives
+        at      = cal.at
+        id      = p.count
+        state   = INST_DONE
+
+    specFn.instances.pushBack(specInst)
+
+    st.specs[skey] = specInst
+
+    st.specializedInsts.add(specInst.id)
+    p.all.pushBack(specInst)
+
+    return SpecCall(specInst, keptArgs)
+
+
+fn copyPropEnv(env: *Map<u32, *mut Value>) -> Map<u32, *mut Value>:
+    out = Map<u32, *mut Value>()
+
+    for k, v in *env:
+        out[k] = v
+
+    return out
+
+
+fn immutablePropEnv(
+    vars: []*mut Var,
+    env: *Map<u32, *mut Value>
+) -> Map<u32, *mut Value>:
+    out = Map<u32, *mut Value>()
+
+    for vr in vars if not vr.changed if cv = (*env)[vr.id]:
+        out[vr.id] = cv
+
+    return out
+
+
+fn collectAssignedInVal(v: *Value, out: *mut Set<u32>):
+    if blk = v.is.vBlock:
+        collectAssignedVars(blk.body.all(), out)
+
+    for sub in v.of:
+        collectAssignedInVal(sub, out)
+
+
+fn collectAssignedVars(acts: []Act, out: *mut Set<u32>):
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            out.add(s.named.id)
+
+            if val = s.value:
+                collectAssignedInVal(val, out)
+        else if s = is_.doNames:
+            for vr in s.named:
+                out.add(vr.id)
+
+            collectAssignedInVal(s.value, out)
+        else if s = is_.doAssign:
+            if hitOf(&s) == null:
+                if r = s.to.root:
+                    out.add(r.id)
+
+                collectAssignedInVal(s.to, out)
+                collectAssignedInVal(s.value, out)
+        else if s = is_.doChange:
+            if r = s.to.root:
+                out.add(r.id)
+
+            collectAssignedInVal(s.to, out)
+            collectAssignedInVal(s.value, out)
+        else if s = is_.doSay:
+            collectAssignedInVal(s.value, out)
+        else if s = is_.doIf:
+            if vr = s.named:
+                out.add(vr.id)
+
+            collectAssignedInVal(s.test, out)
+            collectAssignedVars(s.then.all(), out)
+            collectAssignedVars(s.other.all(), out)
+        else if s = is_.doLoop:
+            if tv = s.test:
+                collectAssignedInVal(tv, out)
+
+            collectAssignedVars(s.body.all(), out)
+        else if s = is_.doStep:
+            collectAssignedVars(s.body.all(), out)
+            collectAssignedVars(s.steps.all(), out)
+        else if s = is_.doBlock:
+            collectAssignedVars(s.body.all(), out)
+        else if s = is_.doBreak:
+            if bv = s.value:
+                collectAssignedInVal(bv, out)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                collectAssignedInVal(rv, out)
+        else if s = is_.doTail:
+            collectAssignedInVal(s.value, out)
+        else if s = is_.doDefer:
+            collectAssignedVars(s.body.all(), out)
+        else if s = is_.doEach:
+            for vr in s.named:
+                out.add(vr.id)
+
+            if er = s.err:
+                out.add(er.id)
+
+            collectAssignedInVal(s.of, out)
+            collectAssignedVars(s.body.all(), out)
+        else if s = is_.doYield:
+            collectAssignedInVal(s.value, out)
+
+            if st = s.stop:
+                collectAssignedInVal(st, out)
+        else if s = is_.doOtherwise:
+            collectAssignedInVal(s.value, out)
+            collectAssignedVars(s.body.all(), out)
+
+            if th = s.then:
+                collectAssignedVars([th], out)
+
+
+fn propPlaceSubexprs(
+    p: *mut Program,
+    instVars: []*mut Var,
+    v: *mut Value,
+    env: *mut Map<u32, *mut Value>,
+    inBranch: bool
+) throws:
+    is_ = &v.is
+
+    if is_.vIndex != null:
+        propPlaceSubexprs(p, instVars, v.of[0], env, inBranch)
+
+        v.of[1] = propValue(p, instVars, v.of[1], env, inBranch)
+
+        return
+
+    if is_.vField != null or is_.vBits != null:
+        propPlaceSubexprs(p, instVars, v.of[0], env, inBranch)
+
+        return
+
+    if is_.vDeref != null:
+        v.of[0] = propValue(p, instVars, v.of[0], env, inBranch)
+
+        return
+
+    if is_.vLocal != null or is_.vGlobal != null:
+        return
+
+    if blk = is_.vBlock:
+        mod = Set<u32>()
+
+        collectAssignedVars(blk.body.all(), &mod)
+
+        envB = copyPropEnv(env)
+
+        propActs(p, instVars, &blk.body, &envB, inBranch)
+
+        for vid in mod:
+            _ = env.remove(vid)
+
+        return
+
+    for i in range(v.of.size()):
+        v.of[i] = propValue(p, instVars, v.of[i], env, inBranch)
+
+
+fn propValue(
+    p: *mut Program,
+    instVars: []*mut Var,
+    v: *mut Value,
+    env: *mut Map<u32, *mut Value>,
+    inBranch: bool
+) throws -> *mut Value:
+    is_ = &v.is
+
+    if loc = is_.vLocal:
+        if cv = (*env)[loc.id]:
+            return reatConst(cv, v.at)
+
+        return v
+
+    if is_.vAddress != null or is_.vSlice != null or is_.vItems != null:
+        propPlaceSubexprs(p, instVars, v.of[0], env, inBranch)
+
+        return p.foldValue(v, false, inBranch)
+
+    if op = is_.vLogic:
+        v.of[0] = propValue(p, instVars, v.of[0], env, inBranch)
+
+        if n0 = v.of[0].known():
+            if op == "and" and n0.isZero():
+                return constant(num(false), boolean(), v.at)
+
+            if op == "or" and not n0.isZero():
+                return constant(num(true), boolean(), v.at)
+
+            v.of[1] = propValue(p, instVars, v.of[1], env, inBranch)
+
+            return p.foldValue(v, false, inBranch)
+
+        envR = copyPropEnv(env)
+
+        v.of[1] = propValue(p, instVars, v.of[1], &envR, true)
+
+        return p.foldValue(v, false, inBranch)
+
+    if blk = is_.vBlock:
+        mod = Set<u32>()
+
+        collectAssignedVars(blk.body.all(), &mod)
+
+        envB = copyPropEnv(env)
+
+        propActs(p, instVars, &blk.body, &envB, inBranch)
+
+        for vid in mod:
+            _ = env.remove(vid)
+
+        return p.foldValue(v, false, inBranch)
+
+    if lam = is_.vLambda:
+        envL = immutablePropEnv(instVars, env)
+
+        propActs(p, instVars, &lam.body, &envL, true)
+
+        return v
+
+    if lat = is_.vLater:
+        lat.call = propValue(p, instVars, lat.call, env, true)
+
+        if cal = lat.call.is.vCall:
+            if sc = p.trySpecializeInst(cal, lat.call.of.all(), false):
+                lat.of      = sc.inst
+                lat.call.is = kCall(sc.inst)
+                lat.call.of = sc.args
+
+        return v
+
+    for i in range(v.of.size()):
+        v.of[i] = propValue(p, instVars, v.of[i], env, inBranch)
+
+    foldedV = p.foldValue(v, false, inBranch)
+
+    if cal = foldedV.is.vCall:
+        if sc = p.trySpecializeInst(cal, foldedV.of.all(), false):
+            foldedV.is = kCall(sc.inst)
+            foldedV.of = sc.args
+
+            return p.foldValue(foldedV, false, inBranch)
+    else if ctor = foldedV.is.vConstruct:
+        if sc = p.trySpecializeInst(ctor, foldedV.of.all(), true):
+            foldedV.is = kConstruct(sc.inst)
+            foldedV.of = sc.args
+
+            return p.foldValue(foldedV, false, inBranch)
+    else if nctor = foldedV.is.vNewConstruct:
+        if sc = p.trySpecializeInst(nctor, foldedV.of.all(), true):
+            foldedV.is = kNewConstruct(sc.inst)
+            foldedV.of = sc.args
+
+            return p.foldValue(foldedV, false, inBranch)
+
+    return foldedV
+
+
+fn canPropVar(p: *mut Program, vr: *Var) -> bool:
+    return (
+        not vr.shared
+        and (p.ctfeState().propAllConsts or p.hasComptimeType(vr.t))
+    )
+
+
+fn isPropEnvConst(v: *Value) -> bool:
+    return v.is.vFunction == null and isCtfeArgConst(v)
+
+
+fn propActs(
+    p: *mut Program,
+    instVars: []*mut Var,
+    acts: *mut Vec<Act>,
+    env: *mut Map<u32, *mut Value>,
+    inBranch: bool
+) throws:
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if val = s.value:
+                nval = propValue(p, instVars, val, env, inBranch)
+
+                s.value = nval
+                acts[i] = asAct(s, acts[i].at)
+
+                if canPropVar(p, s.named) and isPropEnvConst(nval):
+                    (*env)[s.named.id] = nval
+                else:
+                    _ = env.remove(s.named.id)
+            else if canPropVar(p, s.named):
+                if zv = zeroConstValue(p, s.named.t, acts[i].at):
+                    (*env)[s.named.id] = zv
+                else:
+                    _ = env.remove(s.named.id)
+            else:
+                _ = env.remove(s.named.id)
+        else if s = is_.doNames:
+            s.value = propValue(p, instVars, s.value, env, inBranch)
+
+            if (
+                s.value.is.vTuple != null
+                and s.value.of.size() == s.named.size()
+            ):
+                for k in range(s.named.size()):
+                    vr   = s.named[k]
+                    part = s.value.of[k]
+
+                    if canPropVar(p, vr) and isPropEnvConst(part):
+                        (*env)[vr.id] = part
+                    else:
+                        _ = env.remove(vr.id)
+            else for vr in s.named:
+                _ = env.remove(vr.id)
+        else if s = is_.doAssign:
+            if hitOf(&s) == null:
+                propPlaceSubexprs(p, instVars, s.to, env, inBranch)
+
+                s.value = propValue(p, instVars, s.value, env, inBranch)
+                acts[i] = asAct(s, acts[i].at)
+
+                if loc = s.to.is.vLocal:
+                    if canPropVar(p, loc) and isPropEnvConst(s.value):
+                        (*env)[loc.id] = s.value
+                    else:
+                        _ = env.remove(loc.id)
+                else if (
+                    s.to.is.vIndex != null
+                    and s.to.of[0].is.vLocal != null
+                    and s.to.of[0].t.kind == IS_ARRAY
+                ):
+                    if loc = s.to.of[0].is.vLocal:
+                        updated = false
+
+                        if not loc.shared and isCtfeArgConst(s.value):
+                            if prev = (*env)[loc.id] if prev.is.vList != null:
+                                if n = s.to.of[1].known():
+                                    if not n.below and n.size < prev.of.size():
+                                        nextList = prev.copied()
+
+                                        nextList.of[u32(n.size)] = s.value
+                                        (*env)[loc.id]           = nextList
+                                        updated                  = true
+
+                        if not updated:
+                            _ = env.remove(loc.id)
+                else if r = s.to.root:
+                    _ = env.remove(r.id)
+        else if s = is_.doChange:
+            propPlaceSubexprs(p, instVars, s.to, env, inBranch)
+
+            s.value = propValue(p, instVars, s.value, env, inBranch)
+            acts[i] = asAct(s, acts[i].at)
+
+            if r = s.to.root:
+                _ = env.remove(r.id)
+        else if s = is_.doSay:
+            s.value = propValue(p, instVars, s.value, env, inBranch)
+            acts[i] = asAct(s, acts[i].at)
+        else if s = is_.doIf:
+            s.test = propValue(p, instVars, s.test, env, inBranch)
+
+            foldedIf = false
+
+            if s.named == null if n = s.test.known():
+                chosen = block if not n.isZero() break s.then else break s.other
+
+                propActs(p, instVars, &chosen, env, inBranch)
+
+                if chosen.size() == 1:
+                    acts[i] = chosen[0]
+                else:
+                    acts[i] = asAct(&DoBlock("", null, chosen), acts[i].at)
+
+                foldedIf = true
+
+            if not foldedIf:
+                if vr = s.named:
+                    _ = env.remove(vr.id)
+
+                mod = Set<u32>()
+
+                collectAssignedVars(s.then.all(), &mod)
+                collectAssignedVars(s.other.all(), &mod)
+
+                envT = copyPropEnv(env)
+                envE = copyPropEnv(env)
+
+                propActs(p, instVars, &s.then, &envT, true)
+                propActs(p, instVars, &s.other, &envE, true)
+
+                for vid in mod:
+                    _ = env.remove(vid)
+        else if s = is_.doLoop:
+            mod = Set<u32>()
+
+            if tv = s.test:
+                collectAssignedInVal(tv, &mod)
+
+            collectAssignedVars(s.body.all(), &mod)
+
+            for vid in mod:
+                _ = env.remove(vid)
+
+            envL = copyPropEnv(env)
+
+            if tv = s.test:
+                s.test = propValue(p, instVars, tv, &envL, true)
+
+            propActs(p, instVars, &s.body, &envL, true)
+        else if s = is_.doStep:
+            mod = Set<u32>()
+
+            collectAssignedVars(s.body.all(), &mod)
+            collectAssignedVars(s.steps.all(), &mod)
+
+            for vid in mod:
+                _ = env.remove(vid)
+
+            envL = copyPropEnv(env)
+
+            propActs(p, instVars, &s.body, &envL, true)
+            propActs(p, instVars, &s.steps, &envL, true)
+        else if s = is_.doBlock:
+            mod = Set<u32>()
+
+            collectAssignedVars(s.body.all(), &mod)
+
+            envB = copyPropEnv(env)
+
+            propActs(p, instVars, &s.body, &envB, inBranch)
+
+            for vid in mod:
+                _ = env.remove(vid)
+        else if s = is_.doBreak:
+            if bv = s.value:
+                s.value = propValue(p, instVars, bv, env, inBranch)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                s.value = propValue(p, instVars, rv, env, inBranch)
+        else if s = is_.doTail:
+            for j in range(s.value.of.size()):
+                s.value.of[j] = propValue(
+                    p,
+                    instVars,
+                    s.value.of[j],
+                    env,
+                    inBranch
+                )
+
+            if cal = s.value.is.vCall:
+                if sc = p.trySpecializeInst(cal, s.value.of.all(), false):
+                    s.value.is = kCall(sc.inst)
+                    s.value.of = sc.args
+                    acts[i]    = asAct(s, acts[i].at)
+        else if s = is_.doDefer:
+            envD = immutablePropEnv(instVars, env)
+
+            propActs(p, instVars, &s.body, &envD, inBranch)
+        else if s = is_.doEach:
+            s.of = propValue(p, instVars, s.of, env, inBranch)
+
+            mod = Set<u32>()
+
+            for vr in s.named:
+                mod.add(vr.id)
+
+            if er = s.err:
+                mod.add(er.id)
+
+            collectAssignedVars(s.body.all(), &mod)
+
+            for vid in mod:
+                _ = env.remove(vid)
+
+            envL = copyPropEnv(env)
+
+            propActs(p, instVars, &s.body, &envL, true)
+        else if s = is_.doYield:
+            s.value = propValue(p, instVars, s.value, env, inBranch)
+
+            if st = s.stop:
+                s.stop = propValue(p, instVars, st, env, inBranch)
+        else if s = is_.doOtherwise:
+            s.value = propValue(p, instVars, s.value, env, inBranch)
+
+            mod = Set<u32>()
+
+            collectAssignedVars(s.body.all(), &mod)
+
+            envO = copyPropEnv(env)
+
+            propActs(p, instVars, &s.body, &envO, true)
+
+            for vid in mod:
+                _ = env.remove(vid)
+
+            if th = s.then:
+                tmp = Vec<Act>()
+
+                tmp.pushBack(th)
+                propActs(p, instVars, &tmp, env, inBranch)
+
+                s.then = tmp[0]
+
+
+fn isPureDiscardable(v: *Value, pinned: *Set<u32>) -> bool:
+    if isCtfeArgConst(v):
+        return true
+
+    is_ = &v.is
+
+    if loc = is_.vLocal:
+        return not pinned.has(loc.id)
+
+    if is_.vSize != null or is_.vGot != null:
+        return true
+
+    if is_.vAddress != null or is_.vSlice != null or is_.vItems != null:
+        return isPureDiscardable(v.of[0], pinned)
+
+    if is_.vField != null or is_.vAs != null or is_.vWrap != null:
+        return isPureDiscardable(v.of[0], pinned)
+
+    if is_.vIndex != null and v.of[0].t.kind == IS_ARRAY if n = v.of[1].known():
+        return (
+            not n.below
+            and n.size < v.of[0].t.count
+            and isPureDiscardable(v.of[0], pinned)
+        )
+
+    if (
+        is_.vList != null
+        or is_.vListed != null
+        or is_.vMake != null
+        or is_.vTuple != null
+        or is_.vWhole != null
+    ):
+        for sub in v.of if not isPureDiscardable(sub, pinned):
+            return false
+
+        return true
+
+    return false
+
+
+fn addPinnedId(pinned: *mut Set<u32>, id: u32) -> bool:
+    if pinned.has(id):
+        return false
+
+    pinned.add(id)
+
+    return true
+
+
+fn collectPinnedVal(v: *Value, pinned: *mut Set<u32>) -> bool:
+    added = false
+    is_   = &v.is
+
+    if blk = is_.vBlock if collectPinnedActs(blk.body.all(), pinned):
+        added = true
+
+    if lam = is_.vLambda:
+        for vr in lam.vars if vr.param if addPinnedId(pinned, vr.id):
+            added = true
+
+        if collectPinnedActs(lam.body.all(), pinned):
+            added = true
+
+    if lat = is_.vLater if collectPinnedVal(lat.call, pinned):
+        added = true
+
+    for sub in v.of if collectPinnedVal(sub, pinned):
+        added = true
+
+    return added
+
+
+fn collectPinnedActs(acts: []Act, pinned: *mut Set<u32>) -> bool:
+    added = false
+
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if s.named.param or s.named.shared:
+                if addPinnedId(pinned, s.named.id):
+                    added = true
+
+            if val = s.value:
+                if collectPinnedVal(val, pinned):
+                    added = true
+
+                if not isPureDiscardable(val, pinned):
+                    if addPinnedId(pinned, s.named.id):
+                        added = true
+        else if s = is_.doNames:
+            for vr in s.named if addPinnedId(pinned, vr.id):
+                added = true
+
+            if collectPinnedVal(s.value, pinned):
+                added = true
+        else if s = is_.doAssign:
+            if hitOf(&s) == null:
+                if collectPinnedVal(s.to, pinned):
+                    added = true
+
+                if collectPinnedVal(s.value, pinned):
+                    added = true
+
+                if loc = deadStoreLocalOf(s.to):
+                    if not isPureDiscardable(s.value, pinned):
+                        if addPinnedId(pinned, loc.id):
+                            added = true
+                else if r = s.to.root if addPinnedId(pinned, r.id):
+                    added = true
+        else if s = is_.doChange:
+            if r = s.to.root if addPinnedId(pinned, r.id):
+                added = true
+
+            if collectPinnedVal(s.to, pinned):
+                added = true
+
+            if collectPinnedVal(s.value, pinned):
+                added = true
+        else if s = is_.doSay:
+            if collectPinnedVal(s.value, pinned):
+                added = true
+        else if s = is_.doIf:
+            if vr = s.named if addPinnedId(pinned, vr.id):
+                added = true
+
+            if collectPinnedVal(s.test, pinned):
+                added = true
+
+            if collectPinnedActs(s.then.all(), pinned):
+                added = true
+
+            if collectPinnedActs(s.other.all(), pinned):
+                added = true
+        else if s = is_.doLoop:
+            if tv = s.test if collectPinnedVal(tv, pinned):
+                added = true
+
+            if collectPinnedActs(s.body.all(), pinned):
+                added = true
+        else if s = is_.doStep:
+            if collectPinnedActs(s.body.all(), pinned):
+                added = true
+
+            if collectPinnedActs(s.steps.all(), pinned):
+                added = true
+        else if s = is_.doBlock:
+            if collectPinnedActs(s.body.all(), pinned):
+                added = true
+        else if s = is_.doBreak:
+            if bv = s.value if collectPinnedVal(bv, pinned):
+                added = true
+        else if s = is_.doReturn:
+            if rv = s.value if collectPinnedVal(rv, pinned):
+                added = true
+        else if s = is_.doTail:
+            if collectPinnedVal(s.value, pinned):
+                added = true
+        else if s = is_.doDefer:
+            if collectPinnedActs(s.body.all(), pinned):
+                added = true
+        else if s = is_.doEach:
+            for vr in s.named if addPinnedId(pinned, vr.id):
+                added = true
+
+            if er = s.err if addPinnedId(pinned, er.id):
+                added = true
+
+            if collectPinnedVal(s.of, pinned):
+                added = true
+
+            if collectPinnedActs(s.body.all(), pinned):
+                added = true
+        else if s = is_.doYield:
+            if collectPinnedVal(s.value, pinned):
+                added = true
+
+            if st = s.stop if collectPinnedVal(st, pinned):
+                added = true
+        else if s = is_.doOtherwise:
+            if collectPinnedVal(s.value, pinned):
+                added = true
+
+            if collectPinnedActs(s.body.all(), pinned):
+                added = true
+
+            if th = s.then if collectPinnedActs([th], pinned):
+                added = true
+
+    return added
+
+
+fn deadStoreLocalOf(v: *Value) -> ?*mut Var:
+    if loc = v.is.vLocal:
+        if not loc.shared and not loc.param:
+            return loc
+
+        return null
+
+    if (
+        v.is.vField != null
+        and v.of[0].t.kind == IS_STRUCT
+        and not v.of[0].t.isSlice()
+    ):
+        return deadStoreLocalOf(v.of[0])
+
+    if v.is.vIndex != null and v.of[0].t.kind == IS_ARRAY:
+        if n = v.of[1].known() if not n.below and n.size < v.of[0].t.count:
+            return deadStoreLocalOf(v.of[0])
+
+    return null
+
+
+fn countReadsVal(v: *Value, reads: *mut Set<u32>, decls: *mut Set<u32>):
+    is_ = &v.is
+
+    if loc = is_.vLocal:
+        reads.add(loc.id)
+
+        return
+
+    if blk = is_.vBlock:
+        countReadsActs(blk.body.all(), reads, decls)
+
+        return
+
+    if lam = is_.vLambda:
+        for vr in lam.vars if vr.param:
+            decls.add(vr.id)
+
+        countReadsActs(lam.body.all(), reads, decls)
+
+        return
+
+    if lat = is_.vLater:
+        countReadsVal(lat.call, reads, decls)
+
+        return
+
+    for sub in v.of:
+        countReadsVal(sub, reads, decls)
+
+
+fn countReadsActs(acts: []Act, reads: *mut Set<u32>, decls: *mut Set<u32>):
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            decls.add(s.named.id)
+
+            if val = s.value:
+                countReadsVal(val, reads, decls)
+        else if s = is_.doNames:
+            for vr in s.named:
+                decls.add(vr.id)
+
+            countReadsVal(s.value, reads, decls)
+        else if s = is_.doAssign:
+            if hitOf(&s) == null:
+                countReadsVal(s.value, reads, decls)
+
+                if deadStoreLocalOf(s.to) == null:
+                    countReadsVal(s.to, reads, decls)
+        else if s = is_.doChange:
+            countReadsVal(s.to, reads, decls)
+            countReadsVal(s.value, reads, decls)
+        else if s = is_.doSay:
+            countReadsVal(s.value, reads, decls)
+        else if s = is_.doIf:
+            if vr = s.named:
+                decls.add(vr.id)
+
+            countReadsVal(s.test, reads, decls)
+            countReadsActs(s.then.all(), reads, decls)
+            countReadsActs(s.other.all(), reads, decls)
+        else if s = is_.doLoop:
+            if tv = s.test:
+                countReadsVal(tv, reads, decls)
+
+            countReadsActs(s.body.all(), reads, decls)
+        else if s = is_.doStep:
+            countReadsActs(s.body.all(), reads, decls)
+            countReadsActs(s.steps.all(), reads, decls)
+        else if s = is_.doBlock:
+            countReadsActs(s.body.all(), reads, decls)
+        else if s = is_.doBreak:
+            if bv = s.value:
+                countReadsVal(bv, reads, decls)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                countReadsVal(rv, reads, decls)
+        else if s = is_.doTail:
+            countReadsVal(s.value, reads, decls)
+        else if s = is_.doDefer:
+            countReadsActs(s.body.all(), reads, decls)
+        else if s = is_.doEach:
+            for vr in s.named:
+                decls.add(vr.id)
+
+            if er = s.err:
+                decls.add(er.id)
+
+            countReadsVal(s.of, reads, decls)
+            countReadsActs(s.body.all(), reads, decls)
+        else if s = is_.doYield:
+            countReadsVal(s.value, reads, decls)
+
+            if st = s.stop:
+                countReadsVal(st, reads, decls)
+        else if s = is_.doOtherwise:
+            countReadsVal(s.value, reads, decls)
+            countReadsActs(s.body.all(), reads, decls)
+
+            if th = s.then:
+                countReadsActs([th], reads, decls)
+
+
+fn sweepDeadVal(v: *mut Value, reads: *Set<u32>, pinned: *Set<u32>) -> bool:
+    changed = false
+    is_     = &v.is
+
+    if blk = is_.vBlock if sweepDeadActs(&blk.body, reads, pinned):
+        changed = true
+
+    if lam = is_.vLambda if sweepDeadActs(&lam.body, reads, pinned):
+        changed = true
+
+    if lat = is_.vLater if sweepDeadVal(lat.call, reads, pinned):
+        changed = true
+
+    for sub in v.of if sweepDeadVal(sub, reads, pinned):
+        changed = true
+
+    return changed
+
+
+fn sweepDeadActs(
+    acts: *mut Vec<Act>,
+    reads: *Set<u32>,
+    pinned: *Set<u32>
+) -> bool:
+    changed = false
+    kept    = Vec<Act>()
+
+    for i in range(acts.size()):
+        act  = acts[i]
+        is_  = &act.is
+        drop = false
+
+        if s = is_.doLocal:
+            if val = s.value if sweepDeadVal(val, reads, pinned):
+                changed = true
+
+            if (
+                not s.named.param
+                and not s.named.shared
+                and not pinned.has(s.named.id)
+                and not reads.has(s.named.id)
+            ):
+                ok = block if val = s.value:
+                    break isPureDiscardable(val, pinned)
+                else:
+                    break true
+
+                if ok:
+                    drop    = true
+                    changed = true
+        else if s = is_.doNames:
+            if sweepDeadVal(s.value, reads, pinned):
+                changed = true
+
+            allDead = isPureDiscardable(s.value, pinned)
+
+            if allDead for vr in s.named:
+                if vr.param or vr.shared or reads.has(vr.id):
+                    allDead = false
+
+            if allDead:
+                drop    = true
+                changed = true
+        else if s = is_.doAssign:
+            if hitOf(&s) == null:
+                if sweepDeadVal(s.to, reads, pinned):
+                    changed = true
+
+                if sweepDeadVal(s.value, reads, pinned):
+                    changed = true
+
+                if loc = deadStoreLocalOf(s.to):
+                    if (
+                        not pinned.has(loc.id)
+                        and not reads.has(loc.id)
+                        and isPureDiscardable(s.value, pinned)
+                    ):
+                        drop    = true
+                        changed = true
+        else if s = is_.doChange:
+            if sweepDeadVal(s.to, reads, pinned):
+                changed = true
+
+            if sweepDeadVal(s.value, reads, pinned):
+                changed = true
+        else if s = is_.doSay:
+            if sweepDeadVal(s.value, reads, pinned):
+                changed = true
+
+            if isPureDiscardable(s.value, pinned):
+                drop    = true
+                changed = true
+        else if s = is_.doIf:
+            if sweepDeadVal(s.test, reads, pinned):
+                changed = true
+
+            if sweepDeadActs(&s.then, reads, pinned):
+                changed = true
+
+            if sweepDeadActs(&s.other, reads, pinned):
+                changed = true
+        else if s = is_.doLoop:
+            if tv = s.test if sweepDeadVal(tv, reads, pinned):
+                changed = true
+
+            if sweepDeadActs(&s.body, reads, pinned):
+                changed = true
+        else if s = is_.doStep:
+            if sweepDeadActs(&s.body, reads, pinned):
+                changed = true
+
+            if sweepDeadActs(&s.steps, reads, pinned):
+                changed = true
+        else if s = is_.doBlock:
+            if sweepDeadActs(&s.body, reads, pinned):
+                changed = true
+
+            if s.label == null and not s.body.size():
+                drop    = true
+                changed = true
+        else if s = is_.doBreak:
+            if bv = s.value if sweepDeadVal(bv, reads, pinned):
+                changed = true
+        else if s = is_.doReturn:
+            if rv = s.value if sweepDeadVal(rv, reads, pinned):
+                changed = true
+        else if s = is_.doTail:
+            if sweepDeadVal(s.value, reads, pinned):
+                changed = true
+        else if s = is_.doDefer:
+            if sweepDeadActs(&s.body, reads, pinned):
+                changed = true
+        else if s = is_.doEach:
+            if sweepDeadVal(s.of, reads, pinned):
+                changed = true
+
+            if sweepDeadActs(&s.body, reads, pinned):
+                changed = true
+        else if s = is_.doYield:
+            if sweepDeadVal(s.value, reads, pinned):
+                changed = true
+
+            if st = s.stop if sweepDeadVal(st, reads, pinned):
+                changed = true
+        else if s = is_.doOtherwise:
+            if sweepDeadVal(s.value, reads, pinned):
+                changed = true
+
+            if sweepDeadActs(&s.body, reads, pinned):
+                changed = true
+
+            if th = s.then:
+                tmp = Vec<Act>()
+
+                tmp.pushBack(th)
+
+                if sweepDeadActs(&tmp, reads, pinned):
+                    changed = true
+
+                if tmp.size() > 0:
+                    s.then = tmp[0]
+                else:
+                    s.then = null
+
+        if not drop:
+            kept.pushBack(act)
+
+    if changed:
+        *acts = kept
+
+    return changed
+
+
+fn pruneLambdaVarsVal(v: *mut Value, live: *Set<u32>):
+    if blk = v.is.vBlock:
+        pruneLambdaVarsActs(&blk.body, live)
+
+    if lam = v.is.vLambda:
+        kept = Vec<*mut Var>()
+
+        for vr in lam.vars if vr.param or vr.shared or live.has(vr.id):
+            kept.pushBack(vr)
+
+        lam.vars = kept
+
+        pruneLambdaVarsActs(&lam.body, live)
+
+    if lat = v.is.vLater:
+        pruneLambdaVarsVal(lat.call, live)
+
+    for sub in v.of:
+        pruneLambdaVarsVal(sub, live)
+
+
+fn pruneLambdaVarsActs(acts: *mut Vec<Act>, live: *Set<u32>):
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if val = s.value:
+                pruneLambdaVarsVal(val, live)
+        else if s = is_.doNames:
+            pruneLambdaVarsVal(s.value, live)
+        else if s = is_.doAssign:
+            pruneLambdaVarsVal(s.to, live)
+            pruneLambdaVarsVal(s.value, live)
+        else if s = is_.doChange:
+            pruneLambdaVarsVal(s.to, live)
+            pruneLambdaVarsVal(s.value, live)
+        else if s = is_.doSay:
+            pruneLambdaVarsVal(s.value, live)
+        else if s = is_.doIf:
+            pruneLambdaVarsVal(s.test, live)
+            pruneLambdaVarsActs(&s.then, live)
+            pruneLambdaVarsActs(&s.other, live)
+        else if s = is_.doLoop:
+            if tv = s.test:
+                pruneLambdaVarsVal(tv, live)
+
+            pruneLambdaVarsActs(&s.body, live)
+        else if s = is_.doStep:
+            pruneLambdaVarsActs(&s.body, live)
+            pruneLambdaVarsActs(&s.steps, live)
+        else if s = is_.doBlock:
+            pruneLambdaVarsActs(&s.body, live)
+        else if s = is_.doBreak:
+            if bv = s.value:
+                pruneLambdaVarsVal(bv, live)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                pruneLambdaVarsVal(rv, live)
+        else if s = is_.doTail:
+            pruneLambdaVarsVal(s.value, live)
+        else if s = is_.doDefer:
+            pruneLambdaVarsActs(&s.body, live)
+        else if s = is_.doEach:
+            pruneLambdaVarsVal(s.of, live)
+            pruneLambdaVarsActs(&s.body, live)
+        else if s = is_.doYield:
+            pruneLambdaVarsVal(s.value, live)
+
+            if st = s.stop:
+                pruneLambdaVarsVal(st, live)
+        else if s = is_.doOtherwise:
+            pruneLambdaVarsVal(s.value, live)
+            pruneLambdaVarsActs(&s.body, live)
+
+            if th = s.then:
+                tmp = Vec<Act>()
+
+                tmp.pushBack(th)
+                pruneLambdaVarsActs(&tmp, live)
+
+                s.then = tmp[0]
+
+
+fn dceInstanceLocals(inst: *mut Instance):
+    pinned = Set<u32>()
+
+    for vr in inst.vars if vr.param or vr.shared:
+        pinned.add(vr.id)
+
+    morePin = true
+
+    while morePin:
+        morePin = collectPinnedActs(inst.body.all(), &pinned)
+
+    more = true
+
+    while more:
+        reads = Set<u32>()
+        decls = Set<u32>()
+
+        countReadsActs(inst.body.all(), &reads, &decls)
+
+        more = sweepDeadActs(&inst.body, &reads, &pinned)
+
+    reads = Set<u32>()
+    decls = Set<u32>()
+
+    countReadsActs(inst.body.all(), &reads, &decls)
+
+    live = Set<u32>()
+
+    for id in reads:
+        live.add(id)
+
+    for id in decls:
+        live.add(id)
+
+    keptVars = Vec<*mut Var>()
+
+    for vr in inst.vars if vr.param or vr.shared or live.has(vr.id):
+        keptVars.pushBack(vr)
+
+    inst.vars = keptVars
+
+    pruneLambdaVarsActs(&inst.body, &live)
+
+
+fn valNeedsComptimeOpt(p: *mut Program, v: *Value) -> bool:
+    if p.hasComptimeType(v.t):
+        return true
+
+    is_ = &v.is
+
+    if cal = is_.vCall if p.instHasComptime(cal):
+        return true
+
+    if ctor = is_.vConstruct if p.instHasComptime(ctor):
+        return true
+
+    if nctor = is_.vNewConstruct if p.instHasComptime(nctor):
+        return true
+
+    if blk = is_.vBlock if actsNeedComptimeOpt(p, blk.body.all()):
+        return true
+
+    if lam = is_.vLambda:
+        for vr in lam.vars if p.hasComptimeType(vr.t):
+            return true
+
+        if actsNeedComptimeOpt(p, lam.body.all()):
+            return true
+
+    if lat = is_.vLater:
+        if p.instHasComptime(lat.of) or valNeedsComptimeOpt(p, lat.call):
+            return true
+
+    for sub in v.of if valNeedsComptimeOpt(p, sub):
+        return true
+
+    return false
+
+
+fn actsNeedComptimeOpt(p: *mut Program, acts: []Act) -> bool:
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            if p.hasComptimeType(s.named.t):
+                return true
+
+            if val = s.value if valNeedsComptimeOpt(p, val):
+                return true
+        else if s = is_.doNames:
+            for vr in s.named if p.hasComptimeType(vr.t):
+                return true
+
+            if valNeedsComptimeOpt(p, s.value):
+                return true
+        else if s = is_.doAssign:
+            if valNeedsComptimeOpt(p, s.to) or valNeedsComptimeOpt(p, s.value):
+                return true
+        else if s = is_.doChange:
+            if valNeedsComptimeOpt(p, s.to) or valNeedsComptimeOpt(p, s.value):
+                return true
+        else if s = is_.doSay:
+            if valNeedsComptimeOpt(p, s.value):
+                return true
+        else if s = is_.doIf:
+            if vr = s.named if p.hasComptimeType(vr.t):
+                return true
+
+            if (
+                valNeedsComptimeOpt(p, s.test)
+                or actsNeedComptimeOpt(p, s.then.all())
+                or actsNeedComptimeOpt(p, s.other.all())
+            ):
+                return true
+        else if s = is_.doLoop:
+            if tv = s.test if valNeedsComptimeOpt(p, tv):
+                return true
+
+            if actsNeedComptimeOpt(p, s.body.all()):
+                return true
+        else if s = is_.doStep:
+            if (
+                actsNeedComptimeOpt(p, s.body.all())
+                or actsNeedComptimeOpt(p, s.steps.all())
+            ):
+                return true
+        else if s = is_.doBlock:
+            if actsNeedComptimeOpt(p, s.body.all()):
+                return true
+        else if s = is_.doBreak:
+            if bv = s.value if valNeedsComptimeOpt(p, bv):
+                return true
+        else if s = is_.doReturn:
+            if rv = s.value if valNeedsComptimeOpt(p, rv):
+                return true
+        else if s = is_.doTail:
+            if valNeedsComptimeOpt(p, s.value):
+                return true
+        else if s = is_.doDefer:
+            if actsNeedComptimeOpt(p, s.body.all()):
+                return true
+        else if s = is_.doEach:
+            for vr in s.named if p.hasComptimeType(vr.t):
+                return true
+
+            if er = s.err if p.hasComptimeType(er.t):
+                return true
+
+            if (
+                valNeedsComptimeOpt(p, s.of)
+                or actsNeedComptimeOpt(p, s.body.all())
+            ):
+                return true
+        else if s = is_.doYield:
+            if valNeedsComptimeOpt(p, s.value):
+                return true
+
+            if st = s.stop if valNeedsComptimeOpt(p, st):
+                return true
+        else if s = is_.doOtherwise:
+            if (
+                valNeedsComptimeOpt(p, s.value)
+                or actsNeedComptimeOpt(p, s.body.all())
+            ):
+                return true
+
+            if th = s.then if actsNeedComptimeOpt(p, [th]):
+                return true
+
+    return false
+
+
+fn instNeedsComptimeOpt(p: *mut Program, inst: *Instance) -> bool:
+    for vr in inst.vars if p.hasComptimeType(vr.t):
+        return true
+
+    return actsNeedComptimeOpt(p, inst.body.all())
+
+
+fn optimizeComptimeProgram(p: *mut Program) throws:
+    st        = p.ctfeState()
+    emptyVars = []*mut Var()
+
+    st.propAllConsts = false
+
+    for _, g in p.globals if gv = g.value if not g.fixed:
+        if valNeedsComptimeOpt(p, gv):
+            env = Map<u32, *mut Value>()
+
+            g.value = propValue(p, emptyVars, gv, &env, false)
+
+    idx = usize(0)
+
+    while idx < p.all.size() step idx += 1:
+        inst = p.all[idx]
+
+        if inst.state == INST_DONE and not p.instHasComptime(inst):
+            if instNeedsComptimeOpt(p, inst):
+                st.propAllConsts = st.specializedInsts.has(inst.id)
+
+                env = Map<u32, *mut Value>()
+
+                propActs(p, inst.vars.all(), &inst.body, &env, false)
+                dceInstanceLocals(inst)
+
+    st.propAllConsts = false
 
 
 // ---- Pass 3: CompactConstArrays ---------------------------------------------
@@ -5040,3 +7030,175 @@ fn compactConstArrays(p: *mut Program):
 
         for g in sc.workGlob if gv = g.value:
             sc.rewriteCompactedValue(gv)
+
+
+// ---- Pass 4: Single @comptime Survival Barrier ------------------------------
+
+
+fn checkTypeNoComptime(p: *mut Program, t: *Type, at: *Token) throws:
+    if p.hasComptimeType(t):
+        throw at.error("% is @comptime: it cannot be used at runtime", said(t))
+
+
+fn checkValueNoComptime(p: *mut Program, v: *Value) throws:
+    p.checkTypeNoComptime(v.t, v.at)
+
+    is_ = &v.is
+
+    if szT = is_.vSize:
+        p.checkTypeNoComptime(szT, v.at)
+
+    if blk = is_.vBlock:
+        p.checkActsNoComptime(blk.body.all())
+
+    if lam = is_.vLambda:
+        for vr in lam.vars:
+            p.checkTypeNoComptime(vr.t, vr.at)
+
+        p.checkActsNoComptime(lam.body.all())
+
+    if lat = is_.vLater:
+        p.checkValueNoComptime(lat.call)
+
+    if fam = is_.vFam:
+        if h = fam.head:
+            p.checkValueNoComptime(h)
+
+        for it in fam.items:
+            p.checkValueNoComptime(it)
+
+    for sub in v.of:
+        p.checkValueNoComptime(sub)
+
+
+fn checkActsNoComptime(p: *mut Program, acts: []Act) throws:
+    for i in range(acts.size()):
+        is_ = &acts[i].is
+
+        if s = is_.doLocal:
+            p.checkTypeNoComptime(s.named.t, s.named.at)
+
+            if val = s.value:
+                p.checkValueNoComptime(val)
+        else if s = is_.doNames:
+            for vr in s.named:
+                p.checkTypeNoComptime(vr.t, vr.at)
+
+            p.checkValueNoComptime(s.value)
+        else if s = is_.doAssign:
+            p.checkValueNoComptime(s.to)
+            p.checkValueNoComptime(s.value)
+        else if s = is_.doChange:
+            p.checkValueNoComptime(s.to)
+            p.checkValueNoComptime(s.value)
+        else if s = is_.doSay:
+            p.checkValueNoComptime(s.value)
+        else if s = is_.doIf:
+            if vr = s.named:
+                p.checkTypeNoComptime(vr.t, vr.at)
+
+            p.checkValueNoComptime(s.test)
+            p.checkActsNoComptime(s.then.all())
+            p.checkActsNoComptime(s.other.all())
+        else if s = is_.doLoop:
+            if tv = s.test:
+                p.checkValueNoComptime(tv)
+
+            p.checkActsNoComptime(s.body.all())
+        else if s = is_.doStep:
+            p.checkActsNoComptime(s.body.all())
+            p.checkActsNoComptime(s.steps.all())
+        else if s = is_.doBlock:
+            p.checkActsNoComptime(s.body.all())
+        else if s = is_.doBreak:
+            if bv = s.value:
+                p.checkValueNoComptime(bv)
+        else if s = is_.doReturn:
+            if rv = s.value:
+                p.checkValueNoComptime(rv)
+        else if s = is_.doTail:
+            p.checkValueNoComptime(s.value)
+        else if s = is_.doDefer:
+            p.checkActsNoComptime(s.body.all())
+        else if s = is_.doEach:
+            for vr in s.named:
+                p.checkTypeNoComptime(vr.t, vr.at)
+
+            if er = s.err:
+                p.checkTypeNoComptime(er.t, er.at)
+
+            p.checkValueNoComptime(s.of)
+            p.checkActsNoComptime(s.body.all())
+        else if s = is_.doYield:
+            p.checkValueNoComptime(s.value)
+
+            if st = s.stop:
+                p.checkValueNoComptime(st)
+        else if s = is_.doOtherwise:
+            p.checkValueNoComptime(s.value)
+            p.checkActsNoComptime(s.body.all())
+
+            if th = s.then:
+                p.checkActsNoComptime([th])
+
+
+fn checkNoComptimeSurvives(p: *mut Program) throws:
+    st = p.ctfeState()
+
+    sc = ReachScan:
+        p = p
+
+    if entryFn = p.entry if entryFn.instances.size():
+        sc.addInstRoot(entryFn.instances[0])
+
+        if init = p.initFn:
+            sc.addInstRoot(init)
+
+        for hid in range(u32(INT_HOOK_ERR), u32(INT_HOOK_COVER_SAVED) + 1):
+            if hf = p.intFn[hid] for hInst in hf.instances:
+                sc.addInstRoot(hInst)
+
+            if hg = p.intGlobal[hid]:
+                sc.addGlobRoot(hg)
+
+    for inst in p.all:
+        if (
+            inst.state == INST_DONE
+            and not inst.fn_.fromArchive
+            and not p.instHasComptime(inst)
+            and not st.ctfeEvaluatedInsts.has(inst.id)
+        ):
+            sc.addInstRoot(inst)
+
+    for _, g in p.globals if not g.fromArchive and not g.fixed:
+        sc.addGlobRoot(g)
+
+    wi = usize(0)
+    wg = usize(0)
+
+    while wi < sc.workInst.size() or wg < sc.workGlob.size():
+        while wi < sc.workInst.size() step wi += 1:
+            sc.scanActs(sc.workInst[wi].body.all())
+
+        while wg < sc.workGlob.size() step wg += 1:
+            if gv = sc.workGlob[wg].value:
+                sc.scanValue(gv)
+
+    for inst in sc.workInst:
+        at = inst.at.orElse(inst.fn_.at)
+
+        for pt in inst.params:
+            p.checkTypeNoComptime(pt, at)
+
+        p.checkTypeNoComptime(inst.result, at)
+        p.checkActsNoComptime(inst.body.all())
+
+        for vr in inst.vars:
+            p.checkTypeNoComptime(vr.t, vr.at)
+
+    for g in sc.workGlob:
+        if gt = g.t:
+            p.checkTypeNoComptime(gt, g.at)
+
+        if gv = g.value:
+            p.checkValueNoComptime(gv)

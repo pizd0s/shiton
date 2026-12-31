@@ -279,13 +279,13 @@ fn testJsonErrors():
 
     deep = Buffer()
 
-    for _ in range(600):
+    for _ in irange(600):
         deep.pushBack(u8('['))
 
     need(jsonFails(Str(deep.all())) != "", "arrays too deep")
     deep.cut(u32(0))
 
-    for _ in range(600):
+    for _ in irange(600):
         deep.append("{\"a\":".all())
 
     need(jsonFails(Str(deep.all())) != "", "objects too deep")

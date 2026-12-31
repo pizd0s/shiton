@@ -38,13 +38,14 @@ struct Str:
     data: Fam<StrHead, u8>
 
 
-struct IntHead:
-    signLen: i32
-
-
+@comptime
 @intrinsic("int")
-struct Int:
-    data: Fam<IntHead, u32>
+@zero
+struct Int
+
+
+@intrinsic("int.toI64")
+fn intToI64(x: Int) -> ?i64
 
 
 @intrinsic("fam.head")
@@ -89,11 +90,8 @@ fn construct(dst: *mut i64, x: u32)
 
 
 fn intU32(x: Int) -> u32:
-    if h = x.data.head():
-        s = block unsafe break x.data.items(h, u32(true))
-
-        if p = s.ptr:
-            return *p
+    if v = intToI64(x):
+        return wrap<u32>(v)
 
     return u32()
 

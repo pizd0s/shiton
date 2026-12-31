@@ -1,0 +1,1171 @@
+// Immutable GC-managed arbitrary-precision integer stored as a single flat
+// 4-byte FAM block: [signLen | limbs...] where limbs are little-endian u32
+// words with no trailing zero limb, |signLen| == limb count, and signLen < 0
+// for negative values. Zero is the null FAM pointer (0 bytes allocated).
+struct BigIntHead:
+    signLen: i32
+
+
+@opaque
+struct BigInt:
+    data: Fam<BigIntHead, u32>
+
+
+fn construct(dst: *mut BigInt, x: u64):
+    if x == u64(0):
+        return
+
+    lo = wrap<u32>(x)
+    hi = wrap<u32>(x >> u32(32))
+
+    unsafe:
+        if hi == u32(0):
+            h = dst.data.grownRaw(usize(0), usize(1))
+
+            h.signLen = i32(1)
+
+            limbs = dst.data.items(h, usize(1))
+
+            limbs[0] = lo
+        else:
+            h = dst.data.grownRaw(usize(0), usize(2))
+
+            h.signLen = i32(2)
+
+            limbs = dst.data.items(h, usize(2))
+
+            limbs[0] = lo
+            limbs[1] = hi
+
+
+fn construct(dst: *mut BigInt, x: i64):
+    if x == i64(0):
+        return
+
+    neg = x < i64(0)
+
+    mag = block if neg:
+        break wrapSub(u64(0), wrap<u64>(x))
+    else:
+        break wrap<u64>(x)
+
+    lo = wrap<u32>(mag)
+    hi = wrap<u32>(mag >> u32(32))
+
+    unsafe:
+        if hi == u32(0):
+            h = dst.data.grownRaw(usize(0), usize(1))
+
+            h.signLen = block if neg break i32(-1) else break i32(1)
+
+            limbs = dst.data.items(h, usize(1))
+
+            limbs[0] = lo
+        else:
+            h = dst.data.grownRaw(usize(0), usize(2))
+
+            h.signLen = block if neg break i32(-2) else break i32(2)
+
+            limbs = dst.data.items(h, usize(2))
+
+            limbs[0] = lo
+            limbs[1] = hi
+
+
+@inline
+fn construct(dst: *mut BigInt, x: bool) *dst = BigInt(u64(x))
+
+
+@inline
+fn construct(dst: *mut BigInt, x: u8) *dst = BigInt(u64(x))
+
+
+@inline
+fn construct(dst: *mut BigInt, x: u16) *dst = BigInt(u64(x))
+
+
+@inline
+fn construct(dst: *mut BigInt, x: u32) *dst = BigInt(u64(x))
+
+
+@inline
+fn construct(dst: *mut BigInt, x: i8) *dst = BigInt(i64(x))
+
+
+@inline
+fn construct(dst: *mut BigInt, x: i16) *dst = BigInt(i64(x))
+
+
+@inline
+fn construct(dst: *mut BigInt, x: i32) *dst = BigInt(i64(x))
+
+
+fn construct(dst: *mut u64, x: BigInt):
+    h = x.data.head() else:
+        *dst = u64(0)
+
+        return
+
+    if h.signLen < i32(0) or h.signLen > i32(2):
+        notFits()
+
+    unsafe:
+        if h.signLen == i32(1):
+            limbs = x.data.items(h, usize(1))
+
+            *dst = u64(limbs[0])
+        else:
+            limbs = x.data.items(h, usize(2))
+
+            *dst = u64(limbs[0]) | (u64(limbs[1]) << u32(32))
+
+
+fn construct(dst: *mut i64, x: BigInt):
+    h = x.data.head() else:
+        *dst = i64(0)
+
+        return
+
+    neg = h.signLen < i32(0)
+    n   = block if neg break i32(0) - h.signLen else break h.signLen
+
+    if n > i32(2):
+        notFits()
+
+    mag = u64(0)
+
+    unsafe:
+        if n == i32(1):
+            limbs = x.data.items(h, usize(1))
+
+            mag = u64(limbs[0])
+        else:
+            limbs = x.data.items(h, usize(2))
+
+            mag = u64(limbs[0]) | (u64(limbs[1]) << u32(32))
+
+    lim = u64(1) << u32(63)
+
+    if neg:
+        if mag > lim:
+            notFits()
+
+        *dst = wrap<i64>(wrapSub(u64(0), mag))
+    else:
+        if mag >= lim:
+            notFits()
+
+        *dst = wrap<i64>(mag)
+
+
+@inline
+fn construct(dst: *mut bool, x: BigInt) *dst = x != BigInt()
+
+
+@inline
+fn construct(dst: *mut u8, x: BigInt) *dst = u8(u64(x))
+
+
+@inline
+fn construct(dst: *mut u16, x: BigInt) *dst = u16(u64(x))
+
+
+@inline
+fn construct(dst: *mut u32, x: BigInt) *dst = u32(u64(x))
+
+
+@inline
+fn construct(dst: *mut i8, x: BigInt) *dst = i8(i64(x))
+
+
+@inline
+fn construct(dst: *mut i16, x: BigInt) *dst = i16(i64(x))
+
+
+@inline
+fn construct(dst: *mut i32, x: BigInt) *dst = i32(i64(x))
+
+
+@inline
+fn bigIsNeg(x: BigInt) -> bool:
+    if h = x.data.head():
+        return h.signLen < i32(0)
+
+    return false
+
+
+@inline
+fn bigLen(x: BigInt) -> usize:
+    if h = x.data.head():
+        sl = h.signLen
+
+        return usize(block if sl < i32(0) break i32(0) - sl else break sl)
+
+    return usize(0)
+
+
+// Must not be held across a GC allocation (grownRaw / Vec.resize): Fam.items is
+// an interior pointer, whereas BigInt and Vec<u32> handles are GC-rooted.
+@inline
+fn bigLimbs(x: BigInt) -> []u32:
+    if h = x.data.head() unsafe:
+        sl  = h.signLen
+        len = usize(block if sl < i32(0) break i32(0) - sl else break sl)
+
+        return x.data.items(h, len)
+
+    empty = []u32()
+
+    return empty
+
+
+fn bigTrimLen(src: []u32) -> usize:
+    n = src.size()
+
+    while n > 0 and src[n - 1] == 0:
+        n -= 1
+
+    return n
+
+
+fn bigCopyPrefix(neg: bool, src: BigInt, n: usize) -> BigInt:
+    if n == 0:
+        return BigInt()
+
+    out = BigInt()
+
+    unsafe:
+        h = out.data.grownRaw(u32(0), n)
+
+        h.signLen = block if neg break 0 - i32(n) else break i32(n)
+
+        out.data.items(h, n).copy(bigLimbs(src).part(u32(0), n))
+
+    return out
+
+
+fn bigCopySuffix(neg: bool, src: BigInt, off: usize) -> BigInt:
+    na = bigLen(src)
+
+    if off >= na:
+        return BigInt()
+
+    n   = na - off
+    out = BigInt()
+
+    unsafe:
+        h = out.data.grownRaw(u32(0), n)
+
+        h.signLen = block if neg break 0 - i32(n) else break i32(n)
+
+        out.data.items(h, n).copy(bigLimbs(src).rest(off))
+
+    return out
+
+
+fn bigFromVec(neg: bool, v: *Vec<u32>, limit: usize) -> BigInt:
+    n = bigTrimLen(v.part(u32(0), limit))
+
+    if n == 0:
+        return BigInt()
+
+    out = BigInt()
+
+    unsafe:
+        h = out.data.grownRaw(u32(0), n)
+
+        h.signLen = block if neg break 0 - i32(n) else break i32(n)
+
+        out.data.items(h, n).copy(v.part(u32(0), n))
+
+    return out
+
+
+fn bigFromWord(neg: bool, w: u32) -> BigInt:
+    if w == 0:
+        return BigInt()
+
+    out = BigInt()
+
+    unsafe:
+        h = out.data.grownRaw(u32(0), u32(1))
+
+        h.signLen = block if neg break i32(-1) else break i32(1)
+
+        limbs = out.data.items(h, u32(1))
+
+        limbs[0] = w
+
+    return out
+
+
+fn same(a: BigInt, b: BigInt) -> bool:
+    ha = a.data.head()
+    hb = b.data.head()
+
+    if ha == hb:
+        return true
+
+    pa = ha else:
+        return false
+
+    pb = hb else:
+        return false
+
+    if pa.signLen != pb.signLen:
+        return false
+
+    la = bigLimbs(a)
+    lb = bigLimbs(b)
+    i  = usize(0)
+
+    while i < la.size():
+        if la[i] != lb[i]:
+            return false
+
+        i += 1
+
+    return true
+
+
+fn compare(a: BigInt, b: BigInt) -> i32:
+    sa = block if ha = a.data.head() break ha.signLen else break i32(0)
+    sb = block if hb = b.data.head() break hb.signLen else break i32(0)
+
+    if sa != sb:
+        return compare(sa, sb)
+
+    if sa == i32(0):
+        return i32(0)
+
+    la = bigLimbs(a)
+    lb = bigLimbs(b)
+    i  = la.size()
+
+    while i > 0:
+        i -= 1
+
+        if la[i] != lb[i]:
+            if sa > i32(0):
+                return compare(la[i], lb[i])
+
+            return compare(lb[i], la[i])
+
+    return i32(0)
+
+
+fn hash(x: BigInt) -> u32:
+    h = x.data.head() else:
+        return hash(u32(0))
+
+    sl  = h.signLen
+    len = usize(block if sl < 0 break 0 - sl else break sl)
+    acc = wrapMul(wrap<u32>(sl), u32(0x9e37_79b1))
+
+    unsafe for w in x.data.items(h, len):
+        acc = wrapMul(acc ^ hash(w), u32(0x85eb_ca6b))
+
+    return acc ^ (acc >> i32(16))
+
+
+fn bigCmpMag(a: BigInt, b: BigInt) -> i32:
+    na = bigLen(a)
+    nb = bigLen(b)
+
+    if na != nb:
+        return compare(na, nb)
+
+    la = bigLimbs(a)
+    lb = bigLimbs(b)
+    i  = na
+
+    while i > 0:
+        i -= 1
+
+        if la[i] != lb[i]:
+            return compare(la[i], lb[i])
+
+    return i32(0)
+
+
+fn bigAddMag(neg: bool, a: BigInt, b: BigInt) -> BigInt:
+    na = bigLen(a)
+    nb = bigLen(b)
+
+    if na < nb:
+        return bigAddMag(neg, b, a)
+
+    if na == 0:
+        return BigInt()
+
+    cap = na + 1
+    out = BigInt()
+
+    unsafe:
+        h     = out.data.grownRaw(u32(0), cap)
+        dst   = out.data.items(h, cap)
+        la    = bigLimbs(a)
+        lb    = bigLimbs(b)
+        carry = u64(0)
+
+        for i in range(nb):
+            sum = u64(la[i]) + u64(lb[i]) + carry
+
+            dst[i] = wrap<u32>(sum)
+            carry  = sum >> i32(32)
+
+        for i in range(nb, na):
+            sum = u64(la[i]) + carry
+
+            dst[i] = wrap<u32>(sum)
+            carry  = sum >> i32(32)
+
+        n = na
+
+        if carry != 0:
+            dst[na] = wrap<u32>(carry)
+            n       = cap
+
+        h.signLen = block if neg break 0 - i32(n) else break i32(n)
+
+    return out
+
+
+// Precondition: bigCmpMag(a, b) >= 0.
+fn bigSubMag(neg: bool, a: BigInt, b: BigInt) -> BigInt:
+    na = bigLen(a)
+    nb = bigLen(b)
+
+    if na == 0:
+        return BigInt()
+
+    out   = BigInt()
+    final = usize(0)
+
+    unsafe:
+        h      = out.data.grownRaw(u32(0), na)
+        dst    = out.data.items(h, na)
+        la     = bigLimbs(a)
+        lb     = bigLimbs(b)
+        borrow = u64(0)
+
+        for i in range(nb):
+            diff = wrapSub(wrapSub(u64(la[i]), u64(lb[i])), borrow)
+
+            dst[i] = wrap<u32>(diff)
+            borrow = diff >> i32(63)
+
+        for i in range(nb, na):
+            diff = wrapSub(u64(la[i]), borrow)
+
+            dst[i] = wrap<u32>(diff)
+            borrow = diff >> i32(63)
+
+        final = bigTrimLen(dst)
+
+        if final == 0:
+            return BigInt()
+
+        h.signLen = block if neg break 0 - i32(final) else break i32(final)
+
+    if na - final > 2:
+        return bigCopyPrefix(neg, out, final)
+
+    return out
+
+
+fn abs(x: BigInt) -> BigInt:
+    if bigIsNeg(x):
+        return neg(x)
+
+    return x
+
+
+fn neg(a: BigInt) -> BigInt:
+    na = bigLen(a)
+
+    if na == 0:
+        return BigInt()
+
+    return bigCopyPrefix(not bigIsNeg(a), a, na)
+
+
+fn bitNot(a: BigInt) -> BigInt return neg(add(a, BigInt(u64(1))))
+
+
+fn add(a: BigInt, b: BigInt) -> BigInt:
+    na = bigLen(a)
+    nb = bigLen(b)
+
+    if na == 0:
+        return b
+
+    if nb == 0:
+        return a
+
+    sa = bigIsNeg(a)
+    sb = bigIsNeg(b)
+
+    if sa == sb:
+        return bigAddMag(sa, a, b)
+
+    cmp = bigCmpMag(a, b)
+
+    if cmp == 0:
+        return BigInt()
+
+    if cmp > 0:
+        return bigSubMag(sa, a, b)
+
+    return bigSubMag(sb, b, a)
+
+
+fn sub(a: BigInt, b: BigInt) -> BigInt:
+    na = bigLen(a)
+    nb = bigLen(b)
+
+    if nb == 0:
+        return a
+
+    if na == 0:
+        return neg(b)
+
+    sa = bigIsNeg(a)
+    sb = not bigIsNeg(b)
+
+    if sa == sb:
+        return bigAddMag(sa, a, b)
+
+    cmp = bigCmpMag(a, b)
+
+    if cmp == 0:
+        return BigInt()
+
+    if cmp > 0:
+        return bigSubMag(sa, a, b)
+
+    return bigSubMag(sb, b, a)
+
+
+fn mul(a: BigInt, b: BigInt) -> BigInt:
+    na = bigLen(a)
+    nb = bigLen(b)
+
+    if na == 0 or nb == 0:
+        return BigInt()
+
+    cap = na + nb
+    neg = bigIsNeg(a) != bigIsNeg(b)
+    out = BigInt()
+
+    unsafe:
+        h   = out.data.grownRaw(u32(0), cap)
+        dst = out.data.items(h, cap)
+        la  = bigLimbs(a)
+        lb  = bigLimbs(b)
+
+        for i in range(na):
+            ai    = u64(la[i])
+            carry = u64(0)
+
+            for j in range(nb):
+                cur = u64(dst[i + j]) + ai * u64(lb[j]) + carry
+
+                dst[i + j] = wrap<u32>(cur)
+                carry      = cur >> i32(32)
+
+            dst[i + nb] = wrap<u32>(carry)
+
+        n = bigTrimLen(dst)
+
+        h.signLen = block if neg break 0 - i32(n) else break i32(n)
+
+    return out
+
+
+fn bigClz32(x: u32) -> u32:
+    v = x
+    n = u32(0)
+
+    if (v & u32(0xffff_0000)) == 0:
+        n  += 16
+        v <<= i32(16)
+
+    if (v & u32(0xff00_0000)) == 0:
+        n  += 8
+        v <<= i32(8)
+
+    if (v & u32(0xf000_0000)) == 0:
+        n  += 4
+        v <<= i32(4)
+
+    if (v & u32(0xc000_0000)) == 0:
+        n  += 2
+        v <<= i32(2)
+
+    if (v & u32(0x8000_0000)) == 0:
+        n += 1
+
+    return n
+
+
+// Knuth Algorithm D (Hacker's Delight divmnu) over GC-rooted BigInt handles.
+// Precondition: bigLen(vVal) >= 1.
+fn bigDivRemMag(
+    uVal: BigInt,
+    vVal: BigInt,
+    negQ: bool,
+    negR: bool
+) -> (BigInt, BigInt):
+    cmp = bigCmpMag(uVal, vVal)
+
+    if cmp < 0:
+        return (BigInt(), bigCopyPrefix(negR, uVal, bigLen(uVal)))
+
+    if cmp == 0:
+        return (bigFromWord(negQ, u32(1)), BigInt())
+
+    nu = bigLen(uVal)
+    nv = bigLen(vVal)
+
+    if nv == 1:
+        q = Vec<u32>()
+
+        q.resize(nu)
+
+        u   = bigLimbs(uVal)
+        d   = u64(bigLimbs(vVal)[0])
+        rem = u64(0)
+        i   = nu
+
+        while i > 0:
+            i -= 1
+
+            cur = (rem << i32(32)) | u64(u[i])
+
+            q[i] = wrap<u32>(cur / d)
+            rem  = cur % d
+
+        return (bigFromVec(negQ, &q, nu), bigFromWord(negR, wrap<u32>(rem)))
+
+    m  = nu - nv
+    vn = Vec<u32>()
+    un = Vec<u32>()
+    q  = Vec<u32>()
+
+    vn.resize(nv)
+    un.resize(nu + 1)
+    q.resize(m + 1)
+
+    u = bigLimbs(uVal)
+    v = bigLimbs(vVal)
+    s = bigClz32(v[nv - 1])
+
+    if s == 0:
+        vn.all().copy(v)
+        un.part(u32(0), nu).copy(u)
+    else:
+        rs = 32 - s
+
+        for i in range(u32(1), nv):
+            vn[i] = (v[i] << s) | (v[i - 1] >> rs)
+
+        vn[0]  = v[0] << s
+        un[nu] = u[nu - 1] >> rs
+
+        for i in range(u32(1), nu):
+            un[i] = (u[i] << s) | (u[i - 1] >> rs)
+
+        un[0] = u[0] << s
+
+    base = u64(1) << 32
+    vn1  = u64(vn[nv - 1])
+    vn2  = u64(vn[nv - 2])
+    j    = m + 1
+
+    while j > 0:
+        j -= 1
+
+        num  = (u64(un[j + nv]) << i32(32)) | u64(un[j + nv - 1])
+        qhat = num / vn1
+        rhat = num % vn1
+
+        block refine:
+            while (
+                qhat >= base
+                or qhat * vn2 > ((rhat << i32(32)) | u64(un[j + nv - 2]))
+            ):
+                qhat -= 1
+                rhat += vn1
+
+                if rhat >= base:
+                    break refine
+
+        k = i64(0)
+
+        for i in range(nv):
+            p = qhat * u64(vn[i])
+            t = i64(u64(un[j + i])) - k - i64(p & u64(0xffff_ffff))
+
+            un[j + i] = wrap<u32>(t)
+            k         = i64(p >> i32(32)) - (t >> i32(32))
+
+        tTop = i64(u64(un[j + nv])) - k
+
+        un[j + nv] = wrap<u32>(tTop)
+
+        if tTop < 0:
+            qhat -= 1
+
+            carry = u64(0)
+
+            for i in range(nv):
+                sum = u64(un[j + i]) + u64(vn[i]) + carry
+
+                un[j + i] = wrap<u32>(sum)
+                carry     = sum >> i32(32)
+
+            un[j + nv] = wrapAdd(un[j + nv], wrap<u32>(carry))
+
+        q[j] = wrap<u32>(qhat)
+
+    if s != 0:
+        rs = 32 - s
+
+        for i in range(nv - 1):
+            un[i] = (un[i] >> s) | (un[i + 1] << rs)
+
+        un[nv - 1] = un[nv - 1] >> s
+
+    return (bigFromVec(negQ, &q, m + 1), bigFromVec(negR, &un, nv))
+
+
+fn div(a: BigInt, b: BigInt) -> BigInt:
+    if bigLen(b) == 0:
+        byZero()
+
+    if bigLen(a) == 0:
+        return BigInt()
+
+    q, _ = bigDivRemMag(a, b, bigIsNeg(a) != bigIsNeg(b), bigIsNeg(a))
+
+    return q
+
+
+fn rem(a: BigInt, b: BigInt) -> BigInt:
+    if bigLen(b) == 0:
+        byZero()
+
+    if bigLen(a) == 0:
+        return BigInt()
+
+    _, r = bigDivRemMag(a, b, bigIsNeg(a) != bigIsNeg(b), bigIsNeg(a))
+
+    return r
+
+
+fn bigShlU32(a: BigInt, by: u32) -> BigInt:
+    na = bigLen(a)
+
+    if na == 0 or by == 0:
+        return a
+
+    words = usize(by >> i32(5))
+    bits  = by & 31
+    extra = block if bits != 0 break usize(1) else break usize(0)
+    cap   = words + na + extra
+    neg   = bigIsNeg(a)
+    out   = BigInt()
+
+    unsafe:
+        h   = out.data.grownRaw(u32(0), cap)
+        dst = out.data.items(h, cap)
+        la  = bigLimbs(a)
+
+        if bits == 0:
+            dst.part(words, na).copy(la)
+        else:
+            rs    = 32 - bits
+            carry = u32(0)
+
+            for i in range(na):
+                w = la[i]
+
+                dst[words + i] = (w << bits) | carry
+                carry          = w >> rs
+
+            dst[words + na] = carry
+
+        n = bigTrimLen(dst)
+
+        h.signLen = block if neg break 0 - i32(n) else break i32(n)
+
+    return out
+
+
+fn bigShrPos(a: BigInt, by: u32) -> BigInt:
+    na    = bigLen(a)
+    words = usize(by >> i32(5))
+
+    if words >= na:
+        return BigInt()
+
+    bits = by & 31
+    remN = na - words
+
+    if bits == 0:
+        return bigCopySuffix(false, a, words)
+
+    out = BigInt()
+
+    unsafe:
+        h   = out.data.grownRaw(u32(0), remN)
+        dst = out.data.items(h, remN)
+        la  = bigLimbs(a)
+        ls  = 32 - bits
+
+        for i in range(remN - 1):
+            dst[i] = (la[words + i] >> bits) | (la[words + i + 1] << ls)
+
+        dst[remN - 1] = la[words + remN - 1] >> bits
+
+        n = bigTrimLen(dst)
+
+        if n == 0:
+            return BigInt()
+
+        h.signLen = i32(n)
+
+    return out
+
+
+fn bigShrU32(a: BigInt, by: u32) -> BigInt:
+    if bigLen(a) == 0 or by == 0:
+        return a
+
+    if not bigIsNeg(a):
+        return bigShrPos(a, by)
+
+    // For negative a = -|a|: a >> by == -(((|a| - 1) >> by) + 1).
+    one     = bigFromWord(false, u32(1))
+    dec     = bigSubMag(false, a, one)
+    shifted = bigShrPos(dec, by)
+
+    return bigAddMag(true, shifted, one)
+
+
+fn shl(a: BigInt, by: u32) -> BigInt:
+    if by == 0 or a == BigInt():
+        return a
+
+    if by > u32(0x3fff_ffff):
+        pastShift()
+
+    return bigShlU32(a, by)
+
+
+fn shl(a: BigInt, by: BigInt) -> BigInt:
+    if bigIsNeg(by):
+        pastShift()
+
+    if by == BigInt() or a == BigInt():
+        return a
+
+    if by > BigInt(u64(0x3fff_ffff)):
+        pastShift()
+
+    return bigShlU32(a, u32(by))
+
+
+fn shr(a: BigInt, by: u32) -> BigInt:
+    if by == 0 or a == BigInt():
+        return a
+
+    if by > u32(0x3fff_ffff):
+        if bigIsNeg(a):
+            return BigInt(i64(-1))
+
+        return BigInt()
+
+    return bigShrU32(a, by)
+
+
+fn shr(a: BigInt, by: BigInt) -> BigInt:
+    if bigIsNeg(by):
+        pastShift()
+
+    if by == BigInt() or a == BigInt():
+        return a
+
+    if by > BigInt(u64(0x3fff_ffff)):
+        if bigIsNeg(a):
+            return BigInt(i64(-1))
+
+        return BigInt()
+
+    return bigShrU32(a, u32(by))
+
+
+fn bigFillTwos(x: BigInt, out: []mut u32):
+    lx = bigLimbs(x)
+    nx = lx.size()
+    w  = out.size()
+
+    if not bigIsNeg(x):
+        for i in range(w):
+            out[i] = block if i < nx break lx[i] else break u32(0)
+
+        return
+
+    seen = false
+
+    for i in range(w):
+        limb = block if i < nx break lx[i] else break u32(0)
+
+        if not seen:
+            if limb == 0:
+                out[i] = u32(0)
+            else:
+                out[i] = wrapSub(u32(0), limb)
+                seen   = true
+        else:
+            out[i] = ~limb
+
+
+fn bigFromTwosVec(v: *mut Vec<u32>) -> BigInt:
+    w = v.size()
+
+    if w == 0:
+        return BigInt()
+
+    if (*v)[w - 1] == 0:
+        return bigFromVec(false, v, w - 1)
+
+    seen = false
+
+    for i in range(w):
+        limb = (*v)[i]
+
+        if not seen:
+            if limb != 0:
+                (*v)[i] = wrapSub(u32(0), limb)
+                seen    = true
+        else:
+            (*v)[i] = ~limb
+
+    if not seen:
+        return BigInt()
+
+    return bigFromVec(true, v, w)
+
+
+fn bigBitOp(a: BigInt, b: BigInt, op: u32) -> BigInt:
+    w  = max(bigLen(a), bigLen(b)) + 1
+    ta = Vec<u32>()
+    tb = Vec<u32>()
+
+    ta.resize(w)
+    tb.resize(w)
+    bigFillTwos(a, ta.all())
+    bigFillTwos(b, tb.all())
+
+    if op == 0:
+        for i in range(w):
+            ta[i] = ta[i] & tb[i]
+    else if op == 1:
+        for i in range(w):
+            ta[i] = ta[i] | tb[i]
+    else for i in range(w):
+        ta[i] = ta[i] ^ tb[i]
+
+    return bigFromTwosVec(&ta)
+
+
+fn bitAnd(a: BigInt, b: BigInt) -> BigInt return bigBitOp(a, b, u32(0))
+fn bitOr(a: BigInt, b: BigInt) -> BigInt return bigBitOp(a, b, u32(1))
+fn bitXor(a: BigInt, b: BigInt) -> BigInt return bigBitOp(a, b, u32(2))
+
+
+fn output(f: *mut Fmt, x: BigInt) throws:
+    minI64 = BigInt(wrap<i64>(u64(1) << 63))
+    maxI64 = BigInt(i64(0x7fff_ffff_ffff_ffff))
+
+    if x >= minI64 and x <= maxI64:
+        f.fmtI64(i64(x))
+
+        return
+
+    mag = block if bigIsNeg(x):
+        _ = f.outChar(u8('-'))
+
+        break neg(x)
+    else:
+        break x
+
+    base   = BigInt(u64(1_000_000_000))
+    chunks = Vec<u32>()
+    left   = mag
+
+    while left > BigInt():
+        q, r = bigDivRemMag(left, base, false, false)
+
+        chunks.pushBack(u32(r))
+
+        left = q
+
+    top = chunks.size() - 1
+
+    f.fmtU64Base(u64(chunks[top]), u64(10), false, u32(0), u8('0'))
+
+    i = top
+
+    while i > 0:
+        i -= 1
+
+        f.fmtU64Base(u64(chunks[i]), u64(10), false, u32(9), u8('0'))
+
+
+fn toStr(x: BigInt) -> Str return fmtStr(fn(f) _ = f.out(x))
+
+
+fn parseBigInt(text: []u8, base: u32) -> ?BigInt:
+    if not text.size() or base < 2 or base > 36:
+        return null
+
+    isNeg = false
+    s     = text
+
+    if s[0] == '-' or s[0] == '+':
+        isNeg = s[0] == '-'
+        s     = s.rest(u32(1))
+
+    if not s.size():
+        return null
+
+    b   = BigInt(base)
+    acc = BigInt()
+
+    for ch in s:
+        d = u32(0)
+
+        if ch >= '0' and ch <= '9':
+            d = u32(ch - '0')
+        else if ch >= 'a' and ch <= 'z':
+            d = u32(ch - 'a') + 10
+        else if ch >= 'A' and ch <= 'Z':
+            d = u32(ch - 'A') + 10
+        else:
+            return null
+
+        if d >= base:
+            return null
+
+        acc = add(mul(acc, b), BigInt(d))
+
+    if isNeg:
+        return neg(acc)
+
+    return acc
+
+
+fn bigFitsI64(x: Int) -> bool return intToI64(x) != null
+fn bigFitsU64(x: Int) -> bool return intToU64(x) != null
+
+
+fn construct(dst: *mut BigInt, x: Int):
+    if x == 0:
+        return
+    else if bigFitsI64(x):
+        *dst = BigInt(i64(x))
+    else if bigFitsU64(x):
+        *dst = BigInt(u64(x))
+    else if parsed = parseBigInt(toStr(x).all(), u32(10)):
+        *dst = parsed
+
+
+@inline
+fn same(a: BigInt, b: Int) -> bool return a == BigInt(b)
+
+
+@inline
+fn same(a: Int, b: BigInt) -> bool return BigInt(a) == b
+
+
+@inline
+fn compare(a: BigInt, b: Int) -> i32 return compare(a, BigInt(b))
+
+
+@inline
+fn compare(a: Int, b: BigInt) -> i32 return compare(BigInt(a), b)
+
+
+@inline
+fn add(a: BigInt, b: Int) -> BigInt return add(a, BigInt(b))
+
+
+@inline
+fn add(a: Int, b: BigInt) -> BigInt return add(BigInt(a), b)
+
+
+@inline
+fn sub(a: BigInt, b: Int) -> BigInt return sub(a, BigInt(b))
+
+
+@inline
+fn sub(a: Int, b: BigInt) -> BigInt return sub(BigInt(a), b)
+
+
+@inline
+fn mul(a: BigInt, b: Int) -> BigInt return mul(a, BigInt(b))
+
+
+@inline
+fn mul(a: Int, b: BigInt) -> BigInt return mul(BigInt(a), b)
+
+
+@inline
+fn div(a: BigInt, b: Int) -> BigInt return div(a, BigInt(b))
+
+
+@inline
+fn div(a: Int, b: BigInt) -> BigInt return div(BigInt(a), b)
+
+
+@inline
+fn rem(a: BigInt, b: Int) -> BigInt return rem(a, BigInt(b))
+
+
+@inline
+fn rem(a: Int, b: BigInt) -> BigInt return rem(BigInt(a), b)
+
+
+@inline
+fn bitAnd(a: BigInt, b: Int) -> BigInt return bitAnd(a, BigInt(b))
+
+
+@inline
+fn bitAnd(a: Int, b: BigInt) -> BigInt return bitAnd(BigInt(a), b)
+
+
+@inline
+fn bitOr(a: BigInt, b: Int) -> BigInt return bitOr(a, BigInt(b))
+
+
+@inline
+fn bitOr(a: Int, b: BigInt) -> BigInt return bitOr(BigInt(a), b)
+
+
+@inline
+fn bitXor(a: BigInt, b: Int) -> BigInt return bitXor(a, BigInt(b))
+
+
+@inline
+fn bitXor(a: Int, b: BigInt) -> BigInt return bitXor(BigInt(a), b)
+
+
+@inline
+fn shl(a: BigInt, by: Int) -> BigInt return shl(a, BigInt(by))
+
+
+@inline
+fn shr(a: BigInt, by: Int) -> BigInt return shr(a, BigInt(by))

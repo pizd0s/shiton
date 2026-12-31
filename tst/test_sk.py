@@ -69,7 +69,7 @@ WRONG = {
     "const BIG = u32(1 << 32)": "1:13: 4294967296 is no u32",
     "fn f(a: u32) -> u32:\n    return a << 32": "2:14: a shift by 32 of a u32",
     "fn f(a: u32) -> u32:\n    return a / 0": "2:14: a division by 0\n    in div, int_ops.sk:501:38",
-    "fn f(a: u32) -> u32:\n    return -a": "2:12: none of these takes (u32)\n    neg(a: Int) -> Int\n    neg(x: i8) -> i8\n    neg(x: i16) -> i16\n    neg(x: i32) -> i32\n    neg(x: i64) -> i64",
+    "fn f(a: u32) -> u32:\n    return -a": "2:12: none of these takes (u32)\n    neg(a: BigInt) -> BigInt\n    neg(a: Int) -> Int\n    neg(x: i8) -> i8\n    neg(x: i16) -> i16\n    neg(x: i32) -> i32\n    neg(x: i64) -> i64",
     "fn f(a: u32) -> u32:\n    return a + true": "2:14: no add takes (u32, bool)",
     "fn f(a: u32) -> bool:\n    return a > 300u8": "2:16: 300u8 is no number",
     "fn f(a: u32) -> bool:\n    return a > u8(300)": "2:16: 300 is no u8",
@@ -87,6 +87,11 @@ WRONG = {
     "@error(code)\nstruct Coded:\n    n: u32": "1:8: @error takes a string",
     "@zero\nfn f() return": "2:1: @zero is of a struct",
     "@nozero\nfn f() return": "2:1: @nozero is of a struct",
+    "@comptime\nfn f() return": "2:1: @comptime is of a struct or union",
+    "@comptime\ninterface Cold:\n    fn m(i: *Cold)": "2:1: @comptime is of a struct or union",
+    "@comptime\nenum:\n    COLD": "2:1: @comptime is of a struct or union",
+    "@comptime\nconst COLD = 1": "2:1: @comptime is of a struct or union",
+    "@comptime\ntype Cold = u32": "2:1: @comptime is of a struct or union",
     "@error(\"e\")\nfn f() return": "2:1: @error is of a struct, union or type",
     "@cold\nstruct Cold:\n    n: u32": "2:1: @cold is of a function",
     "@unsafe\nstruct Cold:\n    n: u32": "2:1: @unsafe is of a function",
@@ -306,7 +311,7 @@ WRONG = {
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() throws -> *mut Box:\n    return &Box(u32(1))": None,
     "fn f() -> u32:\n    v = Vec(u32(1), u32(2))\n    return v[0]": "2:9: none of these takes (u32, u32)\n    construct(*mut T)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws\n    construct(*mut Vec<T>, Vec<T>)",
     "fn f() -> u32:\n    v = Vec([u32(1), u32(2), u32(3)])\n    return v[0]": None,
-    "fn f() -> usize:\n    v = Vec([1, 2, 3])\n    return v.size()": None,
+    "fn f() -> usize:\n    v = Vec([u32(1), u32(2), u32(3)])\n    return v.size()": None,
     "struct Seen:\n    of: *u32\n\nfn construct(s: *mut Seen, p: *u32):\n    s.of = p\n\nfn f(p: *u32) -> Seen:\n    return Seen(p)": None,
     "struct Seen:\n    of: *u32\n\nfn construct(s: *mut Seen, p: *u32):\n    s.of = p\n\nfn f() -> Seen:\n    y = u32(1)\n    return Seen(&y)": None,
     "struct Seen:\n    of: *u32\n\nfn construct(s: *mut Seen, p: *u32):\n    y = *p\n    s.of = &y": None,
@@ -417,18 +422,18 @@ WRONG = {
 
     # What a block gives, and step.
     "fn f(a: u32) -> u32:\n    x = block if a:\n        break u32(6)\n    else:\n        break u32(3)\n    return x": None,
-    "fn f(a: u32) -> u32:\n    x = a >> block if a > 9:\n        break 6\n    else if a > 5:\n        break 3\n    else:\n        break 0\n    return x": None,
-    "fn f(a: u32) -> u32:\n    x = a + block if a > 9:\n        break 6\n    else:\n        break 3\n    return x": None,
+    "fn f(a: u32) -> u32:\n    x = a >> block -> u32 if a > 9:\n        break u32(6)\n    else if a > 5:\n        break u32(3)\n    else:\n        break u32(0)\n    return x": None,
+    "fn f(a: u32) -> u32:\n    x = a + block -> u32 if a > 9:\n        break u32(6)\n    else:\n        break u32(3)\n    return x": None,
     "fn f(a: u32) -> u32:\n    a_ = a\n    a_ += block if a > 9:\n        break u32(6)\n    else:\n        break u32(3)\n    return a_": None,
-    "fn f(a: u32) -> u64:\n    x = u64(1)\n    x += block if a > 1 break u64(3) else break u64(4)\n    return min(x, block if a > 1 break u64(3) else break u64(4)) + (block if a > 2 break (block if a > 3 break u64(1) else break u64(2)) else break u64(5)) + u64(u8(block if a > 1 break 3 else break 4))": None,
+    "fn f(a: u32) -> u64:\n    x = u64(1)\n    x += block if a > 1 break u64(3) else break u64(4)\n    return min(x, block if a > 1 break u64(3) else break u64(4)) + (block if a > 2 break (block if a > 3 break u64(1) else break u64(2)) else break u64(5)) + u64(u8(block -> u32 if a > 1 break u32(3) else break u32(4)))": None,
     "fn g(a: ?u8) -> ?u8 return a\n\nfn f(a: u32) -> ?u8:\n    x = block if a:\n        break (block if a > 1 break u8(3) else break u8(4))\n    else:\n        break u8(7)\n    return g(block if x == 7 break u8(1) else break u8(2))": None,
     "fn f(a: u32) -> u8:\n    return (block if a > 1 break u8(3) else break u8(256))": "2:51: 256 is no u8",
     "fn f(a: u32) -> u8:\n    return (block if a > 1 break u8(3) else break u8(0)) | (block if a > 2 break u8(0x80) else break u8(0)) + 1": None,
-    "fn f(a: u32) -> bool:\n    return (block if a > 1 break 3 else break 0) == (block if a > 2 break 3 else break 1) or (block if a > 1 break 3 else break 0) / 2 > 1": None,
+    "fn f(a: u32) -> bool:\n    return (block -> u32 if a > 1 break u32(3) else break u32(0)) == (block -> u32 if a > 2 break u32(3) else break u32(1)) or (block -> u32 if a > 1 break u32(3) else break u32(0)) / 2 > 1": None,
     "fn f(a: u32) -> u8:\n    return (block if a > 1 break u8(3) else break u8(0)) + (block if a > 2 break u8(253) else break u8(0))": None,
-    "fn f(a: u32) -> u32:\n    return a + (block if a > 1 break 3 else break -1)": None,
+    "fn f(a: u32) -> i32:\n    return i32(a) + (block -> i32 if a > 1 break i32(3) else break i32(-1))": None,
     "fn f(a: u32) -> u8:\n    x = block -> u8 if a:\n        break u8(1)\n    else:\n        break u8(300)\n    return x": "5:15: 300 is no u8",
-    "fn f(a: u32) -> u32:\n    return a + -(block if a > 1 break 3 else break 4)": None,
+    "fn f(a: u32) -> i32:\n    return i32(a) + -(block -> i32 if a > 1 break i32(3) else break i32(4))": None,
     "fn f(a: u32) -> ?u32:\n    x = block -> ?u32:\n        if a:\n            break a\n        break null\n    return x": None,
     "fn f(a: u32) -> ?u32:\n    x = block:\n        if a:\n            break a\n        break null\n    return x": None,
     "fn f(a: u32, n: *Node) -> bool:\n    x = block:\n        if a:\n            break n\n        break null\n    return bool(x)": None,
@@ -705,7 +710,7 @@ WRONG = {
     "fn f() -> u32:\n    return u32:\n        a = 1": "2:12: a u32 has no parts",
     "fn f() -> Node:\n    return Node:\n        size = 1": "3:9: a Node has no size",
     "fn f() -> View:\n    return View:\n        [0] = 1": "3:9: a View has no index",
-    "type Number = u32\n\nfn f() -> u32:\n    return Number(1, 2)": "4:12: none of these takes (Int, Int)\n    construct(*mut T)\n    construct(*mut T, T)\n    construct(dst: *mut u32, x: bool)\n    construct(dst: *mut u32, x: u8)\n    construct(dst: *mut u32, x: u16)\n    construct(dst: *mut u32, x: u64)\n    construct(dst: *mut u32, x: i8)\n    construct(dst: *mut u32, x: i16)\n    construct(dst: *mut u32, x: i32)\n    construct(dst: *mut u32, x: i64)\n    construct(dst: *mut u32, x: Int)",
+    "type Number = u32\n\nfn f() -> u32:\n    return Number(1, 2)": "4:12: none of these takes (Int, Int)\n    construct(*mut T)\n    construct(*mut T, T)\n    construct(dst: *mut u32, x: BigInt)\n    construct(dst: *mut u32, x: bool)\n    construct(dst: *mut u32, x: u8)\n    construct(dst: *mut u32, x: u16)\n    construct(dst: *mut u32, x: u64)\n    construct(dst: *mut u32, x: i8)\n    construct(dst: *mut u32, x: i16)\n    construct(dst: *mut u32, x: i32)\n    construct(dst: *mut u32, x: i64)\n    construct(dst: *mut u32, x: Int)",
     "fn f():\n    c.close<u32>(1)": "2:5: what is C's is of no types",
     "fn f() -> c.pid_t:\n    return c.pid_t(1)": None,
     "fn f(g: ?fn(n: u32)):\n    g(1)": "2:5: g may be none: if f = g, or an else",
@@ -777,10 +782,10 @@ WRONG = {
     "fn f(n: u32, m: i32) -> i32:\n    return n + m": "2:14: no add takes (u32, i32)",
     "fn least(a: T, b: T) -> T:\n    if a < b return a else return b\n\nfn f(n: u8) -> u8:\n    return least(n, 300)": "5:21: this is an Int, and a u8 is needed: say u8(...), by least(a: T, b: T) -> T",
     "fn f(n: u8) -> bool:\n    return n == 300": "2:14: 300 is no u8\n    in same, int_ops.sk:808:47",
-    "fn f(n: u32) -> i32:\n    return -n": "2:12: none of these takes (u32)\n    neg(a: Int) -> Int\n    neg(x: i8) -> i8\n    neg(x: i16) -> i16\n    neg(x: i32) -> i32\n    neg(x: i64) -> i64",
+    "fn f(n: u32) -> i32:\n    return -n": "2:12: none of these takes (u32)\n    neg(a: BigInt) -> BigInt\n    neg(a: Int) -> Int\n    neg(x: i8) -> i8\n    neg(x: i16) -> i16\n    neg(x: i32) -> i32\n    neg(x: i64) -> i64",
     "fn f(n: i32) -> i32:\n    return ~n + -1": None,
     "fn f(n: u32) -> u8:\n    return (block if n break u8(1) else break u8(300))": "2:47: 300 is no u8",
-    "fn f(n: u32) -> u8:\n    x = block:\n        if n:\n            break 300\n        break 1\n    return u8(x)": None,
+    "fn f(n: u32) -> u8:\n    x = block:\n        if n:\n            break i32(300)\n        break i32(1)\n    return u8(x)": None,
     # Inferred return / yield types on named functions and lambdas.
     "fn add1(a: u32) return a + 1\n\nfn f(a: u32) -> u32 return add1(a)": None,
     "fn zero() return i32(0)\n\nfn f() -> i32 return zero()": None,
@@ -971,7 +976,7 @@ WRONG = {
     "fn f(b: u8) -> u8 return 300 + b": "1:30: 300 is no u8\n    in add, int_ops.sk:297:40",
     "fn f(b: u8) -> u8 return b + 300": "1:28: 300 is no u8\n    in add, int_ops.sk:293:43",
     "fn f(a: u8) -> bool return 300 == a": "1:32: 300 is no u8\n    in same, int_ops.sk:812:44",
-    "fn f(x: u32) -> u32 return -x": "1:28: none of these takes (u32)\n    neg(a: Int) -> Int\n    neg(x: i8) -> i8\n    neg(x: i16) -> i16\n    neg(x: i32) -> i32\n    neg(x: i64) -> i64",
+    "fn f(x: u32) -> u32 return -x": "1:28: none of these takes (u32)\n    neg(a: BigInt) -> BigInt\n    neg(a: Int) -> Int\n    neg(x: i8) -> i8\n    neg(x: i16) -> i16\n    neg(x: i32) -> i32\n    neg(x: i64) -> i64",
     "const A = ~5\nconst B = ~u8(5)\n\nfn f() -> i32 return A + i32(B) + ~5": None,
     "union Either:\n    a: u32\n    b: Str\n\nfn f(u: Either) -> u32 return u.zed.orElse(0)": "5:33: an Either has no zed",
     "fn f(u: Closed) -> u64 return u.number.orElse(0)": "1:33: number is what a Closed knows of its memory: only its file uses it",
@@ -1000,17 +1005,17 @@ WRONG = {
     "struct Inner:\n    at: *u32\n\nstruct Outer:\n    in_: Inner\n    n: u32\n\nfn construct(p: *mut Inner, at: *u32):\n    p.at = at\n\nfn construct(_: *mut Outer, at: *u32):\n    return": "12:5: _.in_ is said before this: it is of zeros, and Inner.at is *u32 has none",
     "union Either:\n    at: *u32\n    n: u32\n\nfn construct(p: *mut Either, at: *u32):\n    p.at = at": "6:7: a union is changed as a whole: u = U: variant = ...",
     "union Either:\n    at: *u32\n    n: u32\n\nfn construct(p: *mut Either, at: *u32):\n    p.n = 1": "5:4: this construct never says p.at, which there are no zeros of: Either.at is *u32",
-    "fn total(xs: Iter<T>, n: T) -> T:\n    return n\n\nfn f() -> u64 return total((u64(1) for _ in [1, 2, 300]), u64(5))": None,
+    "fn total(xs: Iter<T>, n: T) -> T:\n    return n\n\nfn f() -> u64 return total((u64(1) for _ in [u32(1), u32(2), u32(300)]), u64(5))": None,
     "fn total(xs: TryIter<T>, n: T) -> T:\n    return n\n\nfn f() -> u64 return total((1 for _ in [1, 2, 300]), u64(5))": "4:31: this is an Iter<Int>, and a TryIter<T> is needed, by total(xs: TryIter<T>, n: T) -> T",
     "fn total(xs: u32, n: T) -> T:\n    return n\n\nfn total(xs: Iter<T>, n: T, m: u32) -> T:\n    return n\n\nfn f() -> u64 return total((1 for _ in [1, 2, 300]), u64(5))": "7:22: none of these takes (Iter<Int>, u64)\n    total(xs: u32, n: T) -> T\n    total(xs: Iter<T>, n: T, m: u32) -> T",
-    "fn total(xs: Iter<u64>) -> u64:\n    n = u64(0)\n\n    for x in xs:\n        n += x\n\n    return n\n\nfn f() -> u64 return total(u64(1) for _ in [1, 2, 3])": None,
+    "fn total(xs: Iter<u64>) -> u64:\n    n = u64(0)\n\n    for x in xs:\n        n += x\n\n    return n\n\nfn f() -> u64 return total(u64(1) for _ in [u32(1), u32(2), u32(3)])": None,
     "fn total(xs: Iter<u8>) -> u64:\n    return u64(1)\n\nfn f() -> u64 return total(300 for _ in [1, 2, 3])": "4:32: this is an Iter<Int>, and an Iter<u8> is needed, by total(xs: Iter<u8>) -> u64",
     "fn total(xs: TryIter<u64>) -> u64:\n    return u64(1)\n\nfn f() -> u64 return total(7 for _ in [1, 2, 3])": "4:30: this is an Iter<Int>, and a TryIter<u64> is needed, by total(xs: TryIter<u64>) -> u64",
-    "fn total(xs: Iter<?u64>) -> u64:\n    return u64(1)\n\nfn f() -> u64 return total(?u64(u64(7)) for _ in [1, 2, 3])": None,
-    "fn f() -> u64:\n    it = Iter<?u64>(u64(7) for _ in [1, 2, 3])\n    n = u64(0)\n\n    for x in it:\n        n += x.orElse(u64(0))\n\n    return n": None,
-    "fn f() -> u64:\n    it = (7 for _ in [1, 2, 3])\n    n = u64(0)\n\n    for x in it:\n        n += u64(x)\n\n    return n": None,
-    "struct Has:\n    it: Iter<u64>\n\nfn f() -> u64:\n    h = Has(u64(7) for _ in [1, 2, 3])\n    n = u64(0)\n\n    for x in h.it:\n        n += x\n\n    return n": None,
-    "fn gen() -> Iter<u64>:\n    return (u64(7) for _ in [1, 2, 3])\n\nfn f() -> u64:\n    n = u64(0)\n\n    for x in gen():\n        n += x\n\n    return n": None,
+    "fn total(xs: Iter<?u64>) -> u64:\n    return u64(1)\n\nfn f() -> u64 return total(?u64(u64(7)) for _ in [u32(1), u32(2), u32(3)])": None,
+    "fn f() -> u64:\n    it = Iter<?u64>(u64(7) for _ in [u32(1), u32(2), u32(3)])\n    n = u64(0)\n\n    for x in it:\n        n += x.orElse(u64(0))\n\n    return n": None,
+    "fn f() -> u64:\n    it = (u32(7) for _ in [u32(1), u32(2), u32(3)])\n    n = u64(0)\n\n    for x in it:\n        n += u64(x)\n\n    return n": None,
+    "struct Has:\n    it: Iter<u64>\n\nfn f() -> u64:\n    h = Has(u64(7) for _ in [u32(1), u32(2), u32(3)])\n    n = u64(0)\n\n    for x in h.it:\n        n += x\n\n    return n": None,
+    "fn gen() -> Iter<u64>:\n    return (u64(7) for _ in [u32(1), u32(2), u32(3)])\n\nfn f() -> u64:\n    n = u64(0)\n\n    for x in gen():\n        n += x\n\n    return n": None,
     "fn gen() -> Iter<u8>:\n    return (300 for _ in [1, 2, 3])": "2:17: this is an Iter<Int>, and an Iter<u8> is needed",
     "fn gen() -> TryIter<u8>:\n    return (30 for _ in [1, 2, 3])": "2:16: this is an Iter<Int>, and a TryIter<u8> is needed",
     "fn mine(a: u32) -> u32 return a + 1\nfn mine2(a: u32) -> u32 return a + 2\n\nfn f() -> u32 return mine": "4:22: this is mine, and a u32 is needed",
@@ -1155,7 +1160,7 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    x = [[u32(1), u32(2)], [2]u32()]\n\n    return x[0][0] + a": None,
     "fn f(a: u32) -> u32:\n    x = [[1, 2], [3]u32()]\n\n    return x[0][0] + a": "2:9: this list has a list and a [3]u32: of which type is it?",
     "fn f(a: u32) -> u32:\n    x = [[true, false], [2]u32()]\n\n    return x[0][0] + a": "2:9: this list has a list and a [2]u32: of which type is it?",
-    "fn gen():\n    yield 1\n    yield 2\n\nfn f() -> u32:\n    n = u32(0)\n\n    for x in gen():\n        n += u32(x)\n\n    return n": None,
+    "fn gen():\n    yield u32(1)\n    yield u32(2)\n\nfn f() -> u32:\n    n = u32(0)\n\n    for x in gen():\n        n += x\n\n    return n": None,
     "fn nothing_() return\n\nfn gen():\n    yield nothing_()\n\nfn f() -> u32:\n    for x in gen():\n        _ = x\n\n    return 1": "3:4: gen says what it yields: fn gen(...) -> T",
     "fn gen():\n    when sk.nosuch:\n        yield u32(1)\n\nfn f() -> u32:\n    for x in gen():\n        _ = x\n\n    return 1": "1:4: gen says what it yields: fn gen(...) -> T",
     "fn pick(n: Int):\n    if n > 2:\n        return u32(1)\n\n    return u32(2)\n\nfn f() -> u32 return pick(3)": None,
@@ -1208,8 +1213,8 @@ WRONG = {
     "fn f() -> u32:\n    h = fn(x: u32) -> u32 return x\n    y = &h(u32(1))\n\n    return *y": "3:9: this is nowhere: name it, and then say where it is",
     "fn f() -> u32:\n    construct()\n\n    return 1": "2:5: no construct takes ()",
     "fn f(a: u32) -> i32 return compare(3, 3) + compare(4, 3) + compare(3, 4)": None,
-    "fn f(a: u32) -> i32 return compare(block if a > 1 break 1 else break 2, 3)": None,
-    "fn f(a: u32) -> bool return same(block if a > 1 break 1 else break 2, 3)": None,
+    "fn f(a: u32) -> i32 return compare(block if a > 1 break 1 else break 2, 3)": "1:36: Int is @comptime: it cannot be used at runtime",
+    "fn f(a: u32) -> bool return same(block if a > 1 break 1 else break 2, 3)": "1:34: Int is @comptime: it cannot be used at runtime",
     "struct Bits:\n    of: u32\n\n@unsafe\nfn indexGet(b: *Bits, i: u32) -> u32 return (b.of >> i) & 1\n\nfn f() -> u32:\n    b = Bits(u32(3))\n\n    return b[u32(1)]": "10:13: @unsafe indexGet is only inside unsafe",
     "fn f() -> u32:\n    unsafe:\n        x = &c.Pair()\n\n        return u32(x.quot)": None,
     "fn f() -> u32:\n    unsafe:\n        x = &c.place()\n\n    return 1": "3:13: this is nowhere: name it, and then say where it is",
@@ -1218,14 +1223,19 @@ WRONG = {
     "fn g(a: u32, b: u32, n: Int) -> u32 return b + a + n\n\nfn f(x: u32) -> u32 return g(x, x + 1, 3)": None,
     "fn g(a: u32, n: Int) -> u32 return a + a + n\n\nfn f(x: u32) -> u32 return g(x, 3)": None,
     "fn g(a: u32, n: Int) -> u32 return u32(n)\n\nfn f(x: u32) -> u32 return g(x, 3)": None,
-    "fn g(n: Int):\n    yield n\n\nfn f() -> u32:\n    for x in g(3):\n        _ = x\n\n    return u32(1)": None,
+    "fn g(n: Int):\n    yield n\n\nfn f() -> u32:\n    for x in g(3):\n        _ = x\n\n    return u32(1)": "5:9: Int is @comptime: it cannot be used at runtime",
+    "fn g(n: Int):\n    yield u32(n)\n\nfn f() -> u32:\n    for x in g(3):\n        _ = x\n\n    return u32(1)": None,
     "fn g(n: Int) throws -> u32:\n    if n > 3:\n        throw \"big\"\n\n    return u32(n)\n\nfn f() -> u32:\n    x = g(3) else:\n        return u32(0)\n\n    return x": None,
     "fn g(n: Int) -> u32 return g(n)\n\nfn f() -> u32 return g(3)": None,
     "fn g(n: Int) -> u32 return nosuch(n)\n\nfn f() -> u32 return g(3)": "1:28: no function is named nosuch",
     "fn g(n: Int) return u32(n) + 1\n\nfn f() -> u32 return g(3)": None,
     "fn g(n: Int) return n + 1\n\nfn f() -> u32 return u32(g(3))": None,
     "fn g(n: Int) return []\n\nfn f() -> u32 return g(3)": "1:21: an empty list has no type here",
-    "fn g(n: Int) -> u32:\n    if n > 1:\n        return u32(1)\n\n    return u32(2)\n\nfn f(a: u32) -> u32 return g(block if a > 1 break 1 else break 2)": None,
+    "fn g(n: Int) -> u32:\n    if n > 1:\n        return u32(1)\n\n    return u32(2)\n\nfn f(a: u32) -> u32 return g(block if a > 1 break 1 else break 2)": "7:30: Int is @comptime: it cannot be used at runtime",
+    "fn leak(_: u32) -> *Int return &5\n\nfn f(a: u32) -> u32:\n    _ = leak(a)\n\n    return a": "4:5: *Int is @comptime: it cannot be used at runtime",
+    "@comptime\nstruct CtTag:\n    n: Int\n\nfn pick(t: CtTag, x: u32) -> u32 return x + u32(t.n)\n\nfn f(x: u32) -> u32 return pick(CtTag(7), x)": None,
+    "@comptime\nstruct CtTag:\n    n: u32\n\nfn f(a: u32) -> u32:\n    t = CtTag(a)\n\n    return t.n": "6:5: CtTag is @comptime: it cannot be used at runtime",
+    "@comptime\nunion CtChoice:\n    a: Int\n    b: Str\n\nfn makeChoice(_: u32) -> ?CtChoice return null\n\nfn f(a: u32) -> u32:\n    _ = makeChoice(a)\n\n    return a": "9:5: ?CtChoice is @comptime: it cannot be used at runtime",
     "fn g(_: u32, n: Int) -> u32:\n    if n > 1:\n        return u32(1)\n\n    return u32(2)\n\nfn f(a: u32) -> u32 return g(a + 1, 3)": None,
     "fn g(n: Int) -> u32:\n    if n > 1:\n        return u32(1)\n\nfn f() -> u32 return g(3)": "1:4: g ends without the u32 it gives",
     "fn g(n: Int):\n    if n > 1:\n        return u32(1)\n\nfn f() -> u32 return g(3)": "1:4: g ends without the u32 it gives",
@@ -1341,7 +1351,7 @@ WRONG.update({
     ONE_OF + "fn f(u: *U) -> u32:\n    match u: return 1": "12:14: a block begins on the next line",
     ONE_OF + "fn f(u: *U) -> u32:\n    x = u32(1)\n\n    match u:\n" + ARMS: "15:9: x is there already",
     # It goes on from a header as any other does, and is under what gives a value.
-    ONE_OF + "fn f(u: *U) -> u32:\n    for _ in range(3) match u:\n" + ARMS + "\n\n    return u32(5)": None,
+    ONE_OF + "fn f(u: *U) -> u32:\n    for _ in irange(3) match u:\n" + ARMS + "\n\n    return u32(5)": None,
     ONE_OF + "fn f(u: *U) -> u32:\n    n = block match u:\n        x = a:\n            break x\n\n        b:\n            break u32(2)\n\n        last:\n            break u32(3)\n\n    return n": None,
     "fn f() -> u32:\n    match = 1\n\n    return match": "2:11: a name is needed here, not '='",
     # What is made of no zeros is not said in a match before it has what it is of, and no arm leaves before that.
@@ -1806,6 +1816,8 @@ STYLE_SHORT = {
     "enum:\n    A\n    BCD = 2 // two\n    E\n": "enum:\n    A\n    BCD = 2 // two\n    E\n",
     "@intrinsic(\"id\")\nfn f<T>(a: *T) -> ?[]mut T\n": "@intrinsic(\"id\")\nfn f<T>(a: *T) -> ?[]mut T\n",
     "@opaque\n@intrinsic(\"error\")\nstruct Box<T>:\n    x: T\n": "@intrinsic(\"error\")\n@opaque\nstruct Box<T>:\n    x: T\n",
+    "@nozero\n@comptime\nstruct Tag:\n    n: u32\n": "@comptime\n@nozero\nstruct Tag:\n    n: u32\n",
+    "@comptime\nunion Choice:\n    a: u32\n    b: Str\n": "@comptime\nunion Choice:\n    a: u32\n    b: Str\n",
     "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n": "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n",
     "fn f():\n    if a:\n        g()\n    // of a\n    else: // other\n        h()\n": "fn f():\n    if a:\n        g()\n        // of a\n    else: // other\n        h()\n",
     "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        &A:\n            b = 3\n            cd = 4\n": "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n\n        &A:\n            b  = 3\n            cd = 4\n",
@@ -2051,11 +2063,8 @@ fn items(f: *Fam<S, T>, h: *S, count: usize) -> []T
 fn construct(dst: *mut u32, x: bool)
 
 fn realU32(x: Int) -> u32:
-    if h = x.data.head():
-        s = block unsafe break x.data.items(h, u32(true))
-
-        if p = s.ptr:
-            return *p
+    if v = intToI64(x):
+        return wrap<u32>(v)
 
     return u32()
 
@@ -2341,17 +2350,19 @@ struct Str:
     data: Fam<StrHead, u8>
 
 
-struct IntHead:
-    signLen: i32
-
-
+@comptime
 @intrinsic("int")
-struct Int:
-    data: Fam<IntHead, u32>
+@zero
+struct Int
+
+
+@intrinsic("int.toI64")
+fn intToI64(x: Int) -> ?i64
 
 
 fn intU32(x: Int) -> u32:
-    _ = x
+    if v = intToI64(x):
+        return wrap<u32>(v)
 
     return u32()
 

@@ -56,6 +56,7 @@ struct Args:
 struct Said:
     cold:        bool
     inline:      bool
+    comptime:    bool
     opaque:      bool
     zero:        bool
     nozero:      bool
@@ -1403,6 +1404,7 @@ fn attributes(p: *mut Parser) throws -> Said:
         if (
             name == "cold" and noted.cold
             or name == "inline" and noted.inline
+            or name == "comptime" and noted.comptime
             or name == "opaque" and noted.opaque
             or name == "zero" and noted.zero
             or name == "nozero" and noted.nozero
@@ -1417,6 +1419,8 @@ fn attributes(p: *mut Parser) throws -> Said:
             noted.cold = true
         else if name == "inline":
             noted.inline = true
+        else if name == "comptime":
+            noted.comptime = true
         else if name == "opaque":
             noted.opaque = true
         else if name == "zero":
@@ -1495,6 +1499,9 @@ fn item(p: *mut Parser) throws -> Item:
         if word = typeAttr(noted):
             throw at.error("@% is of a struct", word.all())
 
+        if noted.comptime:
+            throw at.error("@comptime is of a struct or union")
+
         if noted.errorName != null:
             throw at.error("@error is of a struct, union or type")
 
@@ -1560,6 +1567,9 @@ fn item(p: *mut Parser) throws -> Item:
         if word = typeAttr(noted):
             throw at.error("@% is of a struct", word.all())
 
+        if noted.comptime:
+            throw at.error("@comptime is of a struct or union")
+
         if noted.intrinsic != null:
             throw at.error("@intrinsic is not of an interface")
 
@@ -1570,6 +1580,9 @@ fn item(p: *mut Parser) throws -> Item:
 
     if word = typeAttr(noted):
         throw at.error("@% is of a struct", word.all())
+
+    if noted.comptime:
+        throw at.error("@comptime is of a struct or union")
 
     if word = fnAttr(noted):
         throw at.error("@% is of a function", word.all())

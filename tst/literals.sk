@@ -1,9 +1,9 @@
 // sk:flags coverage
 
 
-// First-class arbitrary-precision Int, pool-desugared numeric/char/string
-// literals (&5, &-5, &"qw", > 2^64 literals), enum-to-const desugaring, and
-// compile-time pool compaction.
+// Compile-time @comptime Int, pool-desugared numeric/char/string literals
+// (&5, &-5, &"qw", > 2^64 literals), enum-to-const desugaring, user @comptime
+// structs/unions, and compile-time pool compaction.
 
 
 enum:
@@ -15,9 +15,19 @@ enum:
     ENUM_HUGE_NEXT
 
 
-// Pure compile-time uses: ConstLoadFold + CTFE fold these completely, and
-// CompactConstArrays strips their __sk_ints / __sk_strs entries from the
-// binary.
+@comptime
+struct CtOffset:
+    delta: Int
+    scale: Int
+
+
+fn applyCtOffset(x: u32, off: CtOffset) -> u32:
+    return x * u32(off.scale) + u32(off.delta)
+
+
+// Pure compile-time uses: ConstLoadFold + CTFE + local const-prop fold these
+// completely, and CompactConstArrays strips their __sk_ints / __sk_strs entries
+// from the binary.
 const FOLDED_ZERO = u32(0x54d0_7777) ^ u32(0x54d0_7777)
 
 
@@ -30,6 +40,18 @@ const FOLDED_STR_LEN = "CT_ONLY_STR_SENTINEL".size()
 const HUGE_DEC = 1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890
 const HUGE_HEX     = 0x1_0000_0000_0000_0000_0000_0000_0000_0005
 const HUGE_HEX_NEG = -0x1_0000_0000_0000_0000_0000_0000_0000_0005
+
+
+fn growPast64() -> bool:
+    x = 0
+
+    for i in irange(10):
+        x = (x << 12) + Int(u32(i) + u32(1))
+
+    return x > 0xffff_ffff_ffff_ffff
+
+
+const GROW_OK = growPast64()
 
 
 fn need(ok: bool, msg: Str):
@@ -47,6 +69,7 @@ const:
     assert(FOLDED_ZERO == 0, "folded u32 xor")
     assert(FOLDED_HUGE_OK, "folded >64-bit shift")
     assert(FOLDED_STR_LEN == 20, "folded string size")
+    assert(GROW_OK, "CTFE loop grows Int past 64 bits")
     assert(not compiles(mutIntPtr(&5)), "&5 cannot pass as *mut Int")
     assert(not compiles(mutIntPtr(&-5)), "&-5 cannot pass as *mut Int")
     assert(not compiles(mutStrPtr(&"qw")), "&\"qw\" cannot pass as *mut Str")
@@ -63,8 +86,8 @@ fn testLiteralPointers():
     need(*p5 == 5 and readIntPtr(&5) == 5, "*&5 == 5")
     need(*pm5 == -5 and readIntPtr(&-5) == -5, "*&-5 == -5")
     need(*p0 == 0 and *pChar == 65, "*&0 and *&'A'")
-    need(*pSent == 0x53c0_8888, "address-taken Int sentinel")
-    need(*pHuge == HUGE_HEX, "address-taken >64-bit Int literal")
+    need(*pSent == 0x53c0_8888, "address-taken Int sentinel folds away")
+    need(*pHuge == HUGE_HEX, "address-taken >64-bit Int literal folds away")
 
     // Pool deduplication: identical literals share one const pool slot.
     need(p5 == &5 and pm5 == &-5 and p5 != pm5, "Int pool pointer identity")
@@ -84,7 +107,7 @@ fn testLiteralPointers():
 
     need(
         *intPtrs[0] + *intPtrs[1] + *intPtrs[2] == 20,
-        "slice of *Int literal pointers"
+        "array of *Int literal pointers folds away"
     )
 
     need(
@@ -93,15 +116,11 @@ fn testLiteralPointers():
     )
 
 
-fn testHugeLiteralsAndInference():
-    // Untyped locals and array literals default to arbitrary-precision Int.
-    x = 0
+fn testHugeLiteralsAndComptime(rtVal: u32):
+    need(GROW_OK, "CTFE Int loop grew past 64 bits")
 
-    for i in irange(10):
-        x = (x << 12) + Int(u32(i) + u32(1))
-
-    need(x > 0xffff_ffff_ffff_ffff, "local inferred as Int grows past 64 bits")
-
+    // Local [3]Int with constant element mutations folds and gets eliminated by
+    // DCE before runtime codegen.
     xs = [1, 2, 3]
 
     xs[0] = 1 << 100
@@ -109,7 +128,16 @@ fn testHugeLiteralsAndInference():
 
     need(xs[0] + xs[1] + xs[2] == 3, "[1, 2, 3] inferred as [3]Int")
 
-    // 100-digit decimal literal round-trip and arithmetic.
+    // User @comptime struct passed to a mixed runtime/comptime function is
+    // specialized away cleanly.
+    off = CtOffset(15, 3)
+
+    need(
+        applyCtOffset(rtVal, off) == rtVal * u32(3) + u32(15),
+        "CtOffset specialization"
+    )
+
+    // 100-digit decimal literal round-trip and arithmetic (all CTFE-folded).
     wantDec = "1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"
 
     need(toStr(HUGE_DEC) == wantDec, "100-digit decimal toStr")
@@ -132,43 +160,15 @@ fn testHugeLiteralsAndInference():
         "enum > 2^64 sequence"
     )
 
-    // Int keys in Map, HashMap, and HashSet across small and >64-bit values.
-    hm = HashMap<Int, Str>()
-
-    hm[5]            = "five"
-    hm[-5]           = "minus-five"
-    hm[HUGE_DEC]     = "hundred-digits"
-    hm[HUGE_HEX_NEG] = "neg-hex"
-
-    need(
-        hm[5].orElse("") == "five"
-        and hm[-5].orElse("") == "minus-five"
-        and hm[HUGE_DEC].orElse("") == "hundred-digits"
-        and hm[HUGE_HEX_NEG].orElse("") == "neg-hex",
-        "HashMap<Int, Str>"
-    )
-
-    hs = HashSet<Int>()
-
-    hs.add(HUGE_HEX)
-    hs.add(-999999999999999999999999999999)
-
-    need(
-        hs.has(HUGE_HEX)
-        and hs.has(-999999999999999999999999999999)
-        and not hs.has(HUGE_HEX + 1),
-        "HashSet<Int>"
-    )
-
 
 @entry
-fn main(_: []Str) -> i32:
+fn main(args: []Str) -> i32:
     need(
         FOLDED_ZERO == 0 and FOLDED_HUGE_OK and FOLDED_STR_LEN == 20,
         "CTFE folded constants"
     )
 
     testLiteralPointers()
-    testHugeLiteralsAndInference()
+    testHugeLiteralsAndComptime(u32(args.size()) + u32(10))
 
     return i32(0)

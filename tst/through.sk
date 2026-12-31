@@ -41,10 +41,12 @@ fn code(n: u32) throws -> u32:
 fn caughtTo(n: u32) -> u32:
     v = [u32(0), u32(0), u32(0), u32(0)]
 
-    v[block if n > 30 break 1 else break 2] = code(n) else:
+    v[block -> u32 if n > 30 break u32(1) else break u32(2)] = code(n) else:
         return u32(0)
 
-    v[block if n > 30 break 1 else break 3] += code(n + 1) else:
+    v[block -> u32 if n > 30 break u32(1) else break u32(3)] += code(
+        n + 1
+    ) else:
         return u32(0)
 
     return v[2] + v[3]

@@ -44,7 +44,7 @@ fn holds(t: *Type, n: Num) -> bool:
     if n.below:
         return t.isSigned() and n.size <= u64(1) << t.count - 1
 
-    bits = t.count - (block if t.isSigned() break 1 else break 0)
+    bits = t.count - u32(t.isSigned())
 
     return n.size <= u64(0xffff_ffff_ffff_ffff) >> 64 - bits
 

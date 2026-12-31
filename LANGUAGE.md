@@ -230,7 +230,7 @@ fn values(h: *Hit, hits: []Hit):
     need(bad == 9)
 
     // And as the last thing of anything that is given.
-    cost = 10 + 2 * block if h.failed() break 5 else break 1
+    cost = 10 + 2 * block -> u32 if h.failed() break u32(5) else break u32(1)
 
     need(cost == 20)
 ```
@@ -1347,22 +1347,32 @@ fn main(args: []Str) -> i32:
 - `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`, `>>`, unary `-`, and bitwise
   `not` desugar through normal overload resolution to `add`, `sub`, `mul`,
   `div`, `rem`, `bitAnd`, `bitOr`, `bitXor`, `shl`, `shr`, `neg`, and `bitNot`
-  (`lib/sk/math_ops.sk` and `lib/sk/int_ops.sk`). `==`, `!=`, `<`, `<=`, `>`,
-  `>=` desugar to `same(a, b) -> bool` (`!=` is `not same(a, b)`) and
-  `compare(a, b) -> i32` (`<op> 0`), defined for built-in scalars, `Int`,
-  pointers (`*T`, `?*T`), `Null`, lossless integer widenings, `Str`, and `[]u8`
-  in `lib/sk/compare.sk` and `lib/sk/str_ops.sk`; any user type gets arithmetic
-  or ordering by defining the corresponding functions.
-- `Int` (`@intrinsic("int")`) is the immutable arbitrary-precision integer type
-  across all targets (`Fam<IntHead, u32>` on wasm, `big.Int` in Go, `int` in
-  Python). Integer literals (of any bit width, including `-5` and `> 2^64`) and
-  character literals (`'a'`) desugar to elements of a synthesized
-  `const __sk_ints: [K]Int` array, string literals (`"..."`) desugar to
-  `const __sk_strs: [M]Str` (so `&5`, `&-5` as `*Int` and `&"qw"` as `*Str` are
-  ordinary addresses of immutable array elements), and `enum` members desugar
-  to `const` items (`0`, `PREV + 1`). Compile-time load folding, memoized pure
-  CTFE, and dead constant-array compaction strip pool entries whose runtime
-  address is never taken. `Null` is the 0-byte type of `null`.
+  (`lib/sk/math_ops.sk`, `lib/sk/int_ops.sk`, and `lib/sk/bigint.sk`). `==`,
+  `!=`, `<`, `<=`, `>`, `>=` desugar to `same(a, b) -> bool` (`!=` is
+  `not same(a, b)`) and `compare(a, b) -> i32` (`<op> 0`), defined for built-in
+  scalars, `Int`, `BigInt`, pointers (`*T`, `?*T`), `Null`, lossless integer
+  widenings, `Str`, and `[]u8` in `lib/sk/compare.sk` and `lib/sk/str_ops.sk`;
+  any user type gets arithmetic or ordering by defining the corresponding
+  functions.
+- `@comptime` on a `struct` or `union` marks a compile-time-only type:
+  constants, generics, overloads, and CTFE use it freely, and compilation fails
+  (`"% is @comptime: it cannot be used at runtime"`) only if a value or variable
+  of a `@comptime` type (or a type transitively containing one, including `*T`)
+  survives optimization into runtime object code.
+- `Int` (`@comptime @intrinsic("int") @zero struct Int` in `lib/sk/int.sk`) is
+  the compile-time arbitrary-precision integer type of numeric literals (of any
+  bit width, including `-5` and `> 2^64`) and character literals (`'a'`),
+  desugared to elements of a synthesized `const __sk_ints: [K]Int` array (`&5`
+  and `&-5` as `*Int` work wherever dereferencing/passing folds away at compile
+  time, and are rejected if `*Int` survives to runtime). Runtime
+  arbitrary-precision integers are implemented in pure `.sk` by `BigInt`
+  (`lib/sk/bigint.sk`, `Fam<BigIntHead, u32>`). String literals (`"..."`)
+  desugar to `const __sk_strs: [M]Str` (so `&"qw"` as `*Str` is an ordinary
+  address of an immutable array element), and `enum` members desugar to `const`
+  items (`0`, `PREV + 1`). Compile-time load folding, memoized pure CTFE,
+  constant propagation / `@comptime` specialization / dead-local DCE, and dead
+  constant-array compaction strip compile-time pool entries and `@comptime`
+  values before code generation. `Null` is the 0-byte type of `null`.
 - A program's entry point is any function marked `@entry` with signature
   `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its
@@ -1390,10 +1400,11 @@ fn main(args: []Str) -> i32:
 
 ### Blocks and `defer`
 
-- Numeric literals have type `Int` (`x = 0` infers `Int`, `[1, 2]` infers
-  `[2]Int`); use `u32(1)`, `i32(0)`, `?u32(1)`, or `block -> u32:` for
-  fixed-width machine integers. Non-`bool` conditions (`if c`, `while c`, `not c`,
-  `a and b`, `a or b`) desugar to `bool(c)`.
+- Numeric literals have compile-time type `Int` (`x = 0` infers `Int`, `[1, 2]`
+  infers `[2]Int`, both valid wherever folded at compile time); use `u32(1)`,
+  `i32(0)`, `?u32(1)`, `BigInt(1)`, or `block -> u32:` for runtime integers.
+  Non-`bool` conditions (`if c`, `while c`, `not c`, `a and b`, `a or b`)
+  desugar to `bool(c)`.
 - The type of a block's value is that of its place, or said with `block -> ?u32:`.
   Without one it is that of the `break` that takes all the others: `n` and
   `null` are a `?*T`.
@@ -1537,8 +1548,8 @@ may be in its place. It looks for `construct`, `indexAt` / `indexGet` /
 `@intrinsic("error")`, and a type `fn(put: fn(x: T) -> bool)` where the form
 that needs one is used. `lib/sk` is layered by target using `// sk:build`:
 
-- **Layer 0 (core, math & `Int`):** `core.sk`, `construct.sk`, `math_ops.sk`,
-  `compare.sk`, `int_generic.sk` / `int_go.sk` / `int_python.sk` / `int_ops.sk`,
+- **Layer 0 (core, math, `Int` & `BigInt`):** `core.sk`, `construct.sk`,
+  `math_ops.sk`, `compare.sk`, `int.sk` / `int_ops.sk`, `bigint.sk`,
   `core_generic.sk` / `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_wasi.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_wasm.sk` / `gc_other.sk`.

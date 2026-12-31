@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Driver for tst/bigint.sk: verifies arbitrary-precision Int arithmetic,
+"""Driver for tst/bigint.sk: verifies arbitrary-precision BigInt arithmetic,
 Knuth Algorithm D division, two's-complement bitwise ops, shifts, formatting,
-parsing, Map/HashMap/Set/HashSet keys, and trap hooks across Wasm, Wasm-chaos,
-LLVM, Go, and Python.
+parsing, Map/Set keys, and trap hooks across Wasm, Wasm-chaos, LLVM, Go, and
+Python.
 """
 import run
 

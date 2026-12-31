@@ -1,7 +1,6 @@
-// sk:build python
-
-
-// Native Python int-backed immutable arbitrary-precision integer.
+// Compile-time arbitrary-precision integer type of numeric and character
+// literals. Evaluated by CTFE and eliminated before runtime code generation.
+@comptime
 @intrinsic("int")
 @zero
 struct Int
@@ -75,12 +74,16 @@ fn intShrU32(a: Int, by: u32) -> Int
 fn same(a: Int, b: Int) -> bool
 
 
-@intrinsic("cmp")
+@intrinsic("int.cmp")
 fn compare(a: Int, b: Int) -> i32
 
 
-@intrinsic("math.hash")
+@intrinsic("int.hash")
 fn hash(x: Int) -> u32
+
+
+@intrinsic("int.toStr")
+fn toStr(x: Int) -> Str
 
 
 @inline

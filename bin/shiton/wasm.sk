@@ -1434,7 +1434,7 @@ fn unionParts(w: *mut Low, l: *mut Lay) throws:
     tagSize  = STORED[l.tagOf].size
     paySize  = u32(0)
     payAlign = u32(1)
-    start    = usize(block if flat break 1 else break 0)
+    start    = usize(flat)
 
     for i in range(start, count):
         fl = w.lay(fields.types[i])
@@ -15235,6 +15235,13 @@ fn shareLocals(w: *mut WasmWriter):
                         if mv = w.more[u64(v) << i32(32) | k] if farId[mv] > 0:
                             defsTmp.pushBack(farId[mv] - 1)
 
+                // OP_SUM and OP_LESS write their destination local before
+                // reading their operands again for the overflow check.
+                early = op == OP_SUM or op == OP_LESS
+
+                if early for a in f.argsOf(v):
+                    w.addFarUseMask(a, &farId, &curLive, u32(0))
+
                 if defsTmp.size() > 0:
                     for d in defsTmp:
                         curLive[d >> i32(6)] &= ~(u64(1) << (d & 63))
@@ -15262,7 +15269,7 @@ fn shareLocals(w: *mut WasmWriter):
                                 u64(1) << (d2 & 63)
                             )
 
-                for a in f.argsOf(v):
+                if not early for a in f.argsOf(v):
                     w.addFarUseMask(a, &farId, &curLive, u32(0))
 
         defsTmp.cut(u32(0))

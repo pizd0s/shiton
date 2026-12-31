@@ -325,6 +325,13 @@ fn program(args: []Str, emit: bool) throws:
 
             throw e
 
+    p.compactConstArrays()
+
+    p.checkNoComptimeSurvives() else e:
+        saidOf("shiton", e)
+
+        throw e
+
     to_ = o.to else:
         return
 
@@ -366,8 +373,6 @@ fn counts(o: *mut Options, cv: *mut Cover) throws:
 fn madeAs(p: *mut Program, name: Str, to_: Str, llvm: bool) throws -> Str:
     if llvm and not isRaised("wasm".all()):
         throw placeOf(to_, u32(0)).error("--llvm makes a .wasm or .ll")
-
-    p.compactConstArrays()
 
     when sk.to_go if isRaised("go".all()):
         return asGo(p, name)

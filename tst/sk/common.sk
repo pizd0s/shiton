@@ -605,7 +605,7 @@ fn makes():
 
     need(why == 33 and GONE == 1, i32(103))
 
-    three = Vec([1, 2, 3])
+    three = Vec([u32(1), u32(2), u32(3)])
     text  = Vec("abc".all())
 
     need(three.size() == 3 and three[2] == 3 and text[1] == 'b', i32(108))
@@ -1244,12 +1244,12 @@ fn unnamed():
 
 
 fn shift(who: u32) -> u32:
-    x = u32(0x1ff) >> block if who == 1:
-        break 6
+    x = u32(0x1ff) >> block -> u32 if who == 1:
+        break u32(6)
     else if who == 2:
-        break 3
+        break u32(3)
     else:
-        break 0
+        break u32(0)
 
     return x
 
@@ -1329,7 +1329,7 @@ fn halving(n: u32) -> u32:
 
 
 fn blocks():
-    three = Vec(u32(i) for i in [1, 5, 40])
+    three = Vec(i for i in [u32(1), u32(5), u32(40)])
 
     need(
         shift(u32(1)) == 7 and shift(u32(2)) == 0x3f and shift(u32(3)) == 0x1ff,
@@ -1399,7 +1399,10 @@ fn blocks():
 
     need(pair.first == 1 and pair.second == 7, i32(232))
 
-    big = u64(pair.first) << 40 | block if GONE break 3 else break 4
+    big = u64(pair.first) << 40 | block -> u64 if GONE:
+        break u64(3)
+    else:
+        break u64(4)
 
     need(big == 0x100_0000_0003, i32(233))
 
@@ -1458,7 +1461,10 @@ fn steps():
         if x == 5:
             break next
 
-        right = right and at == (block if x == 4 break 0 else break 9)
+        right = (
+            right
+            and at == (block -> u32 if x == 4 break u32(0) else break u32(9))
+        )
 
     need(right and at == 15, i32(243))
 
@@ -2407,7 +2413,7 @@ fn ended_by(n: u32, which: u32):
 fn ranges():
     s = i32(0)
 
-    for i in range(-3, 4):
+    for i in range(i32(-3), i32(4)):
         s += i
 
     need(s == 0, i32(120))
@@ -3074,7 +3080,7 @@ fn unified():
     )
 
 
-var UNTYPED_VAR = 42
+var UNTYPED_VAR = u32(42)
 
 const FOLDED_AND  = true and not false
 const FOLDED_EQ   = (true == true) and (true != false)

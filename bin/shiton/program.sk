@@ -414,7 +414,6 @@ struct Program:
     spanOk:             bool
     mspanOk:            bool
     strOk:              bool
-    intOk:              bool
     madeBaseConstructs: bool
     litPools:           ?*mut LitPools
     ctorCacheCount:     usize
@@ -1037,6 +1036,7 @@ fn named(p: *mut Program, item: *Item) throws:
             at        = at
             foreign   = of.foreign != null
             isUnion   = of.isUnion
+            comptime  = of.said.comptime
             opaque    = of.said.opaque or of.foreign != null
             zero      = of.said.zero
             nozero    = of.said.nozero

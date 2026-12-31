@@ -3,10 +3,12 @@
 1. Runs tst/literals across Wasm, Wasm -chaos, LLVM, Go, and Python.
 2. Verifies compile-time pool compaction (CompactConstArrays) on __sk_ints and
    __sk_strs in emitted .wasm, .go, and .py outputs:
-   - Pure compile-time sentinels (0x54d07777, 0x55e09999, "CT_ONLY_STR_SENTINEL")
-     must be completely stripped from the emitted artifacts.
-   - Address-taken literals (&0x53c0_8888, &"LIVE_LITERAL_ADDR_SENTINEL") must
-     survive in the emitted artifacts.
+   - Pure compile-time sentinels (0x54d07777, 0x55e09999, &0x53c0_8888,
+     "CT_ONLY_STR_SENTINEL") must be completely stripped from emitted artifacts.
+   - Runtime address-taken &"LIVE_LITERAL_ADDR_SENTINEL" must survive in the
+     emitted artifacts.
+3. Verifies @comptime survival barrier rejects runtime Int, runtime *Int (&5),
+   HashMap<Int, Str>, and user @comptime structs surviving into runtime code.
 """
 import struct
 import tempfile
@@ -18,10 +20,29 @@ DEAD_INT_WORDS = (
     0x54D07777,
     0x55E09999,
     0xAAAABBBB,
+    0x53C08888,
 )
 DEAD_STR = b"CT_ONLY_STR_SENTINEL"
-LIVE_INT_WORD = 0x53C08888
 LIVE_STR = b"LIVE_LITERAL_ADDR_SENTINEL"
+
+REJECTED_COMPTIME = (
+    (
+        "@entry\nfn main(args: []Str) -> i32:\n    x = Int(u32(args.size()))\n\n    return i32(x)\n",
+        "Int is @comptime: it cannot be used at runtime",
+    ),
+    (
+        "fn leak() -> *Int return &5\n\n\n@entry\nfn main(_: []Str) -> i32:\n    _ = leak()\n\n    return i32(0)\n",
+        "*Int is @comptime: it cannot be used at runtime",
+    ),
+    (
+        "@entry\nfn main(_: []Str) -> i32:\n    m = Map<Int, Str>()\n\n    m[5] = \"five\"\n\n    return i32(m.size())\n",
+        "is @comptime: it cannot be used at runtime",
+    ),
+    (
+        "@comptime\nstruct Meta:\n    tag: u32\n\n\n@entry\nfn main(args: []Str) -> i32:\n    m = Meta(u32(args.size()))\n\n    return i32(m.tag)\n",
+        "Meta is @comptime: it cannot be used at runtime",
+    ),
+)
 
 
 def check_compaction(args, wrong):
@@ -33,8 +54,6 @@ def check_compaction(args, wrong):
         if DEAD_STR in wasm_bytes:
             wrong.append("[wasm] folded Str pool literal CT_ONLY_STR_SENTINEL survived in .wasm!")
         if not str(args.wasm).endswith(".llvm.wasm"):
-            if struct.pack("<I", LIVE_INT_WORD) not in wasm_bytes:
-                wrong.append(f"[wasm] address-taken &0x{LIVE_INT_WORD:08x} missing from .wasm!")
             if LIVE_STR not in wasm_bytes:
                 wrong.append("[wasm] address-taken LIVE_LITERAL_ADDR_SENTINEL missing from .wasm!")
 
@@ -63,6 +82,20 @@ def check_compaction(args, wrong):
                     wrong.append("[go] folded Str pool literal CT_ONLY_STR_SENTINEL survived in .go!")
                 if "LIVE_LITERAL_ADDR_SENTINEL" not in go_text:
                     wrong.append("[go] address-taken LIVE_LITERAL_ADDR_SENTINEL missing from .go!")
+
+            for idx, (bad_code, expect) in enumerate(REJECTED_COMPTIME):
+                bad_src = Path(td) / f"bad_comptime_{idx}.sk"
+                bad_src.write_text(bad_code, encoding="utf-8")
+                for subcmd in (
+                    [args.shiton, "check", args.libsk, str(bad_src)],
+                    [args.shiton, "cc", "-o", str(Path(td) / f"bad_{idx}.wasm"), args.libsk, str(bad_src)],
+                ):
+                    r = run.run_cmd(subcmd)
+                    said = r.stderr.decode(errors="replace")
+                    if r.returncode == 0 or expect not in said:
+                        wrong.append(
+                            f"[reject #{idx} {subcmd[1]}] rc={r.returncode}, stderr={said!r}"
+                        )
 
 
 def main():

@@ -49,14 +49,6 @@ def cmp_(a, b):
     return (a > b) - (a < b)
 
 
-def int_to_u64_(x):
-    return x if 0 <= x <= 0xffffffffffffffff else None
-
-
-def int_to_i64_(x):
-    return x if -0x8000000000000000 <= x <= 0x7fffffffffffffff else None
-
-
 class Box_:
     __slots__ = ("v",)
 
@@ -110,6 +102,88 @@ class Item_:
             stop = None if s.stop is None else self.at + s.stop
             return self.of[self.at + (s.start or 0):stop:s.step]
         return self.of[self.at + s]
+
+
+class Span_:
+    __slots__ = ("of", "at", "n")
+
+    def __init__(self, of, at, n):
+        if isinstance(of, (Item_, Span_)):
+            self.of, self.at, self.n = of.of, of.at + at, n
+        else:
+            self.of, self.at, self.n = of, at, n
+
+    def _view(self):
+        return self.of[self.at:self.at + self.n]
+
+    def __len__(self):
+        return self.n
+
+    def __bool__(self):
+        return bool(self.n)
+
+    def __bytes__(self):
+        return bytes(self._view())
+
+    def __iter__(self):
+        for i in range(self.n):
+            yield self.of[self.at + i]
+
+    def __contains__(self, item):
+        return item in self._view()
+
+    def __getitem__(self, s):
+        if isinstance(s, slice):
+            a, b, step = s.indices(self.n)
+            return self.of[self.at + a:self.at + b:step]
+        if s < 0 or s >= self.n:
+            raise IndexError(s)
+        return self.of[self.at + s]
+
+    def __setitem__(self, s, val):
+        if isinstance(s, slice):
+            a, b, step = s.indices(self.n)
+            if step != 1 or len(val) != b - a:
+                raise ValueError((a, b, step, len(val)))
+            self.of[self.at + a:self.at + b] = val
+            return
+        if s < 0 or s >= self.n:
+            raise IndexError(s)
+        self.of[self.at + s] = val
+
+    def _other(self, other):
+        if isinstance(other, Span_):
+            return other._view()
+        if isinstance(other, (bytes, bytearray)) and isinstance(self.of, (bytes, bytearray)):
+            return other
+        return list(other) if isinstance(other, (bytes, bytearray)) else other
+
+    def __eq__(self, other):
+        if isinstance(other, (bytes, bytearray)):
+            return bytes(self._view()) == other
+        if isinstance(other, Span_):
+            return self._view() == other._view()
+        if isinstance(other, list):
+            return self._view() == other
+        return False
+
+    def __lt__(self, other):
+        return self._view() < self._other(other)
+
+    def __le__(self, other):
+        return self._view() <= self._other(other)
+
+    def __gt__(self, other):
+        return self._view() > self._other(other)
+
+    def __ge__(self, other):
+        return self._view() >= self._other(other)
+
+    def startswith(self, prefix):
+        return bytes(self._view()).startswith(bytes(prefix))
+
+    def endswith(self, suffix):
+        return bytes(self._view()).endswith(bytes(suffix))
 
 
 class PtrKey_:
@@ -251,6 +325,15 @@ def span_new_(p, n, empty):
     return empty if p is None else p[:n]
 
 
+def span_mut_(p, n, empty):
+    if p is None:
+        return empty
+    base, off = (p.of, p.at) if isinstance(p, (Item_, Span_)) else (p, 0)
+    if off < 0 or n < 0 or off + n > len(base):
+        raise IndexError((off, n, len(base)))
+    return Span_(base, off, n)
+
+
 def strlen_(text):
     n = 0
     while text[n] != 0:
@@ -264,10 +347,22 @@ def part_(s, off, n):
     return s[off:off + n]
 
 
+def part_mut_(s, off, n):
+    if off < 0 or n < 0 or off + n > len(s):
+        raise IndexError((off, n, len(s)))
+    return Span_(s, off, n)
+
+
 def rest_(s, off):
     if off < 0 or off > len(s):
         raise IndexError((off, len(s)))
     return s[off:]
+
+
+def rest_mut_(s, off):
+    if off < 0 or off > len(s):
+        raise IndexError((off, len(s)))
+    return Span_(s, off, len(s) - off)
 
 
 def set_(to, src, deep=0):

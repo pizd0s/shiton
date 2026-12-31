@@ -1104,7 +1104,7 @@ fn crowded():
 
         need(tcount.count(&trees[i], u32(1)) == want, i32(56))
 
-    count = 0
+    count = u32(0)
 
     block done loop:
         x = first else:
