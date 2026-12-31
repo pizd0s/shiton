@@ -146,7 +146,18 @@ fn main(args: []Str) -> i32:
 
 # What new made is a pointer of a kind of its own, and is as any other where it
 # is asked for as a number; and a pointer of a number that is known is known.
+# A place in what new made is there when that is: it is not asked for again.
 KEPT = """
+fn sizeOf(k: ?*Kept) -> usize:
+    if x = k:
+        q = ?*usize(&x.size)
+
+        if y = q:
+            return *y
+
+    return 0
+
+
 @entry
 fn main(args: []Str) -> i32:
     unsafe:
@@ -158,7 +169,70 @@ fn main(args: []Str) -> i32:
         if cast<?*u8>(usize(0)) or cast<?*u8>(?*Kept()):
             return 1
 
+        made.size = 5
+
+        if sizeOf(made) != 5 or sizeOf(null) != 0:
+            return 2
+
         return i32(args.len) + i32(*at) - 1
+"""
+
+# Whether two are the same letters, said by the program as the library says it:
+# with @intrinsic, which is that it is so of their bytes.
+SAME = """
+var TEXT = "abcde"
+
+
+@intrinsic("trap.outside")
+fn outside(i: u32, n: u32) -> Never:
+    unsafe c.proc_exit(72 + i32(i & n & 0))
+
+
+@intrinsic("fam.head")
+fn head(f: *Fam<S, T>) -> ?*S
+
+
+@intrinsic("fam.items")
+@unsafe
+fn items(f: *Fam<S, T>, h: *S, count: usize) -> []T
+
+
+fn all(s: Str) -> []u8:
+    if h = s.data.head() unsafe:
+        return s.data.items(h, h.count)
+
+    return Span<u8>(null, 0)
+
+
+@intrinsic("span.same")
+fn same(a: []u8, b: []u8) -> bool:
+    if a.len != b.len:
+        return false
+
+    i = usize(0)
+
+    while i < a.len:
+        if u32(a[i]) != u32(b[i]):
+            return false
+
+        i += 1
+
+    return true
+
+
+@intrinsic("str.same")
+fn same(a: Str, b: Str) -> bool return same(all(a), all(b))
+
+
+@entry
+fn main(args: []Str) -> i32:
+    if not same(TEXT, "abcde") or same(TEXT, "abcdf") or same(TEXT, "abcd"):
+        return 3
+
+    if not same(all(TEXT), all("abcde")) or same(all(TEXT), all("abcdx")):
+        return 4
+
+    return i32(args.len)
 """
 
 # What ends a program may be where something is collected, and makes nothing.
@@ -283,7 +357,7 @@ def main():
             failed.append("%s\n  want: %s  says, with status %d: %s" % (what, want, status, said))
 
     with tempfile.TemporaryDirectory() as where:
-        for main_ in (MAIN, KEPT):
+        for main_ in (MAIN, KEPT, SAME):
             status, said, wasm = made(args, where, program(main=main_))
 
             if status or said:

@@ -723,12 +723,13 @@ fn overs(g: *mut Graph):
         more = false
 
         for i in range(1, count):
-            over = ?u32()
+            // Those that go to a block are in the order, and the first of them
+            // is the one it was first come to from: that one is before it, and
+            // so it is known.
+            now_ = g.from[i][0]
 
             for j in g.from[i] if known_[j]:
-                over = block if o = over break g.meet(j, o) else break j
-
-            now_ = over else fatal("shiton: a block nobody goes to")
+                now_ = g.meet(j, now_)
 
             if not known_[i] or g.over[i] != now_:
                 known_[i] = true

@@ -63,6 +63,15 @@ fn sevenths(x: u8) -> i32 return i32(x) / 7
 fn rest7(x: u8) -> i32 return i32(x) % 7
 fn big(x: u32) -> u32 return x / 0x9000_0000
 
+
+// A product with what is known to be less than one.
+fn product(s: []u8, a: u32, b: u32) -> u8:
+    if b < 1 and s.size() != 0:
+        return s[wrapMul(a, b)]
+
+    return 0
+
+
 // The same as nothing, and nothing as a text.
 fn isEmpty(s: []u8) -> bool return s == []u8()
 fn isNone(s: []u8) -> bool return s.same([])
@@ -134,5 +143,11 @@ fn main(args: []Str) -> i32:
 
     if out.size() != 3 or out[0] != 101 or out[1] != 1100 or out[2] != 104:
         return 13
+
+    if product(text, u32(n) + 5, u32(n) - 1) != 'a':
+        return 14
+
+    if product(text, u32(n), u32(n)) != 0:
+        return 15
 
     return 0

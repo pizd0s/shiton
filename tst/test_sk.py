@@ -2086,6 +2086,8 @@ fn sum(n: u32) -> u32:
     "@intrinsic(\"error.ok\")\nfn ok(a: u32) throws -> u32:\n    return a": "2:4: @intrinsic(\"error.ok\") does not match ok(a: u32) throws -> u32",
     "@intrinsic(\"rt.ended\")\nfn ended<T>(a: T):\n    _ = a": "2:4: @intrinsic(\"rt.ended\") does not match ended(a: T)",
     "@intrinsic(\"cover.saved\")\nfn saved(a: u32):\n    _ = a": "2:4: @intrinsic(\"cover.saved\") does not match saved(a: u32)",
+    "@intrinsic(\"str.same\")\nfn same(a: u32):\n    _ = a": "2:4: @intrinsic(\"str.same\") does not match same(a: u32)",
+    "@intrinsic(\"span.same\")\nfn same(a: u32):\n    _ = a": "2:4: @intrinsic(\"span.same\") does not match same(a: u32)",
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\nfn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "8:14: none of these takes ([]u8)",
     "@intrinsic(\"span\")\nstruct Span<T>:\n    items: u32\n    count: usize\n\nfn f(a: []u8) -> usize return a.count": "2:8: Span has fields of ?*T and usize",
     "fn f(a: *mut u32) -> u32:\n    return take(a)": "2:12: no function is named take",
