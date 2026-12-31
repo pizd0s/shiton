@@ -72,6 +72,11 @@ static inline int same(int a) {
 
 extern const char* const words[4];
 
+// Names of a struct that are a function's or a value's too, as stat is.
+int Inner(void);
+extern int Opaque;
+enum { Node = 7 };
+
 #define NUMBER 0x10
 #define WIDE 0xffffffffffffffffull
 #define LETTER 'x'

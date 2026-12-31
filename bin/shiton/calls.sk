@@ -12,12 +12,7 @@ fn zeroValue(k: *mut Checker, t: *Type, at: *Token) throws -> *mut Value:
     k.p.sound(t, at, false)
     k.p.zeroed(t, at, filled("%() is given no value", [said(t)]))
 
-    if t == nothing():
-        return asValue(kUnit(), t, at)
-
-    if t.kind == IS_INT or t.kind == IS_BOOL:
-        return constant(num(0), t, at)
-
+    // A number, a bool and nothing are cast, and not made here.
     if t.kind == IS_MAYBE:
         return k.given(asValue(kNull(), basic(IS_NULL), at), t, at)
 
@@ -179,11 +174,7 @@ fn partsOf(
     fields = block if t.isRecord() break k.p.fieldsOf(t) else break &Fields()
 
     if t.kind == IS_UNION:
-        if not parts.of.size():
-            k.p.zeroed(t, at, "this is given no variant")
-
-            return
-
+        // Who reads the text takes no value with nothing under it.
         if parts.of.size() > 1:
             throw parts.of[1].first.error(
                 "a union % has one variant at a time",
@@ -284,37 +275,25 @@ fn madeOf(
     kind_  = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
     plain_ = compound(kind_, name, [])
 
-    target = block -> ?*Type if t = said_:
-        break t
-    else if not record.types.size():
-        break plain_
-    else:
-        break null
-
-    if t = target:
+    // Who says no type is of a struct with letters: they are what it is given.
+    if t = said_:
         k.p.sound(t, at)
 
     given_ = Vec<*mut Value>()
 
     given_.pushBack(
-        asValue(kMade(target), pointer(target.orElse(plain_), true), at)
+        asValue(kMade(said_), pointer(said_.orElse(plain_), true), at)
     )
 
     for i in range(args.of.size()):
         given_.pushBack(k.value(&args.of[i]).some())
 
-    fns = k.p.constructOverloads(name, at)
-
-    if not fns.of.size():
-        throw at.error(
-            "%(...) is of a construct(x: *mut %, ...), and there is none",
-            [name, name]
-        )
-
+    // One that makes zeros of any type is there for each.
+    fns     = k.p.constructOverloads(name, at)
     one_    = k.choice(name, at, fns, given_.all(), null, [])
     f       = one_.f
     letters = one_.letters
-    made    = target.orElse(f.params[0].to().replaced(letters))
+    made    = said_.orElse(f.params[0].to().replaced(letters))
 
     k.p.sound(made, at)
 
@@ -501,10 +480,7 @@ fn isTypeCtorOfC(
         return false
 
     if got.group == C_FUNCTIONS:
-        if ps = got.of["params"]:
-            return ps.mustArr().size() > 0
-
-        return false
+        return got.of.must("params").mustArr().size() > 0
 
     if got.group == C_VARS:
         return typeOfC(got.of).kind != IS_FUNCTION
@@ -891,16 +867,14 @@ fn received(on: *mut Value, of: *Type, mat: *mut u32) throws -> ?*mut Value:
 
             return asValue(kSlice(), s, on.at).with(array_)
 
-        if t.kind == IS_ARRAY and canMaterialize(on):
-            *mat = block if of.sliceMut():
-                break u32(MAT_MUT_SLICE)
-            else:
-                break u32(MAT_SLICE)
+        // What is behind a pointer is somewhere: this is an array that is
+        // nowhere, and is put somewhere.
+        *mat = block if of.sliceMut():
+            break u32(MAT_MUT_SLICE)
+        else:
+            break u32(MAT_SLICE)
 
-            return asValue(kSlice(), slice_(t.to(), of.sliceMut()), on.at)
-                .with(on)
-
-        return null
+        return asValue(kSlice(), slice_(t.to(), of.sliceMut()), on.at).with(on)
 
     if t.kind == IS_POINTER and of.kind != IS_POINTER and of.kind != IS_MAYBE:
         return on.behind(on.at)
@@ -968,8 +942,9 @@ fn chosenFrom(
         k.p.sound(selfT, at)
         k.p.zeroed(selfT, at, name)
 
-    if f.hasIntParam() and not f.foreign:
-        return k.inlineIntCall(f, one_, at)
+    // One the compiler makes has no steps to put here.
+    if f.hasIntParam() if of = f.of if body = of.body:
+        return k.inlineIntCall(f, body, one_, at)
 
     if f.intrinsic == INT_EQ:
         if x = one_.values[0].known() if y = one_.values[1].known():
@@ -1119,19 +1094,19 @@ fn choice(
             best   = one_
             count += 1
 
-    if count != 1:
-        k.unchosen(
-            name,
-            at,
-            all.all(),
-            on != null,
-            types.size() != 0,
-            &fit,
-            fns
-        )
+    if count == 1 if got = best:
+        return k.chose(got, name, at)
 
-    got = best else fatal("shiton: no function was chosen")
+    k.unchosen(name, at, all.all(), on != null, types.size() != 0, &fit, fns)
 
+
+// The one that is chosen, with what it is given as it takes it.
+fn chose(
+    k: *mut Checker,
+    got: *mut Choice,
+    name: Str,
+    at: *Token
+) throws -> *mut Choice:
     if got.f.unsafe_:
         who = block if name == "index" break got.f.name else break name
 
@@ -1270,15 +1245,18 @@ fn fits(
     return &Choice(f, letters, values, mat, recvRank, convRank)
 
 
-fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
+// The value a function gives, when that is all it does and it can be put
+// where the function is called: what is not known is said once, in the order
+// it is given.
+fn direct(body: *Body, f: *Fn, args: []*mut Value) -> ?Expr:
     if body.steps.size() != 1:
-        return false
+        return null
 
     ret = body.steps[0].is.return_ else:
-        return false
+        return null
 
     expr = ret.value else:
-        return false
+        return null
 
     counts = Vec<u32>()
 
@@ -1287,63 +1265,66 @@ fn canDirectInline(body: *Body, f: *Fn, args: []*mut Value) -> bool:
 
     last = i32(-1)
 
-    bad = walk(&expr) fn(s, e):
-        if s != null:
-            return FOUND
+    // No statement is come to: what has some is not gone into.
+    bad = walk(&expr) fn(_, e):
+        if of = e:
+            if (
+                of.is.giving != null
+                or of.is.lambda != null
+                or of.is.gather != null
+            ):
+                return FOUND
 
-        of = e else:
-            return GO
+            if u = of.is.unary if u.op == "&":
+                return FOUND
 
-        if of.is.giving != null or of.is.lambda != null or of.is.gather != null:
-            return FOUND
+            if b = of.is.binary if b.op == "and" or b.op == "or":
+                return FOUND
 
-        if u = of.is.unary if u.op == "&":
-            return FOUND
+            if nm = of.is.name for i in range(f.names.size()):
+                if tok = f.names[i] if tok.text == nm.name:
+                    counts[i] += 1
 
-        if b = of.is.binary if b.op == "and" or b.op == "or":
-            return FOUND
+                    if args[i].known() == null:
+                        if i32(i) < last:
+                            return FOUND
 
-        if nm = of.is.name for i in range(f.names.size()) if tok = f.names[i]:
-            if tok.text == nm.name:
-                counts[i] += 1
-
-                if args[i].known() == null:
-                    if i32(i) < last:
-                        return FOUND
-
-                    last = i32(i)
+                        last = i32(i)
 
         return GO
 
     if bad:
-        return false
+        return null
 
     for i in range(f.params.size()) if args[i].known() == null:
         if counts[i] != 1:
-            return false
+            return null
 
-    return true
+    return expr
 
 
+// What is wrong in a function put where it is called, with who called it.
 fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
-    error = e.wrong else:
-        return e
+    got = e
 
-    far = error.at.path == f.at.path and error.at.path != at.path
-    by  = block if far break error.at else break at
+    if error = e.wrong:
+        far = error.at.path == f.at.path and error.at.path != at.path
+        by  = block if far break error.at else break at
 
-    msg = fmtStr fn(o):
-        _ = o.out(error.text)
-            .out("\n    in ")
-            .out(f.name)
-            .out(", ")
-            .out(by.path)
-            .outChar(':')
-            .out(by.line)
-            .outChar(':')
-            .out(by.column)
+        msg = fmtStr fn(o):
+            _ = o.out(error.text)
+                .out("\n    in ")
+                .out(f.name)
+                .out(", ")
+                .out(by.path)
+                .outChar(':')
+                .out(by.line)
+                .outChar(':')
+                .out(by.column)
 
-    return Err((block if far break at else break error.at).error(msg))
+        got = Err((block if far break at else break error.at).error(msg))
+
+    return got
 
 
 fn paramIsMutated(body: *Body, name: Str) -> bool:
@@ -1368,6 +1349,7 @@ fn paramIsMutated(body: *Body, name: Str) -> bool:
 fn inlineIntCall(
     k: *mut Checker,
     f: *mut Fn,
+    body: *Body,
     one_: *Choice,
     at: *Token
 ) throws -> *mut Value:
@@ -1384,10 +1366,6 @@ fn inlineIntCall(
 
     defer k.p.inlineDepth -= 1
 
-    of = f.of else fatal("shiton: Int fn has no body")
-
-    body = of.body else fatal("shiton: Int fn has no body")
-
     want = ?*Type()
 
     if not f.inferred:
@@ -1403,7 +1381,7 @@ fn inlineIntCall(
         letters = one_.letters
         count   = k.count
 
-    if canDirectInline(body, f, one_.values.all()):
+    if expr = direct(body, f, one_.values.all()):
         frame = frameOf(f.name, want, false)
 
         frame.named    = true
@@ -1427,10 +1405,6 @@ fn inlineIntCall(
             v_.subst = val
 
             sub.scopes[0].of.pushBack(v_)
-
-        ret = body.steps[0].is.return_ else fatal("shiton: direct inline")
-
-        expr = ret.value else fatal("shiton: direct inline value")
 
         got = sub.value(&expr, want) else e:
             throw blamedInline(f, at, e)
@@ -1463,37 +1437,30 @@ fn inlineIntCall(
 
     acts = Vec<Act>()
 
-    for i in range(f.params.size()):
-        if f.params[i].kind == IS_NUMBER:
-            if one_.values[i].known() == null:
-                throw one_.values[i].at.error(
-                    "Int parameter needs a compile-time constant"
-                )
+    // Each has a name: these are the functions of a program. One that is known
+    // and not changed is what its name says, and another is a local.
+    for i in range(f.params.size()) if tok = f.names[i]:
+        val   = one_.values[i]
+        known = val.known() != null
 
-            if tok = f.names[i]:
-                v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+        if f.params[i].kind == IS_NUMBER and not known:
+            throw val.at.error("Int parameter needs a compile-time constant")
 
-                v_.param = true
-                v_.fixed = true
-                v_.subst = one_.values[i]
-
-                sub.scopes[0].of.pushBack(v_)
-        else if (
-            one_.values[i].known() != null
+        if (
+            known
             and (
-                f.names[i] == null
-                or not paramIsMutated(body, f.names[i].orElse(at).text)
+                f.params[i].kind == IS_NUMBER
+                or not paramIsMutated(body, tok.text)
             )
         ):
-            if tok = f.names[i]:
-                v_ = variable(tok.text, one_.values[i].t, tok, sub.depth())
+            v_ = variable(tok.text, val.t, tok, sub.depth())
 
-                v_.param = true
-                v_.fixed = true
-                v_.subst = one_.values[i]
+            v_.param = true
+            v_.fixed = true
+            v_.subst = val
 
-                sub.scopes[0].of.pushBack(v_)
-        else if tok = f.names[i]:
+            sub.scopes[0].of.pushBack(v_)
+        else:
             t = f.params[i].replaced(one_.letters)
 
             sub.p.sound(t, tok)
@@ -1504,9 +1471,7 @@ fn inlineIntCall(
             v_.read  = true
 
             sub.frames[0].vars.pushBack(v_)
-            acts.pushBack(asAct(DoLocal(v_, one_.values[i]), at))
-        else:
-            acts.pushBack(asAct(DoSay(one_.values[i]), at))
+            acts.pushBack(asAct(DoLocal(v_, val), at))
 
     leaves = sub.block_(body, &acts) else e:
         throw blamedInline(f, at, e)
@@ -1534,12 +1499,9 @@ fn inlineIntCall(
         t = agreed(at, label) else e:
             throw blamedInline(f, at, e)
 
-        for br in label.gives if v = br.value:
-            br.value = block if t.kind == IS_NUMBER:
-                break v
-            else:
-                break sub.given(v, t, v.at) else e:
-                    throw blamedInline(f, at, e)
+        // Each goes where one of that type is given: that is how it is agreed.
+        for br in label.gives if v = br.value if t.kind != IS_NUMBER:
+            br.value = sub.given(v, t, v.at)
 
         break t
 
@@ -1613,7 +1575,7 @@ fn unchosen(
     typed_: bool,
     fit: *Vec<*mut Choice>,
     all: *Fns
-) throws:
+) throws -> Never:
     fns = Vec<*mut Fn>()
 
     for one_ in *fit:
@@ -1662,20 +1624,12 @@ fn misgiven(
     f: *Fn
 ) throws:
     if f.params.size() != given_.size():
-        more = block:
-            if given_.size() if given_[0].is.vMade != null:
-                break u32(1)
-
-            break 0
-
         throw at.error(
             "% takes %, not %: %",
             [
                 name,
-                said(
-                    num(f.params.size()).plus(num(more).minus()).orElse(num(0))
-                ),
-                said(num(given_.size() - more)),
+                said(num(f.params.size())),
+                said(num(given_.size())),
                 said(f)
             ]
         )
@@ -1755,30 +1709,25 @@ fn sandbox(k: *Checker) -> *mut Checker:
         sc2.of.append(sc.of.all())
         sub.scopes.pushBack(sc2)
 
-    lblMap = HashMap<u32, *mut Label>()
-
     for lb in k.labels:
         cl = newLabel(lb.label.used, lb.label.want)
 
-        cl.last             = lb.label.last
-        cl.passed           = lb.label.passed
-        lblMap[lb.label.id] = cl
+        cl.last   = lb.label.last
+        cl.passed = lb.label.passed
 
         sub.labels.pushBack(Labelled(lb.name, cl))
 
     for f in k.frames:
         inLbl = ?*mut Label()
 
+        // The label of a function put where it is called is of one frame, and
+        // of no block.
         if il = f.inlineTo:
-            if mapped = lblMap[il.id]:
-                inLbl = mapped
-            else:
-                cl = newLabel(il.used, il.want)
+            cl = newLabel(il.used, il.want)
 
-                cl.last       = il.last
-                cl.passed     = il.passed
-                lblMap[il.id] = cl
-                inLbl         = cl
+            cl.last   = il.last
+            cl.passed = il.passed
+            inLbl     = cl
 
         cf = &Frame:
             name       = f.name

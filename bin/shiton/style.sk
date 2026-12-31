@@ -528,10 +528,9 @@ fn express(o: *mut Pieces, e: *SizeOf):
     o.add(")")
 
 
-fn express(_: *mut Pieces, _: *Whole):
-    fatal("sk: a value with its parts, in an expression")
-
-
+// A value with its parts, as far as its line goes: the type it is of. Its
+// parts are under it, and who links it puts them there.
+fn express(o: *mut Pieces, e: *Whole) o.add(typed(&e.of))
 fn express(o: *mut Pieces, e: *Name) o.add(e.name)
 fn express(o: *mut Pieces, e: *Literal) o.add(e.text)
 
@@ -1253,7 +1252,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
         return
 
     if value = e.is.whole:
-        o.add(typed(&value.of))
+        o.express(e)
 
         all.link(&o).parts = value.parts
 
@@ -1264,7 +1263,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
     if un = e.is.unary if un.op == "&":
         if value = un.of.is.whole:
             o.add("&")
-            o.add(typed(&value.of))
+            o.express(&un.of)
 
             all.link(&o).parts = value.parts
 

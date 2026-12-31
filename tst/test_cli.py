@@ -108,6 +108,10 @@ def test_names(args, td):
     cc = ["cc", "-o", "uses.wasm", "--flag", "wasi", "--c", args.wasi, "--c", "one.json", "--c", "two.json"]
     refused(args, td, "twice", [*cc, args.libsk, "uses.sk"], "two libraries have a c.TWICE, and each its own")
     refused(args, td, "--c", ["cc", "-o", "x.wasm", "--c", "none.json", args.libsk, "program.sk"], "none.json: No such file")
+    refused(
+        args, td, "an output of no kind", ["cc", "-o", "x.zzz", args.libsk, "program.sk"],
+        "x.zzz: what is made is a .go, .py or .wasm, as its name ends",
+    )
 
 
 def archive(entries, *, version=1, count=None, cut=None, name_len=None, data_len=None):
@@ -191,6 +195,16 @@ def test_ar(args, td):
     assert listed("same.sk", f"{td}/p/{deep}/same.sk", f"{td}/q/{deep}/same.sk", f"{td}/b/same.sk") == [
         "src\tb/same.sk", f"src\tp/{deep}/same.sk", f"src\tq/{deep}/same.sk", "src\tsame.sk",
     ]
+
+    # One whose path ends as all of another's does is told from it by one part more than the other has, and
+    # the other by all of its path.
+    inner = f"in{td}/b"
+
+    (td / inner).mkdir(parents=True)
+    (td / inner / "same.sk").write_text("fn here() -> i32 return 1\n")
+    assert listed("same.sk", f"{td}/{inner}/same.sk", f"{td}/b/same.sk") == sorted(
+        [f"src\t{inner}/same.sk", "src\tsame.sk", f"src\t{str(td)[1:]}/b/same.sk"],
+    )
 
 
 def test_made_to_make_less(args, td):
