@@ -1093,7 +1093,9 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return p.leaving(at)
 
     if p.takes("yield"):
-        return p.otherwise(asStep(Yield(p.apart(at)), at, at), true)
+        of = p.apart(at)
+
+        return p.otherwise(asStep(Yield(of), at, at), of)
 
     if p.takes("return"):
         of = ?Expr()
@@ -1101,7 +1103,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         if not p.over():
             of = p.apart(at)
 
-        return p.otherwise(asStep(Return(of), at, at), of != null)
+        return p.otherwise(asStep(Return(of), at, at), of)
 
     if p.takes("tail"):
         of = p.expression()
@@ -1114,7 +1116,9 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return asStep(Tail(of), at, at)
 
     if p.takes("throw"):
-        return p.otherwise(asStep(Throw(p.apart(at)), at, at), true)
+        of = p.apart(at)
+
+        return p.otherwise(asStep(Throw(of), at, at), of)
 
     if p.takes("const"):
         name = p.name()
@@ -1143,7 +1147,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
     op = p.now()
 
     if p.ended() or not op.isAssign():
-        return p.otherwise(asStep(Say(left), at, at), true)
+        return p.otherwise(asStep(Say(left), at, at), left)
 
     p.i += 1
 
@@ -1152,7 +1156,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
     else:
         break p.expression(1, true)
 
-    return p.otherwise(asStep(&Assign(op.text, left, of), op, at), true)
+    return p.otherwise(asStep(&Assign(op.text, left, of), op, at), of)
 
 
 // a, b = value
@@ -1174,7 +1178,9 @@ fn names(p: *mut Parser, left: Expr, at: *Token) throws -> Step:
 
     p.need("=")
 
-    return p.otherwise(asStep(&Names(names, p.value()), at, at), true)
+    of = p.value()
+
+    return p.otherwise(asStep(&Names(names, of), at, at), of)
 
 
 // The nearest block of a name around what is read.
@@ -1216,12 +1222,20 @@ fn leaving(p: *mut Parser, at: *Token) throws -> Step:
     if p.over():
         throw at.error("this break gives no value, and its block is one")
 
-    return p.otherwise(asStep(Break(name, p.apart(at)), at, at), true)
+    of = p.apart(at)
+
+    return p.otherwise(asStep(Break(name, of), at, at), of)
 
 
-// The end of what says a value, or what is done when there is none.
-fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
-    if not says or p.ended() or p.inIf or not p.takes("else"):
+// The end of what says a value, or what is done when there is none: a
+// statement, and the value it says when it says one.
+fn otherwise(p: *mut Parser, of: Step, says: ?Expr) throws -> Step:
+    value = says else:
+        p.end()
+
+        return of
+
+    if p.ended() or p.inIf or not p.takes("else"):
         p.end()
 
         return of
@@ -1238,7 +1252,7 @@ fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
 
     body = p.under(true, false)
 
-    return asStep(&Otherwise(of, error, body), of.first, of.first)
+    return asStep(&Otherwise(of, value, error, body), of.first, of.first)
 
 
 // What a for goes through: what is given one after another.

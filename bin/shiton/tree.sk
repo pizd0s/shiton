@@ -592,8 +592,11 @@ struct Say:
     value: Expr
 
 
+// What is done when a statement's value is none: the statement, the value it
+// says, the name of the error, and what is done.
 struct Otherwise:
     of:    Step
+    value: Expr
     error: ?*Token
     body:  *Body
 

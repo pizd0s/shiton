@@ -63,7 +63,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
             if got.t.kind != IS_MAYBE or got.throws_ or got.isYielding():
                 throw s.test.at.error(
                     "an if asks for a ?T, and this is a %: %",
-                    [said(got.t), said(callee_(got).fn_)]
+                    [said(got.t), got.calleeSaid()]
                 )
 
             v = got
@@ -453,11 +453,6 @@ fn collectStepMut(acts: []Act, out: *mut Vec<StepTarget>):
                 out.pushBack(t)
         else if b = is_.doBlock:
             collectStepMut(b.body.all(), out)
-        else if o = is_.doOtherwise:
-            collectStepMut(o.body.all(), out)
-
-            if then = o.then:
-                collectStepMut([then], out)
 
 
 fn forbidStepMutVal(v: *Value, targets: []StepTarget) throws:
@@ -564,9 +559,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
         k.resolved(of)
 
         if not of.isYielding() and of.t.iterated() == null:
-            what = block if by = of.callOf() break said(by.fn_) else break ""
-
-            throw first.error("% yields nothing", what)
+            throw first.error("% yields nothing", of.calleeSaid())
 
     if of.throws_ or of.t.iterated() != null and of.t.throws_:
         k.passes(of)
@@ -641,8 +634,8 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
     v = of.some()
 
-    if v.t.kind == IS_NAME:
-        v = k.functionOf(v)
+    if name = v.is.vNamed:
+        v = k.functionOf(v, name)
     else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
         v = k.concrete(v)
 
@@ -1038,8 +1031,8 @@ fn give(
 
     if t = label.want:
         v = k.given(v, t, v.at)
-    else if v.t.kind == IS_NAME:
-        v = k.functionOf(v)
+    else if name = v.is.vNamed:
+        v = k.functionOf(v, name)
     else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
         v = k.concrete(v)
 
@@ -1121,8 +1114,8 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
         else:
             g = v.some()
 
-            if g.t.kind == IS_NAME:
-                g = k.functionOf(g)
+            if name = g.is.vNamed:
+                g = k.functionOf(g, name)
             else if g.t.kind != IS_NUMBER and g.t.kind != IS_NULL:
                 g = k.concrete(g)
 
@@ -1156,8 +1149,8 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
 
     got = v.some()
 
-    if got.t.kind == IS_NAME:
-        got = k.functionOf(got)
+    if name = got.is.vNamed:
+        got = k.functionOf(got, name)
     else if (
         got.t.kind != IS_NUMBER
         and got.t.kind != IS_NULL
@@ -1182,17 +1175,13 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
     if frame.constBlock:
         throw at.error("a const block has no tail call")
 
-    if frame.gather:
-        throw at.error("what a for gives yields: no call is the last")
-
     if frame.inlineTo != null:
         throw at.error("a function with an Int parameter has no tail call")
 
-    if frame.named:
-        x = k.of else fatal("shiton: a tail of nobody")
-
-        if x.fn_.yields:
-            throw at.error("% yields: no call is the last", x.fn_.name)
+    // What a for gives has no statement of its own, and so no call that is the
+    // last.
+    if k.isYielding():
+        throw at.error("% yields: no call is the last", frame.name)
 
     by = u32(
         block
@@ -1673,8 +1662,8 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
         if k.isNew(name.name):
             v = k.value(e).some()
 
-            v = block if v.t.kind == IS_NAME:
-                break k.functionOf(v)
+            v = block if named_ = v.is.vNamed:
+                break k.functionOf(v, named_)
             else:
                 break k.concrete(v)
 
@@ -1862,10 +1851,8 @@ fn isNew(k: *Checker, name: Str) -> bool:
     )
 
 
-fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    name = v.is.vNamed else:
-        return v
-
+// A function that is said by its name, as a value of the type it is of.
+fn functionOf(k: *mut Checker, v: *mut Value, name: Str) throws -> *mut Value:
     fns = k.p.functions[name].orElse(&Fns())
 
     for f in fns.of if f.yields:
@@ -1931,8 +1918,7 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
 // is null; anything else is asked, value() for what there is, and error() for
 // why there is none: what throws gives an Error<T>, which has both.
 fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
-    e = s.of.valueOf() else fatal("shiton: an else of nothing")
-
+    e       = s.value
     at      = s.of.at
     v       = k.value(&e, null, TAKEN)
     throws_ = v.throws_
@@ -2036,7 +2022,7 @@ fn valueOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
     if got.t.kind != IS_MAYBE or got.throws_ or got.isYielding():
         throw at.error(
             "an else asks for a ?T, and this is a %: %",
-            [said(got.t), said(callee_(got).fn_)]
+            [said(got.t), got.calleeSaid()]
         )
 
     return got
@@ -2049,15 +2035,11 @@ fn errorOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
 
     if got.throws_ or got.isYielding() or got.t == nothing():
         throw at.error(
-            "an else asks for a value, and this is a %",
-            said(callee_(got).fn_)
+            "an else asks for a value, and this is %",
+            got.calleeSaid()
         )
 
     return got.some()
-
-
-fn callee_(v: *Value) -> *mut Instance:
-    return v.callOf() else fatal("shiton: a call of no function")
 
 
 // break f() else: what leaves, or yields, with a value that is there.

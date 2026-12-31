@@ -2331,8 +2331,8 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
 
         got = checker.value(&value, g.t)
 
-        if g.t == null and got.t.kind == IS_NAME:
-            got = checker.functionOf(got)
+        if g.t == null if name = got.is.vNamed:
+            got = checker.functionOf(got, name)
 
         if (
             g.t == null

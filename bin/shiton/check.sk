@@ -490,6 +490,14 @@ fn callee(v: *Value) -> Str:
     return "this"
 
 
+// The same with what it takes and gives, of a function that is called.
+fn calleeSaid(v: *Value) -> Str:
+    if of = v.callOf():
+        return said(of.fn_)
+
+    return v.callee()
+
+
 // Whether an error may leave the current frame; a comprehension marks itself
 // as throwing (TryIter) when anything inside it throws.
 fn flies(k: *mut Checker) -> bool:

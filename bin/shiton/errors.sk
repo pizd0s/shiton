@@ -4,10 +4,10 @@
 // yielding). After unthrown(), no output knows of throw.
 
 
-// How one of a type is asked: for its value, and for its error.
+// How one of a type is asked: the calls for its value, and for its error.
 struct Asks:
-    value: *mut Instance
-    error: *mut Instance
+    value: *mut Value
+    error: *mut Value
 
 
 // A function whose steps are looked at: what it says it gives, and what it does
@@ -213,6 +213,11 @@ fn call(of_: *mut Instance, x: *mut Value) -> *mut Value:
     return asValue(kCall(of_), of_.result, x.at).with(x)
 
 
+// A call as one that was made, of another value.
+fn again(asked: *Value, x: *mut Value) -> *mut Value:
+    return asValue(asked.is, asked.t, x.at).with(x)
+
+
 fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
     if known_ = e.asked[x.t]:
         return known_
@@ -220,7 +225,7 @@ fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
     k      = e.p.nobody()
     value_ = k.valueOf(x.of(at), at)
     error_ = k.errorOf(x.of(at), at)
-    made   = &Asks(value_.callee_(), error_.callee_())
+    made   = &Asks(value_, error_)
 
     e.asked[x.t] = made
 
@@ -323,14 +328,14 @@ fn raised(
     asked = e.asks(of_, s.at)
 
     to_ = &DoOtherwise:
-        value = call(asked.value, of_.there(s.at))
+        value = again(asked.value, of_.there(s.at))
         got   = got
         told  = told
         cold  = true
 
     s.put(to_)
 
-    why = call(asked.error, of_.there(s.at))
+    why = again(asked.error, of_.there(s.at))
 
     if t = caught_:
         none = asAct(&DoBreak(s.label, e.wrong_(t, why, s.at)), s.at)
@@ -495,12 +500,12 @@ fn step_(e: *mut Errors, s: *mut DoEach, at: *Token, to_: *mut Vec<Act>) throws:
         got   = asValue(kGot(told), nothing(), at)
 
         other = &DoOtherwise:
-            value = call(asked.value, x.there(at))
+            value = again(asked.value, x.there(at))
             got   = got
             told  = told
             cold  = true
 
-        why = call(asked.error, x.there(at))
+        why = again(asked.error, x.there(at))
 
         e.throws_(why, &other.body, at)
         to_.pushBack(asAct(other, at))

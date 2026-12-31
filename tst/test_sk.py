@@ -1129,6 +1129,56 @@ WRONG = {
     "struct Knot:\n    n: u32\n    kids: Vec<Knot>\n    more: Vec<Knot>\n\nfn construct(p: *mut Knot):\n    p.n = 1\n\nfn f() -> u32 return Knot().n": "6:4: construct(x: *mut Knot) needs @nozero or a non-zeroable field",
     "fn f(x: Vec<c.Opaque>) -> u32 return 1": "1:6: C does not say what is in a c.Opaque: it is only behind a pointer",
     "fn f() -> u32:\n    const SIX = 6\n    const TEN = SIX + 4\n\n    return u32(TEN)": None,
+    # A list that is no slice or array of the type said, a name C has not that is called, and a construct of nothing.
+    "fn f() -> u32:\n    all = []u8([1, 300])\n\n    return all[0]": "2:16: this is a list, and a []u8 is needed",
+    "fn f() -> ?*mut i32 unsafe return c.OTHER()": "1:35: C has no c.OTHER",
+    "fn construct():\n    return\n\nfn f() -> u32 return 1": "1:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
+    "fn f() -> u32:\n    all = []u8([1, 2, 3])\n    two = [2]u8([1, 2, 3])\n\n    return all[0] + two[0]": "3:17: this is a list, and a [2]u8 is needed",
+    # What a step changes, and what is under it; a for through a number; what yields a function or numbers of no
+    # type, or nothing; lists of lists; a function put where it is called that says no type; who visits a union
+    # and never comes back; the last call and who throws; a const of a function; functions of an index that
+    # yield, throw, wait or give nothing; and an else or an if that asks what gives no value.
+    "fn f(a: u32) -> u32:\n    i = u32(0)\n\n    while i < a step i += 1, i += 2:\n        _ = a\n\n    return i": None,
+    "struct Two:\n    a: u32\n    b: u32\n\nfn f(a: u32) -> u32:\n    p = Two(0, 0)\n\n    while p.a < a step p.a += 1, p.a += 2, p.b += 1:\n        _ = a\n\n    return p.b": None,
+    "fn bump(x: *mut u32) *x += 1\n\nfn f(a: u32) -> u32:\n    i = u32(0)\n\n    while i < a step i += 1:\n        bump(&i)\n\n    return i": "7:14: i is changed by step: not inside its block",
+    "fn f(a: u32) -> u32:\n    i = u32(0)\n\n    while i < a step i += 1:\n        h = fn(x: u32) -> u32 return x + a\n\n        _ = h(1)\n\n    return i": None,
+    "fn f(a: u32) -> u32:\n    i = u32(0)\n\n    while i < a step i += 1:\n        i = 7\n\n    return i": "5:11: i is changed by step: not inside its block",
+    "fn f(a: u32) -> u32:\n    i = u32(0)\n    n = u32(0)\n\n    while i < a step i += 1:\n        while n < 3:\n            n += 1\n\n    return i": None,
+    "fn f(a: u32) -> u32:\n    i = u32(0)\n    n = u32(0)\n\n    while i < a step i += 1:\n        block out:\n            loop:\n                break out\n\n    return i + n": None,
+    "fn f(a: u32) -> u32:\n    i = u32(0)\n    n = u32(0)\n\n    while i < a step i += 1:\n        defer n += 1\n\n        _ = a\n\n    return i + n": None,
+    "struct Bits:\n    of: u32\n\nfn indexGet(b: *Bits, i: u32) -> u32 return b.of + i\n\nfn indexPut(b: *mut Bits, i: u32, x: u32):\n    b.of = x + i\n\nfn key(i: u32) -> u32 return i + 1\n\nfn f(a: u32) -> u32:\n    i = u32(0)\n    b = Bits(0)\n\n    while i < a step b[key(i)] += 1, i += 1:\n        _ = a\n\n    return b.of": None,
+    "fn each(n: Int) -> u32 return 1\n\nfn f() -> u32:\n    for x in 3:\n        _ = x\n\n    return 1": "4:14: this yields nothing",
+    "fn twice(x: u32) -> u32 return x + x\n\nfn all():\n    yield twice\n\nfn f() -> u32:\n    n = u32(0)\n\n    for h in all():\n        n += h(1)\n\n    return n": None,
+    "fn f(a: u32) -> u32:\n    x = [[1, 2], [2]u32()]\n\n    return x[0][0] + a": None,
+    "fn f(a: u32) -> u32:\n    x = [[1, 2], [3]u32()]\n\n    return x[0][0] + a": "2:9: this list has a list and a [3]u32: of which type is it?",
+    "fn f(a: u32) -> u32:\n    x = [[true, false], [2]u32()]\n\n    return x[0][0] + a": "2:9: this list has a list and a [2]u32: of which type is it?",
+    "fn gen():\n    yield 1\n    yield 2\n\nfn f() -> u32:\n    n = u32(0)\n\n    for x in gen():\n        n += u32(x)\n\n    return n": None,
+    "fn nothing_() return\n\nfn gen():\n    yield nothing_()\n\nfn f() -> u32:\n    for x in gen():\n        _ = x\n\n    return 1": "3:4: gen says what it yields: fn gen(...) -> T",
+    "fn gen():\n    when sk.nosuch:\n        yield u32(1)\n\nfn f() -> u32:\n    for x in gen():\n        _ = x\n\n    return 1": "1:4: gen says what it yields: fn gen(...) -> T",
+    "fn pick(n: Int):\n    if n > 2:\n        return u32(1)\n\n    return u32(2)\n\nfn f() -> u32 return pick(3)": None,
+    "fn pick(n: Int):\n    if n > 2:\n        return\n\n    _ = n\n\nfn f() -> u32:\n    pick(3)\n\n    return 1": None,
+    "fn pick(n: Int) -> u32:\n    tail f()\n\nfn f() -> u32 return pick(3)": "2:5: a function with an Int parameter has no tail call\n    in pick, text:4:22",
+    "fn twice(x: u32) -> u32 return x + x\n\nfn pick(n: Int):\n    if n > 2:\n        return twice\n\n    return twice\n\nfn f() -> u32:\n    h = pick(3)\n\n    return h(1)": None,
+    "fn twice(x: u32) -> u32 return x + x\n\nfn pick():\n    return twice\n\nfn f() -> u32:\n    h = pick()\n\n    return h(1)": None,
+    "union Either:\n    n: u32\n    b: bool\n\nstruct Vis:\n    limit: u32\n\nfn visitValue<T>(v: *Vis, _: Str, x: T) -> Never:\n    fatal(\"never\")\n\nfn f() -> u32:\n    e = Either:\n        n = 1\n\n    visit(&e, &Vis(1))\n\n    return 1": "17:5: nothing comes here",
+    "union Either:\n    n: u32\n    b: bool\n\nstruct Vis:\n    limit: u32\n\nfn visitValue<T>(v: *Vis, _: Str, x: T) throws -> Never:\n    throw \"never\"\n\nfn f() -> u32:\n    e = Either:\n        n = 1\n\n    visit(&e, &Vis(1)) else:\n        return 2\n\n    return 1": None,
+    "union Either:\n    n: u32\n    b: bool\n\nstruct Vis:\n    limit: u32\n\nfn visitValue(v: *Vis, _: Str, x: u32) -> Never:\n    fatal(\"never\")\n\nfn visitValue(v: *Vis, _: Str, x: bool) -> u32 return 3\n\nfn f() -> u32:\n    e = Either:\n        n = 1\n\n    return visit(&e, &Vis(1))": None,
+    "fn g(x: u32) -> u32 return x\n\nfn f() throws -> u32:\n    tail g(1)": "4:5: f throws, and what it calls last does not",
+    "fn g(x: u32) throws -> u32:\n    if x > 3:\n        throw \"big\"\n\n    return x\n\nfn f() -> u32:\n    tail g(1)": "8:10: g throws, and f does not say so: an else takes the error",
+    "fn f() -> u32:\n    const Six = 6\n\n    return 1": "2:11: Six is not camelCase or UPPER_SNAKE_CASE",
+    "fn f() -> u32:\n    x = u32(1)\n\n    const x = 6\n\n    return x": "4:11: x is there already",
+    "fn f() -> u32:\n    block out:\n        const out = 6\n\n        break out\n\n    return 1": "3:15: out is the name of a block around this",
+    "fn f() -> u32:\n    const NONE = null\n\n    return 1": "2:11: which type is NONE of? Say it, const NONE = T(...)",
+    "struct Bits:\n    of: u32\n\nfn indexPut(b: *mut Bits, i: u32, x: u32):\n    yield i + x\n\nfn f() -> u32:\n    b = Bits(0)\n\n    b[1] = 2\n\n    return b.of": "10:10: an indexPut() of an index yields nothing",
+    "struct Bits:\n    of: u32\n\nfn indexPut(b: *mut Bits, i: u32, x: u32):\n    if i > 0:\n        b[i - 1] = x\n\n    b.of = x\n\nfn f() -> u32:\n    b = Bits(0)\n\n    b[1] = 2\n\n    return b.of": None,
+    "struct Bits:\n    of: u32\n\nfn indexAt(b: *mut Bits, i: u32) throws -> *mut u32:\n    if i > 3:\n        throw \"far\"\n\n    return &b.of\n\nfn f() -> u32:\n    b = Bits(0)\n\n    b[1] = 2\n\n    return b.of": "13:6: an indexAt() of an index gives a pointer: it yields nothing and throws nothing",
+    "struct Bits:\n    of: u32\n\nfn indexGet(b: *Bits, i: u32):\n    return\n\nfn indexPut(b: *mut Bits, i: u32, x: u32):\n    b.of = x + i\n\nfn f() -> u32:\n    b = Bits(0)\n\n    b[1] += 2\n\n    return b.of": "13:6: an indexGet() of an index gives a value",
+    "struct Bits:\n    of: u32\n\nfn indexGet(b: *Bits, i: u32) -> u32 return b.of + i\n\nfn indexPut(b: *mut Bits, i: u32, x: u32):\n    b.of = x + i\n\nfn f() -> u32:\n    b = Bits(0)\n\n    b[1] /= 0\n\n    return b.of": "12:10: /= 0 of a u32",
+    "struct Bits:\n    of: u32\n\nfn indexGet(b: *Bits, i: u32) -> u32 return b.of + i\n\nfn indexPut(b: *mut Bits, i: u32, x: u32):\n    b.of = x + i\n\nfn f() -> u32:\n    b = Bits(0)\n\n    b[1] <<= 40\n\n    return b.of": "12:10: <<= 40 of a u32",
+    "struct Bits:\n    of: u32\n\nfn value(b: *Bits) -> ?u32 return b.of\n\nfn error(b: *Bits) -> u32 return 7\n\nstruct Holds:\n    in_: Bits\n\nfn f() -> u32:\n    h = Holds(Bits(1))\n\n    x = h.in_ else e:\n        return e\n\n    return x": None,
+    "struct Bits:\n    of: u32\n\nfn value(b: *Bits) -> u32 return b.of\n\nfn error(b: *Bits) -> u32 return 7\n\nfn f() -> u32:\n    b = Bits(1)\n\n    x = b else e:\n        return e\n\n    return x": "11:9: an else asks for a ?T, and this is a u32: value(b: *Bits) -> u32",
+    "struct Bits:\n    of: u32\n\nfn value(b: *Bits) -> ?u32 return b.of\n\nfn error(b: *Bits):\n    return\n\nfn f() -> u32:\n    b = Bits(1)\n\n    x = b else e:\n        return 2\n\n    return x": "12:16: an else asks for a value, and this is error(b: *Bits)",
+    "struct Bits:\n    of: u32\n\nfn value(b: *Bits) -> u32 return b.of\n\nfn f() -> u32:\n    b = Bits(1)\n\n    if x = b:\n        return x\n\n    return 0": "9:12: an if asks for a ?T, and this is a u32: value(b: *Bits) -> u32",
 }
 
 # An interface that has another in it twice has it once, when that is of the
@@ -2010,6 +2060,11 @@ fn safe(a: u32, b: u32) -> u32:
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n    len: usize\n\nfn f(s: []mut u8) -> u32 return 1": "6:9: a slice needs @intrinsic(\"mutSpan\")",
     "@intrinsic(\"span\")\nstruct Span<T>:\n    ptr: ?*T\n\nfn f(s: []u8) -> u32 return 1": "2:8: Span has fields of ?*T and usize",
     "@entry\nfn main() -> i32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
+    # An index where no function is one.
+    "fn f(x: u32) -> u32 return x[0]": "1:29: a u32 has no index",
+    # What is thrown where no library says what an error is, and an index given a value where none is.
+    "fn f() throws -> u32:\n    throw true": "2:11: this is a bool, and an i32 is needed",
+    "fn f(x: u32) -> u32:\n    y = x\n\n    y[0] = 1\n\n    return y": "4:6: a u32 has no index",
 }
 
 # What a when leaves of a program, and which files a program is of. None is right,
