@@ -6248,6 +6248,17 @@ struct TopNode:
     val:  u64
 
 
+struct ZeroJoin:
+    paramVal: u32
+    liveVal:  u32
+    blk:      u32
+    testVal:  u32
+    wantTrue: bool
+    livePred: u32
+    otherP:   u32
+    otherV:   u32
+
+
 struct Maker:
     m:    *mut Module
     old:  *mut Old
@@ -6272,13 +6283,14 @@ struct Maker:
     own:   Vec<bool> // of a slot, whether nobody else may have where it is
     // What is in memory now, and at the end of each block; what is so in each,
     // and how much its numbers are at most.
-    cells:    Vec<Cell>
-    cellsAt:  Vec<Vec<Cell>>
-    factHead: Vec<u32>
-    factPool: Vec<FactNode>
-    topHead:  Vec<u32>
-    topPool:  Vec<TopNode>
-    useBlk:   Vec<u32>
+    cells:     Vec<Cell>
+    cellsAt:   Vec<Vec<Cell>>
+    factHead:  Vec<u32>
+    factPool:  Vec<FactNode>
+    topHead:   Vec<u32>
+    topPool:   Vec<TopNode>
+    zeroJoins: Vec<ZeroJoin>
+    useBlk:    Vec<u32>
 
 
 fn anew(of: *Func) -> *mut Func:
@@ -7230,22 +7242,147 @@ fn recalls(k: *mut Maker, i: u32):
             k.forgets(&k.cells, v)
 
 
+fn mapEntryVal(k: *mut Maker, entryEdge: *Edge, hdr: *Basic, v: u32) -> u32:
+    f  = k.old.f
+    ua = k.sameAs(v)
+    ux = f.vals[ua]
+
+    if ux.op == OP_CONST:
+        return k.f.const_(u32(ux.kind), ux.n)
+
+    if ux.op == OP_PARAM and ux.place == hdr.id:
+        idx = u32(ux.n)
+
+        if idx < entryEdge.gives.size():
+            return k.old.map[k.sameAs(entryEdge.gives[idx])]
+
+        return 0
+
+    return k.old.map[ua]
+
+
+fn evalEntryBranch(
+    k: *mut Maker,
+    entryEdge: *Edge,
+    hdr: *Basic,
+    testOld: u32
+) -> ?bool:
+    if cVal = k.evalOnEdge(entryEdge, hdr, testOld, 4):
+        return cVal != 0
+
+    f  = k.old.f
+    a  = k.sameAs(testOld)
+    tx = f.vals[a]
+    op = u32(tx.op)
+
+    if op >= OP_EQ and op <= OP_LES:
+        lNew = k.mapEntryVal(entryEdge, hdr, tx.args[0])
+        rNew = k.mapEntryVal(entryEdge, hdr, tx.args[1])
+
+        if lNew != 0 and rNew != 0 and k.f.kindOf(lNew) == k.f.kindOf(rNew):
+            cand = k.f.less(op, W32, [lNew, rNew], 0)
+
+            return k.tells(cand)
+
+    return null
+
+
 // Reads before a loop what is the same in all of it.
-fn readsFirst(k: *mut Maker, i: u32) throws:
+fn readsFirst(k: *mut Maker, i: u32, entryEdge: *Edge) throws:
     f       = k.old.f
     all     = k.between(i)
+    nAll    = all.size()
     writing = Vec<u32>()
     many    = u32(0)
+
+    if nAll == 0 or f.saved:
+        return
 
     for j in all for v in k.g.order[j].does if writes(u32(f.vals[v].op)):
         writing.pushBack(v)
 
-    if writing.size() > 200 or f.saved:
+    if writing.size() > 200:
         return
 
+    // Sort the loop blocks in ascending RPO order so header loads are hoisted
+    // before dependent guarded blocks in the same loop.
+    for ai in range(1, nAll):
+        key = all[ai]
+        pos = ai
+
+        while pos > 0 and all[pos - 1] > key:
+            all[pos]  = all[pos - 1]
+            pos      -= 1
+
+        all[pos] = key
+
+    mustBlks = [6]u32()
+    nMust    = u32(1)
+
+    mustBlks[0] = i
+
+    hdr = k.g.order[i]
+
+    if nAll > 1 and hdr.does.size() == 0:
+        cur = i
+
+        block walk for _ in irange(5):
+            cb = k.g.order[cur]
+
+            if cb.cold:
+                break walk
+
+            onlyLoads = true
+
+            for u in cb.does if f.vals[u].op != OP_LOAD:
+                onlyLoads = false
+
+            if not onlyLoads:
+                break walk
+
+            nextIdx = NOWHERE
+
+            if cb.end == JUMPS:
+                nb0 = cb.to[0].to
+
+                if nb0.params.size() == 0:
+                    nextIdx = k.g.at(nb0)
+            else if cb.end == BRANCHES:
+                if tb = k.evalEntryBranch(entryEdge, hdr, cb.test):
+                    nb1 = cb.to[either(tb, 0, 1)].to
+
+                    if nb1.params.size() == 0:
+                        nextIdx = k.g.at(nb1)
+
+            if nextIdx == NOWHERE or nextIdx == i or nMust >= 6:
+                break walk
+
+            inAll = false
+
+            for bj in all if bj == nextIdx:
+                inAll = true
+
+            already = false
+
+            for mi in range(nMust) if mustBlks[mi] == nextIdx:
+                already = true
+
+            if not inAll or already:
+                break walk
+
+            mustBlks[nMust]  = nextIdx
+            nMust           += 1
+            cur              = nextIdx
+
+    hoisted = [24]u32()
+    nHoist  = u32(0)
+
     for j in all if not k.g.order[j].cold:
-        // Whether it is read whenever the loop is come to.
-        always          = j == i
+        always = false
+
+        for mi in range(nMust) if mustBlks[mi] == j:
+            always = true
+
         nullGuardedBase = u32(0)
 
         if not always and k.g.from[j].size() == 1:
@@ -7279,7 +7416,12 @@ fn readsFirst(k: *mut Maker, i: u32) throws:
                 nullGuardedBase = 0
             else if k.live[v] and many < 24 and not k.regAt(x.args[0], x.n):
                 if k.readsFirst(v, always, nullGuardedBase, &writing):
-                    many += 1
+                    hoisted[nHoist]  = v
+                    nHoist          += 1
+                    many            += 1
+
+    for hi in range(nHoist):
+        k.old.map[hoisted[hi]] = 0
 
 
 fn readsFirst(
@@ -7303,12 +7445,15 @@ fn readsFirst(
 
     if (
         not isThere
-        and nullGuardedBase != 0
         and not w.slot
-        and w.base == nullGuardedBase
+        and w.base != 0
         and w.famRef == 0
         and not isPointer(STORED[of].kind)
         and u64(w.at) + u64(STORED[of].size) <= u64(DATA_FROM)
+        and (
+            (nullGuardedBase != 0 and w.base == nullGuardedBase)
+            or (k.f.kindOf(w.base) == REF and k.isFact(OP_NE, w.base, 0))
+        )
     ):
         isThere = true
 
@@ -7330,8 +7475,7 @@ fn readsFirst(
 
     k.reads(k.old, v)
 
-    k.old.map[v]  = 0
-    k.more       += 1
+    k.more += 1
 
     return true
 
@@ -7418,6 +7562,49 @@ fn notesLess(k: *mut Maker, op: u32, a: u32, b: u32):
             k.notes(op, a, e)
 
 
+fn triggerZeroJoin(k: *mut Maker, bVal: u32):
+    if k.zeroJoins.size() == 0 or k.f.vals[bVal].op != OP_PARAM:
+        return
+
+    found = NOWHERE
+
+    block findZj for zi in range(k.zeroJoins.size()):
+        if k.zeroJoins[zi].paramVal == bVal:
+            found = zi
+
+            break findZj
+
+    if found == NOWHERE:
+        return
+
+    zj = k.zeroJoins[found]
+
+    if not dominates(k.g, zj.blk, k.at):
+        return
+
+    k.zeroJoins.at(found).paramVal = 0
+
+    k.learns(zj.testVal, zj.wantTrue)
+    k.notes(OP_EQ, zj.paramVal, zj.liveVal)
+
+    if zj.otherP != 0 and zj.otherV != 0:
+        k.notes(OP_EQ, zj.otherP, zj.otherV)
+
+    if k.at == zj.blk:
+        clean = true
+
+        for u in k.b.does if writes(u32(k.f.vals[u].op)):
+            clean = false
+
+        if clean for cell in k.cellsAt[zj.livePred]:
+            cVal = block if cell.value == zj.liveVal:
+                break zj.paramVal
+            else:
+                break cell.value
+
+            k.knows(cell.where, cell.size, cell.of, cVal)
+
+
 // Notes that a value is one that is so, or is not.
 fn learns(k: *mut Maker, v: u32, is_: bool):
     x  = k.f.vals[v]
@@ -7425,13 +7612,22 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
     a  = x.args[0]
     b  = x.args[1]
 
+    if is_:
+        k.triggerZeroJoin(v)
+
     if op == OP_EQ or op == OP_NE:
         if k.f.isConst(b, 0):
+            if is_ == (op == OP_NE):
+                k.triggerZeroJoin(a)
+
             k.learns(a, is_ == (op == OP_NE))
 
             return
 
         if k.f.isConst(a, 0):
+            if is_ == (op == OP_NE):
+                k.triggerZeroJoin(b)
+
             k.learns(b, is_ == (op == OP_NE))
 
             return
@@ -7441,18 +7637,29 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
             k.lowers(a, k.top(b))
         else:
             k.notes(OP_NE, a, b)
+
+            if k.isFact(OP_LE, a, b):
+                k.notesLess(OP_LT, a, b)
+
+            if k.isFact(OP_LE, b, a):
+                k.notesLess(OP_LT, b, a)
     else if op == OP_LT or op == OP_LE:
         if not is_:
             x.op = u8(either(op == OP_LT, OP_LE, OP_LT))
             a    = x.args[1]
             b    = x.args[0]
 
+        effOp = u32(x.op)
+
+        if effOp == OP_LE and (k.isFact(OP_NE, a, b) or k.isFact(OP_NE, b, a)):
+            effOp = OP_LT
+
         // None is less than 0, and so nothing is asked so: what is more than
         // 0 is asked whether it is 0.
-        k.notesLess(u32(x.op), a, b)
+        k.notesLess(effOp, a, b)
 
         if (
-            x.op == OP_LT
+            effOp == OP_LT
             or k.f.constOf(a).orElse(0) != 0
             or k.isFact(OP_NE, a, 0)
         ):
@@ -7475,7 +7682,7 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
 
         most_ = k.top(b)
 
-        if x.op == OP_LT and most_:
+        if effOp == OP_LT and most_:
             most_ -= 1
 
         k.lowers(a, most_)
@@ -7656,6 +7863,10 @@ fn tells(k: *Maker, v: u32) -> ?bool:
 
         if k.isFact(OP_LTS, b, a):
             return false
+
+    if op == OP_AT and x.n <= 0x0fff_ffff:
+        if k.f.kindOf(a) == REF and k.isFact(OP_NE, a, 0):
+            return true
 
     if k.isFact(OP_NE, v, 0) or k.f.isPlace(v):
         return true
@@ -8169,6 +8380,66 @@ fn starts(k: *mut Maker, i: u32) throws:
                         if ok1:
                             k.notesLess(OP_LT, newP, cand)
 
+        // Record half-triangle zero-join facts (e.g. Vec/Str/Fam null-check
+        // diamonds `if data != null { (items, len) } else { (0, 0) }`) so
+        // proving `len != 0` via OP_BOUND immediately establishes `data !=
+        // null` and reuses `data.len` across subsequent accesses.
+        for side in irange(2):
+            pBr = block if side == 0 break p0 else break p1
+            pLv = block if side == 0 break p1 else break p0
+            bBr = k.g.order[pBr]
+            bLv = k.g.order[pLv]
+            eBr = block if side == 0 break e0Idx else break e1Idx
+            eLv = block if side == 0 break e1Idx else break e0Idx
+
+            if (
+                bBr.end == BRANCHES
+                and k.g.from[pLv].size() == 1
+                and k.g.from[pLv][0] == pBr
+                and bLv.to.size() == 1
+            ):
+                armLv   = 1 - eBr
+                testNew = k.old.map[k.sameAs(bBr.test)]
+
+                if (
+                    armLv < bBr.to.size()
+                    and bBr.to[armLv].to == bLv
+                    and testNew != 0
+                ):
+                    for idx in range(was.params.size()):
+                        newP = k.old.map[was.params[idx]]
+                        aZ   = k.old.map[bBr.to[eBr].gives[idx]]
+                        aL   = k.old.map[bLv.to[eLv].gives[idx]]
+
+                        if (
+                            newP != 0
+                            and aZ != 0
+                            and aL != 0
+                            and k.f.isConst(aZ, 0)
+                            and k.zeroJoins.size() < 24
+                        ):
+                            otherP = u32(0)
+                            otherV = u32(0)
+
+                            if was.params.size() == 2:
+                                idx2 = 1 - idx
+
+                                otherP = k.old.map[was.params[idx2]]
+                                otherV = k.old.map[bLv.to[eLv].gives[idx2]]
+
+                            k.zeroJoins.pushBack(
+                                ZeroJoin(
+                                    newP,
+                                    aL,
+                                    i,
+                                    testNew,
+                                    armLv == 0,
+                                    pLv,
+                                    otherP,
+                                    otherV
+                                )
+                            )
+
         return
 
     // Natural loop header: inherit monotone non-increasing upper bounds.
@@ -8320,7 +8591,7 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
             return j
 
         if k.isBefore(j):
-            k.readsFirst(j)
+            k.readsFirst(j, b.to[0])
 
         k.goes(b.to[0])
     else if b.end == BRANCHES:
@@ -8914,6 +9185,9 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
     if op == OP_CALL:
         to_ = k.m.funcs[u32(x.n)]
 
+        if not k.b.cold and k.tryFoldStrSame(o, v, to_, args.all(), x.line):
+            return
+
         if k.isWithin(to_, args.all()):
             k.within(o, v, args.all(), to_)
 
@@ -8965,6 +9239,267 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
         return
 
     o.map[v] = k.puts(op, of, kind, args.all(), x.n, x.line)
+
+
+fn litU64At(d: *Datum, off: u32) -> u64:
+    res = u64(0)
+
+    for idx in irange(8):
+        res |= d.byteAt(off + idx) << (8 * idx)
+
+    return res
+
+
+fn tryFoldSliceSame(
+    k: *mut Maker,
+    o: *mut Old,
+    v: u32,
+    args: []u32,
+    line: u32
+) -> bool:
+    litSide = NOWHERE
+    litData = u32(0)
+    off32   = u32(0)
+    sLen    = u32(0)
+
+    block findSide for side in irange(2):
+        pArg = args[side * 2]
+        lArg = args[side * 2 + 1]
+
+        if cLen = k.f.constOf(lArg) if cLen <= 16:
+            if cLen == 0:
+                lOther = args[(1 - side) * 2 + 1]
+
+                o.map[v] = k.f.less(OP_EQ, W32, [lOther, k.f.const_(W32, 0)], 0)
+                k.more += 1
+
+                return true
+
+            baseP, offP = k.f.passed(pArg, 0)
+
+            if k.f.vals[baseP].op == OP_DATA:
+                did = u32(k.f.vals[baseP].n)
+                d   = k.m.data[did]
+
+                if (
+                    not d.changes
+                    and not d.foreign
+                    and d.links.size() == 0
+                    and offP + cLen <= u64(d.size)
+                ):
+                    litSide = side
+                    litData = did
+                    off32   = u32(offP)
+                    sLen    = u32(cLen)
+
+                    break findSide
+
+    if litSide == NOWHERE:
+        return false
+
+    pLit   = args[litSide * 2]
+    pOther = args[(1 - litSide) * 2]
+    lOther = args[(1 - litSide) * 2 + 1]
+
+    if cOther = k.f.constOf(lOther) if cOther != u64(sLen):
+        o.map[v]  = k.f.const_(W32, 0)
+        k.more   += 1
+
+        return true
+
+    d       = k.m.data[litData]
+    lenEq   = k.f.less(OP_EQ, W32, [lOther, k.f.const_(W32, u64(sLen))], 0)
+    nonNull = k.f.less(OP_NE, W32, [pOther, k.f.const_(PTR, 0)], 0)
+    validEq = k.f.less(OP_AND, W32, [lenEq, nonNull], 0)
+    safePtr = k.f.less(OP_SELECT, PTR, [validEq, pOther, pLit], 0)
+
+    payEq = block if sLen == 1:
+        got1 = k.puts(OP_LOAD, IN_U8, W32, [safePtr], 0, line)
+
+        break k.f.less(OP_EQ, W32, [got1, k.f.const_(W32, d.byteAt(off32))], 0)
+    else if sLen == 2:
+        want2 = d.byteAt(off32) | (d.byteAt(off32 + 1) << 8)
+        got2  = k.puts(OP_LOAD, IN_U16, W32, [safePtr], 0, line)
+
+        break k.f.less(OP_EQ, W32, [got2, k.f.const_(W32, want2)], 0)
+    else if sLen == 3:
+        want2 = d.byteAt(off32) | (d.byteAt(off32 + 1) << 8)
+        got2  = k.puts(OP_LOAD, IN_U16, W32, [safePtr], 0, line)
+        got1  = k.puts(OP_LOAD, IN_U8, W32, [safePtr], 2, line)
+        eq2   = k.f.less(OP_EQ, W32, [got2, k.f.const_(W32, want2)], 0)
+
+        eq1 = k.f.less(
+            OP_EQ,
+            W32,
+            [got1, k.f.const_(W32, d.byteAt(off32 + 2))],
+            0
+        )
+
+        break k.f.less(OP_AND, W32, [eq2, eq1], 0)
+    else if sLen == 4:
+        want4 = litU64At(d, off32) & 0xffff_ffff
+        got4  = k.puts(OP_LOAD, IN_U32, W32, [safePtr], 0, line)
+
+        break k.f.less(OP_EQ, W32, [got4, k.f.const_(W32, want4)], 0)
+    else if sLen <= 7:
+        tOff  = sLen - 4
+        wantA = litU64At(d, off32) & 0xffff_ffff
+        wantB = litU64At(d, off32 + tOff) & 0xffff_ffff
+        gotA  = k.puts(OP_LOAD, IN_U32, W32, [safePtr], 0, line)
+        gotB  = k.puts(OP_LOAD, IN_U32, W32, [safePtr], u64(tOff), line)
+        xorA  = k.f.less(OP_XOR, W32, [gotA, k.f.const_(W32, wantA)], 0)
+        xorB  = k.f.less(OP_XOR, W32, [gotB, k.f.const_(W32, wantB)], 0)
+        diff  = k.f.less(OP_OR, W32, [xorA, xorB], 0)
+
+        break k.f.less(OP_EQ, W32, [diff, k.f.const_(W32, 0)], 0)
+    else if sLen == 8:
+        want8 = litU64At(d, off32)
+        got8  = k.puts(OP_LOAD, IN_U64, W64, [safePtr], 0, line)
+
+        break k.f.less(OP_EQ, W32, [got8, k.f.const_(W64, want8)], 0)
+    else:
+        tOff  = sLen - 8
+        wantA = litU64At(d, off32)
+        wantB = litU64At(d, off32 + tOff)
+        gotA  = k.puts(OP_LOAD, IN_U64, W64, [safePtr], 0, line)
+        gotB  = k.puts(OP_LOAD, IN_U64, W64, [safePtr], u64(tOff), line)
+        xorA  = k.f.less(OP_XOR, W64, [gotA, k.f.const_(W64, wantA)], 0)
+        xorB  = k.f.less(OP_XOR, W64, [gotB, k.f.const_(W64, wantB)], 0)
+        diff  = k.f.less(OP_OR, W64, [xorA, xorB], 0)
+
+        break k.f.less(OP_EQ, W32, [diff, k.f.const_(W64, 0)], 0)
+
+    o.map[v]  = k.f.less(OP_AND, W32, [lenEq, payEq], 0)
+    k.more   += 1
+
+    return true
+
+
+// Folds Str.same[Str](s, "lit") and []u8.same[[]u8](span, "lit") against short
+// constant .rodata literals into branchless zero-block select + load checks.
+fn tryFoldStrSame(
+    k: *mut Maker,
+    o: *mut Old,
+    v: u32,
+    to_: *Func,
+    args: []u32,
+    line: u32
+) -> bool:
+    if args.size() == 4 and to_.name == "[]u8.same[[]u8]":
+        if to_.shape.takes.size() == 4 and to_.shape.gives.size() == 1:
+            return k.tryFoldSliceSame(o, v, args, line)
+
+        return false
+
+    if args.size() != 2 or to_.name != "Str.same[Str]":
+        return false
+
+    if to_.shape.takes.size() != 2 or to_.shape.gives.size() != 1:
+        return false
+
+    litSide = NOWHERE
+    litData = u32(0)
+    sLen    = u32(0)
+
+    block findLit for side in irange(2):
+        ax = k.f.vals[args[side]]
+
+        if ax.op == OP_DATA and ax.kind == REF:
+            did = u32(ax.n)
+            d   = k.m.data[did]
+
+            if (
+                not d.changes
+                and not d.foreign
+                and d.links.size() == 0
+                and d.size >= 5
+                and d.size <= 16
+            ):
+                ln = u32(
+                    d.byteAt(0)
+                    | (d.byteAt(1) << 8)
+                    | (d.byteAt(2) << 16)
+                    | (d.byteAt(3) << 24)
+                )
+
+                if ln >= 1 and ln <= 12 and d.size == 4 + ln:
+                    litSide = side
+                    litData = did
+                    sLen    = ln
+
+                    break findLit
+
+    if litSide == NOWHERE:
+        return false
+
+    litVal = args[litSide]
+    other  = args[1 - litSide]
+    ox     = k.f.vals[other]
+
+    if ox.op == OP_CONST and ox.n == 0:
+        o.map[v]  = k.f.const_(W32, 0)
+        k.more   += 1
+
+        return true
+
+    if ox.op == OP_DATA and ox.kind == REF:
+        o.map[v]  = k.f.const_(W32, u64(either(u32(ox.n) == litData, 1, 0)))
+        k.more   += 1
+
+        return true
+
+    d        = k.m.data[litData]
+    otherPtr = k.f.kindred(other, PTR)
+    nonNull  = k.f.less(OP_NE, W32, [otherPtr, k.f.const_(PTR, 0)], 0)
+    safeRef  = k.f.less(OP_SELECT, REF, [nonNull, other, litVal], 0)
+
+    eqVal = block if sLen == 4:
+        want64 = litU64At(d, 0)
+        got64  = k.puts(OP_LOAD, IN_U64, W64, [safeRef], 0, line)
+
+        break k.f.less(OP_EQ, W32, [got64, k.f.const_(W64, want64)], 0)
+    else if sLen >= 5:
+        tOff  = sLen - 4
+        wantA = litU64At(d, 0)
+        wantB = litU64At(d, tOff)
+        gotA  = k.puts(OP_LOAD, IN_U64, W64, [safeRef], 0, line)
+        gotB  = k.puts(OP_LOAD, IN_U64, W64, [safeRef], u64(tOff), line)
+        xorA  = k.f.less(OP_XOR, W64, [gotA, k.f.const_(W64, wantA)], 0)
+        xorB  = k.f.less(OP_XOR, W64, [gotB, k.f.const_(W64, wantB)], 0)
+        diff  = k.f.less(OP_OR, W64, [xorA, xorB], 0)
+
+        break k.f.less(OP_EQ, W32, [diff, k.f.const_(W64, 0)], 0)
+    else:
+        gotLen = k.puts(OP_LOAD, IN_U32, W32, [safeRef], 0, line)
+        lenEq  = k.f.less(OP_EQ, W32, [gotLen, k.f.const_(W32, u64(sLen))], 0)
+
+        payEq = block if sLen == 1:
+            got1 = k.puts(OP_LOAD, IN_U8, W32, [safeRef], 4, line)
+
+            break k.f.less(OP_EQ, W32, [got1, k.f.const_(W32, d.byteAt(4))], 0)
+        else if sLen == 2:
+            want2 = d.byteAt(4) | (d.byteAt(5) << 8)
+            got2  = k.puts(OP_LOAD, IN_U16, W32, [safeRef], 4, line)
+
+            break k.f.less(OP_EQ, W32, [got2, k.f.const_(W32, want2)], 0)
+        else:
+            want3 = (
+                d.byteAt(3)
+                | (d.byteAt(4) << 8)
+                | (d.byteAt(5) << 16)
+                | (d.byteAt(6) << 24)
+            )
+
+            got3 = k.puts(OP_LOAD, IN_U32, W32, [safeRef], 3, line)
+
+            break k.f.less(OP_EQ, W32, [got3, k.f.const_(W32, want3)], 0)
+
+        break k.f.less(OP_AND, W32, [lenEq, payEq], 0)
+
+    o.map[v]  = k.f.less(OP_AND, W32, [nonNull, eqVal], 0)
+    k.more   += 1
+
+    return true
 
 
 // A memcpy or a memset, or a strlen of what is known, with no call.
@@ -9114,6 +9649,7 @@ fn learnt(k: *mut Maker, op: u32, of: u32, args: []u32, v: u32):
     if op == OP_BOUND:
         k.notesLess(OP_LT, a, b)
         k.lowers(a, max(k.top(b), 1) - 1)
+        k.triggerZeroJoin(b)
     else if isSignedIn(of):
         return
     else if op == OP_LESS:
@@ -9235,6 +9771,51 @@ fn fitted(k: *mut Maker, a: u32, from: u32, of: u32) -> ?u32:
     return f.less(either(below, OP_LONGS, OP_LONG), W64, [a], 0)
 
 
+fn magicQuotU32(k: *mut Maker, a: u32, dVal: u32, d: u64) -> u32:
+    f = k.f
+
+    if d >= 0x8000_0000:
+        return f.less(OP_LE, W32, [dVal, a], 0)
+
+    maxA = min(k.top(a), 0xffff_ffff)
+
+    for sh in irange(32):
+        twoK = u64(1) << (32 + sh)
+        rem  = twoK % d
+        err  = d - rem
+        mult = twoK / d + 1
+
+        if mult <= 0xffff_ffff and maxA / d + 1 <= (mult - 1) / err:
+            a64  = f.less(OP_LONG, W64, [a], 0)
+            prod = f.less(OP_MUL, W64, [a64, f.const_(W64, mult)], 0)
+            shr  = f.less(OP_SHR, W64, [prod, f.const_(W64, u64(32 + sh))], 0)
+
+            return f.less(OP_LOW, W32, [shr], 0)
+
+    sh = u32(1)
+
+    while (u64(1) << sh) < d block _ sh += 1
+
+    twoK  = u64(1) << (32 + sh)
+    mFull = twoK / d + 1
+    mLow  = mFull - (u64(1) << 32)
+    a64   = f.less(OP_LONG, W64, [a], 0)
+
+    hi64 = f.less(
+        OP_SHR,
+        W64,
+        [f.less(OP_MUL, W64, [a64, f.const_(W64, mLow)], 0), f.const_(W64, 32)],
+        0
+    )
+
+    t1   = f.less(OP_LOW, W32, [hi64], 0)
+    diff = f.less(OP_SUB, W32, [a, t1], 0)
+    half = f.less(OP_SHR, W32, [diff, f.const_(W32, 1)], 0)
+    sum1 = f.less(OP_ADD, W32, [t1, half], 0)
+
+    return f.less(OP_SHR, W32, [sum1, f.const_(W32, u64(sh - 1))], 0)
+
+
 // By a number that is known (unsigned or signed).
 fn divided(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
     f = k.f
@@ -9267,11 +9848,25 @@ fn divided(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
 
         nonNeg = k.top(a) <= mostIn(either(kind == W64, IN_I64, IN_I32))
 
-        if y > 0 and nonNeg and not (n & n - 1):
-            if op == OP_REMS:
-                return f.less(OP_AND, kind, [a, f.const_(kind, n - 1)], 0)
+        if y > 0 and nonNeg:
+            if not (n & n - 1):
+                if op == OP_REMS:
+                    return f.less(OP_AND, kind, [a, f.const_(kind, n - 1)], 0)
 
-            return f.less(OP_SHR, kind, [a, f.const_(kind, powerOf(n))], 0)
+                return f.less(OP_SHR, kind, [a, f.const_(kind, powerOf(n))], 0)
+
+            if kind == W32 and n <= 0xffff_ffff:
+                q = magicQuotU32(k, a, b, n)
+
+                if op == OP_DIVS:
+                    return q
+
+                return f.less(
+                    OP_SUB,
+                    W32,
+                    [a, f.less(OP_MUL, W32, [q, b], 0)],
+                    0
+                )
 
         return null
 
@@ -9281,13 +9876,33 @@ fn divided(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
             block if op == OP_DIV break m / n else break m % n
         )
 
-    if n & n - 1:
-        return null
+    if not (n & n - 1):
+        if op == OP_REM:
+            return f.less(OP_AND, kind, [a, f.const_(kind, n - 1)], 0)
 
-    if op == OP_REM:
-        return f.less(OP_AND, kind, [a, f.const_(kind, n - 1)], 0)
+        return f.less(OP_SHR, kind, [a, f.const_(kind, powerOf(n))], 0)
 
-    return f.less(OP_SHR, kind, [a, f.const_(kind, powerOf(n))], 0)
+    if kind == W32 and n <= 0xffff_ffff:
+        q = magicQuotU32(k, a, b, n)
+
+        if op == OP_DIV:
+            return q
+
+        return f.less(OP_SUB, W32, [a, f.less(OP_MUL, W32, [q, b], 0)], 0)
+
+    if kind == W64 and n <= 0xffff_ffff and k.top(a) <= 0xffff_ffff:
+        a32 = f.less(OP_LOW, W32, [a], 0)
+        b32 = f.const_(W32, n)
+        q32 = magicQuotU32(k, a32, b32, n)
+
+        if op == OP_DIV:
+            return f.less(OP_LONG, W64, [q32], 0)
+
+        r32 = f.less(OP_SUB, W32, [a32, f.less(OP_MUL, W32, [q32, b32], 0)], 0)
+
+        return f.less(OP_LONG, W64, [r32], 0)
+
+    return null
 
 
 // A sum, a difference or a product, when it is known to fit.
@@ -9430,15 +10045,22 @@ const MOST_OF_ALL = 6000
 const MOST_LITTLE = 24000
 
 
-fn itsHasCall(f: *Func) -> bool:
-    for b in f.blocks:
-        if b.end == TAILS or b.end == TAILS_BY:
+fn itsHasCall(m: *Module, f: *Func) -> bool:
+    for b in f.blocks if not b.cold:
+        if b.end == TAILS_BY:
+            return true
+
+        if b.end == TAILS and not m.funcs[b.test].cold:
             return true
 
         for u in b.does:
-            uop = u32(f.vals[u].op)
+            ux  = f.vals[u]
+            uop = u32(ux.op)
 
-            if uop == OP_CALL or uop == OP_THROUGH:
+            if uop == OP_THROUGH:
+                return true
+
+            if uop == OP_CALL and not m.funcs[u32(ux.n)].cold:
                 return true
 
     return false
@@ -9475,21 +10097,27 @@ fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
     if its.calls == 1 and k.f.vals.size() <= MOST_OF_ALL:
         return its.cost <= MUCH
 
-    // Pure register helpers (frame == 0) with few call sites and calls passing
-    // known function pointers (OP_CODE) benefit disproportionately from
-    // inlining.
     most_ = u32(LITTLE)
+
+    if (
+        frame == 0
+        and its.blocks.size() == 1
+        and its.cost <= 20
+        and k.f.vals.size() <= 4000
+        and not itsHasCall(k.m, its)
+    ):
+        most_ = 20
 
     if frame == 0 and its.calls <= 4 and k.f.vals.size() <= 1500:
         most_ = 32
     else if (
         frame == 0
-        and its.cost <= 40
-        and its.calls <= 32
-        and k.f.vals.size() <= 1500
-        and not itsHasCall(its)
+        and its.cost <= 24
+        and its.calls <= 12
+        and k.f.vals.size() <= 1200
+        and not itsHasCall(k.m, its)
     ):
-        most_ = 40
+        most_ = 24
 
     for a in args if k.f.vals[a].op == OP_CODE:
         most_ = 120
@@ -9745,10 +10373,6 @@ fn better(m: *mut Module, id: u32) throws:
             m.better(of.id)
 
     m.settle(id)
-
-    if cleanSlotCopies(m, m.funcs[id]):
-        _ = m.remade(m.funcs[id])
-
     m.keeping(m.funcs[id])
 
     m.funcs[id].cost  = costOf(m, m.funcs[id])
@@ -9757,8 +10381,25 @@ fn better(m: *mut Module, id: u32) throws:
 
 // Makes a function anew while that changes something.
 fn settle(m: *mut Module, id: u32) throws:
-    for _ in irange(12) if not m.remade(m.funcs[id]):
-        return
+    for round in irange(12):
+        changed = m.remade(m.funcs[id])
+
+        if round == 0 and m.funcs[id].slots.size() != 0:
+            fn0      = m.funcs[id]
+            allowB2c = changed or fn0.calls >= 4 or itsHasCall(m, fn0)
+
+            if cleanSlotCopies(m, fn0, allowB2c):
+                changed = true
+
+        if not changed:
+            if round > 0 and m.funcs[id].slots.size() != 0:
+                fn1      = m.funcs[id]
+                allowB2c = fn1.calls >= 4 or itsHasCall(m, fn1)
+
+                if cleanSlotCopies(m, fn1, allowB2c):
+                    _ = m.remade(m.funcs[id])
+
+            return
 
 
 fn ctz64(x: u64) -> u32:
@@ -9815,6 +10456,12 @@ fn replaceSlotInVal(f: *mut Func, v: u32, slot: u32, to_: u32) -> u32:
         if inner_ != x.args[0]:
             return f.past(inner_, u32(x.n))
 
+    if x.op == OP_ITEM:
+        inner_ = replaceSlotInVal(f, x.args[0], slot, to_)
+
+        if inner_ != x.args[0]:
+            return f.pure(OP_ITEM, PTR, [inner_, x.args[1]], x.n)
+
     return v
 
 
@@ -9860,9 +10507,95 @@ fn markSlotEscape(
         markSlotEscape(f, a, false, ownSlot, hasItem, seenSlot)
 
 
+fn boundedIdxCount(f: *Func, g: *Graph, rBlk: u32, idxVal: u32) -> u32:
+    topIdx = f.most(idxVal, 3)
+
+    if topIdx < 4:
+        return u32(topIdx) + 1
+
+    vx = f.vals[idxVal]
+
+    if vx.op == OP_SUB if kc = f.constOf(vx.args[0]) if kc <= 3:
+        subCnt = boundedIdxCount(f, g, rBlk, vx.args[1])
+
+        if subCnt > 0 and subCnt <= u32(kc) + 1:
+            return u32(kc) + 1
+
+    dBlk = rBlk
+
+    while dBlk > 0 step dBlk = g.over[dBlk] if g.from[dBlk].size() == 1:
+        pi = g.from[dBlk][0]
+        pb = g.order[pi]
+
+        if (
+            pb.end == BRANCHES
+            and pb.to[0].to == g.order[dBlk]
+            and pb.to[1].to != g.order[dBlk]
+        ):
+            tx = f.vals[pb.test]
+
+            if tx.op == OP_LT and tx.args[0] == idxVal:
+                if lim = f.constOf(tx.args[1]) if lim >= 1 and lim <= 4:
+                    return u32(lim)
+            else if tx.op == OP_LE and tx.args[0] == idxVal:
+                if lim = f.constOf(tx.args[1]) if lim <= 3:
+                    return u32(lim) + 1
+
+    return 0
+
+
+fn spliceBeforeInst(b: *mut Basic, targetInst: u32, origSize: u32):
+    newSize  = b.does.size()
+    addedCnt = newSize - origSize
+
+    if addedCnt == 0:
+        return
+
+    pos = origSize
+
+    block findPos for idx in range(origSize) if b.does[idx] == targetInst:
+        pos = idx
+
+        break findPos
+
+    if pos == origSize:
+        return
+
+    addedTmp = [16]u32()
+
+    if addedCnt <= 16:
+        for k in range(addedCnt):
+            addedTmp[k] = b.does[origSize + k]
+
+        rem = origSize - pos
+
+        for idx in range(rem):
+            src = origSize - 1 - idx
+
+            b.does[src + addedCnt] = b.does[src]
+
+        for k in range(addedCnt):
+            b.does[pos + k] = addedTmp[k]
+    else:
+        shiftBuf = Vec<u32>()
+
+        for k in range(addedCnt):
+            shiftBuf.pushBack(b.does[origSize + k])
+
+        rem = origSize - pos
+
+        for idx in range(rem):
+            src = origSize - 1 - idx
+
+            b.does[src + addedCnt] = b.does[src]
+
+        for k in range(addedCnt):
+            b.does[pos + k] = shiftBuf[k]
+
+
 // Eliminates write-only own slots, redundant intra-block / immutable-source own
-// slot copies, and overwritten OP_FILL zeroing tails before immediate OP_COPY.
-fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
+// slot copies, sparse non-pointer struct copies, and overwritten OP_FILL tails.
+fn cleanSlotCopies(m: *Module, f: *mut Func, allowB2c: bool) -> bool:
     if f.saved or f.inline or f.cold:
         return false
 
@@ -9870,6 +10603,40 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
 
     if ns == 0:
         return false
+
+    if ns <= 32:
+        hasCopy = false
+        sLoad   = u32(0)
+        sWrite  = u32(0)
+        sCall   = u32(0)
+
+        block preScan for b in f.blocks for u in b.does:
+            ux  = f.vals[u]
+            uop = u32(ux.op)
+
+            if uop == OP_COPY:
+                hasCopy = true
+
+                break preScan
+
+            if uop == OP_LOAD:
+                r0 = f.rootOf(ux.args[0])
+
+                if f.vals[r0].op == OP_SLOT:
+                    sLoad |= u32(1) << u32(f.vals[r0].n)
+            else if uop == OP_STORE or uop == OP_FILL:
+                r0 = f.rootOf(ux.args[0])
+
+                if f.vals[r0].op == OP_SLOT:
+                    sWrite |= u32(1) << u32(f.vals[r0].n)
+            else if uop == OP_CALL for a in f.argsOf(u):
+                ra = f.rootOf(a)
+
+                if f.vals[ra].op == OP_SLOT:
+                    sCall |= u32(1) << u32(f.vals[ra].n)
+
+        if not hasCopy and (sWrite & ~(sLoad | sCall)) == 0:
+            return false
 
     g       = graph(f)
     nb      = g.order.size()
@@ -9884,7 +10651,7 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
 
     tmpSeen = Vec<u32>()
 
-    if ns > 0 for b in g.order:
+    for b in g.order:
         for u in b.does:
             ux   = f.vals[u]
             uop  = u32(ux.op)
@@ -9922,33 +10689,106 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
         for e in b.to for gv in e.gives:
             markSlotEscape(f, gv, false, &ownSlot, &hasItem, &tmpSeen)
 
-    forwarded = false
+    forwarded    = false
+    readCnt      = Vec<u32>()
+    copyReadCnt  = Vec<u32>()
+    writeCnt     = Vec<u32>()
+    fillCnt      = Vec<u32>()
+    callCnt      = Vec<u32>()
+    writeBlk     = Vec<u32>()
+    writePos     = Vec<u32>()
+    writeInst    = Vec<u32>()
+    readBlk      = Vec<u32>()
+    firstReadBlk = Vec<u32>()
+    minReadPos   = Vec<u32>()
+    readPos      = Vec<u32>()
+    readInst     = Vec<u32>()
+    callBlk      = Vec<u32>()
+    callPos      = Vec<u32>()
+    callInst     = Vec<u32>()
+    recHead      = Vec<u32>()
+    recNext      = Vec<u32>()
+    recBlk       = Vec<u32>()
+    recPos       = Vec<u32>()
+    recInst      = Vec<u32>()
+    fillHead     = Vec<u32>()
+    fillNext     = Vec<u32>()
+    fillBlk      = Vec<u32>()
+    fillPos      = Vec<u32>()
+    fillInst     = Vec<u32>()
+    killInst     = Vec<bool>()
+    deadSlot     = Vec<bool>()
+    readInBlk    = Vec<bool>()
+    maxReadInBlk = Vec<u32>()
+    inSlice      = Vec<bool>()
+    touchedRead  = Vec<u32>()
+    work         = Vec<u32>()
 
-    // Repeat slot copy forwarding / dead-slot elimination up to 4 rounds so
-    // chains like slotA -> slotB -> slotC -> sret collapse in one pass.
-    if ns > 0 block rounds for _ in irange(4):
+    readInBlk.resize(nb)
+    maxReadInBlk.resize(nb)
+    inSlice.resize(nb)
+
+    // Repeat slot copy forwarding / scalarization / dead-slot elimination up to
+    // 6 rounds so chained slotA -> slotB -> sret / Val copies collapse cleanly.
+    block rounds for _ in irange(6):
         roundChanged = false
-        readCnt      = Vec<u32>()
-        writeCnt     = Vec<u32>()
-        fillCnt      = Vec<u32>()
-        callCnt      = Vec<u32>()
-        writeBlk     = Vec<u32>()
-        writePos     = Vec<u32>()
-        writeInst    = Vec<u32>()
-        readBlk      = Vec<u32>()
-        readPos      = Vec<u32>()
-        readInst     = Vec<u32>()
+        curNs        = f.slots.size()
 
-        readCnt.resize(ns)
-        writeCnt.resize(ns)
-        fillCnt.resize(ns)
-        callCnt.resize(ns)
-        writeBlk.resize(ns)
-        writePos.resize(ns)
-        writeInst.resize(ns)
-        readBlk.resize(ns)
-        readPos.resize(ns)
-        readInst.resize(ns)
+        if ownSlot.size() < curNs:
+            oldNs = ownSlot.size()
+
+            ownSlot.resize(curNs)
+            hasItem.resize(curNs)
+
+            for si in range(oldNs, curNs):
+                ownSlot[si] = true
+
+        readCnt.resize(curNs)
+        copyReadCnt.resize(curNs)
+        writeCnt.resize(curNs)
+        fillCnt.resize(curNs)
+        callCnt.resize(curNs)
+        writeBlk.resize(curNs)
+        writePos.resize(curNs)
+        writeInst.resize(curNs)
+        readBlk.resize(curNs)
+        firstReadBlk.resize(curNs)
+        minReadPos.resize(curNs)
+        readPos.resize(curNs)
+        readInst.resize(curNs)
+        callBlk.resize(curNs)
+        callPos.resize(curNs)
+        callInst.resize(curNs)
+        recHead.resize(curNs)
+        fillHead.resize(curNs)
+        deadSlot.resize(curNs)
+
+        for s in range(curNs):
+            readCnt[s]     = 0
+            copyReadCnt[s] = 0
+            writeCnt[s]    = 0
+            fillCnt[s]     = 0
+            callCnt[s]     = 0
+            recHead[s]     = 0
+            fillHead[s]    = 0
+            deadSlot[s]    = false
+
+        recNext.cut(0)
+        recBlk.cut(0)
+        recPos.cut(0)
+        recInst.cut(0)
+        fillNext.cut(0)
+        fillBlk.cut(0)
+        fillPos.cut(0)
+        fillInst.cut(0)
+
+        nValsNow = f.vals.size()
+
+        if killInst.size() < nValsNow:
+            killInst.resize(nValsNow)
+
+        for vi in range(nValsNow):
+            killInst[vi] = false
 
         for bi in range(nb):
             b = g.order[bi]
@@ -9965,10 +10805,21 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
                     if f.vals[r0].op == OP_SLOT:
                         s = u32(f.vals[r0].n)
 
+                        if readCnt[s] == 0:
+                            firstReadBlk[s] = bi
+                            minReadPos[s]   = j
+
                         readCnt[s]  += 1
                         readBlk[s]   = bi
                         readPos[s]   = j
                         readInst[s]  = u
+
+                        recNext.pushBack(recHead[s])
+                        recBlk.pushBack(bi)
+                        recPos.pushBack(j)
+                        recInst.pushBack(u)
+
+                        recHead[s] = recInst.size()
                 else if uop == OP_STORE:
                     r0 = f.rootOf(args[0])
 
@@ -9986,6 +10837,13 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
                         s = u32(f.vals[r0].n)
 
                         fillCnt[s] += 1
+
+                        fillNext.pushBack(fillHead[s])
+                        fillBlk.pushBack(bi)
+                        fillPos.pushBack(j)
+                        fillInst.pushBack(u)
+
+                        fillHead[s] = fillInst.size()
                 else if uop == OP_COPY:
                     r0 = f.rootOf(args[0])
                     r1 = f.rootOf(args[1])
@@ -10001,28 +10859,37 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
                     if f.vals[r1].op == OP_SLOT:
                         s = u32(f.vals[r1].n)
 
-                        readCnt[s]  += 1
-                        readBlk[s]   = bi
-                        readPos[s]   = j
-                        readInst[s]  = u
+                        if readCnt[s] == 0:
+                            firstReadBlk[s] = bi
+                            minReadPos[s]   = j
+
+                        readCnt[s]     += 1
+                        copyReadCnt[s] += 1
+                        readBlk[s]      = bi
+                        readPos[s]      = j
+                        readInst[s]     = u
+
+                        recNext.pushBack(recHead[s])
+                        recBlk.pushBack(bi)
+                        recPos.pushBack(j)
+                        recInst.pushBack(u)
+
+                        recHead[s] = recInst.size()
                 else if uop == OP_CALL for a in args:
                     ra = f.rootOf(a)
 
                     if f.vals[ra].op == OP_SLOT:
-                        callCnt[u32(f.vals[ra].n)] += 1
+                        s = u32(f.vals[ra].n)
 
-        killInst = Vec<bool>()
-
-        killInst.resize(f.vals.size())
+                        callCnt[s]  += 1
+                        callBlk[s]   = bi
+                        callPos[s]   = j
+                        callInst[s]  = u
 
         // B1: Write-only own slots.
-        deadSlot = Vec<bool>()
-
-        deadSlot.resize(ns)
-
         anyDead = false
 
-        for s in range(ns):
+        for s in range(curNs):
             if (
                 ownSlot[s]
                 and readCnt[s] == 0
@@ -10043,189 +10910,801 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
                 if f.vals[r0].op == OP_SLOT and deadSlot[u32(f.vals[r0].n)]:
                     killInst[u] = true
 
-        // B2: Intra-block single copy-through own slot.
+        // B2s: Direct sret destination forwarding (`call foo(&tmp, ...); copy
+        // dst, &tmp, sz` -> `call foo(dst, ...)`).
         for s in range(ns) if ownSlot[s] and not hasItem[s] and not deadSlot[s]:
             if (
-                callCnt[s] == 0
-                and writeCnt[s] == 1
+                callCnt[s] == 1
+                and writeCnt[s] == 0
                 and readCnt[s] == 1
-                and writeBlk[s] == readBlk[s]
-                and writePos[s] < readPos[s]
+                and callBlk[s] == readBlk[s]
+                and callPos[s] < readPos[s]
             ):
-                wi = writeInst[s]
+                ci = callInst[s]
                 ri = readInst[s]
-                wx = f.vals[wi]
+                cx = f.vals[ci]
                 rx = f.vals[ri]
                 sz = f.slots[s].size
 
                 if (
-                    wx.op == OP_COPY
+                    cx.op == OP_CALL
                     and rx.op == OP_COPY
-                    and not killInst[wi]
+                    and not killInst[ci]
                     and not killInst[ri]
-                    and f.vals[wx.args[0]].op == OP_SLOT
-                    and u32(f.vals[wx.args[0]].n) == s
                     and f.vals[rx.args[1]].op == OP_SLOT
                     and u32(f.vals[rx.args[1]].n) == s
-                    and f.constOf(wx.args[2]).orElse(0) == u64(sz)
                     and f.constOf(rx.args[2]).orElse(0) == u64(sz)
                 ):
-                    pSrc = wx.args[1]
-                    rSrc = f.rootOf(pSrc)
+                    cal   = m.funcs[u32(cx.n)]
+                    cArgs = f.argsOf(ci)
 
-                    srcOk = (
-                        (
-                            f.vals[rSrc].op == OP_SLOT
-                            and u32(f.vals[rSrc].n) != s
-                            and ownSlot[u32(f.vals[rSrc].n)]
-                        )
-                        or (
-                            f.vals[rSrc].op == OP_DATA
-                            and not m.data[u32(f.vals[rSrc].n)].changes
-                            and not m.data[u32(f.vals[rSrc].n)].foreign
-                        )
-                    )
+                    if (
+                        cal.sretSize == sz
+                        and cArgs.size() > 0
+                        and f.vals[cArgs[0]].op == OP_SLOT
+                        and u32(f.vals[cArgs[0]].n) == s
+                    ):
+                        pDst    = rx.args[0]
+                        bDst, _ = f.passed(pDst, 0)
+                        dstOk   = false
 
-                    b = g.order[writeBlk[s]]
+                        if f.vals[bDst].op == OP_SLOT:
+                            sDst = u32(f.vals[bDst].n)
 
-                    // Ensure any OP_FILL on s is in this block before wi.
-                    if srcOk and fillCnt[s] > 0:
-                        fillsBefore = u32(0)
+                            if sDst != s and ownSlot[sDst]:
+                                dstOk = true
 
-                        for k in range(writePos[s]):
-                            ku = b.does[k]
-                            kx = f.vals[ku]
+                                for ai in range(1, cArgs.size()):
+                                    ra = f.rootOf(cArgs[ai])
 
-                            if kx.op == OP_FILL:
-                                kr = f.rootOf(kx.args[0])
+                                    if (
+                                        f.vals[ra].op == OP_SLOT
+                                        and u32(f.vals[ra].n) == sDst
+                                    ):
+                                        dstOk = false
+                        else if (
+                            f.sretSize != 0
+                            and g.order[0].params.size() > 0
+                            and pDst == g.order[0].params[0]
+                        ):
+                            dstOk = true
+
+                            for ai in range(1, cArgs.size()):
+                                if f.rootOf(cArgs[ai]) == pDst:
+                                    dstOk = false
+
+                        b = g.order[callBlk[s]]
+
+                        if dstOk and fillCnt[s] > 0:
+                            fc = fillHead[s]
+
+                            while fc != 0:
+                                fi = fc - 1
 
                                 if (
-                                    f.vals[kr].op == OP_SLOT
-                                    and u32(f.vals[kr].n) == s
+                                    fillBlk[fi] != callBlk[s]
+                                    or fillPos[fi] >= callPos[s]
                                 ):
-                                    fillsBefore += 1
+                                    dstOk = false
 
-                        if fillsBefore != fillCnt[s]:
-                            srcOk = false
+                                fc = fillNext[fi]
 
-                    if srcOk for k in range(writePos[s] + 1, readPos[s]):
+                        if dstOk for k in range(callPos[s] + 1, readPos[s]):
+                            ku  = b.does[k]
+                            kx  = f.vals[ku]
+                            kop = u32(kx.op)
+
+                            if DOES[kop].how != PURE:
+                                dstOk = false
+
+                        if dstOk:
+                            setArgAt(f, ci, 0, pDst)
+
+                            killInst[ri] = true
+                            deadSlot[s]  = true
+                            roundChanged = true
+                            forwarded    = true
+
+                            fc = fillHead[s]
+
+                            while fc != 0:
+                                fi = fc - 1
+
+                                killInst[fillInst[fi]] = true
+                                fc                     = fillNext[fi]
+
+        // B2: Intra-block single-def copy-through / copy-to-load own slot.
+        for s in range(ns) if ownSlot[s] and not deadSlot[s]:
+            if (
+                callCnt[s] == 0
+                and writeCnt[s] == 1
+                and readCnt[s] >= 1
+                and writeBlk[s] == firstReadBlk[s]
+                and writeBlk[s] == readBlk[s]
+                and writePos[s] < minReadPos[s]
+            ):
+                wi = writeInst[s]
+                wx = f.vals[wi]
+                sz = f.slots[s].size
+
+                if (
+                    wx.op == OP_COPY
+                    and not killInst[wi]
+                    and f.vals[wx.args[0]].op == OP_SLOT
+                    and u32(f.vals[wx.args[0]].n) == s
+                    and f.constOf(wx.args[2]).orElse(0) == u64(sz)
+                ):
+                    pSrc           = wx.args[1]
+                    rSrc           = f.rootOf(pSrc)
+                    b              = g.order[writeBlk[s]]
+                    noWriteBetween = true
+
+                    for k in range(writePos[s] + 1, readPos[s] + 1):
                         ku  = b.does[k]
                         kx  = f.vals[ku]
                         kop = u32(kx.op)
 
-                        if kop == OP_CALL or kop == OP_THROUGH:
-                            srcOk = false
-                        else if (
-                            kop == OP_STORE or kop == OP_FILL or kop == OP_COPY
-                        ):
-                            if f.rootOf(kx.args[0]) == rSrc:
+                        if kop == OP_COPY and k <= readPos[s]:
+                            rd0 = f.rootOf(kx.args[0])
+                            rd1 = f.rootOf(kx.args[1])
+
+                            if (
+                                f.vals[rd1].op == OP_SLOT
+                                and u32(f.vals[rd1].n) == s
+                                and f.vals[rd0].op == OP_SLOT
+                                and u32(f.vals[rd0].n) != s
+                                and ownSlot[u32(f.vals[rd0].n)]
+                                and rd0 != rSrc
+                            ):
+                                _ = 0
+                            else if writes(kop):
+                                noWriteBetween = false
+                        else if writes(kop):
+                            noWriteBetween = false
+
+                    selfInSrc = (
+                        f.vals[rSrc].op == OP_SLOT and u32(f.vals[rSrc].n) == s
+                    )
+
+                    srcOk = (
+                        not selfInSrc
+                        and (
+                            noWriteBetween
+                            or (
+                                f.vals[rSrc].op == OP_SLOT
+                                and ownSlot[u32(f.vals[rSrc].n)]
+                            )
+                            or (
+                                f.vals[rSrc].op == OP_DATA
+                                and not m.data[u32(f.vals[rSrc].n)].changes
+                                and not m.data[u32(f.vals[rSrc].n)].foreign
+                            )
+                        )
+                    )
+
+                    if srcOk and fillCnt[s] > 0:
+                        fc = fillHead[s]
+
+                        while fc != 0:
+                            fi = fc - 1
+
+                            if (
+                                fillBlk[fi] != writeBlk[s]
+                                or fillPos[fi] >= writePos[s]
+                            ):
                                 srcOk = false
 
+                            fc = fillNext[fi]
+
+                    if srcOk and not noWriteBetween:
+                        for k in range(writePos[s] + 1, readPos[s] + 1):
+                            ku  = b.does[k]
+                            kx  = f.vals[ku]
+                            kop = u32(kx.op)
+
+                            if kop == OP_CALL or kop == OP_THROUGH:
+                                srcOk = false
+                            else if (
+                                kop == OP_STORE
+                                or kop == OP_FILL
+                                or kop == OP_COPY
+                            ):
+                                if f.rootOf(kx.args[0]) == rSrc:
+                                    srcOk = false
+
                     if srcOk:
-                        setArgAt(f, ri, 1, pSrc)
+                        rc = recHead[s]
+
+                        while rc != 0:
+                            ri  = rc - 1
+                            ku  = recInst[ri]
+                            kx  = f.vals[ku]
+                            kop = u32(kx.op)
+
+                            if killInst[ku]:
+                                srcOk = false
+                            else if kop == OP_LOAD:
+                                if (
+                                    replaceSlotInVal(f, kx.args[0], s, pSrc)
+                                    == kx.args[0]
+                                ):
+                                    srcOk = false
+                            else if kop == OP_COPY:
+                                if (
+                                    replaceSlotInVal(f, kx.args[1], s, pSrc)
+                                    == kx.args[1]
+                                ):
+                                    srcOk = false
+
+                            rc = recNext[ri]
+
+                    if srcOk:
+                        rc = recHead[s]
+
+                        while rc != 0:
+                            ri  = rc - 1
+                            ku  = recInst[ri]
+                            kx  = f.vals[ku]
+                            kop = u32(kx.op)
+
+                            if kop == OP_LOAD:
+                                na = replaceSlotInVal(f, kx.args[0], s, pSrc)
+
+                                if na != kx.args[0]:
+                                    setArgAt(f, ku, 0, na)
+                            else if kop == OP_COPY:
+                                na = replaceSlotInVal(f, kx.args[1], s, pSrc)
+
+                                if na != kx.args[1]:
+                                    setArgAt(f, ku, 1, na)
+
+                            rc = recNext[ri]
 
                         killInst[wi] = true
+                        deadSlot[s]  = true
                         roundChanged = true
                         forwarded    = true
 
-                        if fillCnt[s] > 0 for k in range(writePos[s]):
-                            ku = b.does[k]
-                            kx = f.vals[ku]
+                        fc = fillHead[s]
 
-                            if kx.op == OP_FILL:
-                                kr = f.rootOf(kx.args[0])
+                        while fc != 0:
+                            fi = fc - 1
+
+                            killInst[fillInst[fi]] = true
+                            fc                     = fillNext[fi]
+
+        // B2c: Sparse Copy Scalarization for single-def non-pointer
+        // struct/array copies (such as 40-byte Val slots read across calls or
+        // stores): load only the <= 8 scalar fields actually read right at wi,
+        // removing the bulk copy and letting mem2reg drop the slot and its
+        // KeptFrame.
+        if allowB2c for s in range(ns):
+            if (
+                ownSlot[s]
+                and not deadSlot[s]
+                and f.slots[s].points == null
+                and f.slots[s].size >= 8
+                and callCnt[s] == 0
+                and writeCnt[s] == 1
+                and readCnt[s] >= 1
+                and copyReadCnt[s] == 0
+            ):
+                wi   = writeInst[s]
+                wx   = f.vals[wi]
+                sz   = f.slots[s].size
+                bDef = writeBlk[s]
+                wPos = writePos[s]
+
+                if (
+                    wx.op == OP_COPY
+                    and not killInst[wi]
+                    and f.vals[wx.args[0]].op == OP_SLOT
+                    and u32(f.vals[wx.args[0]].n) == s
+                    and f.constOf(wx.args[2]).orElse(0) == u64(sz)
+                ):
+                    pSrc = wx.args[1]
+                    rSrc = f.rootOf(pSrc)
+
+                    ok = not (
+                        f.vals[rSrc].op == OP_SLOT
+                        and u32(f.vals[rSrc].n) == s
+                    )
+
+                    if ok and fillCnt[s] > 0:
+                        fc = fillHead[s]
+
+                        while fc != 0:
+                            fi = fc - 1
+
+                            if fillBlk[fi] != bDef or fillPos[fi] >= wPos:
+                                ok = false
+
+                            fc = fillNext[fi]
+
+                    fldOff      = [8]u32()
+                    fldOf       = [8]u32()
+                    fldNeedSlot = [8]bool()
+                    nFlds       = u32(0)
+                    rc          = recHead[s]
+
+                    while rc != 0 and ok:
+                        ri = rc - 1
+
+                        rc = recNext[ri]
+
+                        u   = recInst[ri]
+                        rbi = recBlk[ri]
+                        rp  = recPos[ri]
+                        ux  = f.vals[u]
+                        ofU = u32(ux.of)
+
+                        if (
+                            ux.op != OP_LOAD
+                            or killInst[u]
+                            or ofU == IN_REF
+                            or not g.isOver(bDef, rbi)
+                            or (rbi == bDef and rp <= wPos)
+                        ):
+                            ok = false
+                        else:
+                            p0, off0 = f.passed(ux.args[0], ux.n)
+
+                            if (
+                                f.vals[p0].op == OP_SLOT
+                                and u32(f.vals[p0].n) == s
+                            ):
+                                if off0 + u64(STORED[ofU].size) > u64(sz):
+                                    ok = false
+                                else:
+                                    foundIdx = NOWHERE
+
+                                    for fi in range(nFlds):
+                                        if (
+                                            fldOff[fi] == u32(off0)
+                                            and fldOf[fi] == ofU
+                                        ):
+                                            foundIdx = fi
+
+                                    if foundIdx != NOWHERE:
+                                        fldNeedSlot[foundIdx] = true
+                                    else if nFlds >= 8:
+                                        ok = false
+                                    else:
+                                        fldOff[nFlds]       = u32(off0)
+                                        fldOf[nFlds]        = ofU
+                                        fldNeedSlot[nFlds]  = true
+                                        nFlds              += 1
+                            else if f.vals[p0].op == OP_ITEM:
+                                stride = u32(f.vals[p0].n)
+                                idxVal = f.vals[p0].args[1]
+
+                                arrBase, arrOff = f.passed(
+                                    f.vals[p0].args[0],
+                                    0
+                                )
+
+                                cnt = boundedIdxCount(f, g, rbi, idxVal)
 
                                 if (
-                                    f.vals[kr].op == OP_SLOT
-                                    and u32(f.vals[kr].n) == s
+                                    f.vals[arrBase].op != OP_SLOT
+                                    or u32(f.vals[arrBase].n) != s
+                                    or stride == 0
+                                    or cnt == 0
+                                    or cnt > 4
+                                    or off0 + u64(STORED[ofU].size)
+                                    > u64(stride)
+                                    or arrOff
+                                    + u64(cnt - 1) * u64(stride)
+                                    + off0
+                                    + u64(STORED[ofU].size)
+                                    > u64(sz)
                                 ):
-                                    killInst[ku] = true
+                                    ok = false
+                                else for mi in range(cnt) if ok:
+                                    eOff = u32(arrOff) + mi * stride + u32(off0)
+                                    foundIdx = NOWHERE
 
-        // B3: Single-def immutable own-slot alias across blocks.
+                                    for fi in range(nFlds):
+                                        if (
+                                            fldOff[fi] == eOff
+                                            and fldOf[fi] == ofU
+                                        ):
+                                            foundIdx = fi
+
+                                    if foundIdx == NOWHERE:
+                                        if nFlds >= 8:
+                                            ok = false
+                                        else:
+                                            fldOff[nFlds]  = eOff
+                                            fldOf[nFlds]   = ofU
+                                            nFlds         += 1
+                            else:
+                                ok = false
+
+                    if ok and nFlds > 0:
+                        fldVal   = [8]u32()
+                        fldSlot  = [8]u32()
+                        db       = g.order[bDef]
+                        origSize = db.does.size()
+
+                        for fi in range(nFlds):
+                            fOf             = fldOf[fi]
+                            fSz             = STORED[fOf].size
+                            fKind           = STORED[fOf].kind
+                            baseP, totalOff = f.passed(pSrc, u64(fldOff[fi]))
+
+                            ldVal = f.put(
+                                db,
+                                OP_LOAD,
+                                fOf,
+                                fKind,
+                                [baseP],
+                                totalOff,
+                                wx.line
+                            )
+
+                            fldVal[fi] = ldVal
+
+                            if fldNeedSlot[fi]:
+                                slVal = f.slot("", fSz, fSz)
+
+                                fldSlot[fi] = slVal
+
+                                _ = f.put(
+                                    db,
+                                    OP_STORE,
+                                    fOf,
+                                    NOTHING,
+                                    [slVal, ldVal],
+                                    0,
+                                    wx.line
+                                )
+
+                        spliceBeforeInst(db, wi, origSize)
+
+                        rc = recHead[s]
+
+                        while rc != 0:
+                            ri = rc - 1
+
+                            rc = recNext[ri]
+
+                            u        = recInst[ri]
+                            rbi      = recBlk[ri]
+                            ux       = f.vals[u]
+                            ofU      = u32(ux.of)
+                            p0, off0 = f.passed(ux.args[0], ux.n)
+
+                            if (
+                                f.vals[p0].op == OP_SLOT
+                                and u32(f.vals[p0].n) == s
+                            ):
+                                foundIdx = u32(0)
+
+                                for fi in range(nFlds):
+                                    if (
+                                        fldOff[fi] == u32(off0)
+                                        and fldOf[fi] == ofU
+                                    ):
+                                        foundIdx = fi
+
+                                setArgAt(f, u, 0, fldSlot[foundIdx])
+
+                                f.vals.at(u).n = 0
+                            else:
+                                stride  = u32(f.vals[p0].n)
+                                idxVal  = f.vals[p0].args[1]
+                                idxKind = f.kindOf(idxVal)
+
+                                arrBase, arrOff = f.passed(
+                                    f.vals[p0].args[0],
+                                    0
+                                )
+
+                                _   = arrBase
+                                cnt = boundedIdxCount(f, g, rbi, idxVal)
+
+                                eLast = (
+                                    u32(arrOff) + (cnt - 1) * stride + u32(off0)
+                                )
+
+                                lastFi = u32(0)
+
+                                for fi in range(nFlds):
+                                    if fldOff[fi] == eLast and fldOf[fi] == ofU:
+                                        lastFi = fi
+
+                                selVal = fldVal[lastFi]
+                                valKnd = STORED[ofU].kind
+
+                                if cnt > 1 for stepI in range(cnt - 1):
+                                    mi   = cnt - 2 - stepI
+                                    eOff = u32(arrOff) + mi * stride + u32(off0)
+                                    mFi  = u32(0)
+
+                                    for fi in range(nFlds):
+                                        if (
+                                            fldOff[fi] == eOff
+                                            and fldOf[fi] == ofU
+                                        ):
+                                            mFi = fi
+
+                                    eqM = f.less(
+                                        OP_EQ,
+                                        W32,
+                                        [idxVal, f.const_(idxKind, u64(mi))],
+                                        0
+                                    )
+
+                                    selVal = f.less(
+                                        OP_SELECT,
+                                        valKnd,
+                                        [eqM, fldVal[mFi], selVal],
+                                        0
+                                    )
+
+                                fSz     = STORED[ofU].size
+                                resSlot = f.slot("", fSz, fSz)
+                                rb      = g.order[rbi]
+                                rbOrig  = rb.does.size()
+
+                                _ = f.put(
+                                    rb,
+                                    OP_STORE,
+                                    ofU,
+                                    NOTHING,
+                                    [resSlot, selVal],
+                                    0,
+                                    ux.line
+                                )
+
+                                spliceBeforeInst(rb, u, rbOrig)
+                                setArgAt(f, u, 0, resSlot)
+
+                                f.vals.at(u).n = 0
+
+                        nValsAfter = f.vals.size()
+
+                        if killInst.size() < nValsAfter:
+                            killInst.resize(nValsAfter)
+
+                        killInst[wi] = true
+                        deadSlot[s]  = true
+                        roundChanged = true
+                        forwarded    = true
+
+                        fc = fillHead[s]
+
+                        while fc != 0:
+                            fi = fc - 1
+
+                            killInst[fillInst[fi]] = true
+                            fc                     = fillNext[fi]
+
+        // B3: Single-def cross-block copy-to-load/copy own-slot elimination
+        // over the backward CFG slice from all reads of s back to wi.
         if not roundChanged block b3Loop for s in range(ns):
-            if ownSlot[s] and not hasItem[s]:
-                if callCnt[s] == 0 and writeCnt[s] == 1 and readCnt[s] > 0:
+            if ownSlot[s] and not deadSlot[s]:
+                if (
+                    callCnt[s] == 0
+                    and writeCnt[s] == 1
+                    and readCnt[s] > 0
+                    and readCnt[s] <= 32
+                    and not (
+                        readBlk[s] == writeBlk[s]
+                        and firstReadBlk[s] == writeBlk[s]
+                    )
+                ):
                     wi = writeInst[s]
                     wx = f.vals[wi]
                     sz = f.slots[s].size
 
                     if (
                         wx.op == OP_COPY
+                        and not killInst[wi]
                         and f.vals[wx.args[0]].op == OP_SLOT
                         and u32(f.vals[wx.args[0]].n) == s
                         and f.constOf(wx.args[2]).orElse(0) == u64(sz)
                     ):
-                        baseS, offS = f.passed(wx.args[1], 0)
+                        pSrc        = wx.args[1]
+                        baseS, offS = f.passed(pSrc, 0)
+                        rSrc        = f.rootOf(pSrc)
 
-                        if f.vals[baseS].op == OP_SLOT:
-                            sSrc = u32(f.vals[baseS].n)
+                        selfSrc = (
+                            f.vals[rSrc].op == OP_SLOT
+                            and u32(f.vals[rSrc].n) == s
+                        )
 
-                            if (
-                                sSrc != s
-                                and ownSlot[sSrc]
-                                and offS + u64(sz) <= u64(f.slots[sSrc].size)
-                                and u32(offS) % f.slots[s].align == 0
-                            ):
-                                bDef = writeBlk[s]
-                                wPos = writePos[s]
-                                ok   = true
+                        isOwnSrc = (
+                            f.vals[baseS].op == OP_SLOT
+                            and u32(f.vals[baseS].n) != s
+                            and ownSlot[u32(f.vals[baseS].n)]
+                            and offS + u64(sz)
+                            <= u64(f.slots[u32(f.vals[baseS].n)].size)
+                        )
 
-                                // Check fills on s and dominance of all reads
-                                // of s, plus zero writes/calls on sSrc after wi
-                                // in bDef.
-                                fillsSeen = u32(0)
+                        isImmSrc = (
+                            f.vals[rSrc].op == OP_DATA
+                            and not m.data[u32(f.vals[rSrc].n)].changes
+                            and not m.data[u32(f.vals[rSrc].n)].foreign
+                        )
 
-                                for bi in range(nb) if ok:
-                                    b = g.order[bi]
+                        isGenSrc = f.vals[rSrc].op != OP_SLOT
 
-                                    for j in range(b.does.size()):
-                                        u   = b.does[j]
+                        if not selfSrc and (isOwnSrc or isImmSrc or isGenSrc):
+                            bDef         = writeBlk[s]
+                            wPos         = writePos[s]
+                            ok           = true
+                            hasOtherRead = false
+                            hasCopyRead  = false
+                            maxDefRead   = wPos
+
+                            touchedRead.cut(0)
+                            work.cut(0)
+
+                            fc = fillHead[s]
+
+                            while fc != 0:
+                                fi = fc - 1
+
+                                if fillBlk[fi] != bDef or fillPos[fi] >= wPos:
+                                    ok = false
+
+                                fc = fillNext[fi]
+
+                            rc = recHead[s]
+
+                            while rc != 0 and ok:
+                                ri = rc - 1
+
+                                rc = recNext[ri]
+
+                                u   = recInst[ri]
+                                bi  = recBlk[ri]
+                                j   = recPos[ri]
+                                ux  = f.vals[u]
+                                uop = u32(ux.op)
+
+                                if (
+                                    killInst[u]
+                                    or not g.isOver(bDef, bi)
+                                    or (bi == bDef and j <= wPos)
+                                ):
+                                    ok = false
+                                else if uop == OP_LOAD:
+                                    if (
+                                        replaceSlotInVal(f, ux.args[0], s, pSrc)
+                                        == ux.args[0]
+                                    ):
+                                        ok = false
+                                else if uop == OP_COPY:
+                                    hasCopyRead = true
+
+                                    if (
+                                        replaceSlotInVal(f, ux.args[1], s, pSrc)
+                                        == ux.args[1]
+                                    ):
+                                        ok = false
+
+                                if ok:
+                                    if bi == bDef:
+                                        if j > maxDefRead:
+                                            maxDefRead = j
+                                    else:
+                                        hasOtherRead = true
+
+                                        if not readInBlk[bi]:
+                                            readInBlk[bi]    = true
+                                            maxReadInBlk[bi] = j
+
+                                            touchedRead.pushBack(bi)
+                                        else if j > maxReadInBlk[bi]:
+                                            maxReadInBlk[bi] = j
+
+                            if ok and hasOtherRead:
+                                for bi in touchedRead:
+                                    inSlice[bi] = true
+
+                                    work.pushBack(bi)
+
+                                wi2 = u32(0)
+
+                                while wi2 < work.size() and ok step wi2 += 1:
+                                    cur = work[wi2]
+
+                                    if cur == 0:
+                                        ok = false
+                                    else:
+                                        for e in g.order[cur].to:
+                                            if g.at(e.to) == bDef:
+                                                ok = false
+
+                                        for pi in g.from[cur] if pi != bDef:
+                                            if not g.isOver(bDef, pi):
+                                                ok = false
+                                            else if not inSlice[pi]:
+                                                inSlice[pi] = true
+
+                                                work.pushBack(pi)
+
+                            if ok and not isImmSrc:
+                                sSrc = block if isOwnSrc:
+                                    break u32(f.vals[baseS].n)
+                                else:
+                                    break NOWHERE
+
+                                db = g.order[bDef]
+
+                                defEnd = block if hasOtherRead:
+                                    break db.does.size()
+                                else:
+                                    break maxDefRead + 1
+
+                                for j in range(wPos + 1, defEnd) if ok:
+                                    u   = db.does[j]
+                                    ux  = f.vals[u]
+                                    uop = u32(ux.op)
+
+                                    if isOwnSrc:
+                                        if (
+                                            uop == OP_STORE
+                                            or uop == OP_FILL
+                                            or uop == OP_COPY
+                                        ):
+                                            r0 = f.rootOf(ux.args[0])
+
+                                            if (
+                                                f.vals[r0].op == OP_SLOT
+                                                and u32(f.vals[r0].n) == sSrc
+                                            ):
+                                                ok = false
+                                        else if uop == OP_CALL:
+                                            for a in f.argsOf(u):
+                                                ra = f.rootOf(a)
+
+                                                if (
+                                                    f.vals[ra].op == OP_SLOT
+                                                    and u32(f.vals[ra].n)
+                                                    == sSrc
+                                                ):
+                                                    ok = false
+                                    else if uop == OP_CALL or uop == OP_THROUGH:
+                                        ok = false
+                                    else if (
+                                        uop == OP_STORE
+                                        or uop == OP_FILL
+                                        or uop == OP_COPY
+                                    ):
+                                        r0 = f.rootOf(ux.args[0])
+
+                                        if not (
+                                            f.vals[r0].op == OP_SLOT
+                                            and u32(f.vals[r0].n) != s
+                                            and ownSlot[u32(f.vals[r0].n)]
+                                        ):
+                                            ok = false
+
+                                for cur in work if ok:
+                                    cb        = g.order[cur]
+                                    succInSlc = false
+
+                                    for e in cb.to:
+                                        ti = g.at(e.to)
+
+                                        if inSlice[ti]:
+                                            succInSlc = true
+
+                                    cEnd = block if succInSlc:
+                                        break cb.does.size()
+                                    else:
+                                        break maxReadInBlk[cur] + 1
+
+                                    for j in range(cEnd) if ok:
+                                        u   = cb.does[j]
                                         ux  = f.vals[u]
                                         uop = u32(ux.op)
 
-                                        if uop == OP_FILL:
-                                            r0 = f.rootOf(ux.args[0])
-
-                                            if (
-                                                f.vals[r0].op == OP_SLOT
-                                                and u32(f.vals[r0].n) == s
-                                            ):
-                                                if bi == bDef and j < wPos:
-                                                    fillsSeen += 1
-                                                else:
-                                                    ok = false
-                                        else if uop == OP_LOAD:
-                                            r0 = f.rootOf(ux.args[0])
-
-                                            if (
-                                                f.vals[r0].op == OP_SLOT
-                                                and u32(f.vals[r0].n) == s
-                                            ):
-                                                if (
-                                                    not g.isOver(bDef, bi)
-                                                    or (
-                                                        bi == bDef
-                                                        and j <= wPos
-                                                    )
-                                                ):
-                                                    ok = false
-                                        else if uop == OP_COPY:
-                                            r1 = f.rootOf(ux.args[1])
-
-                                            if (
-                                                f.vals[r1].op == OP_SLOT
-                                                and u32(f.vals[r1].n) == s
-                                            ):
-                                                if (
-                                                    not g.isOver(bDef, bi)
-                                                    or (
-                                                        bi == bDef
-                                                        and j <= wPos
-                                                    )
-                                                ):
-                                                    ok = false
-
-                                        if bi == bDef and j > wPos:
+                                        if isOwnSrc:
                                             if (
                                                 uop == OP_STORE
                                                 or uop == OP_FILL
@@ -10249,125 +11728,84 @@ fn cleanSlotCopies(m: *Module, f: *mut Func) -> bool:
                                                         == sSrc
                                                     ):
                                                         ok = false
+                                        else if (
+                                            uop == OP_CALL or uop == OP_THROUGH
+                                        ):
+                                            ok = false
+                                        else if (
+                                            uop == OP_STORE
+                                            or uop == OP_FILL
+                                            or uop == OP_COPY
+                                        ):
+                                            r0 = f.rootOf(ux.args[0])
 
-                                if fillsSeen != fillCnt[s]:
-                                    ok = false
+                                            if not (
+                                                f.vals[r0].op == OP_SLOT
+                                                and u32(f.vals[r0].n) != s
+                                                and ownSlot[u32(f.vals[r0].n)]
+                                            ):
+                                                ok = false
 
-                                // BFS blocks reachable by >= 1 edge from bDef:
-                                // sSrc must not be written or passed to calls.
-                                if ok:
-                                    reach = Vec<bool>()
-                                    work  = Vec<u32>()
+                            for bi in touchedRead:
+                                readInBlk[bi] = false
 
-                                    reach.resize(nb)
+                            for bi in work:
+                                inSlice[bi] = false
 
-                                    for e in g.order[bDef].to:
-                                        ti = g.at(e.to)
+                            if ok:
+                                rc = recHead[s]
 
-                                        if not reach[ti]:
-                                            reach[ti] = true
+                                while rc != 0:
+                                    ri = rc - 1
 
-                                            work.pushBack(ti)
+                                    rc = recNext[ri]
 
-                                    wi2 = u32(0)
+                                    u   = recInst[ri]
+                                    ux  = f.vals[u]
+                                    uop = u32(ux.op)
 
-                                    while wi2 < work.size() and ok:
-                                        step wi2 += 1:
-                                            cur = work[wi2]
-                                            cb  = g.order[cur]
+                                    if uop == OP_LOAD:
+                                        na = replaceSlotInVal(
+                                            f,
+                                            ux.args[0],
+                                            s,
+                                            pSrc
+                                        )
 
-                                            for u in cb.does:
-                                                ux  = f.vals[u]
-                                                uop = u32(ux.op)
+                                        if na != ux.args[0]:
+                                            setArgAt(f, u, 0, na)
+                                    else if uop == OP_COPY and u != wi:
+                                        na = replaceSlotInVal(
+                                            f,
+                                            ux.args[1],
+                                            s,
+                                            pSrc
+                                        )
 
-                                                if (
-                                                    uop == OP_STORE
-                                                    or uop == OP_FILL
-                                                    or uop == OP_COPY
-                                                ):
-                                                    r0 = f.rootOf(ux.args[0])
+                                        if na != ux.args[1]:
+                                            setArgAt(f, u, 1, na)
 
-                                                    if (
-                                                        f.vals[r0].op == OP_SLOT
-                                                        and u32(f.vals[r0].n)
-                                                        == sSrc
-                                                    ):
-                                                        ok = false
-                                                else if uop == OP_CALL:
-                                                    for a in f.argsOf(u):
-                                                        ra = f.rootOf(a)
+                                killInst[wi] = true
+                                deadSlot[s]  = true
+                                roundChanged = true
+                                forwarded    = true
+                                fc           = fillHead[s]
 
-                                                        if (
-                                                            f.vals[ra].op
-                                                            == OP_SLOT
-                                                            and u32(
-                                                                f.vals[ra].n
-                                                            )
-                                                            == sSrc
-                                                        ):
-                                                            ok = false
+                                while fc != 0:
+                                    fi = fc - 1
 
-                                            if ok for e in cb.to:
-                                                ti = g.at(e.to)
+                                    killInst[fillInst[fi]] = true
+                                    fc                     = fillNext[fi]
 
-                                                if not reach[ti]:
-                                                    reach[ti] = true
-
-                                                    work.pushBack(ti)
-
-                                if ok:
-                                    repPtr = f.past(baseS, u32(offS))
-
-                                    for b in g.order for u in b.does:
-                                        ux  = f.vals[u]
-                                        uop = u32(ux.op)
-
-                                        if uop == OP_LOAD:
-                                            na = replaceSlotInVal(
-                                                f,
-                                                ux.args[0],
-                                                s,
-                                                repPtr
-                                            )
-
-                                            if na != ux.args[0]:
-                                                setArgAt(f, u, 0, na)
-                                        else if uop == OP_COPY and u != wi:
-                                            na = replaceSlotInVal(
-                                                f,
-                                                ux.args[1],
-                                                s,
-                                                repPtr
-                                            )
-
-                                            if na != ux.args[1]:
-                                                setArgAt(f, u, 1, na)
-
-                                    killInst[wi] = true
-                                    roundChanged = true
-                                    forwarded    = true
-
-                                    if fillCnt[s] > 0:
-                                        db = g.order[bDef]
-
-                                        for k in range(wPos):
-                                            ku = db.does[k]
-                                            kx = f.vals[ku]
-
-                                            if kx.op == OP_FILL:
-                                                kr = f.rootOf(kx.args[0])
-
-                                                if (
-                                                    f.vals[kr].op == OP_SLOT
-                                                    and u32(f.vals[kr].n) == s
-                                                ):
-                                                    killInst[ku] = true
-
-                                    // Do one B3 rewrite per round so counts
-                                    // stay fresh.
+                                if isOwnSrc or hasCopyRead:
                                     break b3Loop
 
         if roundChanged:
+            nValsEnd = f.vals.size()
+
+            if killInst.size() < nValsEnd:
+                killInst.resize(nValsEnd)
+
             for b in g.order:
                 outIdx = u32(0)
 
@@ -10838,6 +12276,12 @@ struct Saver:
     zeroTo:   u32
     points:   *mut Points // those of the slots
     tagSlots: Vec<Leaf>   // (at, size) of slots that hold a tagged union
+    // per-val write-barrier needed (false when Eden-fresh)
+    needMark:     Vec<bool>
+    ptrSlots:     Vec<u32> // slot indices with points != null
+    pWords:       u32      // u64 words per callsite live-slot bitmask
+    callSlotOff:  Vec<u32> // 1-based word offset into callSlotBits per call v
+    callSlotBits: Vec<u64>
     // What each is as a value now: 0 is the frame.
     now:      HashMap<u32, u32>
     var0:     u32
@@ -10845,6 +12289,7 @@ struct Saver:
     on:       ?*mut Basic
     was:      u32
     last:     u32      // the last call here that may have come to a collection
+    curMap:   u32      // datum id + 1 of last KeptMap stored at frame[0] in k.b
     wrapAt:   u32      // RPO index where GC frame begins (0 = function entry)
     inFramed: bool     // whether current rewritten block is inside GC frame
     deferred: Vec<u32> // unframed dominator pointers to store at wrapAt
@@ -11228,6 +12673,8 @@ fn shareSlots(m: *Module, f: *mut Func):
                 active                     &= active - 1
 
     mergedAny = false
+    poolSize  = Vec<u32>()
+    poolAlign = Vec<u32>()
 
     for ci in range(nc):
         s      = candToSlot[ci]
@@ -11239,11 +12686,16 @@ fn shareSlots(m: *Module, f: *mut Func):
         block choose for pi in range(nPools):
             ps = f.slots[poolSlot[pi]]
 
-            if (
-                ps.size == sl.size
-                and ps.align == sl.align
-                and pointsSame(ps.points, sl.points)
-            ):
+            compat = block if ps.points == null and sl.points == null:
+                break true
+            else:
+                break (
+                    ps.size == sl.size
+                    and ps.align == sl.align
+                    and pointsSame(ps.points, sl.points)
+                )
+
+            if compat:
                 conflict = false
                 pBase    = pi * bWords
 
@@ -11262,6 +12714,8 @@ fn shareSlots(m: *Module, f: *mut Func):
             picked = nPools
 
             poolSlot.pushBack(s)
+            poolSize.pushBack(sl.size)
+            poolAlign.pushBack(sl.align)
             poolUsed.pushBack(1)
             poolFull.resize((nPools + 1) * bWords)
 
@@ -11273,6 +12727,12 @@ fn shareSlots(m: *Module, f: *mut Func):
             mergedAny         = true
             candReused[ci]    = true
             poolUsed[picked] += 1
+
+            if sl.size > poolSize[picked]:
+                poolSize[picked] = sl.size
+
+            if sl.align > poolAlign[picked]:
+                poolAlign[picked] = sl.align
 
             pBase = picked * bWords
 
@@ -11406,7 +12866,12 @@ fn shareSlots(m: *Module, f: *mut Func):
             if poolNew[pi] == NOWHERE:
                 poolNew[pi] = newSlots.size()
 
-                newSlots.pushBack(f.slots[poolSlot[pi]])
+                nsl = f.slots[poolSlot[pi]]
+
+                nsl.size  = poolSize[pi]
+                nsl.align = poolAlign[pi]
+
+                newSlots.pushBack(nsl)
 
             slotMap[s] = poolNew[pi]
         else:
@@ -11500,6 +12965,7 @@ fn saves(k: *mut Saver) throws -> bool:
     k.at.resize(f.vals.size())
     k.late.resize(f.vals.size())
     k.var_.resize(f.vals.size())
+    k.computeMustFresh()
 
     isPut = false
 
@@ -11509,7 +12975,7 @@ fn saves(k: *mut Saver) throws -> bool:
         x = f.vals.at(v)
 
         k.has = k.has or k.m.isCollecting(x)
-        isPut = isPut or k.isMarked(x)
+        isPut = isPut or k.needMark[v]
 
         // Two of 64 bits are one by what is of the library.
         if (
@@ -11526,6 +12992,9 @@ fn saves(k: *mut Saver) throws -> bool:
 
     if k.framed:
         k.lays()
+
+        if k.has:
+            k.computeLiveSlots()
 
         if not k.alone:
             k.chooseWrapAt()
@@ -12197,6 +13666,7 @@ fn rewrites(k: *mut Saver):
 
         k.b        = b
         k.last     = 0
+        k.curMap   = 0
         k.inFramed = k.wrapAt == 0 or k.g.isOver(k.wrapAt, i)
 
         k.now.clear()
@@ -12216,7 +13686,7 @@ fn rewrites(k: *mut Saver):
             k.makes(p)
 
         for v in old_:
-            isPut = k.isMarked(f.vals.at(v))
+            isPut = k.needMark[v]
 
             for n in range(f.argsOf(v).size()):
                 now_ = k.value(f.argsOf(v)[n])
@@ -12291,9 +13761,46 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
         for i in range(of.size()) if of[i]:
             points.of.pushBack(Leaf(i * 4, of[i]))
 
-        points.of.append(k.points.of.all())
-        points.tags.append(k.points.tags.all())
-        k.writes(k.its(), 0, IN_PTR, k.map(k.size, points))
+        if k.pWords > 0:
+            if v < k.callSlotOff.size() and k.callSlotOff[v] > 0:
+                mBase = k.callSlotOff[v] - 1
+
+                for cw in range(k.pWords):
+                    mWord = k.callSlotBits[mBase + cw]
+
+                    while mWord != 0:
+                        bit = ctz64(mWord)
+                        pi  = (cw << 6) + bit
+                        si  = k.ptrSlots[pi]
+                        off = k.slots[si]
+
+                        if sp = k.f.slots[si].points:
+                            for x in sp.of:
+                                points.of.pushBack(Leaf(off + x.at, x.of))
+
+                            for tag in sp.tags:
+                                points.tags.pushBack(
+                                    Tagged(
+                                        off + tag.tagAt,
+                                        tag.wide,
+                                        off + tag.payAt,
+                                        tag.variants,
+                                        tag.table
+                                    )
+                                )
+
+                        mWord &= mWord - 1
+        else:
+            points.of.append(k.points.of.all())
+            points.tags.append(k.points.tags.all())
+
+        mapId = k.m.mapOf(k.size, points)
+
+        if k.curMap != mapId + 1:
+            k.writes(k.its(), 0, IN_PTR, k.f.pure(OP_DATA, PTR, [], u64(mapId)))
+
+            k.curMap = mapId + 1
+
         k.b.does.pushBack(v)
         k.now.clear()
         k.isAt(k.reads(k.heap(), k.m.heapStack, IN_PTR))
@@ -12437,11 +13944,7 @@ fn enters(k: *mut Saver):
 // ---- where a ref is put -----------------------------------------------------
 
 
-// Whether it puts a pointer where the kernel does not look by itself: that is
-// in a heap object, unless nothing was made since.
-fn isMarked(k: *Saver, x: *Val) -> bool:
-    f = k.f
-
+fn rawNeedsMark(f: *Func, x: *Val) -> bool:
     if x.op == OP_STORE and (x.of == IN_REF or x.of == IN_PTR):
         what = f.vals[f.rootOf(x.args[1])]
 
@@ -12450,42 +13953,850 @@ fn isMarked(k: *Saver, x: *Val) -> bool:
     else if x.op != OP_COPY or x.of != IN_REF:
         return false
 
-    root = f.rootOf(x.args[0])
-    to_  = f.vals[root]
+    to_ = f.vals[f.rootOf(x.args[0])]
 
-    if to_.op == OP_SLOT or to_.op == OP_DATA:
-        return false
-
-    return not k.isFresh(root)
+    return to_.op != OP_SLOT and to_.op != OP_DATA
 
 
-// Whether new made it in this block, or right before it.
-fn isFresh(k: *Saver, v: u32) -> bool:
+// Returns the placed anchor instruction in b.does if v is a guaranteed Eden
+// nursery allocation (<= 16 KiB constant newKept/moreKept, or inline bump from
+// KEPT_HEAP.top including resizedFam fast path); 0 otherwise.
+fn edenAnchorOf(k: *Saver, v: u32) -> u32:
     f = k.f
     x = f.vals[v]
 
-    if x.op != OP_PARAM or x.place != k.b.id or k.last or not x.place:
-        return v == k.last and k.isNew(v)
+    if x.op == OP_CALL:
+        n = u32(x.n)
 
-    here = k.g.at(k.b)
+        if n == k.m.more or n + 1 == k.m.made if cSz = f.constOf(x.args[0]):
+            if cSz <= 16384:
+                return v
 
-    // What is given by a block that is not rewritten yet may be of long ago.
-    for i in k.g.from[here] for e in k.g.order[i].to if e.to == k.b:
-        if i >= here or not k.isNew(f.rootOf(e.gives[u32(x.n)])):
+        return 0
+
+    if x.op != OP_POINTER:
+        return 0
+
+    a0 = x.args[0]
+    ax = f.vals[a0]
+
+    if x.kind == REF:
+        if ax.place != NOWHERE:
+            return a0
+
+        if (ax.op == OP_ADD or ax.op == OP_SUM) and ax.count >= 1:
+            b0 = ax.args[0]
+
+            if f.vals[b0].place != NOWHERE:
+                return b0
+
+        return 0
+
+    if (
+        x.kind == PTR
+        and (ax.op == OP_ADD or ax.op == OP_SUM)
+        and f.isConst(ax.args[1], 8)
+    ):
+        lx = f.vals[ax.args[0]]
+
+        if lx.op == OP_LOAD and lx.n == 0 and lx.of == IN_U32:
+            dx = f.vals[lx.args[0]]
+
+            if dx.op == OP_DATA and u32(dx.n) == k.m.heapAt:
+                if ax.place != NOWHERE:
+                    return a0
+
+                if lx.place != NOWHERE:
+                    return ax.args[0]
+
+    return 0
+
+
+// Forward cross-block must-fresh Eden nursery analysis: marks k.needMark[u] =
+// true only for heap pointer stores/copies whose destination object is not
+// guaranteed to still reside in the Eden nursery across all CFG paths.
+fn computeMustFresh(k: *mut Saver):
+    f     = k.f
+    g     = k.g
+    nb    = g.order.size()
+    nvals = f.vals.size()
+
+    k.needMark.resize(nvals)
+
+    anyCand = false
+
+    for b in g.order for u in b.does if rawNeedsMark(f, f.vals.at(u)):
+        anyCand = true
+
+    if not anyCand:
+        return
+
+    allocId    = Vec<u32>()
+    anchorHead = Vec<u32>()
+    anchorAid  = Vec<u32>()
+    anchorNext = Vec<u32>()
+    na         = u32(0)
+
+    allocId.resize(nvals)
+    anchorHead.resize(nvals)
+
+    for v in range(1, nvals):
+        anc = k.edenAnchorOf(v)
+
+        if anc != 0:
+            na         += 1
+            allocId[v]  = na
+
+            anchorAid.pushBack(na)
+            anchorNext.pushBack(anchorHead[anc])
+
+            anchorHead[anc] = anchorAid.size()
+
+    if na == 0:
+        for b in g.order for u in b.does if rawNeedsMark(f, f.vals.at(u)):
+            k.needMark[u] = true
+
+        return
+
+    // Close allocId over block params whose incoming values are all Eden-fresh
+    // candidates (e.g. newKept fast/slow diamond merge).
+    moreParams = true
+
+    while moreParams:
+        moreParams = false
+
+        for bi in range(1, nb):
+            b = g.order[bi]
+
+            for idx in range(b.params.size()):
+                p = b.params[idx]
+
+                if allocId[p] == 0 and isPointer(f.kindOf(p)):
+                    allAlloc = g.from[bi].size() > 0
+                    anyOther = false
+
+                    for pi in g.from[bi] if allAlloc for e in g.order[pi].to:
+                        if e.to == b:
+                            gv = f.rootOf(e.gives[idx])
+
+                            if gv != p:
+                                if allocId[gv] == 0:
+                                    allAlloc = false
+                                else:
+                                    anyOther = true
+
+                    if allAlloc and anyOther:
+                        na         += 1
+                        allocId[p]  = na
+                        moreParams  = true
+
+    aWords   = (na + 63) / 64
+    freshIn  = Vec<u64>()
+    freshOut = Vec<u64>()
+    innTmp   = Vec<u64>()
+    edgeTmp  = Vec<u64>()
+    curTmp   = Vec<u64>()
+
+    freshIn.resize(nb * aWords)
+    freshOut.resize(nb * aWords)
+    innTmp.resize(aWords)
+    edgeTmp.resize(aWords)
+    curTmp.resize(aWords)
+
+    allOnes = u64(0xffff_ffff_ffff_ffff)
+
+    for bi in range(nb):
+        base = bi * aWords
+
+        for w in range(aWords):
+            freshOut[base + w] = allOnes
+
+            if bi > 0:
+                freshIn[base + w] = allOnes
+
+    changed = true
+
+    while changed:
+        changed = false
+
+        for bi in range(nb):
+            b    = g.order[bi]
+            base = bi * aWords
+
+            if bi == 0:
+                for w in range(aWords):
+                    innTmp[w] = 0
+            else:
+                for w in range(aWords):
+                    innTmp[w] = allOnes
+
+                for pi in g.from[bi]:
+                    pBase = pi * aWords
+
+                    for e in g.order[pi].to if e.to == b:
+                        for w in range(aWords):
+                            edgeTmp[w] = freshOut[pBase + w]
+
+                        for p in b.params:
+                            pid = allocId[p]
+
+                            if pid > 0:
+                                pIdx = pid - 1
+
+                                edgeTmp[pIdx >> 6] &= ~(u64(1) << (pIdx & 63))
+
+                        for idx in range(b.params.size()):
+                            pid = allocId[b.params[idx]]
+
+                            if pid > 0:
+                                gid = allocId[f.rootOf(e.gives[idx])]
+
+                                if gid > 0:
+                                    gIdx = gid - 1
+
+                                    if (
+                                        (
+                                            freshOut[pBase + (gIdx >> 6)]
+                                            & (u64(1) << (gIdx & 63))
+                                        )
+                                        != 0
+                                    ):
+                                        pIdx = pid - 1
+
+                                        edgeTmp[pIdx >> 6] |= (
+                                            u64(1) << (pIdx & 63)
+                                        )
+
+                        for w in range(aWords):
+                            innTmp[w] &= edgeTmp[w]
+
+            for w in range(aWords):
+                curTmp[w] = innTmp[w]
+
+            for u in b.does:
+                if k.m.isCollecting(f.vals.at(u)) for w in range(aWords):
+                    curTmp[w] = 0
+
+                cur = anchorHead[u]
+
+                while cur != 0:
+                    aid = anchorAid[cur - 1] - 1
+
+                    cur               = anchorNext[cur - 1]
+                    curTmp[aid >> 6] |= u64(1) << (aid & 63)
+
+            for w in range(aWords):
+                if (
+                    innTmp[w] != freshIn[base + w]
+                    or curTmp[w] != freshOut[base + w]
+                ):
+                    freshIn[base + w]  = innTmp[w]
+                    freshOut[base + w] = curTmp[w]
+                    changed            = true
+
+    for bi in range(nb):
+        b    = g.order[bi]
+        base = bi * aWords
+
+        for w in range(aWords):
+            curTmp[w] = freshIn[base + w]
+
+        for u in b.does:
+            ux = f.vals.at(u)
+
+            if rawNeedsMark(f, ux):
+                rid = allocId[f.rootOf(ux.args[0])]
+
+                isFreshNow = (
+                    rid > 0
+                    and (curTmp[(rid - 1) >> 6] & (u64(1) << ((rid - 1) & 63)))
+                    != 0
+                )
+
+                k.needMark[u] = not isFreshNow
+
+            if k.m.isCollecting(ux) for w in range(aWords):
+                curTmp[w] = 0
+
+            cur = anchorHead[u]
+
+            while cur != 0:
+                aid = anchorAid[cur - 1] - 1
+
+                cur               = anchorNext[cur - 1]
+                curTmp[aid >> 6] |= u64(1) << (aid & 63)
+
+
+fn isSyncSlotKill(
+    f: *Func,
+    u: u32,
+    s: u32,
+    canShare: *mut Vec<bool>,
+    tmp: *mut Vec<u32>
+) -> bool:
+    ux   = f.vals[u]
+    uop  = u32(ux.op)
+    args = f.argsOf(u)
+    sl   = f.slots[s]
+
+    if (
+        uop == OP_FILL
+        and f.isConst(args[1], 0)
+        and f.vals[args[0]].op == OP_SLOT
+        and u32(f.vals[args[0]].n) == s
+        and f.constOf(args[2]).orElse(0) == u64(sl.size)
+    ):
+        return true
+
+    if (
+        uop == OP_COPY
+        and f.vals[args[0]].op == OP_SLOT
+        and u32(f.vals[args[0]].n) == s
+        and f.constOf(args[2]).orElse(0) == u64(sl.size)
+    ):
+        tmp.cut(0)
+        collectSlotsInVal(f, args[1], true, canShare, tmp)
+
+        for ss in *tmp if ss == s:
             return false
 
-    return true
+        return true
+
+    if (
+        uop == OP_STORE
+        and ux.n == 0
+        and STORED[ux.of].size == sl.size
+        and f.vals[args[0]].op == OP_SLOT
+        and u32(f.vals[args[0]].n) == s
+    ):
+        return true
+
+    return false
 
 
-fn isNew(k: *Saver, v: u32) -> bool:
-    x = k.f.vals[v]
-    n = u32(x.n)
+// Computes per-callsite live pointer-bearing frame slots so dead/uninitialized
+// pointer & tagged-union slots are omitted from callsite KeptMaps.
+fn computeLiveSlots(k: *mut Saver):
+    f  = k.f
+    g  = k.g
+    ns = f.slots.size()
+    nb = g.order.size()
 
-    // Only inlined newKept converts an address into a REF pointer.
-    return (
-        x.op == OP_POINTER and x.kind == REF
-        or x.op == OP_CALL and (n == k.m.more or n + 1 == k.m.made)
-    )
+    if ns == 0 or nb == 0:
+        return
+
+    slotToPi = Vec<u32>()
+
+    slotToPi.resize(ns)
+
+    for si in range(ns) if f.slots[si].points != null:
+        k.ptrSlots.pushBack(si)
+
+        slotToPi[si] = k.ptrSlots.size()
+
+    np = k.ptrSlots.size()
+
+    if np == 0:
+        return
+
+    pWords = (np + 63) / 64
+
+    k.pWords = pWords
+
+    canShare = Vec<bool>()
+    tmp      = Vec<u32>()
+    tmp2     = Vec<u32>()
+
+    canShare.resize(ns)
+
+    for si in range(ns):
+        canShare[si] = true
+
+    for b in g.order:
+        for u in b.does:
+            ux   = f.vals[u]
+            uop  = u32(ux.op)
+            args = f.argsOf(u)
+
+            for ai in range(args.size()):
+                ok = false
+
+                if (
+                    (uop == OP_LOAD or uop == OP_STORE or uop == OP_FILL)
+                    and ai == 0
+                ):
+                    ok = true
+                else if uop == OP_COPY and (ai == 0 or ai == 1):
+                    ok = true
+                else if uop == OP_CALL:
+                    cal = k.m.funcs[u32(ux.n)]
+
+                    if (
+                        (ai == 0 and cal.sretSize != 0)
+                        or (ai < cal.keeps.size() and not cal.keeps[ai])
+                    ):
+                        ok = true
+
+                tmp.cut(0)
+                collectSlotsInVal(f, args[ai], ok, &canShare, &tmp)
+
+        if b.end == BRANCHES:
+            tmp.cut(0)
+            collectSlotsInVal(f, b.test, false, &canShare, &tmp)
+
+        for gv in b.gives:
+            tmp.cut(0)
+            collectSlotsInVal(f, gv, false, &canShare, &tmp)
+
+        for e in b.to for gv in e.gives:
+            tmp.cut(0)
+            collectSlotsInVal(f, gv, false, &canShare, &tmp)
+
+    if pWords == 1:
+        escWord   = u64(0)
+        blkOff    = Vec<u32>()
+        totalDoes = u32(0)
+
+        for pi in range(np):
+            s = k.ptrSlots[pi]
+
+            if not canShare[s]:
+                escWord |= u64(1) << pi
+
+        blkOff.resize(nb + 1)
+
+        for bi in range(nb):
+            blkOff[bi]  = totalDoes
+            totalDoes  += g.order[bi].does.size()
+
+        blkOff[nb] = totalDoes
+
+        uGen    = Vec<u64>()
+        uZero   = Vec<u64>()
+        uUse    = Vec<u64>()
+        uKill   = Vec<u64>()
+        wGen1   = Vec<u64>()
+        wZero1  = Vec<u64>()
+        blkUse1 = Vec<u64>()
+        blkKil1 = Vec<u64>()
+
+        uGen.resize(totalDoes)
+        uZero.resize(totalDoes)
+        uUse.resize(totalDoes)
+        uKill.resize(totalDoes)
+        wGen1.resize(nb)
+        wZero1.resize(nb)
+        blkUse1.resize(nb)
+        blkKil1.resize(nb)
+
+        for bi in range(nb):
+            b      = g.order[bi]
+            bStart = blkOff[bi]
+            nDoes  = b.does.size()
+            fg     = u64(0)
+            fz     = u64(0)
+
+            for j in range(nDoes):
+                u    = b.does[j]
+                ux   = f.vals[u]
+                uop  = u32(ux.op)
+                args = f.argsOf(u)
+
+                tmp.cut(0)
+
+                for a in args:
+                    collectSlotsInVal(f, a, true, &canShare, &tmp)
+
+                gm = u64(0)
+                zm = u64(0)
+                um = u64(0)
+                km = u64(0)
+
+                for s in tmp if slotToPi[s] > 0:
+                    pi  = slotToPi[s] - 1
+                    bit = u64(1) << pi
+                    sl  = f.slots[s]
+
+                    isZ = (
+                        canShare[s]
+                        and uop == OP_FILL
+                        and f.isConst(args[1], 0)
+                        and f.vals[args[0]].op == OP_SLOT
+                        and u32(f.vals[args[0]].n) == s
+                        and f.constOf(args[2]).orElse(0) == u64(sl.size)
+                    )
+
+                    if isZ:
+                        zm |= bit
+                    else if not (canShare[s] and uop == OP_LOAD):
+                        gm |= bit
+
+                    if (
+                        isZ
+                        or (
+                            canShare[s]
+                            and (uop == OP_STORE or uop == OP_COPY)
+                            and isSyncSlotKill(f, u, s, &canShare, &tmp2)
+                        )
+                    ):
+                        km |= bit
+                    else:
+                        um |= bit
+
+                pos = bStart + j
+
+                uGen[pos]   = gm
+                uZero[pos]  = zm
+                uUse[pos]   = um
+                uKill[pos]  = km
+                fg          = (fg & ~zm) | gm
+                fz         |= zm
+
+            wGen1[bi]  = fg
+            wZero1[bi] = fz
+
+            bu = u64(0)
+            bk = u64(0)
+
+            for idx in range(nDoes):
+                pos = bStart + nDoes - 1 - idx
+
+                bu  = (bu & ~uKill[pos]) | uUse[pos]
+                bk |= uKill[pos]
+
+            blkUse1[bi] = bu
+            blkKil1[bi] = bk
+
+        fwdIn1   = Vec<u64>()
+        fwdOut1  = Vec<u64>()
+        liveIn1  = Vec<u64>()
+        liveOut1 = Vec<u64>()
+
+        fwdIn1.resize(nb)
+        fwdOut1.resize(nb)
+        liveIn1.resize(nb)
+        liveOut1.resize(nb)
+
+        more1 = true
+
+        while more1:
+            more1 = false
+
+            for bi in range(nb):
+                inn = u64(0)
+
+                for pi in g.from[bi]:
+                    inn |= fwdOut1[pi]
+
+                out = wGen1[bi] | (inn & ~wZero1[bi])
+
+                if inn != fwdIn1[bi] or out != fwdOut1[bi]:
+                    fwdIn1[bi]  = inn
+                    fwdOut1[bi] = out
+                    more1       = true
+
+        more1 = true
+
+        while more1:
+            more1 = false
+
+            for idx in range(nb):
+                bi  = nb - 1 - idx
+                b   = g.order[bi]
+                out = u64(0)
+
+                for e in b.to:
+                    out |= liveIn1[g.at(e.to)]
+
+                inn = blkUse1[bi] | (out & ~blkKil1[bi])
+
+                if out != liveOut1[bi] or inn != liveIn1[bi]:
+                    liveOut1[bi] = out
+                    liveIn1[bi]  = inn
+                    more1        = true
+
+        k.callSlotOff.resize(f.vals.size())
+
+        for bi in range(nb):
+            b       = g.order[bi]
+            bStart  = blkOff[bi]
+            nDoes   = b.does.size()
+            anyCall = false
+
+            for u in b.does if k.after[u] != null:
+                anyCall = true
+
+            if anyCall:
+                curL = liveOut1[bi]
+
+                for idx in range(nDoes):
+                    j   = nDoes - 1 - idx
+                    u   = b.does[j]
+                    pos = bStart + j
+
+                    if k.after[u] != null:
+                        k.callSlotOff[u] = k.callSlotBits.size() + 1
+
+                        k.callSlotBits.pushBack(curL)
+
+                    curL = (curL & ~uKill[pos]) | uUse[pos]
+
+                curW = fwdIn1[bi]
+
+                for j in range(nDoes):
+                    u   = b.does[j]
+                    pos = bStart + j
+
+                    if k.after[u] != null and k.callSlotOff[u] > 0:
+                        argM   = uUse[pos] | uKill[pos]
+                        mBase  = k.callSlotOff[u] - 1
+                        afterW = k.callSlotBits[mBase]
+
+                        k.callSlotBits[mBase] = (
+                            argM | (curW & afterW & ~escWord) | (curW & escWord)
+                        )
+
+                    curW = (curW & ~uZero[pos]) | uGen[pos]
+
+        return
+
+    wGen    = Vec<u64>()
+    wZero   = Vec<u64>()
+    blkUse  = Vec<u64>()
+    blkKill = Vec<u64>()
+
+    wGen.resize(nb * pWords)
+    wZero.resize(nb * pWords)
+    blkUse.resize(nb * pWords)
+    blkKill.resize(nb * pWords)
+
+    for bi in range(nb):
+        b    = g.order[bi]
+        base = bi * pWords
+
+        // Forward summary: may-have-written-nonzero vs full-zeroed.
+        for u in b.does:
+            ux   = f.vals[u]
+            uop  = u32(ux.op)
+            args = f.argsOf(u)
+
+            tmp.cut(0)
+
+            for a in args:
+                collectSlotsInVal(f, a, true, &canShare, &tmp)
+
+            for s in tmp if slotToPi[s] > 0:
+                pi  = slotToPi[s] - 1
+                cw  = pi >> 6
+                bit = u64(1) << (pi & 63)
+                sl  = f.slots[s]
+
+                isZ = (
+                    canShare[s]
+                    and uop == OP_FILL
+                    and f.isConst(args[1], 0)
+                    and f.vals[args[0]].op == OP_SLOT
+                    and u32(f.vals[args[0]].n) == s
+                    and f.constOf(args[2]).orElse(0) == u64(sl.size)
+                )
+
+                if isZ:
+                    wGen[base + cw]  &= ~bit
+                    wZero[base + cw] |= bit
+                else if not (canShare[s] and uop == OP_LOAD):
+                    wGen[base + cw] |= bit
+                else if not canShare[s]:
+                    wGen[base + cw] |= bit
+
+        // Backward summary: exact kill-aware live-in transfer.
+        for idx in range(b.does.size()):
+            u    = b.does[b.does.size() - 1 - idx]
+            args = f.argsOf(u)
+
+            tmp.cut(0)
+
+            for a in args:
+                collectSlotsInVal(f, a, true, &canShare, &tmp)
+
+            for s in tmp if slotToPi[s] > 0:
+                pi  = slotToPi[s] - 1
+                cw  = pi >> 6
+                bit = u64(1) << (pi & 63)
+
+                if canShare[s] and isSyncSlotKill(f, u, s, &canShare, &tmp2):
+                    blkUse[base + cw]  &= ~bit
+                    blkKill[base + cw] |= bit
+                else:
+                    blkUse[base + cw] |= bit
+
+    fwdIn   = Vec<u64>()
+    fwdOut  = Vec<u64>()
+    liveIn  = Vec<u64>()
+    liveOut = Vec<u64>()
+
+    fwdIn.resize(nb * pWords)
+    fwdOut.resize(nb * pWords)
+    liveIn.resize(nb * pWords)
+    liveOut.resize(nb * pWords)
+
+    more = true
+
+    while more:
+        more = false
+
+        for bi in range(nb):
+            base = bi * pWords
+
+            for cw in range(pWords):
+                inn = u64(0)
+
+                for pi in g.from[bi]:
+                    inn |= fwdOut[pi * pWords + cw]
+
+                out = wGen[base + cw] | (inn & ~wZero[base + cw])
+
+                if inn != fwdIn[base + cw] or out != fwdOut[base + cw]:
+                    fwdIn[base + cw]  = inn
+                    fwdOut[base + cw] = out
+                    more              = true
+
+    more = true
+
+    while more:
+        more = false
+
+        for idx in range(nb):
+            bi   = nb - 1 - idx
+            base = bi * pWords
+            b    = g.order[bi]
+
+            for cw in range(pWords):
+                out = u64(0)
+
+                for e in b.to:
+                    ti = g.at(e.to)
+
+                    out |= liveIn[ti * pWords + cw]
+
+                inn = blkUse[base + cw] | (out & ~blkKill[base + cw])
+
+                if out != liveOut[base + cw] or inn != liveIn[base + cw]:
+                    liveOut[base + cw] = out
+                    liveIn[base + cw]  = inn
+                    more               = true
+
+    escMask = Vec<u64>()
+    curLive = Vec<u64>()
+    curWrit = Vec<u64>()
+    argMask = Vec<u64>()
+
+    escMask.resize(pWords)
+    curLive.resize(pWords)
+    curWrit.resize(pWords)
+    argMask.resize(pWords)
+
+    for pi in range(np):
+        s = k.ptrSlots[pi]
+
+        if not canShare[s]:
+            escMask[pi >> 6] |= u64(1) << (pi & 63)
+
+    k.callSlotOff.resize(f.vals.size())
+
+    for bi in range(nb):
+        b       = g.order[bi]
+        base    = bi * pWords
+        anyCall = false
+
+        for u in b.does if k.after[u] != null:
+            anyCall = true
+
+        if anyCall:
+            for cw in range(pWords):
+                curLive[cw] = liveOut[base + cw]
+
+            for idx in range(b.does.size()):
+                u    = b.does[b.does.size() - 1 - idx]
+                args = f.argsOf(u)
+
+                tmp.cut(0)
+
+                for a in args:
+                    collectSlotsInVal(f, a, true, &canShare, &tmp)
+
+                if k.after[u] != null:
+                    mBase = k.callSlotBits.size()
+
+                    k.callSlotOff[u] = mBase + 1
+
+                    for cw in range(pWords):
+                        k.callSlotBits.pushBack(curLive[cw])
+
+                for s in tmp if slotToPi[s] > 0:
+                    pi  = slotToPi[s] - 1
+                    cw  = pi >> 6
+                    bit = u64(1) << (pi & 63)
+
+                    if (
+                        canShare[s]
+                        and isSyncSlotKill(f, u, s, &canShare, &tmp2)
+                    ):
+                        curLive[cw] &= ~bit
+                    else:
+                        curLive[cw] |= bit
+
+            for cw in range(pWords):
+                curWrit[cw] = fwdIn[base + cw]
+
+            for u in b.does:
+                ux   = f.vals[u]
+                uop  = u32(ux.op)
+                args = f.argsOf(u)
+
+                tmp.cut(0)
+
+                for a in args:
+                    collectSlotsInVal(f, a, true, &canShare, &tmp)
+
+                if k.after[u] != null and k.callSlotOff[u] > 0:
+                    for cw in range(pWords):
+                        argMask[cw] = 0
+
+                    for s in tmp if slotToPi[s] > 0:
+                        pi = slotToPi[s] - 1
+
+                        argMask[pi >> 6] |= u64(1) << (pi & 63)
+
+                    mBase = k.callSlotOff[u] - 1
+
+                    for cw in range(pWords):
+                        afterW = k.callSlotBits[mBase + cw]
+                        nonEsc = curWrit[cw] & afterW & ~escMask[cw]
+                        esc    = curWrit[cw] & escMask[cw]
+
+                        k.callSlotBits[mBase + cw] = argMask[cw] | nonEsc | esc
+
+                for s in tmp if slotToPi[s] > 0:
+                    pi  = slotToPi[s] - 1
+                    cw  = pi >> 6
+                    bit = u64(1) << (pi & 63)
+                    sl  = f.slots[s]
+
+                    isZ = (
+                        canShare[s]
+                        and uop == OP_FILL
+                        and f.isConst(args[1], 0)
+                        and f.vals[args[0]].op == OP_SLOT
+                        and u32(f.vals[args[0]].n) == s
+                        and f.constOf(args[2]).orElse(0) == u64(sl.size)
+                    )
+
+                    if isZ:
+                        curWrit[cw] &= ~bit
+                    else if not (canShare[s] and uop == OP_LOAD):
+                        curWrit[cw] |= bit
+                    else if not canShare[s]:
+                        curWrit[cw] |= bit
 
 
 // Notes the pages of what a value of the function puts somewhere.
@@ -12564,11 +14875,13 @@ struct Wasm:
     // The number of a function here: those that are not here are first.
     which: Vec<u32>
     // The place of a function among those whose number is asked for, and 1.
-    asked:  Vec<u32>
-    codes:  Vec<u32>
-    places: Vec<u32>
-    funcs:  Vec<bool>
-    data:   Vec<bool>
+    asked:    Vec<u32>
+    codes:    Vec<u32>
+    places:   Vec<u32>
+    funcs:    Vec<bool>
+    data:     Vec<bool>
+    fastCopy: u32
+    fastZero: u32
 
 
 // ---- numbers of the file ----------------------------------------------------
@@ -13451,39 +15764,63 @@ fn loads(w: *mut WasmWriter, v: u32):
 
 // So many bytes past a pointer.
 fn at(w: *mut WasmWriter, p: u32, count: u32):
-    x = w.f.vals[p]
+    cur = p
+    acc = count
+
+    while w.f.vals[cur].op == OP_AT:
+        acc = wrapAdd(acc, wrap<u32>(w.f.vals[cur].n))
+        cur = w.f.vals[cur].args[0]
+
+    x = w.f.vals[cur]
 
     if x.op == OP_DATA:
         w.byte(WASM_CONST)
-        w.b.signedLeb(u64(w.o.places[u32(x.n)] + count))
+        w.b.signedLeb(u64(wrapAdd(w.o.places[u32(x.n)], acc)))
 
         return
 
-    w.arg(p)
+    w.arg(cur)
 
-    if count:
-        w.number(count)
+    if acc:
+        w.number(acc)
         w.byte(CODES[0].short_)
 
 
 // The pointer of what reads or writes, and how far past it that is.
 fn reached(w: *mut WasmWriter, p: u32, count: u32) -> u32:
-    x = w.f.vals[p]
+    cur = p
+    acc = count
+
+    block peel while w.f.vals[cur].op == OP_AT:
+        off = w.f.vals[cur].n
+
+        if off > 0x0fff_ffff or u64(acc) + off > 0x0fff_ffff:
+            break peel
+
+        acc += u32(off)
+        cur  = w.f.vals[cur].args[0]
+
+    x = w.f.vals[cur]
 
     if x.op == OP_DATA:
         w.number(0)
 
-        return w.o.places[u32(x.n)] + count
+        return w.o.places[u32(x.n)] + acc
 
-    w.arg(p)
+    w.arg(cur)
 
-    return count
+    return acc
 
 
 fn memory(w: *mut WasmWriter, op: u32, size: u32, count: u32):
     w.byte(op)
 
-    align = block if size == 8 break u32(3) else break size >> 1
+    align = block if w.f.id == w.o.fastCopy or w.f.id == w.o.fastZero:
+        break u32(0)
+    else if size == 8:
+        break u32(3)
+    else:
+        break size >> 1
 
     w.b.leb(align)
     w.b.leb(count)
@@ -13657,9 +15994,9 @@ fn does(w: *mut WasmWriter, v: u32):
         w.arg(args[1])
         w.memory(STORES[x.of], STORED[x.of].size, count)
     else if op == OP_COPY:
-        w.copies(args)
+        w.copies(args, f.blocks[x.place].cold)
     else if op == OP_FILL:
-        w.fills(args)
+        w.fills(args, f.blocks[x.place].cold)
     else if op == OP_CALL:
         for a in args:
             w.arg(a)
@@ -13713,7 +16050,9 @@ fn given(w: *mut WasmWriter, v: u32, shape: *Shape_):
 
 
 // A few bytes are read and written as numbers.
-const FEW_BYTES = 64
+const FEW_BYTES      = 64
+const FEW_FILL_BYTES = 64
+const FAST_MEM_BYTES = 128
 
 
 // How many bytes are next of so many.
@@ -13740,42 +16079,479 @@ fn storedBy(size: u32) -> u32:
     return either(size == 2, IN_U16, IN_U8)
 
 
+fn pushMemChunks(size: u32, ats: *mut [16]u32, szs: *mut [16]u32) -> u32:
+    cnt = u32(0)
+
+    if size >= 8:
+        at = u32(0)
+
+        while at + 8 <= size step at += 8:
+            (*ats)[cnt]  = at
+            (*szs)[cnt]  = 8
+            cnt         += 1
+
+        rem = size & 7
+
+        if rem == 4:
+            (*ats)[cnt]  = at
+            (*szs)[cnt]  = 4
+            cnt         += 1
+        else if rem != 0:
+            (*ats)[cnt]  = size - 8
+            (*szs)[cnt]  = 8
+            cnt         += 1
+
+        return cnt
+
+    if size >= 4:
+        (*ats)[0] = 0
+        (*szs)[0] = 4
+
+        if size > 4:
+            (*ats)[1] = size - 4
+            (*szs)[1] = 4
+
+            return 2
+
+        return 1
+
+    at = u32(0)
+
+    while at < size:
+        its = chunk(size - at)
+
+        (*ats)[cnt]  = at
+        (*szs)[cnt]  = its
+        cnt         += 1
+        at          += its
+
+    return cnt
+
+
 fn isFewBytes(w: *WasmWriter, count: u32) -> bool:
     x = w.f.vals[count]
 
     return x.op == OP_CONST and x.n <= FEW_BYTES
 
 
-fn copies(w: *mut WasmWriter, args: []u32):
-    if not w.isFewBytes(args[2]):
-        for a in args:
-            w.arg(a)
+fn isFewFillBytes(w: *WasmWriter, count: u32) -> bool:
+    x = w.f.vals[count]
 
+    return x.op == OP_CONST and x.n <= FEW_FILL_BYTES
+
+
+fn emitInlineCopy32(w: *mut WasmWriter, args: []u32):
+    dLoc  = w.temp(PTR)
+    sLoc  = w.temp(PTR)
+    nLoc  = w.temp(W32)
+    dtLoc = w.temp(PTR)
+    stLoc = w.temp(PTR)
+    h0    = w.temp(W64)
+    h1    = w.temp(W64)
+    t0    = w.temp(W64)
+    t1    = w.temp(W64)
+    addOp = whichCode(OP_ADD)
+    leOp  = whichCode(OP_LE)
+    shrOp = whichCode(OP_SHR)
+
+    w.arg(args[0])
+    w.set(dLoc)
+    w.arg(args[1])
+    w.set(sLoc)
+    w.arg(args[2])
+    w.set(nLoc)
+    w.get(nLoc)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+    w.get(nLoc)
+    w.number(32)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+
+    // 1..32 bytes inline overlap-safe copy
+    w.number(16)
+    w.get(nLoc)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+
+    // 16..32 bytes: load 4 i64s first, then store 4 i64s.
+    w.get(sLoc)
+    w.memory(LOADS[IN_U64], 1, 0)
+    w.set(h0)
+    w.get(sLoc)
+    w.memory(LOADS[IN_U64], 1, 8)
+    w.set(h1)
+    w.get(sLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-16)))
+    w.coded(addOp, W32)
+    w.set(stLoc)
+    w.get(stLoc)
+    w.memory(LOADS[IN_U64], 1, 0)
+    w.set(t0)
+    w.get(stLoc)
+    w.memory(LOADS[IN_U64], 1, 8)
+    w.set(t1)
+    w.get(dLoc)
+    w.get(h0)
+    w.memory(STORES[IN_U64], 1, 0)
+    w.get(dLoc)
+    w.get(h1)
+    w.memory(STORES[IN_U64], 1, 8)
+    w.get(dLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-16)))
+    w.coded(addOp, W32)
+    w.set(dtLoc)
+    w.get(dtLoc)
+    w.get(t0)
+    w.memory(STORES[IN_U64], 1, 0)
+    w.get(dtLoc)
+    w.get(t1)
+    w.memory(STORES[IN_U64], 1, 8)
+    w.byte(WASM_ELSE)
+
+    // 1..15 bytes
+    w.number(8)
+    w.get(nLoc)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+
+    // 8..15 bytes: 2 overlapping i64s
+    w.get(sLoc)
+    w.memory(LOADS[IN_U64], 1, 0)
+    w.set(h0)
+    w.get(sLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-8)))
+    w.coded(addOp, W32)
+    w.memory(LOADS[IN_U64], 1, 0)
+    w.set(t0)
+    w.get(dLoc)
+    w.get(h0)
+    w.memory(STORES[IN_U64], 1, 0)
+    w.get(dLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-8)))
+    w.coded(addOp, W32)
+    w.get(t0)
+    w.memory(STORES[IN_U64], 1, 0)
+    w.byte(WASM_ELSE)
+    w.number(4)
+    w.get(nLoc)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+
+    // 4..7 bytes: 2 overlapping i32s (reuse stLoc/dtLoc as W32 value holders)
+    w.get(sLoc)
+    w.memory(LOADS[IN_U32], 1, 0)
+    w.set(stLoc)
+    w.get(sLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-4)))
+    w.coded(addOp, W32)
+    w.memory(LOADS[IN_U32], 1, 0)
+    w.set(dtLoc)
+    w.get(dLoc)
+    w.get(stLoc)
+    w.memory(STORES[IN_U32], 1, 0)
+    w.get(dLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-4)))
+    w.coded(addOp, W32)
+    w.get(dtLoc)
+    w.memory(STORES[IN_U32], 1, 0)
+    w.byte(WASM_ELSE)
+
+    // 1..3 bytes: 3 overlapping u8s at 0, n>>1, n-1
+    bLast = w.temp(W32)
+
+    w.get(sLoc)
+    w.memory(LOADS[IN_U8], 1, 0)
+    w.set(stLoc)
+    w.get(sLoc)
+    w.get(nLoc)
+    w.number(1)
+    w.coded(shrOp, W32)
+    w.coded(addOp, W32)
+    w.memory(LOADS[IN_U8], 1, 0)
+    w.set(dtLoc)
+    w.get(sLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-1)))
+    w.coded(addOp, W32)
+    w.memory(LOADS[IN_U8], 1, 0)
+    w.set(bLast)
+    w.get(dLoc)
+    w.get(stLoc)
+    w.memory(STORES[IN_U8], 1, 0)
+    w.get(dLoc)
+    w.get(nLoc)
+    w.number(1)
+    w.coded(shrOp, W32)
+    w.coded(addOp, W32)
+    w.get(dtLoc)
+    w.memory(STORES[IN_U8], 1, 0)
+    w.get(dLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-1)))
+    w.coded(addOp, W32)
+    w.get(bLast)
+    w.memory(STORES[IN_U8], 1, 0)
+    w.given(bLast)
+    w.byte(WASM_END)
+    w.byte(WASM_END)
+    w.byte(WASM_END)
+    w.byte(WASM_ELSE)
+
+    // > 32 bytes: delegate to __sk_fast_copy (33..128) or memory.copy (> 128)
+    w.get(dLoc)
+    w.get(sLoc)
+    w.get(nLoc)
+
+    if w.o.fastCopy != NOWHERE and w.f.id != w.o.fastCopy:
+        w.call(w.o.fastCopy)
+    else:
         w.byte(0xfc)
         w.byte(10)
         w.byte(0)
         w.byte(0)
 
+    w.byte(WASM_END)
+    w.byte(WASM_END)
+    w.given(t1)
+    w.given(t0)
+    w.given(h1)
+    w.given(h0)
+    w.given(stLoc)
+    w.given(dtLoc)
+    w.given(nLoc)
+    w.given(sLoc)
+    w.given(dLoc)
+
+
+fn emitInlineZero128(w: *mut WasmWriter, args: []u32):
+    pLoc  = w.temp(PTR)
+    nLoc  = w.temp(W32)
+    tLoc  = w.temp(PTR)
+    addOp = whichCode(OP_ADD)
+    leOp  = whichCode(OP_LE)
+    shrOp = whichCode(OP_SHR)
+
+    w.arg(args[0])
+    w.set(pLoc)
+    w.arg(args[2])
+    w.set(nLoc)
+    w.get(nLoc)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+    w.get(nLoc)
+    w.number(128)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+    w.number(16)
+    w.get(nLoc)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+    w.get(nLoc)
+    w.number(32)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+
+    // 16..32 bytes: 4 i64.store 0
+    for k in irange(2):
+        w.get(pLoc)
+        w.number64(0)
+        w.memory(STORES[IN_U64], 1, k * 8)
+
+    w.get(pLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-16)))
+    w.coded(addOp, W32)
+    w.set(tLoc)
+
+    for k in irange(2):
+        w.get(tLoc)
+        w.number64(0)
+        w.memory(STORES[IN_U64], 1, k * 8)
+
+    w.byte(WASM_ELSE)
+    w.get(nLoc)
+    w.number(64)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+
+    // 33..64 bytes: 8 i64.store 0
+    for k in irange(4):
+        w.get(pLoc)
+        w.number64(0)
+        w.memory(STORES[IN_U64], 1, k * 8)
+
+    w.get(pLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-32)))
+    w.coded(addOp, W32)
+    w.set(tLoc)
+
+    for k in irange(4):
+        w.get(tLoc)
+        w.number64(0)
+        w.memory(STORES[IN_U64], 1, k * 8)
+
+    w.byte(WASM_ELSE)
+
+    // 65..128 bytes: 16 i64.store 0
+    for k in irange(8):
+        w.get(pLoc)
+        w.number64(0)
+        w.memory(STORES[IN_U64], 1, k * 8)
+
+    w.get(pLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-64)))
+    w.coded(addOp, W32)
+    w.set(tLoc)
+
+    for k in irange(8):
+        w.get(tLoc)
+        w.number64(0)
+        w.memory(STORES[IN_U64], 1, k * 8)
+
+    w.byte(WASM_END)
+    w.byte(WASM_END)
+    w.byte(WASM_ELSE)
+
+    // 1..15 bytes
+    w.number(8)
+    w.get(nLoc)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+    w.get(pLoc)
+    w.number64(0)
+    w.memory(STORES[IN_U64], 1, 0)
+    w.get(pLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-8)))
+    w.coded(addOp, W32)
+    w.number64(0)
+    w.memory(STORES[IN_U64], 1, 0)
+    w.byte(WASM_ELSE)
+    w.number(4)
+    w.get(nLoc)
+    w.coded(leOp, W32)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+    w.get(pLoc)
+    w.number(0)
+    w.memory(STORES[IN_U32], 1, 0)
+    w.get(pLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-4)))
+    w.coded(addOp, W32)
+    w.number(0)
+    w.memory(STORES[IN_U32], 1, 0)
+    w.byte(WASM_ELSE)
+    w.get(pLoc)
+    w.number(0)
+    w.memory(STORES[IN_U8], 1, 0)
+    w.get(pLoc)
+    w.get(nLoc)
+    w.number(1)
+    w.coded(shrOp, W32)
+    w.coded(addOp, W32)
+    w.number(0)
+    w.memory(STORES[IN_U8], 1, 0)
+    w.get(pLoc)
+    w.get(nLoc)
+    w.coded(addOp, W32)
+    w.number(wrap<u32>(i64(-1)))
+    w.coded(addOp, W32)
+    w.number(0)
+    w.memory(STORES[IN_U8], 1, 0)
+    w.byte(WASM_END)
+    w.byte(WASM_END)
+    w.byte(WASM_END)
+    w.byte(WASM_ELSE)
+    w.get(pLoc)
+    w.number(0)
+    w.get(nLoc)
+    w.byte(0xfc)
+    w.byte(11)
+    w.byte(0)
+    w.byte(WASM_END)
+    w.byte(WASM_END)
+    w.given(tLoc)
+    w.given(nLoc)
+    w.given(pLoc)
+
+
+fn copies(w: *mut WasmWriter, args: []u32, isCold: bool):
+    if not w.isFewBytes(args[2]):
+        cx = w.f.vals[args[2]]
+
+        if not isCold and cx.op != OP_CONST and w.f.id != w.o.fastCopy:
+            w.emitInlineCopy32(args)
+
+            return
+
+        for a in args:
+            w.arg(a)
+
+        if (
+            w.o.fastCopy != NOWHERE
+            and w.f.id != w.o.fastCopy
+            and not (cx.op == OP_CONST and cx.n > FAST_MEM_BYTES)
+        ):
+            w.call(w.o.fastCopy)
+        else:
+            w.byte(0xfc)
+            w.byte(10)
+            w.byte(0)
+            w.byte(0)
+
         return
 
     size = u32(w.f.vals[args[2]].n)
-    offs = Vec<u32>()
-    ofs  = Vec<u32>()
-    at   = u32(0)
+    ats  = [16]u32()
+    szs  = [16]u32()
+    offs = [16]u32()
+    ofs  = [16]u32()
+    cnt  = pushMemChunks(size, &ats, &szs)
 
-    while at < size:
-        its   = chunk(size - at)
-        of    = storedBy(its)
+    for idx in range(cnt):
+        at    = ats[idx]
+        of    = storedBy(szs[idx])
         count = w.reached(args[0], at)
         from  = w.reached(args[1], at)
 
         w.memory(LOADS[of], 1, from)
-        offs.pushBack(count)
-        ofs.pushBack(of)
 
-        at += its
+        offs[idx] = count
+        ofs[idx]  = of
 
-    i = offs.size()
+    i = cnt
 
     while i:
         i -= 1
@@ -13783,28 +16559,34 @@ fn copies(w: *mut WasmWriter, args: []u32):
         w.memory(STORES[ofs[i]], 1, offs[i])
 
 
-fn fills(w: *mut WasmWriter, args: []u32):
-    if not w.isFewBytes(args[2]) or not w.isZero(args[1]):
-        for a in args:
-            w.arg(a)
+fn fills(w: *mut WasmWriter, args: []u32, isCold: bool):
+    if w.isZero(args[1]):
+        if w.isFewFillBytes(args[2]):
+            size = u32(w.f.vals[args[2]].n)
+            ats  = [16]u32()
+            szs  = [16]u32()
+            cnt  = pushMemChunks(size, &ats, &szs)
 
-        w.byte(0xfc)
-        w.byte(11)
-        w.byte(0)
+            for idx in range(cnt):
+                its   = szs[idx]
+                count = w.reached(args[0], ats[idx])
 
-        return
+                w.number(either(its == 8, W64, W32), 0)
+                w.memory(STORES[storedBy(its)], 1, count)
 
-    size = u32(w.f.vals[args[2]].n)
-    at   = u32(0)
+            return
 
-    while at < size:
-        its   = chunk(size - at)
-        count = w.reached(args[0], at)
+        if not isCold and w.f.vals[args[2]].op != OP_CONST:
+            w.emitInlineZero128(args)
 
-        w.number(either(its == 8, W64, W32), 0)
-        w.memory(STORES[storedBy(its)], 1, count)
+            return
 
-        at += its
+    for a in args:
+        w.arg(a)
+
+    w.byte(0xfc)
+    w.byte(11)
+    w.byte(0)
 
 
 // ---- numbers that are to fit ------------------------------------------------
@@ -14945,7 +17727,7 @@ fn laid(o: *mut Wasm) -> u32:
             o.places[i]  = end_
             end_        += d.size
 
-    return rounded(end_, 16)
+    return rounded(end_ + 16, 16)
 
 
 fn isEmpty(d: *Datum) -> bool return not d.bytes.size() and not d.links.size()
@@ -15098,14 +17880,168 @@ fn finished(o: *mut Wasm, known_: *Buffer) -> Str:
     return Str(b.all())
 
 
+fn emitOverlapCopy64(
+    f: *mut Func,
+    b: *mut Basic,
+    dst: u32,
+    src: u32,
+    n: u32,
+    halfBytes: u32
+):
+    words   = halfBytes / 8
+    tailOff = f.pure(OP_SUB, W32, [n, f.const_(W32, u64(halfBytes))], 0)
+    sTail   = f.pure(OP_ITEM, PTR, [src, tailOff], 1)
+    dTail   = f.pure(OP_ITEM, PTR, [dst, tailOff], 1)
+    headV   = Vec<u32>()
+    tailV   = Vec<u32>()
+
+    for k in range(words):
+        headV.pushBack(f.put(b, OP_LOAD, IN_U64, W64, [src], u64(k * 8), 0))
+
+    for k in range(words):
+        tailV.pushBack(f.put(b, OP_LOAD, IN_U64, W64, [sTail], u64(k * 8), 0))
+
+    for k in range(words):
+        _ = f.put(b, OP_STORE, IN_U64, NOTHING, [dst, headV[k]], u64(k * 8), 0)
+
+    for k in range(words):
+        _ = f.put(
+            b,
+            OP_STORE,
+            IN_U64,
+            NOTHING,
+            [dTail, tailV[k]],
+            u64(k * 8),
+            0
+        )
+
+
+fn makeFastCopy(m: *mut Module) -> u32:
+    f = m.func("__sk_fast_copy")
+
+    f.known = true
+    f.shape = m.shapes[m.shape([PTR, PTR, W32], [])]
+
+    b0   = f.newBlock()
+    dst  = f.param(b0, PTR)
+    src  = f.param(b0, PTR)
+    n    = f.param(b0, W32)
+    bSm  = f.newBlock()
+    bMid = f.newBlock()
+
+    b0.branches(f.pure(OP_LE, W32, [n, f.const_(W32, 16)], 0), bSm, bMid)
+
+    b8To16 = f.newBlock()
+    bLt8   = f.newBlock()
+
+    bSm.branches(f.pure(OP_LE, W32, [f.const_(W32, 8), n], 0), b8To16, bLt8)
+    emitOverlapCopy64(f, b8To16, dst, src, n, 8)
+    b8To16.returns([])
+
+    b4To7 = f.newBlock()
+    bLt4  = f.newBlock()
+
+    bLt8.branches(f.pure(OP_LE, W32, [f.const_(W32, 4), n], 0), b4To7, bLt4)
+
+    tail4  = f.pure(OP_SUB, W32, [n, f.const_(W32, 4)], 0)
+    sTail4 = f.pure(OP_ITEM, PTR, [src, tail4], 1)
+    dTail4 = f.pure(OP_ITEM, PTR, [dst, tail4], 1)
+    h4     = f.put(b4To7, OP_LOAD, IN_U32, W32, [src], 0, 0)
+    t4     = f.put(b4To7, OP_LOAD, IN_U32, W32, [sTail4], 0, 0)
+    _      = f.put(b4To7, OP_STORE, IN_U32, NOTHING, [dst, h4], 0, 0)
+    _      = f.put(b4To7, OP_STORE, IN_U32, NOTHING, [dTail4, t4], 0, 0)
+
+    b4To7.returns([])
+
+    b0Len = f.newBlock()
+    b1To3 = f.newBlock()
+
+    bLt4.branches(f.pure(OP_EQ, W32, [n, f.const_(W32, 0)], 0), b0Len, b1To3)
+    b0Len.returns([])
+
+    mid  = f.pure(OP_SHR, W32, [n, f.const_(W32, 1)], 0)
+    lst  = f.pure(OP_SUB, W32, [n, f.const_(W32, 1)], 0)
+    sMid = f.pure(OP_ITEM, PTR, [src, mid], 1)
+    sLst = f.pure(OP_ITEM, PTR, [src, lst], 1)
+    dMid = f.pure(OP_ITEM, PTR, [dst, mid], 1)
+    dLst = f.pure(OP_ITEM, PTR, [dst, lst], 1)
+    c0   = f.put(b1To3, OP_LOAD, IN_U8, W32, [src], 0, 0)
+    cm   = f.put(b1To3, OP_LOAD, IN_U8, W32, [sMid], 0, 0)
+    cl   = f.put(b1To3, OP_LOAD, IN_U8, W32, [sLst], 0, 0)
+    _    = f.put(b1To3, OP_STORE, IN_U8, NOTHING, [dst, c0], 0, 0)
+    _    = f.put(b1To3, OP_STORE, IN_U8, NOTHING, [dMid, cm], 0, 0)
+    _    = f.put(b1To3, OP_STORE, IN_U8, NOTHING, [dLst, cl], 0, 0)
+
+    b1To3.returns([])
+
+    b17To32 = f.newBlock()
+    bGt32   = f.newBlock()
+
+    bMid.branches(f.pure(OP_LE, W32, [n, f.const_(W32, 32)], 0), b17To32, bGt32)
+    emitOverlapCopy64(f, b17To32, dst, src, n, 16)
+    b17To32.returns([])
+
+    b33To64 = f.newBlock()
+    bGt64   = f.newBlock()
+
+    bGt32.branches(
+        f.pure(OP_LE, W32, [n, f.const_(W32, 64)], 0),
+        b33To64,
+        bGt64
+    )
+
+    emitOverlapCopy64(f, b33To64, dst, src, n, 32)
+    b33To64.returns([])
+
+    b65To128 = f.newBlock()
+    bBulk    = f.newBlock()
+
+    bGt64.branches(
+        f.pure(OP_LE, W32, [n, f.const_(W32, FAST_MEM_BYTES)], 0),
+        b65To128,
+        bBulk
+    )
+
+    emitOverlapCopy64(f, b65To128, dst, src, n, 64)
+    b65To128.returns([])
+
+    _ = f.put(bBulk, OP_COPY, 0, NOTHING, [dst, src, n], 0, 0)
+
+    bBulk.returns([])
+
+    return f.id
+
+
 // The file of a program.
 fn binary(m: *mut Module) throws -> Str:
     o = &Wasm:
-        m = m
+        m        = m
+        fastCopy = NOWHERE
+        fastZero = NOWHERE
 
     o.funcs.resize(m.funcs.size())
     o.data.resize(m.data.size())
     o.finds()
+
+    needCopy = false
+
+    for f in m.funcs if f.known and o.isThere(f) for b in f.blocks:
+        for u in b.does:
+            ux = f.vals[u]
+
+            if ux.op == OP_COPY:
+                cx = f.vals[ux.args[2]]
+
+                if not (
+                    cx.op == OP_CONST
+                    and (cx.n <= FEW_BYTES or cx.n > FAST_MEM_BYTES)
+                ):
+                    needCopy = true
+
+    if needCopy:
+        o.fastCopy = makeFastCopy(m)
+
+        o.funcs.pushBack(true)
 
     m.heap = o.laid()
 
