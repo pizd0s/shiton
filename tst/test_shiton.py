@@ -90,7 +90,7 @@ WRONG_GO = {
     "@intrinsic(\"vec.append\")\nfn appended(a: u32, b: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"vec.append\") does not match appended(a: u32, b: u32)",
     "@intrinsic(\"span.new\")\nfn construct(a: *mut u32, b: u32)\n\n\nfn f() return": "text:2:4: @intrinsic(\"span.new\") does not match construct(a: *mut u32, b: u32)",
     # A file that is of another program is to be in it too.
-    "// sk:build wasm or python\n\n\nfn f() return": "common:39:5: no function is named f",
+    "// sk:build wasm or python\n\n\nfn f() return": "common:45:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton fmt writes it",
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and not sk.wasm unsafe c.fork()": "text:2:39: the Go has no c.fork: bin/shiton/rt.go is where it would be",

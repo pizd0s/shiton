@@ -564,26 +564,25 @@ fn patchPending(v: *mut Value, t: *Type):
         v.of[0].t = t
 
 
-// Checks an instance once, on demand. Mutual cycles stay in INST_WAITING until
-// no member of the closed set depends on an active INST_CHECKING function.
+// Checks an instance once, on demand: one of a function that is written here,
+// which has steps.
 fn ensure(p: *mut Program, x: *mut Instance) throws:
-    if x.state != INST_NONE:
-        return
+    if x.state == INST_NONE if of = x.fn_.of if body = of.body:
+        p.checks(x, body)
 
+
+// Mutual cycles stay in INST_WAITING until no member of the closed set depends
+// on an active INST_CHECKING function.
+fn checks(p: *mut Program, x: *mut Instance, body: *Body) throws:
     if pr = p.probe if x.id <= pr.count:
         pr.ensured.pushBack(x)
 
     x.state = INST_CHECKING
 
-    w = p.runBody(x) else e:
+    waiting = p.runBody(x, body) else e:
         resetInstance(x)
 
         throw x.blamed(e)
-
-    waiting = w else:
-        x.state = INST_DONE
-
-        return
 
     if x.fn_.inferred and p.patchFrame(waiting):
         x.state   = INST_WAITING
@@ -646,43 +645,47 @@ fn patchCalls(p: *mut Program) throws:
         keptT = Vec<PendingThrow>()
 
         for pt in p.pendingThrows:
-            if pt.target.state == INST_DONE:
-                if pt.target.throws_:
-                    if pt.taken:
-                        pt.value.throws_ = true
-                    else:
-                        if pt.frame.autoThrows:
-                            pt.frame.threw = true
-                        else if not pt.frame.throws_:
-                            if pt.deferred:
-                                throw pt.value.at.error(
-                                    [
-                                        "% throws, and a defer does not: an ",
-                                        "else takes the error"
-                                    ],
-                                    pt.value.callee()
-                                )
-
-                            throw pt.value.at.error(
-                                [
-                                    "% throws, and % does not say so: an else ",
-                                    "takes the error"
-                                ],
-                                [pt.value.callee(), pt.frame.name]
-                            )
-
-                        inner = pt.value.copied()
-
-                        inner.throws_    = true
-                        pt.value.is      = kRaise()
-                        pt.value.throws_ = false
-
-                        pt.value.of.clear()
-                        pt.value.of.pushBack(inner)
-            else:
+            if pt.target.state != INST_DONE:
                 keptT.pushBack(pt)
+            else if pt.taken:
+                // The call that is the last of a function, which throws where
+                // that does: one that throws is called by what was waited for
+                // here, and so that throws too.
+                if pt.target.throws_ and not pt.frame.throws_:
+                    throw pt.unsaid()
+
+                pt.value.throws_ = pt.target.throws_
+            else if pt.target.throws_:
+                if not pt.frame.throws_:
+                    if pt.deferred:
+                        throw pt.value.at.error(
+                            [
+                                "% throws, and a defer does not: an else ",
+                                "takes the error"
+                            ],
+                            pt.value.callee()
+                        )
+
+                    throw pt.unsaid()
+
+                inner = pt.value.copied()
+
+                inner.throws_    = true
+                pt.value.is      = kRaise()
+                pt.value.throws_ = false
+
+                pt.value.of.clear()
+                pt.value.of.pushBack(inner)
 
         p.pendingThrows = keptT
+
+
+// The error of a call that throws, in what does not say that it does.
+fn unsaid(pt: *PendingThrow) -> Wrong:
+    return pt.value.at.error(
+        "% throws, and % does not say so: an else takes the error",
+        [pt.value.callee(), pt.frame.name]
+    )
 
 
 // Resolves any closed subset of p.waiting that does not reach an INST_CHECKING
@@ -753,11 +756,11 @@ fn propagateReady(ready: []*mut Waiting) throws:
         for w in ready:
             values = Vec<*mut Value>()
 
+            // What is pending here is of one that waits: what is done was
+            // patched before this.
             for r in w.first.returns if v = r.value:
                 if of = pendingOf(v):
-                    if of.state == INST_DONE:
-                        values.pushBack(asValue(kGot(), of.result, v.at))
-                    else if tw = of.waiting if t = tw.cur:
+                    if tw = of.waiting if t = tw.cur:
                         values.pushBack(asValue(kGot(), t, v.at))
                 else:
                     values.pushBack(v)
@@ -766,9 +769,7 @@ fn propagateReady(ready: []*mut Waiting) throws:
                 v = tl.value
 
                 if of = pendingOf(v):
-                    if of.state == INST_DONE:
-                        values.pushBack(asValue(kGot(), of.result, v.at))
-                    else if tw = of.waiting if t = tw.cur:
+                    if tw = of.waiting if t = tw.cur:
                         values.pushBack(asValue(kGot(), t, v.at))
                 else:
                     values.pushBack(v)
@@ -798,21 +799,7 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
     if seeded:
         propagateReady(ready)
 
-    moreThrew = true
-
-    while moreThrew:
-        moreThrew = false
-
-        for pt in p.pendingThrows if not pt.taken if pt.frame.autoThrows:
-            if not pt.frame.threw:
-                tThrew = pt.target.throws_
-
-                if tw = pt.target.waiting:
-                    tThrew = tThrew or tw.first.threw
-
-                if tThrew:
-                    pt.frame.threw = true
-                    moreThrew      = true
+    types = Vec<*Type>()
 
     for w in ready:
         t = w.cur else:
@@ -834,12 +821,13 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
                 )
             )
 
-        if t.kind == IS_NUMBER:
-            w.cur = int(I32)
+        types.pushBack(block if t.kind == IS_NUMBER break int(I32) else break t)
 
-    for w in ready:
-        t = w.cur else fatal("shiton: ready type")
+    for i in range(ready.size()):
+        w = ready[i]
+        t = types[i]
 
+        w.cur       = t
         w.x.result  = t
         w.x.state   = INST_DONE
         w.x.waiting = null
@@ -1000,18 +988,15 @@ fn named(p: *mut Program, item: *Item) throws:
     if of = item.is.struct_:
         intId = u32(INT_NONE)
 
-        if of.foreign:
-            id = of.said.intrinsic else:
-                fatal("shiton: intrinsic struct without id")
-
+        if id = of.foreign:
             intId = checkCompilerStruct(at, id, of.types.size())
 
         record = &Record:
             name      = at.text
             at        = at
-            foreign   = of.foreign
+            foreign   = of.foreign != null
             isUnion   = of.isUnion
-            opaque    = of.said.opaque or of.foreign
+            opaque    = of.said.opaque or of.foreign != null
             zero      = of.said.zero
             nozero    = of.said.nozero
             intrinsic = intId
@@ -1025,26 +1010,22 @@ fn named(p: *mut Program, item: *Item) throws:
 
             record.fields.pushBack(Column(field.name, field.of, null))
 
-        if (
-            of.foreign
-            and (
+        if id = of.foreign:
+            if (
                 intId == INT_T_STR
                 or intId == INT_T_SPAN
                 or intId == INT_T_MUT_SPAN
-            )
-        ):
-            if p.intRecord.has(intId):
-                id = of.said.intrinsic.orElse("")
+            ):
+                if p.intRecord.has(intId):
+                    throw at.error("@intrinsic(\"%\") is already defined", id)
 
-                throw at.error("@intrinsic(\"%\") is already defined", id)
+                p.intRecord[intId] = record
 
-            p.intRecord[intId] = record
-
-            if intId == INT_T_SPAN:
-                SPAN_NAME = record.name
-            else if intId == INT_T_MUT_SPAN:
-                MUT_SPAN_NAME = record.name
-        else if not of.foreign if hook = of.said.intrinsic:
+                if intId == INT_T_SPAN:
+                    SPAN_NAME = record.name
+                else if intId == INT_T_MUT_SPAN:
+                    MUT_SPAN_NAME = record.name
+        else if hook = of.said.intrinsic:
             record.intrinsic = p.registerHookStruct(record, hook)
 
         p.records[at.text] = record
@@ -1305,9 +1286,9 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
             break u32(MAKER_AUTO)
         else:
             break u32(MAKER_NONE)
-        foreign  = of.foreign
+        foreign  = of.foreign != null
         unsafe_  = of.said.unsafe_
-        inferred = head.result == null and not of.foreign
+        inferred = head.result == null and of.foreign == null
 
     for param in head.params:
         f.names.pushBack(param.name)
@@ -1324,9 +1305,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     f.yields = gives != null
 
-    if f.foreign:
-        id = of.said.intrinsic else fatal("shiton: intrinsic fn without id")
-
+    if id = of.foreign:
         f.intrinsic = p.checkCompilerFn(f, id)
     else if hook = of.said.intrinsic:
         f.intrinsic = p.registerHookFn(f, hook)

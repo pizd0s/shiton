@@ -1436,9 +1436,8 @@ fn resulting(g: *mut Go, t: *Type) throws -> Str:
 
 
 fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> Str:
-    if x.gather:
-        item = v.t.iterated() else fatal("shiton: a for that gives nothing")
-
+    // What a for gives is of a type with what it gives one by one.
+    if x.gather if item = v.t.iterated():
         resT = block if v.t.throws_:
             break g.p.errorOf(nothing())
         else:

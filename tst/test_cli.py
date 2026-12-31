@@ -23,7 +23,10 @@ NAMES = """{
 },
 "consts": {
 "N": ["i32", "x"],
-"M": ["i128", 1]
+"M": ["i128", 1],
+"YES": ["bool", true],
+"ONE": ["bool", 1],
+"NO": ["bool", 0]
 },
 "values": {
 "V": {}
@@ -56,6 +59,8 @@ USES = (
     ("    took = fn(g: fn(n: i32) -> i32) _ = g\n\n    unsafe took(c.any)", "this is a c.fn(...) -> i32, and a fn(i32) -> i32 is needed"),
     ("    _ = c.N", "shiton: expected JSON number"),
     ("    _ = c.M", "shiton: a type of C's nobody knows"),
+    # A bool of C's is true or false, or a number that is 1 or is not.
+    ("    if not c.YES or not c.ONE or c.NO:\n        return 1", None),
     ("    unsafe:\n        _ = c.V", "shiton: empty JSON object"),
     ("    unsafe:\n        _ = c.W", "shiton: expected JSON string"),
     ("    _ = c.S()", "fields"),

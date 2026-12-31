@@ -547,7 +547,7 @@ fn through(
         throw at.error("% may be none: if f = %, or an else", [e.name, e.name])
 
     if v.t.kind != IS_FUNCTION:
-        throw at.error("a % is not called", said(v.t))
+        throw at.error("% is not called", article(v.t))
 
     if v.t.isFnOfC():
         k.needUnsafe("calling a c.fn", at)
@@ -614,15 +614,13 @@ fn matches(
     if e = v.is.vUntyped:
         return k.takes(v, e, of, letters)
 
-    if lam = v.is.vLambda if lam.gather if item = t.iterated():
+    if lam = v.is.vLambda if puts = lam.puts if item = t.iterated():
         if item.kind == IS_NUMBER:
             if t.throws_ != of.throws_:
                 return false
 
             to_ = of.iterated() else:
                 return false
-
-            puts = lam.puts else fatal("shiton: a for that gives nothing")
 
             return k.matches(puts.value, to_, letters, null, widen)
 

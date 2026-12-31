@@ -106,7 +106,7 @@ fn emitUnionVisit(
         autoThrows = true
 
     return asItem(
-        &Function(fnTypes, head, body, false, said),
+        &Function(fnTypes, head, body, null, said),
         atNamed(at, "visit"),
         first
     )
@@ -244,7 +244,7 @@ fn errConstructFn(
     said = Said:
         inline = true
 
-    return &Function(types, &Head(params, false, null), body, false, said)
+    return &Function(types, &Head(params, false, null), body, null, said)
 
 
 fn emitErrFns(p: *mut Program, errRec: *Record) throws:

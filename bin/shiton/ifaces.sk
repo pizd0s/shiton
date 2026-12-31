@@ -621,7 +621,7 @@ fn emitIfaceItems(info: *IfaceInfo, takenLetters: []Str, out: *mut Vec<Item>):
 
     objFields.pushBack(Slot(atNamed(at, "tag_"), simpleShape("u8", at)))
 
-    objStruct = &Struct(objTypes, objFields, false, false, Said())
+    objStruct = &Struct(objTypes, objFields, null, false, Said())
 
     out.pushBack(asItem(objStruct, atNamed(at, objName), first))
 
@@ -655,7 +655,7 @@ fn emitIfaceItems(info: *IfaceInfo, takenLetters: []Str, out: *mut Vec<Item>):
 
         vtFields.pushBack(Slot(atNamed(m.at, m.name), fnSh))
 
-    vtStruct = &Struct(vtTypes, vtFields, false, false, Said())
+    vtStruct = &Struct(vtTypes, vtFields, null, false, Said())
 
     out.pushBack(asItem(vtStruct, atNamed(at, vtName), first))
 
@@ -677,7 +677,7 @@ fn emitIfaceItems(info: *IfaceInfo, takenLetters: []Str, out: *mut Vec<Item>):
         Slot(atNamed(at, "obj_"), ptrShape(info.isMut, objSh, at))
     )
 
-    ifaceStruct = &Struct(ifaceTypes, ifaceFields, false, false, Said())
+    ifaceStruct = &Struct(ifaceTypes, ifaceFields, null, false, Said())
 
     out.pushBack(asItem(ifaceStruct, at, first))
 
@@ -778,7 +778,7 @@ fn emitIfaceItems(info: *IfaceInfo, takenLetters: []Str, out: *mut Vec<Item>):
         wSaid = Said:
             inline = true
 
-        wFn = &Function(wTypes, wHead, wBody, false, wSaid)
+        wFn = &Function(wTypes, wHead, wBody, null, wSaid)
 
         out.pushBack(asItem(wFn, atNamed(sat, sl.name), sat))
 
@@ -843,7 +843,7 @@ fn emitIfaceItems(info: *IfaceInfo, takenLetters: []Str, out: *mut Vec<Item>):
     cSaid = Said:
         inline = true
 
-    cFn = &Function(cTypes, cHead, cBody, false, cSaid)
+    cFn = &Function(cTypes, cHead, cBody, null, cSaid)
 
     out.pushBack(asItem(cFn, atNamed(at, "construct"), first))
 
@@ -911,7 +911,7 @@ fn emitIfaceItems(info: *IfaceInfo, takenLetters: []Str, out: *mut Vec<Item>):
         nSaid = Said:
             inline = true
 
-        nFn = &Function(nTypes, nHead, nBody, false, nSaid)
+        nFn = &Function(nTypes, nHead, nBody, null, nSaid)
 
         out.pushBack(asItem(nFn, atNamed(at, "construct"), first))
 

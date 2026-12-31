@@ -31,11 +31,7 @@ fn frameOf(name: Str, result: ?*Type, throws_: bool) -> *mut Frame:
         throws_ = throws_
 
 
-fn inUnsafe(k: *Checker) -> bool:
-    if not k.frames.size():
-        return false
-
-    return k.frames[k.frames.size() - 1].inUnsafe
+fn inUnsafe(k: *Checker) -> bool return k.frame().inUnsafe
 
 
 fn needUnsafe(k: *Checker, what: Str, at: *Token) throws:
@@ -58,7 +54,11 @@ fn nobody(p: *mut Program) -> *mut Checker:
     return k
 
 
-fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
+fn runBody(
+    p: *mut Program,
+    x: *mut Instance,
+    body: *Body
+) throws -> *mut Waiting:
     f = x.fn_
 
     k = &Checker:
@@ -83,12 +83,6 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
 
     k.scopes.pushBack(scope)
 
-    of = f.of else:
-        return null
-
-    body = of.body else:
-        return null
-
     constructs = f.name == "construct"
 
     for i in range(x.params.size()) if name = f.names[i]:
@@ -102,8 +96,8 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
         var_.param = true
         var_.fixed = constructs and i == 0
 
-    if constructs:
-        k.wholeOf(x.params[0].to(), body)
+    if constructs if made = f.names[0]:
+        k.wholeOf(f, made.text, x.params[0].to(), body)
 
     if not f.inferred:
         p.sound(x.result, f.at)
@@ -152,21 +146,12 @@ fn finishOne(w: *mut Waiting) throws:
 // What a construct is given is zeros. Where there are none of a type, its
 // fields that have none are said first, one after another, and it is a T from
 // there on.
-fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
-    x = k.of else:
-        return
-
+fn wholeOf(k: *mut Checker, f: *Fn, name: Str, t: *Type, body: *Body) throws:
     maybeLacks = k.p.lacks(t)
 
     lacks_ = maybeLacks else:
         return
 
-    f = x.fn_
-
-    first = f.names[0] else:
-        return
-
-    name   = first.text
     fields = k.p.fieldsOf(t)
     left   = Vec<Str>()
 
@@ -329,10 +314,7 @@ fn enter(k: *mut Checker) k.scopes.pushBack(&Scope())
 
 
 fn leave(k: *mut Checker) throws:
-    scope = k.scopes.pop() else:
-        return
-
-    for x in scope.of if not x.read and not x.param:
+    if scope = k.scopes.pop() for x in scope.of if not x.read and not x.param:
         throw x.at.error("% is never read", x.name)
 
 
@@ -424,7 +406,7 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
 
         return later(v, of)
 
-    if of = v.callOf() if of.fn_.autoThrows and of.state != INST_DONE:
+    if of = v.callOf() if of.throwsLater():
         k.p.pendingThrows.pushBack(
             PendingThrow(
                 v,
@@ -448,6 +430,11 @@ fn callOf(v: *Value) -> ?*mut Instance:
         return call
 
     return null
+
+
+// Whether one throws where what it calls does, which is not known yet.
+fn throwsLater(x: *Instance) -> bool:
+    return x.fn_.autoThrows and x.state != INST_DONE
 
 
 fn isYielding(v: *Value) -> bool:
@@ -566,11 +553,10 @@ fn fitted(
 
         return got.as_(t)
 
-    if of = v.is.vLambda if of.gather if item = t.iterated():
+    // What a for gives, which has what it puts.
+    if of = v.is.vLambda if puts = of.puts if item = t.iterated():
         if s.throws_ != t.throws_:
             return null
-
-        puts = of.puts else fatal("shiton: a for that gives nothing")
 
         got_ = k.fitted(puts.value, item, widen)
 
@@ -1180,15 +1166,7 @@ fn callOfC(
     args: []*mut Value,
     at: *Token
 ) throws -> *mut Value:
-    names = k.p.names
-    got_  = names.find(name, C_FUNCTIONS, C_CONSTS, at)
-
-    got = got_ else:
-        names.none(name, at)
-
-        return constant(num(0), nothing(), at)
-
-    what = got.of
+    what = k.p.names.called(name, at).of
 
     what.isCallable(name, at)
     k.needUnsafe(name, at)
@@ -1430,13 +1408,15 @@ fn valued(
     k.block_(body, &steps)
     k.frames.pop()
 
-    puts = frame.puts else fatal("shiton: a for that gives nothing")
-
     frame.body = steps
 
-    t = iterOf(puts.value.t, frame.throws_)
+    // What it gives is of what its yield puts, which the last of its steps is.
+    item = nothing()
 
-    return asValue(kLambda(frame), t, at)
+    if puts = frame.puts:
+        item = puts.value.t
+
+    return asValue(kLambda(frame), iterOf(item, frame.throws_), at)
 
 
 // ---- a function of no name --------------------------------------------------
@@ -1771,7 +1751,7 @@ fn fieldOf(
         break &Fields()
 
     to_ = fields[name] else:
-        throw at.error("a % has no %", [said(t), name])
+        throw at.error("% has no %", [article(t), name])
 
     if k.p.isClosed(t, at):
         throw at.error(
@@ -1862,7 +1842,7 @@ fn indexed(
         fns.of.append(gets.of.all())
 
     if not fns.of.size():
-        throw at.error("a % has no index", said(t))
+        throw at.error("% has no index", article(t))
 
     got = k.chosenFrom("index", at, fns, [index], v, [])
 

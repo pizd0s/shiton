@@ -1207,11 +1207,18 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
     if v.is.vCall == null and v.is.vThrough == null:
         throw at.error("tail is of a call")
 
-    if frame.throws_ and not v.throws_:
-        throw at.error("% throws, and what it calls last does not", frame.name)
+    // Whether what is called throws may be known later: it is looked at then.
+    later_ = block if of = v.callOf() break of.throwsLater() else break false
 
-    if v.throws_ and not frame.throws_:
-        k.passes(v)
+    if not later_:
+        if frame.throws_ and not v.throws_:
+            throw at.error(
+                "% throws, and what it calls last does not",
+                frame.name
+            )
+
+        if v.throws_ and not frame.throws_:
+            k.passes(v)
 
     if t = frame.result:
         if v.t != t:
@@ -1583,7 +1590,7 @@ fn assign(
                 all.of.append(ats.of.all())
 
             if not all.of.size():
-                throw to_.at.error("a % has no index", said(t))
+                throw to_.at.error("% has no index", article(t))
 
             none = Vec<*mut Choice>()
 

@@ -4830,9 +4830,8 @@ fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
     of     = x
     result = of.result.orElse(nothing())
 
-    if of.gather:
-        puts = of.puts else fatal("shiton: a for that gives nothing")
-
+    // What a for gives, which has what it puts.
+    if puts = of.puts:
         w.giving(puts.value.t, result, to_, of.escapes) fn():
             w.steps(of.body.all())
 

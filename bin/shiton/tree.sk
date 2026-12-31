@@ -923,18 +923,21 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
 // ---- items ------------------------------------------------------------------
 
 
+// A function: one the compiler makes has no body, and foreign is which it is.
 struct Function:
     types:   Vec<Str>
     head:    *Head
     body:    ?*Body
-    foreign: bool
+    foreign: ?Str
     said:    Said
 
 
+// A struct or a union: one the compiler makes has no fields, and foreign is
+// which it is.
 struct Struct:
     types:   Vec<Str>
     fields:  Vec<Slot>
-    foreign: bool
+    foreign: ?Str
     isUnion: bool
     said:    Said
 

@@ -212,6 +212,15 @@ fn none(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
     throw at.error("C has no %", name)
 
 
+// What is called, by its name: a function, or what is said of a name that is
+// none.
+fn called(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
+    got_ = n.find(name, C_FUNCTIONS, C_CONSTS, at)
+
+    return got_ else:
+        return n.none(name, at)
+
+
 fn value(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
     got_ = n.find(name, C_FUNCTIONS, C_TYPES, at)
 

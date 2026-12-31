@@ -1471,12 +1471,12 @@ fn item(p: *mut Parser) throws -> Item:
         if noted.errorName != null:
             throw at.error("@error is of a struct, union or type")
 
-        foreign = (
-            noted.intrinsic != null
-            and (p.now().kind == NEWLINE or p.now().kind == END)
-        )
+        foreign = ?Str()
 
-        if foreign:
+        if p.now().kind == NEWLINE or p.now().kind == END:
+            foreign = noted.intrinsic
+
+        if foreign != null:
             if word = fnAttr(noted):
                 throw at.error(
                     "@% is of a function that is written here",
@@ -1496,7 +1496,7 @@ fn item(p: *mut Parser) throws -> Item:
 
         body = ?*Body()
 
-        if foreign:
+        if foreign != null:
             p.ends()
         else:
             body = p.under(true, true)
@@ -1644,9 +1644,12 @@ fn struct_(
     name    = p.name()
     types   = p.letters()
     fields  = Vec<Slot>()
-    foreign = not isUnion and noted.intrinsic != null and not p.sees(":")
+    foreign = ?Str()
 
-    if foreign:
+    if not isUnion and not p.sees(":"):
+        foreign = noted.intrinsic
+
+    if foreign != null:
         if noted.opaque:
             throw at.error("@opaque is of a struct that is written here")
 
