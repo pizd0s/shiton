@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Driver for tst/math_overloads.sk: verifies operator desugaring (+ - * / %
-& | ^ << >> - ~ and op=) on @comptime Int, runtime BigInt, user structs,
-custom indexGet/indexPut, single evaluation of side-effecting places, and
+& | ^ << >> - ~ and op=) on @comptime Int, user structs, custom
+indexGet/indexPut, single evaluation of side-effecting places, and
 compile-time + runtime overflow/shift traps across Wasm, Wasm-chaos, LLVM,
 Go, and Python.
 """
@@ -12,8 +12,6 @@ import run
 
 TRAPS = (
     ("shift-big", "sk: a shift by more than there is", False),
-    ("shift-huge", "sk: a shift by more than there is", True),
-    ("shift-neg", "sk: a shift by more than there is", True),
     ("narrow-add-overflow", "sk: a number does not fit", False),
 )
 
@@ -58,7 +56,8 @@ def main():
                 said = res.stderr.decode(errors="replace")
                 if res.returncode == 0 or expect not in said:
                     wrong.append(
-                        f"[comptime-trap #{idx}] rc={res.returncode}, stderr={said!r}"
+                        f"[comptime bad_{idx}] exited {res.returncode}, "
+                        f"expected {expect!r} in {said!r}"
                     )
 
     if wrong:

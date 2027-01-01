@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Driver for tst/bigint.sk: verifies arbitrary-precision BigInt arithmetic,
-Knuth Algorithm D division, two's-complement bitwise ops, shifts, formatting,
-parsing, Map/Set keys, and trap hooks across Wasm, Wasm-chaos, LLVM, Go, and
-Python.
+"""Driver for tst/bigint.sk: verifies @comptime Int arbitrary-precision
+arithmetic (backed internally by bin/shiton/bigint.sk), Knuth Algorithm D
+division, two's-complement bitwise ops, shifts, formatting, hashing, and
+compile-time trap diagnostics across Wasm, Wasm-chaos, LLVM, Go, and Python.
 """
+import tempfile
+from pathlib import Path
+
 import run
 
-TRAPS = (
-    ("neg-to-u64", "sk: a number does not fit"),
-    ("big-to-u64", "sk: a number does not fit"),
-    ("big-to-i64-hi", "sk: a number does not fit"),
-    ("big-to-i64-lo", "sk: a number does not fit"),
-    ("big-to-u8", "sk: a number does not fit"),
-    ("div-zero", "sk: a division by 0"),
-    ("rem-zero", "sk: a division by 0"),
-    ("shl-neg", "sk: a shift by more than there is"),
-    ("shr-neg", "sk: a shift by more than there is"),
+COMPTIME_TRAPS = (
+    ("const X = u64(-1)\nfn f() -> u64 return X\n", "-1 is no u64"),
+    ("const X = u64(1 << 64)\nfn f() -> u64 return X\n", "is no u64"),
+    ("const X = i64(1 << 63)\nfn f() -> i64 return X\n", "is no i64"),
+    ("const X = i64(-(1 << 63) - 1)\nfn f() -> i64 return X\n", "is no i64"),
+    ("const X = u8(256)\nfn f() -> u8 return X\n", "256 is no u8"),
+    ("const X = 1 / 0\nfn f() -> u32 return u32(X)\n", "a division by 0"),
+    ("const X = 1 % 0\nfn f() -> u32 return u32(X)\n", "a division by 0"),
+    ("const X = 1 << -1\nfn f() -> u32 return u32(X)\n", "a shift by more than there is"),
+    ("const X = 1 >> -1\nfn f() -> u32 return u32(X)\n", "a shift by more than there is"),
+    ("const X = 1 << (1 << 80)\nfn f() -> u32 return u32(X)\n", "a shift by more than there is"),
 )
 
 
@@ -31,16 +35,18 @@ def main():
                 f"out={res.stdout!r} err={res.stderr!r}"
             )
 
-    for trap, expect in TRAPS:
-        for label, cmd in run.target_commands(args, [trap]):
-            if label == "wasm-chaos" and trap != "div-zero":
-                continue
-            res = run.run_cmd(cmd)
-            said = res.stderr.decode(errors="replace")
-            if res.returncode == 0 or expect not in said:
-                wrong.append(
-                    f"[{label}] {trap}: exited {res.returncode}, stderr={said!r}"
-                )
+    if args.shiton and args.libsk:
+        with tempfile.TemporaryDirectory() as td:
+            for idx, (code, expect) in enumerate(COMPTIME_TRAPS):
+                src = Path(td) / f"bad_{idx}.sk"
+                src.write_text(code, encoding="utf-8")
+                res = run.run_cmd([args.shiton, "check", args.libsk, str(src)])
+                said = res.stderr.decode(errors="replace")
+                if res.returncode == 0 or expect not in said:
+                    wrong.append(
+                        f"[comptime bad_{idx}] exited {res.returncode}, "
+                        f"expected {expect!r} in {said!r}"
+                    )
 
     if wrong:
         raise SystemExit("\n\n".join(wrong))

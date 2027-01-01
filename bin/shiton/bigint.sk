@@ -1,7 +1,8 @@
-// Immutable GC-managed arbitrary-precision integer stored as a single flat
-// 4-byte FAM block: [signLen | limbs...] where limbs are little-endian u32
-// words with no trailing zero limb, |signLen| == limb count, and signLen < 0
-// for negative values. Zero is the null FAM pointer (0 bytes allocated).
+// Compiler-internal GC-managed arbitrary-precision integer backing @comptime
+// Int literals and CTFE: a single flat 4-byte FAM block [signLen | limbs...]
+// where limbs are little-endian u32 words with no trailing zero limb, |signLen|
+// == limb count, and signLen < 0 for negative values. Zero is the null FAM
+// pointer.
 struct BigIntHead:
     signLen: i32
 
@@ -73,31 +74,7 @@ fn construct(dst: *mut BigInt, x: i64):
 
 
 @inline
-fn construct(dst: *mut BigInt, x: bool) *dst = BigInt(u64(x))
-
-
-@inline
-fn construct(dst: *mut BigInt, x: u8) *dst = BigInt(u64(x))
-
-
-@inline
-fn construct(dst: *mut BigInt, x: u16) *dst = BigInt(u64(x))
-
-
-@inline
 fn construct(dst: *mut BigInt, x: u32) *dst = BigInt(u64(x))
-
-
-@inline
-fn construct(dst: *mut BigInt, x: i8) *dst = BigInt(i64(x))
-
-
-@inline
-fn construct(dst: *mut BigInt, x: i16) *dst = BigInt(i64(x))
-
-
-@inline
-fn construct(dst: *mut BigInt, x: i32) *dst = BigInt(i64(x))
 
 
 fn construct(dst: *mut u64, x: BigInt):
@@ -159,31 +136,7 @@ fn construct(dst: *mut i64, x: BigInt):
 
 
 @inline
-fn construct(dst: *mut bool, x: BigInt) *dst = x != BigInt()
-
-
-@inline
-fn construct(dst: *mut u8, x: BigInt) *dst = u8(u64(x))
-
-
-@inline
-fn construct(dst: *mut u16, x: BigInt) *dst = u16(u64(x))
-
-
-@inline
 fn construct(dst: *mut u32, x: BigInt) *dst = u32(u64(x))
-
-
-@inline
-fn construct(dst: *mut i8, x: BigInt) *dst = i8(i64(x))
-
-
-@inline
-fn construct(dst: *mut i16, x: BigInt) *dst = i16(i64(x))
-
-
-@inline
-fn construct(dst: *mut i32, x: BigInt) *dst = i32(i64(x))
 
 
 @inline
@@ -474,13 +427,6 @@ fn bigSubMag(neg: bool, a: BigInt, b: BigInt) -> BigInt:
     return out
 
 
-fn abs(x: BigInt) -> BigInt:
-    if bigIsNeg(x):
-        return neg(x)
-
-    return x
-
-
 fn neg(a: BigInt) -> BigInt:
     na = bigLen(a)
 
@@ -688,18 +634,20 @@ fn bigDivRemMag(
 
         num  = (u64(un[j + nv]) << i32(32)) | u64(un[j + nv - 1])
         qhat = num / vn1
-        rhat = num % vn1
+        rhat = num - qhat * vn1
 
-        block refine:
-            while (
-                qhat >= base
-                or qhat * vn2 > ((rhat << i32(32)) | u64(un[j + nv - 2]))
+        block refine loop:
+            if (
+                qhat < base
+                and qhat * vn2 <= (rhat << i32(32)) + u64(un[j + nv - 2])
             ):
-                qhat -= 1
-                rhat += vn1
+                break refine
 
-                if rhat >= base:
-                    break refine
+            qhat -= 1
+            rhat += vn1
+
+            if rhat >= base:
+                break refine
 
         k = i64(0)
 
@@ -864,19 +812,6 @@ fn shl(a: BigInt, by: u32) -> BigInt:
     return bigShlU32(a, by)
 
 
-fn shl(a: BigInt, by: BigInt) -> BigInt:
-    if bigIsNeg(by):
-        pastShift()
-
-    if by == BigInt() or a == BigInt():
-        return a
-
-    if by > BigInt(u64(0x3fff_ffff)):
-        pastShift()
-
-    return bigShlU32(a, u32(by))
-
-
 fn shr(a: BigInt, by: u32) -> BigInt:
     if by == 0 or a == BigInt():
         return a
@@ -888,22 +823,6 @@ fn shr(a: BigInt, by: u32) -> BigInt:
         return BigInt()
 
     return bigShrU32(a, by)
-
-
-fn shr(a: BigInt, by: BigInt) -> BigInt:
-    if bigIsNeg(by):
-        pastShift()
-
-    if by == BigInt() or a == BigInt():
-        return a
-
-    if by > BigInt(u64(0x3fff_ffff)):
-        if bigIsNeg(a):
-            return BigInt(i64(-1))
-
-        return BigInt()
-
-    return bigShrU32(a, u32(by))
 
 
 fn bigFillTwos(x: BigInt, out: []mut u32):
@@ -1026,146 +945,3 @@ fn output(f: *mut Fmt, x: BigInt) throws:
 
 
 fn toStr(x: BigInt) -> Str return fmtStr(fn(f) _ = f.out(x))
-
-
-fn parseBigInt(text: []u8, base: u32) -> ?BigInt:
-    if not text.size() or base < 2 or base > 36:
-        return null
-
-    isNeg = false
-    s     = text
-
-    if s[0] == '-' or s[0] == '+':
-        isNeg = s[0] == '-'
-        s     = s.rest(u32(1))
-
-    if not s.size():
-        return null
-
-    b   = BigInt(base)
-    acc = BigInt()
-
-    for ch in s:
-        d = u32(0)
-
-        if ch >= '0' and ch <= '9':
-            d = u32(ch - '0')
-        else if ch >= 'a' and ch <= 'z':
-            d = u32(ch - 'a') + 10
-        else if ch >= 'A' and ch <= 'Z':
-            d = u32(ch - 'A') + 10
-        else:
-            return null
-
-        if d >= base:
-            return null
-
-        acc = add(mul(acc, b), BigInt(d))
-
-    if isNeg:
-        return neg(acc)
-
-    return acc
-
-
-fn bigFitsI64(x: Int) -> bool return intToI64(x) != null
-fn bigFitsU64(x: Int) -> bool return intToU64(x) != null
-
-
-fn construct(dst: *mut BigInt, x: Int):
-    if x == 0:
-        return
-    else if bigFitsI64(x):
-        *dst = BigInt(i64(x))
-    else if bigFitsU64(x):
-        *dst = BigInt(u64(x))
-    else if parsed = parseBigInt(toStr(x).all(), u32(10)):
-        *dst = parsed
-
-
-@inline
-fn same(a: BigInt, b: Int) -> bool return a == BigInt(b)
-
-
-@inline
-fn same(a: Int, b: BigInt) -> bool return BigInt(a) == b
-
-
-@inline
-fn compare(a: BigInt, b: Int) -> i32 return compare(a, BigInt(b))
-
-
-@inline
-fn compare(a: Int, b: BigInt) -> i32 return compare(BigInt(a), b)
-
-
-@inline
-fn add(a: BigInt, b: Int) -> BigInt return add(a, BigInt(b))
-
-
-@inline
-fn add(a: Int, b: BigInt) -> BigInt return add(BigInt(a), b)
-
-
-@inline
-fn sub(a: BigInt, b: Int) -> BigInt return sub(a, BigInt(b))
-
-
-@inline
-fn sub(a: Int, b: BigInt) -> BigInt return sub(BigInt(a), b)
-
-
-@inline
-fn mul(a: BigInt, b: Int) -> BigInt return mul(a, BigInt(b))
-
-
-@inline
-fn mul(a: Int, b: BigInt) -> BigInt return mul(BigInt(a), b)
-
-
-@inline
-fn div(a: BigInt, b: Int) -> BigInt return div(a, BigInt(b))
-
-
-@inline
-fn div(a: Int, b: BigInt) -> BigInt return div(BigInt(a), b)
-
-
-@inline
-fn rem(a: BigInt, b: Int) -> BigInt return rem(a, BigInt(b))
-
-
-@inline
-fn rem(a: Int, b: BigInt) -> BigInt return rem(BigInt(a), b)
-
-
-@inline
-fn bitAnd(a: BigInt, b: Int) -> BigInt return bitAnd(a, BigInt(b))
-
-
-@inline
-fn bitAnd(a: Int, b: BigInt) -> BigInt return bitAnd(BigInt(a), b)
-
-
-@inline
-fn bitOr(a: BigInt, b: Int) -> BigInt return bitOr(a, BigInt(b))
-
-
-@inline
-fn bitOr(a: Int, b: BigInt) -> BigInt return bitOr(BigInt(a), b)
-
-
-@inline
-fn bitXor(a: BigInt, b: Int) -> BigInt return bitXor(a, BigInt(b))
-
-
-@inline
-fn bitXor(a: Int, b: BigInt) -> BigInt return bitXor(BigInt(a), b)
-
-
-@inline
-fn shl(a: BigInt, by: Int) -> BigInt return shl(a, BigInt(by))
-
-
-@inline
-fn shr(a: BigInt, by: Int) -> BigInt return shr(a, BigInt(by))

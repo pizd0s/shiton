@@ -1,13 +1,180 @@
 // sk:flags coverage
 
 
-// End-to-end test for pure-.sk arbitrary-precision BigInt across Wasm (FAM),
-// Wasm-chaos (moving GC on every allocation), LLVM, Go, and Python, plus
-// interop with @comptime Int literals.
+// Arbitrary-precision @comptime Int arithmetic, Knuth Algorithm D division,
+// two's-complement bitwise ops, shifts, formatting, hashing, scalar roundtrips,
+// and materialization into runtime values across Wasm, Wasm-chaos, LLVM, Go,
+// and Python.
+
+
+fn checkBasics() -> bool:
+    z = Int()
+
+    if z != 0 or bool(z) or not bool(1) or not bool(-1):
+        return false
+
+    if Int(false) != 0 or Int(true) != 1:
+        return false
+
+    if u8(Int(u8(255))) != u8(255) or u16(Int(u16(65535))) != u16(65535):
+        return false
+
+    if u32(Int(u32(0xffff_ffff))) != u32(0xffff_ffff):
+        return false
+
+    if u64(Int(u64(0xffff_ffff_ffff_ffff))) != u64(0xffff_ffff_ffff_ffff):
+        return false
+
+    if i8(Int(i8(-128))) != i8(-128) or i8(Int(i8(127))) != i8(127):
+        return false
+
+    if (
+        i16(Int(i16(-32768))) != i16(-32768)
+        or i16(Int(i16(32767))) != i16(32767)
+    ):
+        return false
+
+    minI32 = wrap<i32>(u32(0x8000_0000))
+    minI64 = wrap<i64>(u64(1) << 63)
+
+    if (
+        i32(Int(minI32)) != minI32
+        or i32(Int(i32(0x7fff_ffff))) != i32(0x7fff_ffff)
+    ):
+        return false
+
+    if i64(Int(minI64)) != minI64:
+        return false
+
+    if i64(Int(i64(0x7fff_ffff_ffff_ffff))) != i64(0x7fff_ffff_ffff_ffff):
+        return false
+
+    huge = 0x1_0000_0000_0000_0000_0000_0000_0000_0005
+
+    return (huge >> 128) == 1 and (huge & 0xff) == 5
+
+
+fn checkArithmeticAndKnuthD() -> bool:
+    p256  = 1 << 256
+    p1000 = 1 << 1000
+    m1    = p1000 - 1
+
+    if (m1 + 1) != p1000 or (p1000 >> 1000) != 1 or (m1 >> 999) != 1:
+        return false
+
+    // Shrink-prefix path in bigSubMag (`na - final > 2`).
+    if ((p256 + 7) - p256) != 7:
+        return false
+
+    // Exact polynomial identity: (a + b) * (a - b) == a^2 - b^2 on ~600-bit
+    // Ints.
+    a = p256 * 0xfeed_face_cafe_beef - 123456789
+    b = (0xdead_beef_0123_4567 << 311) - 99991
+
+    if (a + b) * (a - b) != a * a - b * b:
+        return false
+
+    signsA = [a, -a]
+    signsB = [b, -b]
+
+    for sa in signsA for sb in signsB:
+        q = sa / sb
+        r = sa % sb
+
+        if q * sb + r != sa or abs(r) >= abs(sb):
+            return false
+
+        if r != 0 and (r < 0) != (sa < 0):
+            return false
+
+    if (-7 / 2) != -3 or (-7 % 2) != -1 or (7 / -2) != -3 or (7 % -2) != 1:
+        return false
+
+    if (-7 / -2) != 3 or (-7 % -2) != -1:
+        return false
+
+    // Knuth Algorithm D notorious borrow / D6 add-back trigger vector in base
+    // 2^32.
+    ku = 0x7fff_ffff_ffff_ffff_0000_0000_0000_0000
+    kv = 0x8000_0000_0000_0000_0000_0001
+    kq = ku / kv
+    kr = ku % kv
+
+    if kq != 0xffff_ffff or kr != 0x7fff_fffe_ffff_ffff_0000_0001:
+        return false
+
+    if kq * kv + kr != ku:
+        return false
+
+    // Unnormalized multi-limb Knuth D6 trigger (shift s = 31).
+    ku2 = ku << 1
+    kv2 = (1 << 65) + 1
+    kq2 = ku2 / kv2
+    kr2 = ku2 % kv2
+
+    return kq2 * kv2 + kr2 == ku2 and kr2 < kv2
+
+
+fn checkBitwiseShiftsAndHash() -> bool:
+    vals = [
+        0,
+        1,
+        -1,
+        0x1234_5678_9abc_def0,
+        -0x1234_5678_9abc_def0,
+        -(1 << 64),
+        (1 << 130) - 0x12345,
+        -((1 << 130) + 0x54321)
+    ]
+
+    for x in vals:
+        if ~x != -x - 1 or ~~x != x:
+            return false
+
+        if (x & 0) != 0 or (x & -1) != x or (x | 0) != x or (x | -1) != -1:
+            return false
+
+        if (x ^ x) != 0 or (x ^ -1) != ~x:
+            return false
+
+        for y in vals:
+            if ~(x & y) != (~x | ~y) or ~(x | y) != (~x & ~y):
+                return false
+
+            if x + y != (x ^ y) + ((x & y) << 1):
+                return false
+
+    if (-5 >> 1) != -3 or (-4 >> 1) != -2 or (-1 >> 500) != -1:
+        return false
+
+    if (-1 >> (1 << 80)) != -1 or (1 >> (1 << 80)) != 0:
+        return false
+
+    k2  = 7 << 200
+    k2b = (21 << 205) / 96
+
+    return (
+        k2 == k2b
+        and hash(k2) == hash(k2b)
+        and hash(0) == hash(1 - 1)
+        and hash(k2) != hash(-k2)
+    )
 
 
 const:
-    assert((1 << 256) - 1 + 1 == 1 << 256, "@comptime Int 256-bit arithmetic")
+    assert(checkBasics(), "@comptime Int basics and scalar roundtrips")
+    assert(checkArithmeticAndKnuthD(), "@comptime Int Knuth Algorithm D")
+    assert(checkBitwiseShiftsAndHash(), "@comptime Int bitwise/shifts/hash")
+
+
+const DEC_256     = toStr(1 << 256)
+const NEG_DEC_256 = toStr(-(1 << 256))
+const SMALL_STR   = toStr(-42)
+
+
+const KNUTH_Q_U32 = u32(
+    0x7fff_ffff_ffff_ffff_0000_0000_0000_0000 / 0x8000_0000_0000_0000_0000_0001
+)
 
 
 fn need(ok: bool, msg: Str):
@@ -15,318 +182,23 @@ fn need(ok: bool, msg: Str):
         fatal(msg)
 
 
-fn mustParse(s: Str, base: u32) -> BigInt:
-    return parseBigInt(s.all(), base) else fatal(s)
-
-
-fn testBasicsAndConstructors():
-    z = BigInt()
-
-    need(z == BigInt(u32(0)), "zero == 0")
-    need(not bool(z), "bool(0) == false")
-    need(bool(BigInt(u32(1))), "bool(1) == true")
-    need(bool(BigInt(i32(-1))), "bool(-1) == true")
-
-    if z:
-        fatal("if BigInt(0) took true branch")
-
-    if not BigInt(i32(-42)):
-        fatal("if not BigInt(-42) took true branch")
-
-    need(BigInt(false) == z, "BigInt(false)")
-    need(BigInt(true) == BigInt(u8(1)), "BigInt(true)")
-    need(u8(BigInt(u8(255))) == u8(255), "u8 roundtrip")
-    need(u16(BigInt(u16(65535))) == u16(65535), "u16 roundtrip")
-    need(u32(BigInt(u32(0xffff_ffff))) == u32(0xffff_ffff), "u32 roundtrip")
+@entry
+fn main(args: []Str) -> i32:
+    _ = args
 
     need(
-        u64(BigInt(u64(0xffff_ffff_ffff_ffff))) == u64(0xffff_ffff_ffff_ffff),
-        "u64 roundtrip"
-    )
-
-    need(i8(BigInt(i8(-128))) == i8(-128), "i8 min roundtrip")
-    need(i8(BigInt(i8(127))) == i8(127), "i8 max roundtrip")
-    need(i16(BigInt(i16(-32768))) == i16(-32768), "i16 min roundtrip")
-    need(i16(BigInt(i16(32767))) == i16(32767), "i16 max roundtrip")
-
-    need(
-        i32(BigInt(wrap<i32>(u32(0x8000_0000)))) == wrap<i32>(u32(0x8000_0000)),
-        "i32 min roundtrip"
-    )
-
-    need(i32(BigInt(i32(0x7fff_ffff))) == i32(0x7fff_ffff), "i32 max roundtrip")
-
-    minI64 = wrap<i64>(u64(1) << 63)
-    maxI64 = i64(0x7fff_ffff_ffff_ffff)
-
-    need(i64(BigInt(minI64)) == minI64, "i64 min roundtrip")
-    need(i64(BigInt(maxI64)) == maxI64, "i64 max roundtrip")
-
-    // @comptime Int -> BigInt construction (including >64-bit literals) and
-    // cross-type comparisons.
-    need(BigInt(42) == 42 and 42 == BigInt(42), "BigInt == Int")
-    need(BigInt(-7) < -6 and -7 < BigInt(-6), "BigInt < Int")
-    need(100 > BigInt(u8(99)), "Int > BigInt")
-
-    hugeLit = BigInt(0x1_0000_0000_0000_0000_0000_0000_0000_0005)
-
-    need(
-        (hugeLit >> u32(128)) == 1 and (hugeLit & 0xff) == 5,
-        ">64-bit @comptime Int -> BigInt"
-    )
-
-
-fn testArithmeticAndKnuthD():
-    // 2^256 and 1000-bit numbers.
-    p256 = shl(BigInt(u32(1)), u32(256))
-
-    need(
-        toStr(p256)
+        DEC_256
         == "115792089237316195423570985008687907853269984665640564039457584007913129639936",
         "2^256 decimal string"
     )
 
-    need(mustParse(toStr(p256), u32(10)) == p256, "parse 2^256")
-    need(mustParse(toStr(neg(p256)), u32(10)) == neg(p256), "parse -2^256")
-
-    p1000 = shl(BigInt(u32(1)), u32(1000))
-    m1    = sub(p1000, BigInt(u32(1)))
-
-    need(add(m1, BigInt(u32(1))) == p1000, "2^1000 - 1 + 1 == 2^1000")
-    need(shr(p1000, u32(1000)) == BigInt(u32(1)), "2^1000 >> 1000 == 1")
-    need(shr(m1, u32(999)) == BigInt(u32(1)), "(2^1000 - 1) >> 999 == 1")
-
-    // Exact polynomial identity: (a + b) * (a - b) == a*a - b*b on ~600-bit
-    // numbers.
-    a = add(
-        mul(p256, BigInt(u64(0xfeed_face_cafe_beef))),
-        BigInt(i64(-123456789))
-    )
-
-    b = sub(
-        shl(BigInt(u64(0xdead_beef_0123_4567)), u32(311)),
-        BigInt(u32(99991))
-    )
-
-    lhs = mul(add(a, b), sub(a, b))
-    rhs = sub(mul(a, a), mul(b, b))
-
-    need(lhs == rhs, "(a+b)(a-b) == a^2 - b^2")
-
-    // Division & remainder identity: div(u, v) * v + rem(u, v) == u across all
-    // 4 sign combinations.
-    signsA = [a, neg(a)]
-    signsB = [b, neg(b)]
-
-    for sa in signsA for sb in signsB:
-        q = div(sa, sb)
-        r = rem(sa, sb)
-
-        need(add(mul(q, sb), r) == sa, "q * b + r == a")
-        need(abs(r) < abs(sb), "|r| < |b|")
-
-        if r != BigInt():
-            need((r < BigInt()) == (sa < BigInt()), "rem sign matches dividend")
-
-    // Trunc-toward-zero check on small signed pairs.
     need(
-        div(BigInt(i32(-7)), BigInt(i32(2))) == BigInt(i32(-3)),
-        "-7 / 2 == -3"
+        NEG_DEC_256
+        == "-115792089237316195423570985008687907853269984665640564039457584007913129639936",
+        "-2^256 decimal string"
     )
 
-    need(
-        rem(BigInt(i32(-7)), BigInt(i32(2))) == BigInt(i32(-1)),
-        "-7 % 2 == -1"
-    )
-
-    need(
-        div(BigInt(i32(7)), BigInt(i32(-2))) == BigInt(i32(-3)),
-        "7 / -2 == -3"
-    )
-
-    need(rem(BigInt(i32(7)), BigInt(i32(-2))) == BigInt(i32(1)), "7 % -2 == 1")
-
-    need(
-        div(BigInt(i32(-7)), BigInt(i32(-2))) == BigInt(i32(3)),
-        "-7 / -2 == 3"
-    )
-
-    need(
-        rem(BigInt(i32(-7)), BigInt(i32(-2))) == BigInt(i32(-1)),
-        "-7 % -2 == -1"
-    )
-
-    // Knuth Algorithm D notorious borrow / add-back step trigger vector in base
-    // 2^32: u = 0x7fff_ffff_ffff_ffff_0000_0000_0000_0000 v =
-    // 0x8000_0000_0000_0000_0000_0001 (normalized, triggers qhat overestimate
-    // by 1 -> D6 add-back!).
-    ku = mustParse("7fffffffffffffff0000000000000000", u32(16))
-    kv = mustParse("800000000000000000000001", u32(16))
-    kq = div(ku, kv)
-    kr = rem(ku, kv)
-
-    need(kq == mustParse("ffffffff", u32(16)), "Knuth D6 add-back quotient")
-
-    need(
-        kr == mustParse("7ffffffeffffffff00000001", u32(16)),
-        "Knuth D6 add-back remainder"
-    )
-
-    need(add(mul(kq, kv), kr) == ku, "Knuth D6 identity")
-
-    // Unnormalized multi-limb Knuth D6 add-back trigger (shift s = 31):
-    ku2 = shl(ku, u32(1))
-    kv2 = add(shl(BigInt(u32(1)), u32(65)), BigInt(u32(1)))
-    kq2 = div(ku2, kv2)
-    kr2 = rem(ku2, kv2)
-
-    need(
-        add(mul(kq2, kv2), kr2) == ku2 and kr2 < kv2,
-        "Knuth D unnormalized s=31"
-    )
-
-
-fn testBitwiseAndShifts():
-    vals = [
-        BigInt(),
-        BigInt(i32(1)),
-        BigInt(i32(-1)),
-        BigInt(i64(0x1234_5678_9abc_def0)),
-        BigInt(i64(-0x1234_5678_9abc_def0)),
-        neg(shl(BigInt(u32(1)), u32(64))),
-        sub(shl(BigInt(u32(1)), u32(130)), BigInt(u32(0x12345))),
-        neg(add(shl(BigInt(u32(1)), u32(130)), BigInt(u32(0x54321))))
-    ]
-
-    for x in vals:
-        // ~x == -x - 1 and ~~x == x
-        need(bitNot(x) == sub(neg(x), BigInt(u32(1))), "~x == -x - 1")
-        need(bitNot(bitNot(x)) == x, "~~x == x")
-        need(bitAnd(x, BigInt()) == BigInt(), "x & 0 == 0")
-        need(bitAnd(x, BigInt(i32(-1))) == x, "x & -1 == x")
-        need(bitOr(x, BigInt()) == x, "x | 0 == x")
-        need(bitOr(x, BigInt(i32(-1))) == BigInt(i32(-1)), "x | -1 == -1")
-        need(bitXor(x, x) == BigInt(), "x ^ x == 0")
-        need(bitXor(x, BigInt(i32(-1))) == bitNot(x), "x ^ -1 == ~x")
-
-        for y in vals:
-            // De Morgan's laws and identity x + y == (x ^ y) + ((x & y) << 1)
-            need(
-                bitNot(bitAnd(x, y)) == bitOr(bitNot(x), bitNot(y)),
-                "De Morgan &(x, y)"
-            )
-
-            need(
-                bitNot(bitOr(x, y)) == bitAnd(bitNot(x), bitNot(y)),
-                "De Morgan |(x, y)"
-            )
-
-            need(
-                add(x, y) == add(bitXor(x, y), shl(bitAnd(x, y), u32(1))),
-                "adder identity on two's-complement BigInt"
-            )
-
-    // Arithmetic right shift of negative numbers across limb boundaries.
-    need(
-        shr(BigInt(i32(-5)), BigInt(u32(1))) == BigInt(i32(-3)),
-        "-5 >> 1 == -3"
-    )
-
-    need(
-        shr(BigInt(i32(-4)), BigInt(u32(1))) == BigInt(i32(-2)),
-        "-4 >> 1 == -2"
-    )
-
-    need(
-        shr(BigInt(i32(-1)), BigInt(u32(500))) == BigInt(i32(-1)),
-        "-1 >> 500 == -1"
-    )
-
-    need(
-        shr(BigInt(i32(-1)), shl(BigInt(u32(1)), u32(80))) == BigInt(i32(-1)),
-        "-1 >> 2^80 == -1"
-    )
-
-    need(
-        shr(BigInt(u32(1)), shl(BigInt(u32(1)), u32(80))) == BigInt(),
-        "1 >> 2^80 == 0"
-    )
-
-
-fn testMapsAndSets():
-    om = Map<BigInt, Str>()
-    os = Set<BigInt>()
-    k0 = BigInt()
-    k1 = BigInt(i64(-1234567890123456789))
-    k2 = shl(BigInt(u32(7)), u32(200))
-
-    // Construct k2b via a different computation path to verify canonical
-    // representation & hash!
-    k2b = div(shl(BigInt(u32(21)), u32(205)), BigInt(u32(96)))
-
-    need(k2 == k2b and hash(k2) == hash(k2b), "canonical equality and hash")
-
-    om[k0] = "zero"
-    om[k1] = "neg64"
-    om[k2] = "big200"
-
-    os.add(k0)
-    os.add(k1)
-    os.add(k2)
-    need(om[k2b].orElse("") == "big200", "Map<BigInt, Str> canonical lookup")
-    need(os.has(k2b), "Set<BigInt> canonical lookup")
-
-    when not sk.go:
-        hm = HashMap<BigInt, Str>()
-        hs = HashSet<BigInt>()
-
-        hm[k0] = "zero"
-        hm[k1] = "neg64"
-        hm[k2] = "big200"
-
-        hs.add(k0)
-        hs.add(k1)
-        hs.add(k2)
-
-        need(
-            hm[k2b].orElse("") == "big200" and hs.has(k2b),
-            "HashMap/HashSet<BigInt> canonical lookup"
-        )
-
-
-fn runTrap(which: Str, z: BigInt):
-    if which == "neg-to-u64":
-        _ = u64(BigInt(i32(-1)) + z)
-    else if which == "big-to-u64":
-        _ = u64(shl(BigInt(u32(1)), u32(64)) + z)
-    else if which == "big-to-i64-hi":
-        _ = i64(shl(BigInt(u32(1)), u32(63)) + z)
-    else if which == "big-to-i64-lo":
-        _ = i64(sub(neg(shl(BigInt(u32(1)), u32(63))), BigInt(u32(1))) + z)
-    else if which == "big-to-u8":
-        _ = u8(BigInt(u32(256)) + z)
-    else if which == "div-zero":
-        _ = div(BigInt(u32(1)), BigInt() + z)
-    else if which == "rem-zero":
-        _ = rem(BigInt(u32(1)), BigInt() + z)
-    else if which == "shl-neg":
-        _ = shl(BigInt(u32(1)), BigInt(i32(-1)) + z)
-    else if which == "shr-neg":
-        _ = shr(BigInt(u32(1)), BigInt(i32(-1)) + z)
-    else:
-        fatal(which)
-
-
-@entry
-fn main(args: []Str) -> i32:
-    if args.size() > 1:
-        runTrap(args[1], BigInt(u32(args.size() >> i32(20))))
-
-        return i32(0)
-
-    testBasicsAndConstructors()
-    testArithmeticAndKnuthD()
-    testBitwiseAndShifts()
-    testMapsAndSets()
+    need(SMALL_STR == "-42", "small Int toStr")
+    need(KNUTH_Q_U32 == u32(0xffff_ffff), "Knuth D6 quotient materialized")
 
     return i32(0)
