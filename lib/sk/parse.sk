@@ -13,7 +13,7 @@ fn what(e: *ParseError) -> Str:
     return fmtStr fn(f):
         _ = f.out("line ")
             .out(e.line)
-            .outChar(u8(':'))
+            .outChar(':')
             .out(e.column)
             .out(": ")
             .out(e.message)

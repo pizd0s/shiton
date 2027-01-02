@@ -182,7 +182,7 @@ WRONG_PYTHON = {
         "    buf = Buffer()\n\n"
         "    buf.append(\"hello\")\n\n"
         "    s1 = Str(buf.all())\n\n"
-        "    buf[0] = u8('X')\n\n"
+        "    buf[0] = 'X'\n\n"
         "    need(s1 == \"hello\" and s1 != \"Xello\" and s1.size() == 5)\n"
         "    need(s1 == \"hello\".all() and \"hello\".all() == s1)\n"
         "    need(s1 != buf.all() and s1.hash() == \"hello\".hash())\n\n"

@@ -80,7 +80,7 @@ fn coverOpened():
     path = Buffer()
 
     path.append(dir.all())
-    path.pushBack(u8('/'))
+    path.pushBack('/')
     path.append(COVER_NAME.all())
     path.append(".hits".all())
 

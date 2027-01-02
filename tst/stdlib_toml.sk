@@ -216,7 +216,7 @@ fn testMistakes():
     deep.append("a = ".all())
 
     for _ in irange(600):
-        deep.pushBack(u8('['))
+        deep.pushBack('[')
 
     need(tomlFails(Str(deep.all())) != "", "arrays too deep")
     deep.cut(u32(0))
@@ -227,7 +227,7 @@ fn testMistakes():
 
     need(tomlFails(Str(deep.all())) != "", "tables too deep")
     deep.cut(u32(0))
-    deep.pushBack(u8('a'))
+    deep.pushBack('a')
 
     for _ in irange(600):
         deep.append(".a".all())

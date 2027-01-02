@@ -181,7 +181,7 @@ fn noPython(at: *Token, what: Str, of: []Str) -> Wrong:
 fn say(y: *mut Py, what: Str):
     n = block if what.all().size() != 0 break y.deep * 4 else break usize(0)
 
-    y.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(u8(' '), n).out(what)))
+    y.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(' ', n).out(what)))
 
 
 fn say(y: *mut Py, what: Str, of: Str) y.say(filled(what, [of]))
@@ -1033,9 +1033,9 @@ fn part(o: *mut Buffer, of: Str, how: []u32):
 
     for n in how:
         o.append(n)
-        o.pushBack(u8(':'))
+        o.pushBack(':')
 
-    o.pushBack(u8(';'))
+    o.pushBack(';')
 
 
 // A number as a part of a key: whether it has a sign, and its bits.
@@ -1159,10 +1159,10 @@ fn makerKey(y: *Py, x: *Instance, v: *Value, o: *mut Buffer) -> bool:
 
     if cls = f.owner:
         o.append(cls.name)
-        o.pushBack(u8('.'))
+        o.pushBack('.')
 
     o.append(f.name)
-    o.pushBack(u8(';'))
+    o.pushBack(';')
 
     return true
 
@@ -1233,7 +1233,7 @@ fn valCallsKey(y: *Py, v: *Value, o: *mut Buffer) -> bool:
 
             o.append(block if f.owner != null break "M:" else break "F:")
             o.append(f.name)
-            o.pushBack(u8(';'))
+            o.pushBack(';')
     else if op = is_.vBinary:
         if op == "/" or op == "%" or op == "<<":
             o.append("OP:")
@@ -2421,17 +2421,17 @@ fn onBig(_: *mut Py, _: *VBig, _: *mut Value) throws -> Str:
 
 fn inPython(s: []u8) -> Str:
     quote = block -> u8:
-        if s.has(u8('\'')) and not s.has(u8('"')):
-            break u8('"')
+        if s.has('\'') and not s.has('"'):
+            break '"'
 
-        break u8('\'')
+        break '\''
 
     return fmtStr fn(o):
-        _ = o.outChar(u8('b')).outChar(quote)
+        _ = o.outChar('b').outChar(quote)
 
         for x in s:
             if x == quote or x == '\\':
-                _ = o.outChar(u8('\\')).outChar(x)
+                _ = o.outChar('\\').outChar(x)
             else if x == '\n':
                 _ = o.out("\\n")
             else if x == '\r':
@@ -6027,9 +6027,7 @@ fn foldCtorLines(lines: *mut Vec<Str>, deep: u32, isCls: bool):
             lines.clear()
 
             lines.pushBack(
-                fmtStr(
-                    fn(o) _ = o.outRepeat(u8(' '), pad).out("return ").out(init)
-                )
+                fmtStr(fn(o) _ = o.outRepeat(' ', pad).out("return ").out(init))
             )
 
         return
@@ -6053,7 +6051,7 @@ fn foldCtorLines(lines: *mut Vec<Str>, deep: u32, isCls: bool):
 
                     kept.pushBack(
                         fmtStr(
-                            fn(o) _ = o.outRepeat(u8(' '), pad)
+                            fn(o) _ = o.outRepeat(' ', pad)
                                 .out("return ")
                                 .out(expr)
                         )
@@ -6077,7 +6075,7 @@ fn foldCtorLines(lines: *mut Vec<Str>, deep: u32, isCls: bool):
         rest = si.rest(pad).after("self.") else:
             return
 
-        field = rest.upTo(u8(' '))
+        field = rest.upTo(' ')
 
         if not isSimpleIdent(field):
             return
@@ -6100,7 +6098,7 @@ fn foldCtorLines(lines: *mut Vec<Str>, deep: u32, isCls: bool):
 
     lines.pushBack(
         fmtStr(
-            fn(o) _ = o.outRepeat(u8(' '), pad)
+            fn(o) _ = o.outRepeat(' ', pad)
                 .out("return cls(")
                 .out(parts.all().listed())
                 .out(")")
@@ -6206,7 +6204,7 @@ fn foldAliasLines(lines: *mut Vec<Str>):
 
     body0 = s0.rest(ind)
     body1 = s1.rest(ind)
-    lhs   = body0.upTo(u8(' '))
+    lhs   = body0.upTo(' ')
 
     if not isSimpleIdent(lhs):
         return
@@ -6223,7 +6221,7 @@ fn foldAliasLines(lines: *mut Vec<Str>):
     replaced = replaceStandaloneIdent(body1, lhs, rhs)
 
     lines.clear()
-    lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(u8(' '), ind).out(replaced)))
+    lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(' ', ind).out(replaced)))
 
 
 // Remove redundant `else:` (and dedent its body) when every preceding branch
@@ -6575,12 +6573,12 @@ fn collectIdents(src: []u8, out: *mut HashSet<Str>):
 
 fn rtBlockName(line: []u8) -> Str:
     if rest = line.after("def "):
-        return Str(rest.upTo(u8('(')))
+        return Str(rest.upTo('('))
 
     if rest = line.after("class "):
-        return Str(rest.upTo(u8('(')).upTo(u8(':')))
+        return Str(rest.upTo('(').upTo(':'))
 
-    return Str(line.upTo(u8(' ')))
+    return Str(line.upTo(' '))
 
 
 // A block of the runtime is over: it is kept without the empty lines after
@@ -6601,14 +6599,14 @@ fn emitRuntime(o: *mut Fmt, body: []u8) throws:
     curLines = Vec<Str>()
     inHeader = true
 
-    for line in PY_RUNTIME.split(u8('\n')):
+    for line in PY_RUNTIME.split('\n'):
         if inHeader and (line.size() == 0 or line[0] == '#'):
             if line.size() > 0:
                 header.pushBack(Str(line))
         else if rest = line.after("import "):
             inHeader = false
 
-            imports.pushBack(RtBlock(Str(rest.upTo(u8(' '))), Str(line)))
+            imports.pushBack(RtBlock(Str(rest.upTo(' ')), Str(line)))
         else if line.size() > 0 and isIdentStart(line[0]):
             inHeader = false
 
@@ -6690,11 +6688,11 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     y.byInst.fill(usize(p.count) + 1, y.none)
     words(&y.words, PY_WORDS.all())
 
-    for line in PY_RUNTIME.split(u8('\n')):
+    for line in PY_RUNTIME.split('\n'):
         if of = line.after("def c__"):
-            y.cs[Str(of.upTo(u8('(')))] = true
+            y.cs[Str(of.upTo('('))] = true
         else if of = line.after("class c__"):
-            y.cStructs[Str(of.upTo(u8('(')))] = true
+            y.cStructs[Str(of.upTo('('))] = true
 
     y.reachInst(mainInst)
 

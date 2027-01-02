@@ -26,7 +26,7 @@ fn what(e: *RagelError) -> Str:
             _ = f.out(e.path)
 
             if e.line:
-                _ = f.outChar(u8(':')).out(e.line)
+                _ = f.outChar(':').out(e.line)
 
             _ = f.out(": ")
 
@@ -1191,10 +1191,10 @@ fn parseRegexLiteral(p: *mut RagelParser) throws -> *Expr:
             return parseRegexInner(p, raw.all(), ci)
 
         if ch == '\\' and p.at < p.src.size():
-            raw.pushBack(u8('\\'))
+            raw.pushBack('\\')
             raw.pushBack(p.bump())
         else if ch == '[':
-            raw.pushBack(u8('['))
+            raw.pushBack('[')
 
             ccFirst = true
 
@@ -1338,8 +1338,8 @@ fn expandCi(bs: ByteSet) -> ByteSet:
     out = bs
 
     for i in range(u32(26)):
-        lo = u8('a') + u8(i)
-        hi = u8('A') + u8(i)
+        lo = 'a' + u8(i)
+        hi = 'A' + u8(i)
 
         if bs.has(lo) or bs.has(hi):
             out.add(lo)
@@ -1356,41 +1356,30 @@ fn builtinExpr(name: Str) -> ?*Expr:
         return mkBytes(byteSetRange(u8(0x00), u8(0x7f)))
 
     if name == "digit":
-        return mkBytes(byteSetRange(u8('0'), u8('9')))
+        return mkBytes(byteSetRange('0', '9'))
 
     if name == "lower":
-        return mkBytes(byteSetRange(u8('a'), u8('z')))
+        return mkBytes(byteSetRange('a', 'z'))
 
     if name == "upper":
-        return mkBytes(byteSetRange(u8('A'), u8('Z')))
+        return mkBytes(byteSetRange('A', 'Z'))
 
     if name == "alpha":
-        return mkBytes(
-            united(
-                byteSetRange(u8('a'), u8('z')),
-                byteSetRange(u8('A'), u8('Z'))
-            )
-        )
+        return mkBytes(united(byteSetRange('a', 'z'), byteSetRange('A', 'Z')))
 
     if name == "alnum":
         return mkBytes(
             united(
-                byteSetRange(u8('0'), u8('9')),
-                united(
-                    byteSetRange(u8('a'), u8('z')),
-                    byteSetRange(u8('A'), u8('Z'))
-                )
+                byteSetRange('0', '9'),
+                united(byteSetRange('a', 'z'), byteSetRange('A', 'Z'))
             )
         )
 
     if name == "xdigit":
         return mkBytes(
             united(
-                byteSetRange(u8('0'), u8('9')),
-                united(
-                    byteSetRange(u8('a'), u8('f')),
-                    byteSetRange(u8('A'), u8('F'))
-                )
+                byteSetRange('0', '9'),
+                united(byteSetRange('a', 'f'), byteSetRange('A', 'F'))
             )
         )
 

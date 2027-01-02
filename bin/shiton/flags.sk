@@ -16,7 +16,7 @@ fn isRaised(flag: []u8) -> bool return FLAGS_UP.has(flag)
 
 // Whether a file is of the program that is made now.
 fn isBuilt(path: Str, of: []u8) throws -> bool:
-    line  = of.upTo(u8('\n'))
+    line  = of.upTo('\n')
     count = BUILDING.all().size()
 
     if not line.begins(BUILDING.all()):
@@ -26,7 +26,7 @@ fn isBuilt(path: Str, of: []u8) throws -> bool:
     asks = Buffer()
 
     for _ in range(count):
-        asks.pushBack(u8(' '))
+        asks.pushBack(' ')
 
     asks.append(line.rest(count))
 
@@ -65,7 +65,7 @@ fn isOf(e: *Expr) throws -> bool:
         else:
             return left or right
 
-    if of = e.is.name if not of.name.all().has(u8('.')):
+    if of = e.is.name if not of.name.all().has('.'):
         FLAGS_ASKED.add(of.name)
 
         return isRaised(of.name.all())

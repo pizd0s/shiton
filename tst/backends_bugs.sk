@@ -187,7 +187,7 @@ fn testItemsNullability():
 
     buf = Buffer()
 
-    buf.pushBack(u8('x'))
+    buf.pushBack('x')
 
     p = ?*mut u8(buf.all().items())
 

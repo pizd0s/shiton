@@ -168,7 +168,7 @@ def test_intrinsic_that_makes_is_a_construct(args):
 def test_strlen_in_python(args):
     """C's strlen, which no host has for Python, counts to the 0 from where it
     is given: the first of an array, and one further in."""
-    code = """const WORD = [u8('a'), u8('b'), u8('c'), u8(0), u8('d')]
+    code = """const WORD = ['a', 'b', 'c', u8(0), 'd']
 
 
 @entry

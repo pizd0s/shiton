@@ -280,7 +280,7 @@ fn openFile(path: Str, flags: i32, _: i32) throws -> i32:
 
         if cwd.size():
             joined.append(cwd)
-            joined.pushBack(u8('/'))
+            joined.pushBack('/')
 
         joined.append(s)
 

@@ -19,7 +19,7 @@ fn pathJoin(a: Str, b: Str) -> Str:
     out.append(sa)
 
     if sa[sa.size() - 1] != '/':
-        out.pushBack(u8('/'))
+        out.pushBack('/')
 
     out.append(b)
 
@@ -116,7 +116,7 @@ fn pathClean(path: Str) -> Str:
     abs   = s[0] == '/'
     parts = Vec<[]u8>()
 
-    for seg in s.split(u8('/')) if seg.size() and seg != ".":
+    for seg in s.split('/') if seg.size() and seg != ".":
         if seg == "..":
             if parts.size() and parts[parts.size() - 1] != "..":
                 _ = parts.pop()
@@ -134,11 +134,11 @@ fn pathClean(path: Str) -> Str:
     b = Buffer()
 
     if abs:
-        b.pushBack(u8('/'))
+        b.pushBack('/')
 
     for i in range(parts.size()):
         if i:
-            b.pushBack(u8('/'))
+            b.pushBack('/')
 
         b.append(parts[i])
 

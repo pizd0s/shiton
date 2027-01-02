@@ -915,7 +915,7 @@ fn output(f: *mut Fmt, x: BigInt) throws:
         return
 
     mag = block if bigIsNeg(x):
-        _ = f.outChar(u8('-'))
+        _ = f.outChar('-')
 
         break neg(x)
     else:
@@ -934,14 +934,14 @@ fn output(f: *mut Fmt, x: BigInt) throws:
 
     top = chunks.size() - 1
 
-    f.fmtU64Base(u64(chunks[top]), u64(10), false, u32(0), u8('0'))
+    f.fmtU64Base(u64(chunks[top]), u64(10), false, u32(0), '0')
 
     i = top
 
     while i > 0:
         i -= 1
 
-        f.fmtU64Base(u64(chunks[i]), u64(10), false, u32(9), u8('0'))
+        f.fmtU64Base(u64(chunks[i]), u64(10), false, u32(9), '0')
 
 
 fn toStr(x: BigInt) -> Str return fmtStr(fn(f) _ = f.out(x))

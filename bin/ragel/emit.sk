@@ -69,15 +69,15 @@ fn formatArrayDecl(name: Str, vals: []u32) -> ConstDecl:
     ty = elemTypeName(maxOf(vals))
 
     oneLine = fmtStr fn(f):
-        _ = f.outChar(u8('['))
+        _ = f.outChar('[')
 
         for i in range(vals.size()):
             if i:
                 _ = f.out(", ")
 
-            _ = f.out(ty).outChar(u8('(')).out(vals[i]).outChar(u8(')'))
+            _ = f.out(ty).outChar('(').out(vals[i]).outChar(')')
 
-        _ = f.outChar(u8(']'))
+        _ = f.outChar(']')
 
     if 6 + name.size() + 3 + oneLine.size() <= 80:
         return ConstDecl(name, oneLine, false)
@@ -86,18 +86,14 @@ fn formatArrayDecl(name: Str, vals: []u32) -> ConstDecl:
         _ = f.out("[\n")
 
         for i in range(vals.size()):
-            _ = f.out("    ")
-                .out(ty)
-                .outChar(u8('('))
-                .out(vals[i])
-                .outChar(u8(')'))
+            _ = f.out("    ").out(ty).outChar('(').out(vals[i]).outChar(')')
 
             if i + 1 < vals.size():
-                _ = f.outChar(u8(','))
+                _ = f.outChar(',')
 
             _ = f.nl()
 
-        _ = f.outChar(u8(']'))
+        _ = f.outChar(']')
 
     return ConstDecl(name, multi, true)
 
@@ -110,7 +106,7 @@ fn rewrapArray(d: ConstDecl) -> ConstDecl:
         _     = f.out("[\n")
         first = true
 
-        for part in inn.split(u8(',')):
+        for part in inn.split(','):
             if not first:
                 _ = f.out(",\n")
 
@@ -170,7 +166,7 @@ fn emitAllConsts(o: *mut Fmt, decls: []ConstDecl) throws:
 
 
 fn pfx(spec: *MachineSpec, suffix: Str) -> Str:
-    return fmtStr(fn(f) _ = f.out(spec.prefix).outChar(u8('_')).out(suffix))
+    return fmtStr(fn(f) _ = f.out(spec.prefix).outChar('_').out(suffix))
 
 
 fn pfxEn(spec: *MachineSpec, name: Str) -> Str:
@@ -193,7 +189,7 @@ fn emitData(
     decls.pushBack(
         ConstDecl(
             pfx(spec, "START"),
-            fmtStr(fn(f) _ = f.out("u32(").out(d.startState).outChar(u8(')'))),
+            fmtStr(fn(f) _ = f.out("u32(").out(d.startState).outChar(')')),
             false
         )
     )
@@ -203,9 +199,7 @@ fn emitData(
     decls.pushBack(
         ConstDecl(
             pfx(spec, "CLASSES"),
-            fmtStr(
-                fn(f) _ = f.out("usize(").out(d.numClasses).outChar(u8(')'))
-            ),
+            fmtStr(fn(f) _ = f.out("usize(").out(d.numClasses).outChar(')')),
             false
         )
     )
@@ -214,9 +208,7 @@ fn emitData(
         decls.pushBack(
             ConstDecl(
                 pfx(spec, "INNER"),
-                fmtStr(
-                    fn(f) _ = f.out("u32(").out(d.innerStates).outChar(u8(')'))
-                ),
+                fmtStr(fn(f) _ = f.out("u32(").out(d.innerStates).outChar(')')),
                 false
             )
         )
@@ -224,7 +216,7 @@ fn emitData(
         decls.pushBack(
             ConstDecl(
                 pfxEn(spec, ent.name),
-                fmtStr(fn(f) _ = f.out("u32(").out(ent.state).outChar(u8(')'))),
+                fmtStr(fn(f) _ = f.out("u32(").out(ent.state).outChar(')')),
                 false
             )
         )
@@ -434,7 +426,7 @@ fn emitExpandedBody(
             else:
                 break usize(0)
 
-            subInd = fmtStr(fn(f) _ = f.out(indent).outRepeat(u8(' '), extra))
+            subInd = fmtStr(fn(f) _ = f.out(indent).outRepeat(' ', extra))
 
             emitExpandedLine(o, spec, line.lstrip(), subInd, ctx, usesHold)
 
@@ -586,7 +578,7 @@ fn emitSingleStmt(
 
         _ = o.out(indent)
             .out(spec.exprStack())
-            .outChar(u8('['))
+            .outChar('[')
             .out(spec.exprTop())
             .out("] = ")
             .out(retState)
@@ -610,7 +602,7 @@ fn emitSingleStmt(
             .out(spec.exprCs())
             .out(" = ")
             .out(spec.exprStack())
-            .outChar(u8('['))
+            .outChar('[')
             .out(spec.exprTop())
             .out("]\n")
 
@@ -676,7 +668,7 @@ fn expandTokens(spec: *MachineSpec, src: []u8, ctx: u32) -> Str:
                 if not prevDot and word == "fc":
                     if ctx == ACT_SCANNER:
                         _ = o.out(spec.varData)
-                            .outChar(u8('['))
+                            .outChar('[')
                             .out(spec.exprTe())
                             .out(" - 1]")
                     else:
@@ -785,7 +777,7 @@ fn emitScannerExec(
             .out(pCls)
             .out("[usize(")
             .out(data)
-            .outChar(u8('['))
+            .outChar('[')
             .out(p)
             .out("])])")
 
@@ -803,7 +795,7 @@ fn emitScannerExec(
             .out(ind2)
             .out("ragelRow_  = u32(")
             .out(pRow)
-            .outChar(u8('['))
+            .outChar('[')
             .out(cs)
             .out("])\n")
             .out(ind2)
@@ -835,7 +827,7 @@ fn emitScannerExec(
             .out(ind2)
             .out("ragelRow_  = usize(")
             .out(pRow)
-            .outChar(u8('['))
+            .outChar('[')
             .out(cs)
             .out("])\n")
             .out(ind2)
@@ -905,7 +897,7 @@ fn emitScannerExec(
         .out(ind3)
         .out("ragelAcc_ = u32(")
         .out(pAcc)
-        .outChar(u8('['))
+        .outChar('[')
         .out(cs)
         .out("])\n\n")
         .out(ind3)
@@ -1013,7 +1005,7 @@ fn emitGeneralExec(
         _ = o.out(ind1)
             .out("ragelCh_  = ")
             .out(data)
-            .outChar(u8('['))
+            .outChar('[')
             .out(p)
             .out("]\n")
             .out(ind1)
@@ -1026,7 +1018,7 @@ fn emitGeneralExec(
             .out(pCls)
             .out("[usize(")
             .out(data)
-            .outChar(u8('['))
+            .outChar('[')
             .out(p)
             .out("])])\n")
 
@@ -1040,7 +1032,7 @@ fn emitGeneralExec(
         _ = o.out(ind1)
             .out("ragelRow_  = u32(")
             .out(pRow)
-            .outChar(u8('['))
+            .outChar('[')
             .out(cs)
             .out("])\n")
             .out(ind1)
@@ -1088,7 +1080,7 @@ fn emitGeneralExec(
         _ = o.out(ind1)
             .out("ragelRow_    = usize(")
             .out(pRow)
-            .outChar(u8('['))
+            .outChar('[')
             .out(cs)
             .out("])\n")
             .out(ind1)
@@ -1140,7 +1132,7 @@ fn emitGeneralExec(
             fmtStr(
                 fn(f) _ = f.out("u32(")
                     .out(pfx(spec, "ERR_ACT"))
-                    .outChar(u8('['))
+                    .outChar('[')
                     .out(cs)
                     .out("])")
             )
@@ -1266,7 +1258,7 @@ fn emitGeneralExec(
         _ = o.out(eofInd)
             .out("ragelEof_ = u32(")
             .out(pfx(spec, "EOF_ACT"))
-            .outChar(u8('['))
+            .outChar('[')
             .out(cs)
             .out("])\n\n")
 

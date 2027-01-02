@@ -108,7 +108,7 @@ fn fits(o: *Pieces, from: usize, most: usize) -> bool:
 
 fn spaces(b: *mut Buffer, count: usize):
     for _ in range(count):
-        b.pushBack(u8(' '))
+        b.pushBack(' ')
 
 
 // How wide the words before the next gap are (e.g. ".method(").
@@ -1336,7 +1336,7 @@ fn lines(r: *Row, width_: usize, opWidth: usize) -> Vec<Str>:
 
             before.spaces(pad)
             before.append(op)
-            before.pushBack(u8(' '))
+            before.pushBack(' ')
         else:
             before.spaces(max(width_, key.width()) - key.width() + 1)
 
@@ -2677,10 +2677,10 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?Unfit:
 
         for line in *lines:
             made.append(line.all())
-            made.pushBack(u8('\n'))
+            made.pushBack('\n')
 
         if not lines.size():
-            made.pushBack(u8('\n'))
+            made.pushBack('\n')
 
     return null
 
@@ -2798,8 +2798,8 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
                 fmtStr(
                     fn(o) _ = o.out("// ---- ")
                         .out(title)
-                        .outChar(u8(' '))
-                        .outRepeat(u8('-'), pad)
+                        .outChar(' ')
+                        .outRepeat('-', pad)
                 )
             )
         else if s.size() == 2 or s.begins("//  ") or s.begins(BUILDING.all()):
@@ -2845,7 +2845,7 @@ fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
 
     filling.append("//")
 
-    for line in *prose for word in line.all().rest(u32(3)).split(u8(' ')):
+    for line in *prose for word in line.all().rest(u32(3)).split(' '):
         if word.size():
             used = filling.all().width()
 
@@ -2903,12 +2903,12 @@ fn inStyle(path: Str, was: []u8) throws -> Vec<Item>:
     if want == was:
         return items
 
-    for line in was.split(u8('\n')) step at += line.size() + 1:
+    for line in was.split('\n') step at += line.size() + 1:
         number += 1
 
         there_ = at < want.size()
 
-        if not there_ or line != want.rest(at).upTo(u8('\n')):
+        if not there_ or line != want.rest(at).upTo('\n'):
             throw notInStyle(path, number, want.rest(min(at, want.size())))
 
     // Each line is as it is to be, and the text is not: its last has no end.
@@ -2918,7 +2918,7 @@ fn inStyle(path: Str, was: []u8) throws -> Vec<Item>:
 
 // want is what is to be there, from that line on.
 fn notInStyle(path: Str, number: u32, want: []u8) -> Wrong:
-    line = want.upTo(u8('\n'))
+    line = want.upTo('\n')
 
     said_ = block if line.size():
         break line

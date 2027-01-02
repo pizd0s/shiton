@@ -81,7 +81,7 @@ fn areIdle(vs: []*mut Value) -> bool return all(v.isIdle() for v in vs)
 fn fileOf(path: Str) -> Str:
     name = []u8()
 
-    for part_ in path.all().split(u8('/')):
+    for part_ in path.all().split('/'):
         name = part_
 
     return Str(name)
@@ -89,7 +89,7 @@ fn fileOf(path: Str) -> Str:
 
 // The names of a list, which a program's are not to be.
 fn words(of: *mut HashMap<Str, bool>, all: []Str):
-    for line in all for word in line.all().split(u8(' ')):
+    for line in all for word in line.all().split(' '):
         of[Str(word)] = true
 
 

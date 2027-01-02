@@ -231,25 +231,25 @@ fn llvmNormSym(sym: Str) -> Str:
     if s.size() >= 4 and s[0] == '@' and s[1] == '"' and s[s.size() - 1] == '"':
         inner = s.part(u32(2), s.size() - 3)
 
-        if not inner.has(u8('\\')) and llvmIsBareIdent(inner):
+        if not inner.has('\\') and llvmIsBareIdent(inner):
             return filled("@%", [Str(inner)])
 
     return Str(s)
 
 
 fn llvmQuote(o: *mut Fmt, s: Str) throws:
-    _   = o.outChar(u8('"'))
+    _   = o.outChar('"')
     hex = "0123456789ABCDEF".all()
 
     for ch in s.all():
         if ch >= 32 and ch < 127 and ch != '"' and ch != '\\':
             _ = o.outChar(ch)
         else:
-            _ = o.outChar(u8('\\'))
+            _ = o.outChar('\\')
                 .outChar(hex[usize(ch >> i32(4))])
                 .outChar(hex[usize(ch & 15)])
 
-    _ = o.outChar(u8('"'))
+    _ = o.outChar('"')
 
 
 fn llvmBytesLiteral(o: *mut Fmt, bytes: []u8) throws:
@@ -260,11 +260,11 @@ fn llvmBytesLiteral(o: *mut Fmt, bytes: []u8) throws:
         if ch >= 32 and ch < 127 and ch != '"' and ch != '\\':
             _ = o.outChar(ch)
         else:
-            _ = o.outChar(u8('\\'))
+            _ = o.outChar('\\')
                 .outChar(hex[usize(ch >> i32(4))])
                 .outChar(hex[usize(ch & 15)])
 
-    _ = o.outChar(u8('"'))
+    _ = o.outChar('"')
 
 
 fn llvmFnSym(f: *Func) throws -> Str:
@@ -275,7 +275,7 @@ fn llvmFnSym(f: *Func) throws -> Str:
 
     b = Buffer()
     o = Fmt(&b)
-    _ = o.outChar(u8('@'))
+    _ = o.outChar('@')
 
     llvmQuote(&o, raw)
 
@@ -288,7 +288,7 @@ fn llvmDataSym(m: *Module, idx: u32) throws -> Str:
     if d.foreign:
         b = Buffer()
         o = Fmt(&b)
-        _ = o.outChar(u8('@'))
+        _ = o.outChar('@')
 
         llvmQuote(&o, d.name)
 
@@ -466,7 +466,7 @@ fn llvmSlotStructTy(sz: u32, pts: *Points) throws -> Str:
             if any:
                 _ = o.out(", ")
 
-            _ = o.outChar(u8('[')).out(off - pos).out(" x i8]")
+            _ = o.outChar('[').out(off - pos).out(" x i8]")
 
             any = true
 
@@ -484,7 +484,7 @@ fn llvmSlotStructTy(sz: u32, pts: *Points) throws -> Str:
         if any:
             _ = o.out(", ")
 
-        _ = o.outChar(u8('[')).out(rem).out(" x i8]")
+        _ = o.outChar('[').out(rem).out(" x i8]")
 
     _ = o.out(" }>")
 
@@ -504,7 +504,7 @@ fn llvmEmitDatum(o: *mut Fmt, m: *Module, idx: u32) throws:
             .out(sz)
             .out(" x i8], align ")
             .out(align)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         return
 
@@ -520,7 +520,7 @@ fn llvmEmitDatum(o: *mut Fmt, m: *Module, idx: u32) throws:
             .out(kindWord)
             .out(" [1 x i8] zeroinitializer, align ")
             .out(align)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         return
 
@@ -549,7 +549,7 @@ fn llvmEmitDatum(o: *mut Fmt, m: *Module, idx: u32) throws:
         else:
             llvmBytesLiteral(o, raw.all())
 
-        _ = o.out(", align ").out(align).outChar(u8('\n'))
+        _ = o.out(", align ").out(align).outChar('\n')
 
         return
 
@@ -580,8 +580,8 @@ fn llvmEmitDatum(o: *mut Fmt, m: *Module, idx: u32) throws:
                 _ = to_.out(", ")
                 _ = vo.out(", ")
 
-            _ = to_.outChar(u8('[')).out(gap).out(" x i8]")
-            _ = vo.outChar(u8('[')).out(gap).out(" x i8] ")
+            _ = to_.outChar('[').out(gap).out(" x i8]")
+            _ = vo.outChar('[').out(gap).out(" x i8] ")
 
             if z:
                 _ = vo.out("zeroinitializer")
@@ -605,7 +605,7 @@ fn llvmEmitDatum(o: *mut Fmt, m: *Module, idx: u32) throws:
                 .out(llvmDataSym(m, lk.of))
                 .out(", i32 ")
                 .out(wrap<i32>(u64(lk.more)))
-                .outChar(u8(')'))
+                .outChar(')')
 
         any = true
         pos = lk.at + 4
@@ -622,8 +622,8 @@ fn llvmEmitDatum(o: *mut Fmt, m: *Module, idx: u32) throws:
             _ = to_.out(", ")
             _ = vo.out(", ")
 
-        _ = to_.outChar(u8('[')).out(gap).out(" x i8]")
-        _ = vo.outChar(u8('[')).out(gap).out(" x i8] ")
+        _ = to_.outChar('[').out(gap).out(" x i8]")
+        _ = vo.outChar('[').out(gap).out(" x i8] ")
 
         if z:
             _ = vo.out("zeroinitializer")
@@ -636,13 +636,13 @@ fn llvmEmitDatum(o: *mut Fmt, m: *Module, idx: u32) throws:
     _ = o.out(sym)
         .out(" = internal ")
         .out(kindWord)
-        .outChar(u8(' '))
+        .outChar(' ')
         .out(Str(tb.all()))
-        .outChar(u8(' '))
+        .outChar(' ')
         .out(Str(vb.all()))
         .out(", align ")
         .out(align)
-        .outChar(u8('\n'))
+        .outChar('\n')
 
 
 fn llvmEmitTrapBranch(
@@ -695,7 +695,7 @@ fn llvmEmitTrapBranch(
 
     _ = bo.out("  call void ")
         .out(llvmFnSym(helpFn))
-        .outChar(u8('('))
+        .outChar('(')
         .out(extraArgs)
         .out(")\n")
 
@@ -998,7 +998,7 @@ fn llvmEmitVal(
             .out(a0)
             .out(", i32 ")
             .out(off)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         return
 
@@ -1029,18 +1029,18 @@ fn llvmEmitVal(
                 .out(a0)
                 .out(", i32 ")
                 .out(a1)
-                .outChar(u8('\n'))
+                .outChar('\n')
         else:
             _ = bo.out("  ")
                 .out(vn)
                 .out(gepFlags)
-                .outChar(u8('['))
+                .outChar('[')
                 .out(u32(x.n))
                 .out(" x i8], ptr ")
                 .out(a0)
                 .out(", i32 ")
                 .out(a1)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
         return
 
@@ -1089,13 +1089,13 @@ fn llvmEmitVal(
                     .out(vn)
                     .out(" = ")
                     .out(sop)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(ty)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(a0)
                     .out(", ")
                     .out(shAmt)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
 
                 return
 
@@ -1108,23 +1108,23 @@ fn llvmEmitVal(
                 .out(mt)
                 .out(" = and ")
                 .out(ty)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(a1)
                 .out(", ")
                 .out(mask)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             _ = bo.out("  ")
                 .out(vn)
                 .out(" = ")
                 .out(sop)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(ty)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(a0)
                 .out(", ")
                 .out(mt)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             return
 
@@ -1145,13 +1145,13 @@ fn llvmEmitVal(
             .out(vn)
             .out(" = ")
             .out(aop)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(ty)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(a0)
             .out(", ")
             .out(a1)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         return
 
@@ -1179,13 +1179,13 @@ fn llvmEmitVal(
                 .out(ct)
                 .out(" = fcmp ")
                 .out(fpred)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(ty)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(a0)
                 .out(", ")
                 .out(a1)
-                .outChar(u8('\n'))
+                .outChar('\n')
         else:
             ipred = block if op == OP_EQ:
                 break "eq"
@@ -1204,13 +1204,13 @@ fn llvmEmitVal(
                 .out(ct)
                 .out(" = icmp ")
                 .out(ipred)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(ty)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(a0)
                 .out(", ")
                 .out(a1)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
         _ = bo.out("  ").out(vn).out(" = zext i1 ").out(ct).out(" to i32\n")
 
@@ -1247,21 +1247,21 @@ fn llvmEmitVal(
             .out(tr)
             .out(" = trunc ")
             .out(ty)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(a0)
             .out(" to ")
             .out(smallTy)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         _ = bo.out("  ")
             .out(vn)
             .out(" = sext ")
             .out(smallTy)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(tr)
             .out(" to ")
             .out(ty)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         return
 
@@ -1282,13 +1282,13 @@ fn llvmEmitVal(
             .out(cond)
             .out(", ")
             .out(ty)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(a1)
             .out(", ")
             .out(ty)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(a2)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         return
 
@@ -1328,7 +1328,7 @@ fn llvmEmitVal(
             .out(a0)
             .out(", ")
             .out(a1)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         *splitSeq += 1
 
@@ -1389,7 +1389,7 @@ fn llvmEmitVal(
                 .out(a0)
                 .out(" to ")
                 .out(intTy)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             _ = bo.out("  ")
                 .out(t1)
@@ -1397,7 +1397,7 @@ fn llvmEmitVal(
                 .out(a1)
                 .out(" to ")
                 .out(intTy)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             in0 = t0
             in1 = t1
@@ -1426,13 +1426,13 @@ fn llvmEmitVal(
             .out(intTy)
             .out(", i1 } ")
             .out(intr)
-            .outChar(u8('('))
+            .outChar('(')
             .out(intTy)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(in0)
             .out(", ")
             .out(intTy)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(in1)
             .out(")\n")
 
@@ -1474,13 +1474,13 @@ fn llvmEmitVal(
                 .out(vn)
                 .out(" = ")
                 .out(extOp)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(intTy)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(rawT)
                 .out(" to ")
                 .out(ty)
-                .outChar(u8('\n'))
+                .outChar('\n')
         else:
             _ = bo.out("  ")
                 .out(vn)
@@ -1506,7 +1506,7 @@ fn llvmEmitVal(
             .out(isZ)
             .out(" = icmp eq ")
             .out(ty)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(a1)
             .out(", 0\n")
 
@@ -1546,7 +1546,7 @@ fn llvmEmitVal(
                 .out(isM1)
                 .out(" = icmp eq ")
                 .out(ty)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(a1)
                 .out(", -1\n")
 
@@ -1554,11 +1554,11 @@ fn llvmEmitVal(
                 .out(isMin)
                 .out(" = icmp eq ")
                 .out(ty)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(a0)
                 .out(", ")
                 .out(minLit)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             _ = bo.out("  ")
                 .out(ovDiv)
@@ -1566,7 +1566,7 @@ fn llvmEmitVal(
                 .out(isM1)
                 .out(", ")
                 .out(isMin)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             llvmEmitTrapBranch(
                 bo,
@@ -1593,13 +1593,13 @@ fn llvmEmitVal(
             .out(vn)
             .out(" = ")
             .out(dop)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(ty)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(a0)
             .out(", ")
             .out(a1)
-            .outChar(u8('\n'))
+            .outChar('\n')
 
         return
 
@@ -1624,7 +1624,7 @@ fn llvmEmitVal(
                 .out(baseP)
                 .out(", i32 ")
                 .out(off)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             addr = gp
 
@@ -1660,7 +1660,7 @@ fn llvmEmitVal(
                 .out(addr)
                 .out(", align ")
                 .out(al2)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             _ = bo.out("  ")
                 .out(vn)
@@ -1678,7 +1678,7 @@ fn llvmEmitVal(
                 .out(addr)
                 .out(", align ")
                 .out(alp)
-                .outChar(u8('\n'))
+                .outChar('\n')
         else:
             skKind = STORED[of].kind
             mty    = llvmTy(skKind)
@@ -1692,7 +1692,7 @@ fn llvmEmitVal(
                 .out(addr)
                 .out(", align ")
                 .out(aln)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
         return
 
@@ -1718,7 +1718,7 @@ fn llvmEmitVal(
                 .out(baseP)
                 .out(", i32 ")
                 .out(off)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
             addr = gp
 
@@ -1756,7 +1756,7 @@ fn llvmEmitVal(
                 .out(addr)
                 .out(", align ")
                 .out(al2)
-                .outChar(u8('\n'))
+                .outChar('\n')
         else if of == IN_PTR or of == IN_REF:
             alp = llvmProvenAlign(m, f, args[0], u32(x.n), u32(4))
 
@@ -1766,7 +1766,7 @@ fn llvmEmitVal(
                 .out(addr)
                 .out(", align ")
                 .out(alp)
-                .outChar(u8('\n'))
+                .outChar('\n')
         else:
             skKind = STORED[of].kind
             mty    = llvmTy(skKind)
@@ -1774,13 +1774,13 @@ fn llvmEmitVal(
 
             _ = bo.out("  store ")
                 .out(mty)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(valS)
                 .out(", ptr ")
                 .out(addr)
                 .out(", align ")
                 .out(aln)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
         return
 
@@ -1803,11 +1803,11 @@ fn llvmEmitVal(
 
             _ = bo.out("  call void @llvm.memcpy.p0.p0.i32(ptr align ")
                 .out(alD)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(d0)
                 .out(", ptr align ")
                 .out(alS)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(s0)
                 .out(", i32 ")
                 .out(n0)
@@ -1818,11 +1818,11 @@ fn llvmEmitVal(
 
             _ = bo.out("  call void @llvm.memmove.p0.p0.i32(ptr align ")
                 .out(alD)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(d0)
                 .out(", ptr align ")
                 .out(alS)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(s0)
                 .out(", i32 ")
                 .out(n0)
@@ -1843,7 +1843,7 @@ fn llvmEmitVal(
 
         _ = bo.out("  call void @llvm.memset.p0.i32(ptr align ")
             .out(alD)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(d0)
             .out(", i8 ")
             .out(b8)
@@ -1884,15 +1884,15 @@ fn llvmEmitVal(
         nGives   = shape.gives.size()
 
         if nGives == 0:
-            _ = bo.out("  call void ").out(calleeStr).outChar(u8('('))
+            _ = bo.out("  call void ").out(calleeStr).outChar('(')
         else if nGives == 1:
             _ = bo.out("  ")
                 .out(vn)
                 .out(" = call ")
                 .out(retTy)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(calleeStr)
-                .outChar(u8('('))
+                .outChar('(')
         else:
             *tmpSeq += 1
 
@@ -1902,9 +1902,9 @@ fn llvmEmitVal(
                 .out(aggT)
                 .out(" = call ")
                 .out(retTy)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(calleeStr)
-                .outChar(u8('('))
+                .outChar('(')
 
             for i in range(argStart, args.size()):
                 if i != argStart:
@@ -1913,7 +1913,7 @@ fn llvmEmitVal(
                 ak = u32(shape.takes[u32(i - argStart)])
 
                 _ = bo.out(llvmTy(ak))
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(llvmValRef(m, f, args[i], b0Id, entryHasPreds))
 
             _ = bo.out(")\n")
@@ -1922,7 +1922,7 @@ fn llvmEmitVal(
                 .out(vn)
                 .out(" = extractvalue ")
                 .out(retTy)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(aggT)
                 .out(", 0\n")
 
@@ -1934,11 +1934,11 @@ fn llvmEmitVal(
                         .out(mv)
                         .out(" = extractvalue ")
                         .out(retTy)
-                        .outChar(u8(' '))
+                        .outChar(' ')
                         .out(aggT)
                         .out(", ")
                         .out(gi)
-                        .outChar(u8('\n'))
+                        .outChar('\n')
 
             return
 
@@ -1949,7 +1949,7 @@ fn llvmEmitVal(
             ak = u32(shape.takes[u32(i - argStart)])
 
             _ = bo.out(llvmTy(ak))
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(llvmValRef(m, f, args[i], b0Id, entryHasPreds))
 
         _ = bo.out(")\n")
@@ -1981,7 +1981,7 @@ fn llvmEmitFunc(
         else:
             _ = o.out("noundef ")
 
-    _ = o.out(retTy).outChar(u8(' ')).out(sym).outChar(u8('('))
+    _ = o.out(retTy).outChar(' ').out(sym).outChar('(')
 
     for i in range(f.shape.takes.size()):
         if i != 0:
@@ -2063,7 +2063,7 @@ fn llvmEmitFunc(
                     .out(sz)
                     .out(" x i8], align ")
                     .out(al)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
             else:
                 sty = llvmSlotStructTy(sz, pts)
 
@@ -2073,7 +2073,7 @@ fn llvmEmitFunc(
                     .out(sty)
                     .out(", align ")
                     .out(al)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
         else:
             _ = o.out("  %slot_")
                 .out(si)
@@ -2081,7 +2081,7 @@ fn llvmEmitFunc(
                 .out(sz)
                 .out(" x i8], align ")
                 .out(al)
-                .outChar(u8('\n'))
+                .outChar('\n')
 
     for si in range(f.slots.size()):
         s = &f.slots[si]
@@ -2097,7 +2097,7 @@ fn llvmEmitFunc(
                 .out(llvmDataSym(m, mapD))
                 .out(")\n")
 
-    _        = o.out("  br label %bb_").out(b0Id).outChar(u8('\n'))
+    _        = o.out("  br label %bb_").out(b0Id).outChar('\n')
     nb       = g.order.size()
     bodies   = Vec<Str>()
     incoming = Vec<Vec<LlvmEdgeRec>>()
@@ -2155,7 +2155,7 @@ fn llvmEmitFunc(
 
             incoming[toIdx].pushBack(LlvmEdgeRec(curLabel, gv))
 
-            _ = bo.out("  br label %bb_").out(e.to.id).outChar(u8('\n'))
+            _ = bo.out("  br label %bb_").out(e.to.id).outChar('\n')
         else if b.end == BRANCHES:
             e0  = b.to[0]
             e1  = b.to[1]
@@ -2186,17 +2186,17 @@ fn llvmEmitFunc(
                     .out(tr0)
                     .out(", label %")
                     .out(tr1)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
 
                 _ = bo.out(tr0)
                     .out(":\n  br label %bb_")
                     .out(e0.to.id)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
 
                 _ = bo.out(tr1)
                     .out(":\n  br label %bb_")
                     .out(e1.to.id)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
 
                 gv0 = Vec<Str>()
                 gv1 = Vec<Str>()
@@ -2216,7 +2216,7 @@ fn llvmEmitFunc(
                     .out(e0.to.id)
                     .out(", label %bb_")
                     .out(e1.to.id)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
 
                 gv0 = Vec<Str>()
                 gv1 = Vec<Str>()
@@ -2241,9 +2241,9 @@ fn llvmEmitFunc(
 
                 _ = bo.out("  ret ")
                     .out(retTy)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(rv)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
             else:
                 curAgg = Str("poison")
 
@@ -2258,23 +2258,23 @@ fn llvmEmitFunc(
                         .out(nxt)
                         .out(" = insertvalue ")
                         .out(retTy)
-                        .outChar(u8(' '))
+                        .outChar(' ')
                         .out(curAgg)
                         .out(", ")
                         .out(gty)
-                        .outChar(u8(' '))
+                        .outChar(' ')
                         .out(gv)
                         .out(", ")
                         .out(gi)
-                        .outChar(u8('\n'))
+                        .outChar('\n')
 
                     curAgg = nxt
 
                 _ = bo.out("  ret ")
                     .out(retTy)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(curAgg)
-                    .outChar(u8('\n'))
+                    .outChar('\n')
         else if b.end == TAILS or b.end == TAILS_BY:
             cShape = block if b.end == TAILS:
                 break m.funcs[b.test].shape
@@ -2305,7 +2305,7 @@ fn llvmEmitFunc(
             cRet   = llvmRetTy(cShape)
 
             if cShape.gives.size() == 0:
-                _ = bo.out("  tail call void ").out(calleeS).outChar(u8('('))
+                _ = bo.out("  tail call void ").out(calleeS).outChar('(')
 
                 for i in range(aStart, b.gives.size()):
                     if i != aStart:
@@ -2314,7 +2314,7 @@ fn llvmEmitFunc(
                     ak = u32(cShape.takes[u32(i - aStart)])
 
                     _ = bo.out(llvmTy(ak))
-                        .outChar(u8(' '))
+                        .outChar(' ')
                         .out(llvmValRef(m, f, b.gives[i], b0Id, entryHasPreds))
 
                 _ = bo.out(")\n  ret void\n")
@@ -2327,9 +2327,9 @@ fn llvmEmitFunc(
                     .out(trV)
                     .out(" = tail call ")
                     .out(cRet)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(calleeS)
-                    .outChar(u8('('))
+                    .outChar('(')
 
                 for i in range(aStart, b.gives.size()):
                     if i != aStart:
@@ -2338,7 +2338,7 @@ fn llvmEmitFunc(
                     ak = u32(cShape.takes[u32(i - aStart)])
 
                     _ = bo.out(llvmTy(ak))
-                        .outChar(u8(' '))
+                        .outChar(' ')
                         .out(llvmValRef(m, f, b.gives[i], b0Id, entryHasPreds))
 
                 _ = bo.out(")\n")
@@ -2348,9 +2348,9 @@ fn llvmEmitFunc(
                 else:
                     _ = bo.out("  ret ")
                         .out(cRet)
-                        .outChar(u8(' '))
+                        .outChar(' ')
                         .out(trV)
-                        .outChar(u8('\n'))
+                        .outChar('\n')
         else:
             _ = bo.out("  unreachable\n")
 
@@ -2366,12 +2366,7 @@ fn llvmEmitFunc(
             for pi in range(b.params.size()):
                 pv  = b.params[pi]
                 pty = llvmTy(f.kindOf(pv))
-
-                _ = o.out("  %v")
-                    .out(pv)
-                    .out(" = phi ")
-                    .out(pty)
-                    .outChar(u8(' '))
+                _   = o.out("  %v").out(pv).out(" = phi ").out(pty).outChar(' ')
 
                 for ei in range(preds.size()):
                     if ei != 0:
@@ -2385,7 +2380,7 @@ fn llvmEmitFunc(
                         .out(rec.predLabel)
                         .out(" ]")
 
-                _ = o.outChar(u8('\n'))
+                _ = o.outChar('\n')
 
         _ = o.out(bodies[bi])
 
@@ -2574,13 +2569,13 @@ fn llvmEmitRawModule(
                 .out(opw)
                 .out(".with.overflow.")
                 .out(bw)
-                .outChar(u8('('))
+                .outChar('(')
                 .out(bw)
                 .out(", ")
                 .out(bw)
                 .out(")\n")
 
-    _ = o.outChar(u8('\n'))
+    _ = o.outChar('\n')
 
     for di in range(m.data.size()) if w.data[di]:
         llvmEmitDatum(&o, m, di)
@@ -2626,9 +2621,9 @@ fn llvmEmitRawModule(
             _ = o.out("noalias align 8 ")
 
         _ = o.out(llvmRetTy(f.shape))
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(llvmFnSym(f))
-            .outChar(u8('('))
+            .outChar('(')
 
         for i in range(f.shape.takes.size()):
             if i != 0:
@@ -2654,9 +2649,9 @@ fn llvmEmitRawModule(
 
         llvmQuote(&o, f.importName)
 
-        _ = o.outChar(u8('\n'))
+        _ = o.outChar('\n')
 
-    _       = o.outChar(u8('\n'))
+    _       = o.outChar('\n')
     helpSet = Vec<bool>()
 
     helpSet.resize(m.funcs.size())
@@ -2918,7 +2913,7 @@ fn llvmParseFunc(
                 if depth == 0:
                     closeP = k
 
-    bracePos = hs.rfind(u8('{')).orElse(n)
+    bracePos = hs.rfind('{').orElse(n)
     fnName   = llvmNormSym(Str(hs.part(symAt, symTo - symAt)))
     prefix   = Str(hs.part(u32(0), symAt).strip())
     paramsR  = Str(hs.part(openP + 1, closeP - openP - 1))
@@ -2931,7 +2926,7 @@ fn llvmParseFunc(
         wb = w.all()
 
         if wb.size() > 1 and wb[0] == '#' if grp = (*attrGroups)[w]:
-            attrBuf.pushBack(u8(' '))
+            attrBuf.pushBack(' ')
             attrBuf.append(grp)
 
     allAttr = Str(attrBuf.all())
@@ -3075,14 +3070,14 @@ fn llvmEmitFinishedFunc(o: *mut Fmt, f: *LlvmFunc, forceNoinline: bool) throws:
     params = llvmCleanPtrAttrs(f.paramsRaw)
 
     _ = o.out(pref)
-        .outChar(u8(' '))
+        .outChar(' ')
         .out(f.name)
-        .outChar(u8('('))
+        .outChar('(')
         .out(params)
         .out(") nounwind")
 
     if f.exportAttr.size() != 0:
-        _ = o.outChar(u8(' ')).out(f.exportAttr)
+        _ = o.outChar(' ').out(f.exportAttr)
 
     if f.isCold:
         _ = o.out(" cold")
@@ -3099,17 +3094,17 @@ fn llvmEmitFinishedFunc(o: *mut Fmt, f: *LlvmFunc, forceNoinline: bool) throws:
         bb = f.blocks[idx]
 
         if idx != 0:
-            _ = o.outChar(u8('\n'))
+            _ = o.outChar('\n')
 
         _ = o.out(bb.label).out(":\n")
 
         for p in bb.phis:
-            _ = o.out("  ").out(p).outChar(u8('\n'))
+            _ = o.out("  ").out(p).outChar('\n')
 
         for inst in bb.insts:
-            _ = o.out("  ").out(inst).outChar(u8('\n'))
+            _ = o.out("  ").out(inst).outChar('\n')
 
-        _ = o.out("  ").out(bb.term).outChar(u8('\n'))
+        _ = o.out("  ").out(bb.term).outChar('\n')
 
     _ = o.out("}\n")
 
@@ -3276,7 +3271,7 @@ fn llvmExtractRetType(retPrefix: Str) -> Str:
     s  = retPrefix.strip()
     sb = s.all()
 
-    if sb.ends("}".all()) if openB = sb.rfind(u8('{')):
+    if sb.ends("}".all()) if openB = sb.rfind('{'):
         return Str(sb.rest(openB).strip())
 
     last = Str("void")
@@ -3295,7 +3290,7 @@ fn llvmParseCallInfo(inst: Str) -> ?LlvmCallInfo:
     if rhs.all().begins("%".all()):
         lPart, rOpt = rhs.splitOnce(" = ")
 
-        if rS = rOpt if not lPart.contains(u8(' ')):
+        if rS = rOpt if not lPart.contains(' '):
             hasLhs = true
             lhs    = lPart.strip()
             rhs    = rS.strip()
@@ -3393,7 +3388,7 @@ fn llvmParsePhi(phiInst: Str) -> (Str, Str, Vec<LlvmPhiPair>):
     rhs = rhsOpt else fatal("shiton: malformed LLVM phi")
 
     rb      = rhs.all()
-    firstBr = rb.find(u8('[')).orElse(rb.size())
+    firstBr = rb.find('[').orElse(rb.size())
     ty      = Str(rb.part(u32(0), firstBr).strip())
     pairsB  = rb.rest(firstBr)
     pairs   = Vec<LlvmPhiPair>()
@@ -3433,7 +3428,7 @@ fn llvmParsePhi(phiInst: Str) -> (Str, Str, Vec<LlvmPhiPair>):
 fn llvmFormatPhi(lhs: Str, ty: Str, pairs: []LlvmPhiPair) throws -> Str:
     b = Buffer()
     o = Fmt(&b)
-    _ = o.out(lhs).out(" = phi ").out(ty).outChar(u8(' '))
+    _ = o.out(lhs).out(" = phi ").out(ty).outChar(' ')
 
     for i in range(pairs.size()):
         if i != 0:
@@ -3451,7 +3446,7 @@ fn llvmSplitLhsRhs(inst: Str) -> (Str, Str):
     if inst.all().begins("%".all()):
         lhs, rhsOpt = inst.splitOnce(" = ")
 
-        if rhs = rhsOpt if not lhs.contains(u8(' ')):
+        if rhs = rhsOpt if not lhs.contains(' '):
             return (lhs, rhs)
 
     return ("", inst)
@@ -3626,20 +3621,20 @@ fn llvmScalarizePtrAggregates(f: *mut LlvmFunc) throws:
             else if inst.contains(" = insertvalue "):
                 lhs, rOpt = inst.splitOnce(" = insertvalue ")
 
-                if rest = rOpt if closeB = rest.find(u8('}')):
+                if rest = rOpt if closeB = rest.find('}'):
                     ty = Str(rest.all().part(u32(0), closeB + 1).strip())
 
                     if flds = llvmParseStructFields(ty):
                         if llvmHasPtrField(flds.all()):
                             aggTypes[lhs.strip()] = flds
-            else if inst.contains(" = select ") and inst.contains(u8('{')):
+            else if inst.contains(" = select ") and inst.contains('{'):
                 lhs, rOpt = inst.splitOnce(" = select ")
 
                 if rest = rOpt:
                     parts = llvmSplitTopCommas(rest)
 
                     if parts.size() == 3 and parts[1].all().begins("{".all()):
-                        if closeB = parts[1].find(u8('}')):
+                        if closeB = parts[1].find('}'):
                             ty = Str(
                                 parts[1].all().part(u32(0), closeB + 1).strip()
                             )
@@ -3650,7 +3645,7 @@ fn llvmScalarizePtrAggregates(f: *mut LlvmFunc) throws:
             else if inst.contains(" = freeze {"):
                 lhs, rOpt = inst.splitOnce(" = freeze ")
 
-                if rest = rOpt if closeB = rest.find(u8('}')):
+                if rest = rOpt if closeB = rest.find('}'):
                     ty = Str(rest.all().part(u32(0), closeB + 1).strip())
 
                     if flds = llvmParseStructFields(ty):
@@ -3735,11 +3730,11 @@ fn llvmScalarizePtrAggregates(f: *mut LlvmFunc) throws:
                     fnames = aggFields[lhs] else:
                         fatal("shiton: missing aggFields")
 
-                    closeB  = rest.find(u8('}')).orElse(u32(0)) + 1
+                    closeB  = rest.find('}').orElse(u32(0)) + 1
                     afterTy = Str(rest.all().rest(closeB).strip())
                     parts   = llvmSplitTopCommas(afterTy)
                     baseTok = parts[0].strip()
-                    _, vOpt = parts[1].strip().splitOnce(u8(' '))
+                    _, vOpt = parts[1].strip().splitOnce(' ')
                     valTok  = vOpt.orElse(parts[1]).strip()
                     insIdx  = usize(llvmParseU32(parts[2]).orElse(u32(0)))
 
@@ -3775,8 +3770,8 @@ fn llvmScalarizePtrAggregates(f: *mut LlvmFunc) throws:
 
                     parts    = llvmSplitTopCommas(rest)
                     condPart = parts[0].strip()
-                    c1       = parts[1].find(u8('}')).orElse(u32(0)) + 1
-                    c2       = parts[2].find(u8('}')).orElse(u32(0)) + 1
+                    c1       = parts[1].find('}').orElse(u32(0)) + 1
+                    c2       = parts[2].find('}').orElse(u32(0)) + 1
                     v1Tok    = Str(parts[1].all().rest(c1).strip())
                     v2Tok    = Str(parts[2].all().rest(c2).strip())
 
@@ -3814,7 +3809,7 @@ fn llvmScalarizePtrAggregates(f: *mut LlvmFunc) throws:
                     fnames = aggFields[lhs] else:
                         fatal("shiton: missing aggFields")
 
-                    closeB = rest.find(u8('}')).orElse(u32(0)) + 1
+                    closeB = rest.find('}').orElse(u32(0)) + 1
                     srcTok = Str(rest.all().rest(closeB).strip())
 
                     for idx in range(fields.size()):
@@ -3836,13 +3831,13 @@ fn llvmScalarizePtrAggregates(f: *mut LlvmFunc) throws:
             if (
                 not handled
                 and inst.contains(" = extractvalue ")
-                and inst.contains(u8('{'))
+                and inst.contains('{')
             ):
                 lhsS, rOpt = inst.splitOnce(" = extractvalue ")
                 lhs        = lhsS.strip()
 
                 if rest = rOpt if rest.strip().all().begins("{".all()):
-                    closeB = rest.find(u8('}')).orElse(u32(0)) + 1
+                    closeB = rest.find('}').orElse(u32(0)) + 1
                     parts  = llvmSplitTopCommas(Str(rest.all().rest(closeB)))
                     aggTok = parts[0].strip()
 
@@ -3871,7 +3866,7 @@ fn llvmScalarizePtrAggregates(f: *mut LlvmFunc) throws:
 
         if bb.term.all().begins("ret {".all()):
             tb     = bb.term.all()
-            closeB = tb.find(u8('}')).orElse(u32(0)) + 1
+            closeB = tb.find('}').orElse(u32(0)) + 1
             retTy  = Str(tb.part(u32(4), closeB - 4).strip())
             retVal = Str(tb.rest(closeB).strip())
 
@@ -4194,7 +4189,7 @@ fn llvmSsaReadEntry(
             or ch == '_'
         )
 
-        cb.pushBack(block if ok break ch else break u8('_'))
+        cb.pushBack(block if ok break ch else break '_')
 
     phiReg = llvmFmt("%__ssa_$_$", [Str(cb.all()), toStr(ssa.uid)])
     cm     = ssa.entryCache[var_].orElse(Map<Str, Str>())
@@ -4324,7 +4319,7 @@ fn llvmIsConstNonHeapPtr(tok: Str) -> bool:
             or s.begins("inttoptr".all())
             or s.begins("bitcast".all())
         )
-        and s.has(u8('('))
+        and s.has('(')
     ):
         return true
 
@@ -5527,7 +5522,7 @@ fn llvmExpandZeroMemsetsAndConstDivs(f: *mut LlvmFunc, uid: *mut u32):
                     ):
                         maybeU32.add(lhs)
                 else if rb.begins("and i64 ".all()):
-                    _, cOpt = Str(rb.rest(u32(8))).splitOnce(u8(','))
+                    _, cOpt = Str(rb.rest(u32(8))).splitOnce(',')
 
                     if cPart = cOpt if llvmParseU32(cPart.strip()) != null:
                         maybeU32.add(lhs)
@@ -5546,10 +5541,10 @@ fn llvmExpandZeroMemsetsAndConstDivs(f: *mut LlvmFunc, uid: *mut u32):
                     _, afterI64 = rhsS.splitOnce("i64 ")
 
                     if aPart = afterI64:
-                        xPart, _ = aPart.splitOnce(u8(','))
+                        xPart, _ = aPart.splitOnce(',')
                         srcT     = xPart.strip()
 
-                        if not srcT.contains(u8(',')):
+                        if not srcT.contains(','):
                             dep1U32[lhs] = srcT
 
                             maybeU32.add(lhs)
@@ -5653,14 +5648,13 @@ fn llvmExpandZeroMemsetsAndConstDivs(f: *mut LlvmFunc, uid: *mut u32):
                             rest = rest.rest(u32(6)).lstrip()
 
                         if rest.begins("i32 ".all()):
-                            xPart, cOpt = Str(rest.rest(u32(4)))
-                                .splitOnce(u8(','))
+                            xPart, cOpt = Str(rest.rest(u32(4))).splitOnce(',')
 
                             if cPart = cOpt:
                                 xTok = xPart.strip()
                                 cStr = cPart.strip()
 
-                                if not xTok.contains(u8(',')):
+                                if not xTok.contains(','):
                                     if d = llvmParseU32(cStr):
                                         if d >= 2 and (d & (d - 1)) != 0:
                                             *uid += 1
@@ -5841,14 +5835,13 @@ fn llvmExpandZeroMemsetsAndConstDivs(f: *mut LlvmFunc, uid: *mut u32):
 
                                             handled = true
                         else if rest.begins("i64 ".all()):
-                            xPart, cOpt = Str(rest.rest(u32(4)))
-                                .splitOnce(u8(','))
+                            xPart, cOpt = Str(rest.rest(u32(4))).splitOnce(',')
 
                             if cPart = cOpt:
                                 xTok = xPart.strip()
                                 cStr = cPart.strip()
 
-                                if cStr == "10" and not xTok.contains(u8(',')):
+                                if cStr == "10" and not xTok.contains(','):
                                     *uid += 1
 
                                     u = toStr(*uid)
@@ -7277,7 +7270,7 @@ fn llvmTransformFunc(
                     _, rOpt = inst.splitOnce(" = extractvalue ")
 
                     if rest = rOpt if rest.strip().all().begins("{".all()):
-                        closeB = rest.find(u8('}')).orElse(u32(0)) + 1
+                        closeB = rest.find('}').orElse(u32(0)) + 1
                         ty     = Str(rest.all().part(u32(0), closeB))
 
                         if fields = llvmParseStructFields(ty):
@@ -8807,9 +8800,9 @@ fn llvmRunPhase2GcPass(
     for line in optLines:
         lb = line.all()
 
-        if lb.begins("attributes #".all()) if openB = lb.find(u8('{')):
-            if closeB = lb.rfind(u8('}')):
-                grpRaw, _ = Str(lb.part(u32(11), openB - 11)).splitOnce(u8('='))
+        if lb.begins("attributes #".all()) if openB = lb.find('{'):
+            if closeB = lb.rfind('}'):
+                grpRaw, _ = Str(lb.part(u32(11), openB - 11)).splitOnce('=')
                 grp       = grpRaw.strip()
                 val       = Str(lb.part(openB + 1, closeB - openB - 1))
 
@@ -9027,7 +9020,7 @@ fn llvmRunPhase2GcPass(
 
     for fi in range(functions.size()):
         if fi != 0:
-            _ = fnOut.outChar(u8('\n'))
+            _ = fnOut.outChar('\n')
 
         fnIr = functions[fi]
 
@@ -9052,7 +9045,7 @@ fn llvmRunPhase2GcPass(
     o      = Fmt(&outBuf)
 
     for line in topBeforeFns:
-        _ = o.out(line).outChar(u8('\n'))
+        _ = o.out(line).outChar('\n')
 
     if not hasMemcpyDecl:
         _ = o.out(
@@ -9071,22 +9064,22 @@ fn llvmRunPhase2GcPass(
 
     for di in usedMapIndices if not presentDataIds.has(di):
         if not anyExtraMap:
-            _ = o.outChar(u8('\n'))
+            _ = o.outChar('\n')
 
             anyExtraMap = true
 
         presentDataIds.add(di)
         llvmEmitDatum(&o, m, di)
 
-    _ = o.outChar(u8('\n'))
+    _ = o.outChar('\n')
 
     llvmEmitMulti3Runtime(&o)
     llvmEmitFastMemRuntime(&o, llvmFnSym(m.funcs[m.marked]))
 
-    _ = o.outChar(u8('\n')).out(Str(fnBuf.all())).outChar(u8('\n'))
+    _ = o.outChar('\n').out(Str(fnBuf.all())).outChar('\n')
 
     for line in topAfterFns:
-        _ = o.out(line).outChar(u8('\n'))
+        _ = o.out(line).outChar('\n')
 
     return Str(outBuf.all())
 
@@ -9157,7 +9150,7 @@ fn asLlvm(
         if envLd = getEnv("SHITON_WASM_LD"):
             break envLd
 
-        if clang.contains(u8('/')):
+        if clang.contains('/'):
             cand = pathJoin(pathDir(clang), "wasm-ld")
 
             if exists(cand):

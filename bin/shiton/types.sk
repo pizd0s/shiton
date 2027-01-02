@@ -118,10 +118,10 @@ const KINDS = "||bool|Unit|||||||||null|a list||||Never|pending"
 fn knowTypes():
     kind_ = u32(0)
 
-    for name in KINDS.all().split(u8('|')) step kind_ += 1:
+    for name in KINDS.all().split('|') step kind_ += 1:
         BASICS.pushBack(named(kind_, Str(name)))
 
-    for name in "i8 i16 i32 i64 u8 u16 u32 u64".all().split(u8(' ')):
+    for name in "i8 i16 i32 i64 u8 u16 u32 u64".all().split(' '):
         t = &Type:
             kind  = IS_INT
             name  = Str(name)
@@ -373,19 +373,19 @@ fn output(f: *mut Fmt, t: *Type) throws:
         _ = f.out(block if t.sliceMut() break "[]mut " else break "[]")
             .out(t.to())
     else if t.kind == IS_ARRAY:
-        _ = f.outChar(u8('[')).out(t.count).outChar(u8(']')).out(t.to())
+        _ = f.outChar('[').out(t.count).outChar(']').out(t.to())
     else if t.kind == IS_MAYBE:
-        _ = f.outChar(u8('?')).out(t.to())
+        _ = f.outChar('?').out(t.to())
     else if t.kind == IS_TUPLE:
-        _ = f.outChar(u8('('))
+        _ = f.outChar('(')
 
         f.listed(t.of.all())
 
-        _ = f.outChar(u8(')'))
+        _ = f.outChar(')')
     else if item = t.iterated():
         _ = f.out(block if t.throws_ break "TryIter<" else break "Iter<")
             .out(item)
-            .outChar(u8('>'))
+            .outChar('>')
     else if t.kind == IS_FUNCTION:
         _ = f.out(block if t.isFnOfC() break "c.fn(" else break "fn(")
 
@@ -404,11 +404,11 @@ fn output(f: *mut Fmt, t: *Type) throws:
         _ = f.out(t.name)
 
         if t.of.size():
-            _ = f.outChar(u8('<'))
+            _ = f.outChar('<')
 
             f.listed(t.of.all())
 
-            _ = f.outChar(u8('>'))
+            _ = f.outChar('>')
 
 
 fn listed(f: *mut Fmt, all: []*Type) throws:

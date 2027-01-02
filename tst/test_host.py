@@ -57,7 +57,7 @@ HOST = """{
 
 PROGRAM = """
 const NONE  = c.NOTHING
-const WORDS = [u8('a'), u8('b'), u8('c'), u8(0), u8('d'), u8('e')]
+const WORDS = ['a', 'b', 'c', u8(0), 'd', 'e']
 
 var PAUSE = block unsafe break c.pause
 
@@ -179,7 +179,7 @@ fn named(n: u32) -> bool:
 
     name = of.name
 
-    *name = u8('x')
+    *name = 'x'
 
     return bytes[4] == 'x' and bytes[0] == u8(n)
 
@@ -342,8 +342,8 @@ struct Tagged:
     name: Str
 
 
-const SHORT  = [u8('a'), u8('b')]
-const TAGGED = Tagged([u8('a'), u8('b'), u8('c'), u8('d')], "name")
+const SHORT  = ['a', 'b']
+const TAGGED = Tagged(['a', 'b', 'c', 'd'], "name")
 
 
 @entry

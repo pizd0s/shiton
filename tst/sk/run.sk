@@ -182,7 +182,7 @@ fn maps():
 
     words = Map<Str, u32>()
 
-    for word in "a bb a ccc bb a".all().split(u8(' ')):
+    for word in "a bb a ccc bb a".all().split(' '):
         if n = words.find(word):
             *n += 1
         else:
@@ -248,7 +248,7 @@ fn strings():
     s1 = Str(buf.all())
     s2 = s1
 
-    buf[0] = u8('X')
+    buf[0] = 'X'
 
     need(
         s1 == "hello world" and s2 == "hello world" and s1.size() == 11,
@@ -274,13 +274,13 @@ fn strings():
     out = Buffer()
 
     out.append(s1)
-    out.pushBack(u8('!'))
+    out.pushBack('!')
     out.append(" ok")
     need(out.all() == "hello world! ok", i32(299))
 
     counts = Map<Str, u32>()
 
-    for word in "one two one three two one".all().split(u8(' ')):
+    for word in "one two one three two one".all().split(' '):
         if p = counts.find(word):
             *p += 1
         else:

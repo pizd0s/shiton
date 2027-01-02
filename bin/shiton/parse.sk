@@ -942,7 +942,7 @@ fn isHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in HEADERS.all().split(u8(' ')) if t.text == word:
+    for word in HEADERS.all().split(' ') if t.text == word:
         return true
 
     return t.text == "return" or t.text == "yield" or t.text == "tail"
@@ -956,7 +956,7 @@ fn isBodyHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in BODY_HEADERS.all().split(u8(' ')) if t.text == word:
+    for word in BODY_HEADERS.all().split(' ') if t.text == word:
         return true
 
     return false
@@ -1013,7 +1013,7 @@ fn isAssign(t: *Token) -> bool:
     if t.kind != PUNCT:
         return false
 
-    for op in ASSIGNS.all().split(u8(' ')) if t.text == op:
+    for op in ASSIGNS.all().split(' ') if t.text == op:
         return true
 
     return false

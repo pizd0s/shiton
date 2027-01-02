@@ -276,11 +276,11 @@ fn decodeJsonString(p: *mut JsonParser, raw: []u8) -> bool:
                 else if esc == 'f':
                     out = u8(0x0c)
                 else if esc == 'n':
-                    out = u8('\n')
+                    out = '\n'
                 else if esc == 'r':
-                    out = u8('\r')
+                    out = '\r'
                 else if esc == 't':
-                    out = u8('\t')
+                    out = '\t'
 
                 p.scratch.pushBack(out)
 
@@ -299,7 +299,7 @@ fn onString(p: *mut JsonParser, raw: []u8) -> bool:
     inner = raw.part(u32(1), raw.size() - 2)
     text  = inner
 
-    if inner.has(u8('\\')):
+    if inner.has('\\'):
         if not p.decodeJsonString(raw):
             return false
 

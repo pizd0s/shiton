@@ -238,7 +238,7 @@ fn listArchive(path: Str) throws:
     f       = sysO()
 
     for e in entries:
-        _ = f.out(arKindName(e.kind)).outChar(u8('\t')).out(e.name).nl()
+        _ = f.out(arKindName(e.kind)).outChar('\t').out(e.name).nl()
 
     f.flush()
 

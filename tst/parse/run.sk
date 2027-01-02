@@ -25,7 +25,7 @@ fn stepEvent(s: *mut JsonTraceSink, tag: Str) -> bool:
         return false
 
     if s.log.size():
-        s.log.pushBack(u8(';'))
+        s.log.pushBack(';')
 
     s.log.append(tag)
 
@@ -76,7 +76,7 @@ fn stepToml(s: *mut TomlTraceSink, tag: Str) -> bool:
         return false
 
     if s.log.size():
-        s.log.pushBack(u8(';'))
+        s.log.pushBack(';')
 
     s.log.append(tag)
 
@@ -98,7 +98,7 @@ fn onKey(s: *mut TomlTraceSink, path: []Str) -> bool:
 
 fn onScalar(s: *mut TomlTraceSink, kind: u8, text: []u8) -> bool:
     return s.stepToml(
-        fmtStr(fn(f) _ = f.out(tomlTypeName(kind)).outChar(u8(':')).out(text))
+        fmtStr(fn(f) _ = f.out(tomlTypeName(kind)).outChar(':').out(text))
     )
 
 
@@ -277,12 +277,12 @@ fn testJsonContainersAndRoundtrip():
     deep = Buffer()
 
     for _ in range(u32(200)):
-        deep.pushBack(u8('['))
+        deep.pushBack('[')
 
     deep.append("42")
 
     for _ in range(u32(200)):
-        deep.pushBack(u8(']'))
+        deep.pushBack(']')
 
     dval = parseJson(deep.all()) else fatal("json deep 200")
 
@@ -377,39 +377,35 @@ fn testJsonInvalid():
 
     // Raw invalid UTF-8 and BOM and NUL inside string.
     mustFailJsonBytes(
-        [u8(0xef), u8(0xbb), u8(0xbf), u8('{'), u8('}')].all(),
+        [u8(0xef), u8(0xbb), u8(0xbf), '{', '}'].all(),
         "json bom"
     )
 
-    mustFailJsonBytes([u8('"'), u8(0x00), u8('"')].all(), "json raw nul")
-    mustFailJsonBytes([u8('"'), u8(0x1f), u8('"')].all(), "json raw ctrl")
-    mustFailJsonBytes([u8('"'), u8(0x80), u8('"')].all(), "json lone cont")
+    mustFailJsonBytes(['"', u8(0x00), '"'].all(), "json raw nul")
+    mustFailJsonBytes(['"', u8(0x1f), '"'].all(), "json raw ctrl")
+    mustFailJsonBytes(['"', u8(0x80), '"'].all(), "json lone cont")
+    mustFailJsonBytes(['"', u8(0xc0), u8(0x80), '"'].all(), "json overlong")
 
     mustFailJsonBytes(
-        [u8('"'), u8(0xc0), u8(0x80), u8('"')].all(),
-        "json overlong"
-    )
-
-    mustFailJsonBytes(
-        [u8('"'), u8(0xed), u8(0xa0), u8(0x80), u8('"')].all(),
+        ['"', u8(0xed), u8(0xa0), u8(0x80), '"'].all(),
         "json utf8 surrogate"
     )
 
     mustFailJsonBytes(
-        [u8('"'), u8(0xf4), u8(0x90), u8(0x80), u8(0x80), u8('"')].all(),
+        ['"', u8(0xf4), u8(0x90), u8(0x80), u8(0x80), '"'].all(),
         "json utf8 >10ffff"
     )
 
-    mustFailJsonBytes([u8('"'), u8(0xff), u8('"')].all(), "json 0xff")
+    mustFailJsonBytes(['"', u8(0xff), '"'].all(), "json 0xff")
 
     // Exceed max nesting depth (513).
     tooDeep = Buffer()
 
     for _ in range(u32(513)):
-        tooDeep.pushBack(u8('['))
+        tooDeep.pushBack('[')
 
     for _ in range(u32(513)):
-        tooDeep.pushBack(u8(']'))
+        tooDeep.pushBack(']')
 
     mustFailJsonBytes(tooDeep.all(), "json too deep")
 
@@ -599,7 +595,7 @@ fn testTomlCore():
     )
 
     // UTF-8 BOM + no trailing newline
-    bom = [u8(0xef), u8(0xbb), u8(0xbf), u8('k'), u8('='), u8('7')]
+    bom = [u8(0xef), u8(0xbb), u8(0xbf), 'k', '=', '7']
 
     bdoc = parseToml(bom.all()) else fatal("toml bom")
 

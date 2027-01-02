@@ -22,18 +22,16 @@ fn testFmt():
     needStr(
         fmtStr(
             fn(f) _ = f.outHEX(u16(0xab))
-                .outChar(u8(' '))
+                .outChar(' ')
                 .outHex(i16(-1))
-                .outChar(u8(' '))
+                .outChar(' ')
                 .outHex(i64(-1))
         ),
         "AB ffff ffffffffffffffff"
     )
 
     needStr(
-        fmtStr(
-            fn(f) _ = f.outBin(u8(5)).outChar(u8(' ')).outOct(u8(8), u32(4))
-        ),
+        fmtStr(fn(f) _ = f.outBin(u8(5)).outChar(' ').outOct(u8(8), u32(4))),
         "101 0010"
     )
 
@@ -113,7 +111,7 @@ fn testStr():
 
     count = usize(0)
 
-    for part_ in "a,b,c".split(u8(',')):
+    for part_ in "a,b,c".split(','):
         count += part_.size()
 
     need(count == 3, "split of a Str by a byte")
@@ -280,7 +278,7 @@ fn testJsonErrors():
     deep = Buffer()
 
     for _ in irange(600):
-        deep.pushBack(u8('['))
+        deep.pushBack('[')
 
     need(jsonFails(Str(deep.all())) != "", "arrays too deep")
     deep.cut(u32(0))

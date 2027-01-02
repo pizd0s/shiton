@@ -154,7 +154,7 @@ fn told(
         _ = o.out(program).out(made)
 
         for flag in flags:
-            _ = o.outChar(u8(' ')).out(flag)
+            _ = o.outChar(' ').out(flag)
 
         for path in cv.files:
             _ = o.nl().out(path)
@@ -164,16 +164,16 @@ fn told(
 
             _ = o.nl()
                 .out(x.of)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(x.line)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(x.column)
 
     for b in text.all():
         h = wrapMul(h ^ u64(b), u64(0x100_0000_01b3))
 
     cv.name = fmtStr fn(o):
-        _ = o.out(program).outChar(u8('-')).outHex(h, u32(16))
+        _ = o.out(program).outChar('-').outHex(h, u32(16))
 
     nameSrc = fmtStr fn(o):
         _ = o.out("const COVER_NAME = \"").out(cv.name).out("\"\n")
@@ -324,23 +324,18 @@ fn said(cv: *Cover) -> Str:
 
                 if first or of != x.of:
                     f = &cv.fns[x.of]
-
-                    _ = o.out("fn ")
-                        .out(f.line)
-                        .outChar(u8(' '))
-                        .out(f.name)
-                        .nl()
+                    _ = o.out("fn ").out(f.line).outChar(' ').out(f.name).nl()
 
                 first = false
                 of    = x.of
 
                 _ = o.out("at ")
                     .out(i)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(x.line)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(x.column)
-                    .outChar(u8(' '))
+                    .outChar(' ')
                     .out(x.said())
                     .nl()
 

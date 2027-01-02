@@ -311,7 +311,7 @@ fn upperSnake(s: Str) -> Str:
         else if (ch >= 'A' and ch <= 'Z') or (ch >= '0' and ch <= '9'):
             b.pushBack(ch)
         else:
-            b.pushBack(u8('_'))
+            b.pushBack('_')
 
     if not b.size():
         return "FSM"

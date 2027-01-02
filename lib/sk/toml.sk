@@ -443,11 +443,11 @@ fn decodeBasic(p: *mut TomlParser, src: []u8, dst: *mut Buffer) -> bool:
                 else if kind == 'f':
                     dec = u8(0x0c)
                 else if kind == 'n':
-                    dec = u8('\n')
+                    dec = '\n'
                 else if kind == 'r':
-                    dec = u8('\r')
+                    dec = '\r'
                 else if kind == 't':
-                    dec = u8('\t')
+                    dec = '\t'
 
                 dst.pushBack(dec)
 
@@ -632,10 +632,10 @@ fn parseToml(text: []u8, sink: TomlSink) throws:
 
     input.append(s)
 
-    last = block if s.size() break s[s.size() - 1] else break u8('\n')
+    last = block if s.size() break s[s.size() - 1] else break '\n'
 
     if last != '\n' and last != '\r':
-        input.pushBack(u8('\n'))
+        input.pushBack('\n')
 
     parser = TomlParser:
         sink    = sink

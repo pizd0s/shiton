@@ -1653,9 +1653,9 @@ fn blamedInline(f: *Fn, at: *Token, e: Err) -> Err:
                 .out(f.name)
                 .out(", ")
                 .out(by.path)
-                .outChar(u8(':'))
+                .outChar(':')
                 .out(by.line)
-                .outChar(u8(':'))
+                .outChar(':')
                 .out(by.column)
 
         got = Err((block if far break at else break error.at).error(msg))

@@ -186,7 +186,7 @@ fn bindParsePax(payload: []u8, paxPath: *mut ?Str, paxSize: *mut ?u64):
         if end > sp + 1 and payload[end - 1] == '\n':
             body = payload.part(sp + 1, end - sp - 2)
 
-            if eq = body.find(u8('=')):
+            if eq = body.find('='):
                 k = body.part(u32(0), eq)
                 v = body.rest(eq + 1)
 
@@ -206,12 +206,12 @@ fn bindCleanTarPath(raw: Str) throws -> Str:
 
     out = Buffer()
 
-    for seg in s.split(u8('/')) if seg.size() and seg != ".":
+    for seg in s.split('/') if seg.size() and seg != ".":
         if seg == "..":
             throw filled("shiton bind: unsafe path in tar: %", [raw])
 
         if out.size():
-            out.pushBack(u8('/'))
+            out.pushBack('/')
 
         out.append(seg)
 
@@ -487,7 +487,7 @@ fn bindMatchNamelessAt(s: []u8, start: usize) -> ?BindNamelessHit:
     // Match (?:\((?:unnamed|anonymous)[^)]*\)::)*\((?:unnamed|anonymous)[^)]*
     // at ([^)]*)\): after a tag clang has a ( only before what has no name.
     while p < s.size() and s[p] == '(':
-        inside, _ = s.rest(p + 1).splitOnce(u8(')'))
+        inside, _ = s.rest(p + 1).splitOnce(')')
         close     = p + 1 + inside.size()
 
         if atPos = inside.rfind(" at "):
@@ -551,7 +551,7 @@ fn bindMakeSpelled(
             s.names[key] = hit.place
 
             sub.append(hit.tag)
-            sub.pushBack(u8(' '))
+            sub.pushBack(' ')
             sub.append(key)
 
             i = hit.end
@@ -632,7 +632,7 @@ fn joinWords(words: []Str) -> Str:
 
     for i in range(words.size()):
         if i:
-            b.pushBack(u8(' '))
+            b.pushBack(' ')
 
         b.append(words[i])
 
@@ -1053,7 +1053,7 @@ fn bindParseLayouts(text: Str) -> Vec<BindParsedLayout>:
     size  = u64(0)
     align = u64(0)
 
-    for raw in text.all().split(u8('\n')):
+    for raw in text.all().split('\n'):
         line = raw.strip()
 
         if said = line.after("Type: "):
@@ -1064,10 +1064,10 @@ fn bindParseLayouts(text: Str) -> Vec<BindParsedLayout>:
             align = bindDigits(said)
         else if said = line.after("FieldOffsets: ["):
             if not name.contains("__NSConstantString"):
-                inside, _ = said.splitOnce(u8(']'))
+                inside, _ = said.splitOnce(']')
                 bits      = Vec<u64>()
 
-                for part in inside.split(u8(',')) if part.strip().size():
+                for part in inside.split(',') if part.strip().size():
                     bits.pushBack(bindDigits(part.strip()))
 
                 out.pushBack(BindParsedLayout(name, size / 8, align / 8, bits))
@@ -1358,9 +1358,8 @@ fn bindDeclared(h: *mut BindHeaders, node: JsonValue, own: bool):
 
 // # 12 "PATH" 1 3: the file what is next is of.
 fn bindMatchMarker(line: []u8) -> ?Str:
-    if rest = line.after("# ") if a = rest.find(u8('"')):
-        if b = rest.rfind(u8('"')):
-            return Str(rest.part(a + 1, b - a - 1))
+    if rest = line.after("# ") if a = rest.find('"') if b = rest.rfind('"'):
+        return Str(rest.part(a + 1, b - a - 1))
 
     return null
 
@@ -1386,7 +1385,7 @@ fn bindMatchDefine(line: []u8) -> ?BindDefineHit:
     hasArgs = i < rest.size() and rest[i] == '('
 
     if hasArgs:
-        args, _ = rest.rest(i).splitOnce(u8(')'))
+        args, _ = rest.rest(i).splitOnce(')')
 
         i += args.size() + 1
 
@@ -1484,7 +1483,7 @@ fn bindDefined(h: *mut BindHeaders) throws:
     text = h.bindSays(h.source, ["-E", "-dD"], false)
     own  = false
 
-    for rawLine in text.all().split(u8('\n')):
+    for rawLine in text.all().split('\n'):
         line = rawLine.rstrip("\r")
 
         if path = bindMatchMarker(line):
@@ -1574,14 +1573,14 @@ fn bindFormatFloat(raw: Str, neg: bool) -> Str:
 
     return fmtStr fn(o):
         if neg and (not s.size() or s[0] != '-'):
-            _ = o.outChar(u8('-'))
+            _ = o.outChar('-')
 
         hasDot = false
         hasExp = false
 
         for ch in s:
             if ch == 'E':
-                _ = o.outChar(u8('e'))
+                _ = o.outChar('e')
 
                 hasExp = true
             else:
@@ -1831,7 +1830,7 @@ fn bindRead(h: *mut BindHeaders) throws:
 
 fn bindWriteCp(o: *mut Fmt, cp: u32) throws:
     if cp == '"' or cp == '\\':
-        _ = o.outChar(u8('\\')).outChar(u8(cp))
+        _ = o.outChar('\\').outChar(u8(cp))
     else if cp == '\n':
         _ = o.out("\\n")
     else if cp == '\r':
@@ -1855,7 +1854,7 @@ fn bindWriteCp(o: *mut Fmt, cp: u32) throws:
 
 
 fn bindWriteJStr(o: *mut Fmt, s: Str) throws:
-    _     = o.outChar(u8('"'))
+    _     = o.outChar('"')
     bytes = s.all()
     i     = usize(0)
 
@@ -1866,16 +1865,16 @@ fn bindWriteJStr(o: *mut Fmt, s: Str) throws:
 
         i += n
 
-    _ = o.outChar(u8('"'))
+    _ = o.outChar('"')
 
 
 fn bindWriteCps(o: *mut Fmt, cps: []u32) throws:
-    _ = o.outChar(u8('"'))
+    _ = o.outChar('"')
 
     for cp in cps:
         bindWriteCp(o, cp)
 
-    _ = o.outChar(u8('"'))
+    _ = o.outChar('"')
 
 
 fn bindWriteType(o: *mut Fmt, t: BindType) throws:
@@ -1886,13 +1885,13 @@ fn bindWriteType(o: *mut Fmt, t: BindType) throws:
 
         bindWriteJStr(o, s)
 
-        _ = o.outChar(u8(']'))
+        _ = o.outChar(']')
     else if pt = t.ptr:
         _ = o.out(block if pt.isConst break "[\"*\", " else break "[\"*mut\", ")
 
         bindWriteType(o, pt.elem)
 
-        _ = o.outChar(u8(']'))
+        _ = o.outChar(']')
     else if a = t.arr:
         _ = o.out("[\"[]\", ")
 
@@ -1905,7 +1904,7 @@ fn bindWriteType(o: *mut Fmt, t: BindType) throws:
 
         bindWriteType(o, a.elem)
 
-        _ = o.outChar(u8(']'))
+        _ = o.outChar(']')
     else if f = t.fn_:
         _ = o.out("[\"fn\", [")
 
@@ -1922,7 +1921,7 @@ fn bindWriteType(o: *mut Fmt, t: BindType) throws:
         if f.variadic:
             _ = o.out(", \"...\"")
 
-        _ = o.outChar(u8(']'))
+        _ = o.outChar(']')
 
 
 fn bindSortedKeys(keys: *mut Vec<Str>) keys.all().sort()
@@ -1962,7 +1961,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
                 else if num = cv.val.num:
                     _ = o.out(bindFormatInt(num))
 
-                _ = o.outChar(u8(']'))
+                _ = o.outChar(']')
 
         _ = o.out("\n},\n\"values\": {\n")
 
@@ -1991,7 +1990,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
 
                 bindWriteJStr(o, vv.name)
 
-                _ = o.outChar(u8('}'))
+                _ = o.outChar('}')
 
         _ = o.out("\n},\n\"functions\": {\n")
 
@@ -2018,7 +2017,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
                     if j:
                         _ = o.out(", ")
 
-                    _ = o.outChar(u8('['))
+                    _ = o.outChar('[')
 
                     bindWriteJStr(o, fv.params[j].name)
 
@@ -2026,7 +2025,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
 
                     bindWriteType(o, fv.params[j].ty)
 
-                    _ = o.outChar(u8(']'))
+                    _ = o.outChar(']')
 
                 _ = o.out("], \"result\": ")
 
@@ -2049,7 +2048,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
 
                     bindWriteJStr(o, sym)
 
-                _ = o.outChar(u8('}'))
+                _ = o.outChar('}')
 
         _ = o.out("\n},\n\"vars\": {\n")
 
@@ -2111,7 +2110,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
                         _ = o.out(", ")
 
                     fld = sd.fields[j]
-                    _   = o.outChar(u8('['))
+                    _   = o.outChar('[')
 
                     bindWriteJStr(o, fld.name)
 
@@ -2124,7 +2123,7 @@ fn bindWritten(h: *BindHeaders) -> Str:
                     if fld.isBits:
                         _ = o.out(", ").out(fld.width)
 
-                    _ = o.outChar(u8(']'))
+                    _ = o.outChar(']')
 
                 _ = o.out("]}")
 

@@ -91,7 +91,7 @@ fn splitLines(s: []u8) -> []u8:
     at = usize(0)
 
     while at < s.size():
-        line = s.rest(at).upTo(u8('\n'))
+        line = s.rest(at).upTo('\n')
         next = at + line.size() + 1
 
         if line.size() and line[line.size() - 1] == '\r':
@@ -638,7 +638,7 @@ fn toStr(n: i32) -> Str:
         digits = wrap<u32>(wrapSub(i32(0), n)).digitsIn(room.all())
         off    = room.size() - digits.size() - 1
 
-        room[off] = u8('-')
+        room[off] = '-'
 
         return Str(room.all().rest(off))
 
@@ -652,7 +652,7 @@ fn toStr(n: i64) -> Str:
         digits = wrap<u64>(wrapSub(i64(0), n)).digitsIn(room.all())
         off    = room.size() - digits.size() - 1
 
-        room[off] = u8('-')
+        room[off] = '-'
 
         return Str(room.all().rest(off))
 

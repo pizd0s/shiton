@@ -182,13 +182,13 @@ forms but one rule. It holds for any header:
 
 ```sk
 fn folded(hits: []Hit, marks: *mut Buffer):
-    if hits.size() for h in hits if h.failed() block _ marks.pushBack(u8('!'))
+    if hits.size() for h in hits if h.failed() block _ marks.pushBack('!')
 
-    while marks.size() % 8 block _ marks.pushBack(u8('.'))
+    while marks.size() % 8 block _ marks.pushBack('.')
 
-    defer marks.pushBack(u8(']'))
-    defer marks.pushBack(u8(')'))
-    defer marks.pushBack(u8('>'))
+    defer marks.pushBack(']')
+    defer marks.pushBack(')')
+    defer marks.pushBack('>')
 ```
 
 `defer` runs its body when the enclosing block ends, in LIFO order. `block _`, a
@@ -422,7 +422,7 @@ fn mixed(hits: []Hit):
     said = Buffer()
 
     for x in halves(u32(20)) if x % 2 == 0 step said.append(x) defer:
-        said.pushBack(u8(' '))
+        said.pushBack(' ')
 
     need(said.all() == " 20 10 2")
 ```
@@ -575,7 +575,7 @@ fn parsed(line: []u8) throws -> Hit:
     words = [4][]u8()
     count = u32(0)
 
-    for word in line.split(u8(' ')) if count < 4 step count += 1:
+    for word in line.split(' ') if count < 4 step count += 1:
         words[count] = word
 
     if count < 4:
@@ -702,7 +702,7 @@ thread: the body of the `for` is put where the `yield` is.
 
 ```sk
 fn hitsOf(log: []u8) -> Hit:
-    for line in log.split(u8('\n')) block next:
+    for line in log.split('\n') block next:
         yield parsed(line) else:
             break next // a line that is none is passed by
 
@@ -1361,10 +1361,12 @@ fn main(args: []Str) -> i32:
   survives optimization into runtime object code.
 - `Int` (`@comptime @intrinsic("int") @zero struct Int` in `lib/sk/int.sk`) is
   the compile-time arbitrary-precision integer type of numeric literals (of any
-  bit width, including `-5` and `> 2^64`) and character literals (`'a'`),
-  desugared to elements of a synthesized `const __sk_ints: [K]Int` array (`&5`
-  and `&-5` as `*Int` work wherever dereferencing/passing folds away at compile
-  time, and are rejected if `*Int` survives to runtime). String literals (`"..."`)
+  bit width, including `-5` and `> 2^64`), desugared to elements of a
+  synthesized `const __sk_ints: [K]Int` array (`&5` and `&-5` as `*Int` work
+  wherever dereferencing/passing folds away at compile time, and are rejected
+  if `*Int` survives to runtime). A character literal (`'a'`) is one byte and a
+  `u8`: it desugars to `u8(...)` of such an element, so `x = 'a'` is a `u8`
+  variable and `bytes.pushBack(' ')` needs no conversion. String literals (`"..."`)
   desugar to `const __sk_strs: [M]Str` (so `&"qw"` as `*Str` is an ordinary
   address of an immutable array element), and `enum` members desugar to `const`
   items (`0`, `PREV + 1`). Compile-time load folding, memoized pure CTFE,

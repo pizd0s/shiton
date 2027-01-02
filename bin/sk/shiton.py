@@ -12399,7 +12399,9 @@ class LitPools(Struct_):
                 if len(s) != 1:
                     raise Thrown_(Err.make(at.error(b'a character is one byte')))
                 idx = self.internInt(BigInt.make(indexAt(s, 0).v))
-                return poolRefExpr(b'__sk_ints', idx, at)
+                byte = Args()
+                byte.of.append(poolRefExpr(b'__sk_ints', idx, at))
+                return Call(on=None, name=b'u8', types=[], args=byte).asExpr(at)
             if at.kind == 3:
                 idx = self.internStr(at.literal())
                 return poolRefExpr(b'__sk_strs', idx, at)

@@ -113,11 +113,11 @@ fn add(n: *mut NamesOfC, file: Str):
     group = ?u32()
     at    = usize(0)
 
-    for line in file.all().split(u8('\n')) step at += line.size() + 1:
+    for line in file.all().split('\n') step at += line.size() + 1:
         s = line.rstrip()
 
         block next if s.size() > 2 and s[0] == '"':
-            name  = s.rest(u32(1)).upTo(u8('"'))
+            name  = s.rest(u32(1)).upTo('"')
             rest_ = s.rest(name.size() + 2)
 
             if rest_.size() and rest_[rest_.size() - 1] == ',':
@@ -135,7 +135,7 @@ fn add(n: *mut NamesOfC, file: Str):
 fn groupOf(name: []u8) -> ?u32:
     i = u32(0)
 
-    for word in C_GROUP_NAMES.all().split(u8(' ')) step i += 1 if word == name:
+    for word in C_GROUP_NAMES.all().split(' ') step i += 1 if word == name:
         return i
 
     return null

@@ -192,13 +192,13 @@ fn testParseSafe():
         "parseAccumU64 valid hex failed"
     )
 
-    need(parseHexDigit(u8('0')).orElse(u32(99)) == 0, "parseHexDigit '0'")
-    need(parseHexDigit(u8('a')).orElse(u32(99)) == 10, "parseHexDigit 'a'")
-    need(parseHexDigit(u8('F')).orElse(u32(99)) == 15, "parseHexDigit 'F'")
+    need(parseHexDigit('0').orElse(u32(99)) == 0, "parseHexDigit '0'")
+    need(parseHexDigit('a').orElse(u32(99)) == 10, "parseHexDigit 'a'")
+    need(parseHexDigit('F').orElse(u32(99)) == 15, "parseHexDigit 'F'")
     need(parseHexDigit(u8(0)) == null, "parseHexDigit 0 should be null")
-    need(parseHexDigit(u8('@')) == null, "parseHexDigit '@' should be null")
-    need(parseHexDigit(u8(' ')) == null, "parseHexDigit ' ' should be null")
-    need(parseHexDigit(u8('g')) == null, "parseHexDigit 'g' should be null")
+    need(parseHexDigit('@') == null, "parseHexDigit '@' should be null")
+    need(parseHexDigit(' ') == null, "parseHexDigit ' ' should be null")
+    need(parseHexDigit('g') == null, "parseHexDigit 'g' should be null")
 
 
 // ---- Bug #35: hash() overloads for all ints/bool & Map.find(literal) --------

@@ -311,7 +311,7 @@ struct Instance:
 
 fn said(f: *Fn) -> Str:
     return fmtStr fn(o):
-        _ = o.out(f.name).outChar(u8('('))
+        _ = o.out(f.name).outChar('(')
 
         for i in range(f.params.size()):
             if i:
@@ -940,9 +940,9 @@ fn blamed(x: *Instance, e: Err) -> Err:
 
             _ = o.out(", ")
                 .out(by.path)
-                .outChar(u8(':'))
+                .outChar(':')
                 .out(by.line)
-                .outChar(u8(':'))
+                .outChar(':')
                 .out(by.column)
 
         return Err((block if far break at else break error.at).error(msg))

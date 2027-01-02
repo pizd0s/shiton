@@ -617,6 +617,8 @@ WRONG = {
     "struct Twice:\n    a: u32\n    a: u32\n\nfn f(t: *Twice) -> u32:\n    return t.a": "3:5: Twice has a a already",
     "const NONE": "1:11: '=' is needed here, not the end of a line",
     "const NONE = 1\n\nfn f() -> u8:\n    return NONE": "4:12: this is an Int, and a u8 is needed: say u8(...)",
+    "fn f() -> u32:\n    return 'a'": "2:12: this is a u8, and a u32 is needed: say u32(...)",
+    "fn f(n: i8) -> bool:\n    return n == 'a'": "2:14: no same takes (i8, u8)",
     "const NONE = null": "1:7: which type is NONE of? Say it, NONE = T(...)",
     "const NONE = u32(1 / 0)": "1:20: a division by 0",
     "fn f() -> u32:\n    return u32(1) % 0": "2:19: a division by 0\n    in rem, int_ops.sk:565:38",

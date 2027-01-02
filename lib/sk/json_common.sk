@@ -224,11 +224,11 @@ fn parseJson(text: Str) throws -> JsonValue return parseJson(text.all())
 
 
 fn writeJsonString(f: *mut Fmt, text: []u8) throws:
-    _ = f.outChar(u8('"'))
+    _ = f.outChar('"')
 
     for ch in text:
         if ch == '"' or ch == '\\':
-            _ = f.outChar(u8('\\')).outChar(ch)
+            _ = f.outChar('\\').outChar(ch)
         else if ch == '\n':
             _ = f.out("\\n")
         else if ch == '\r':
@@ -244,7 +244,7 @@ fn writeJsonString(f: *mut Fmt, text: []u8) throws:
         else:
             _ = f.outChar(ch)
 
-    _ = f.outChar(u8('"'))
+    _ = f.outChar('"')
 
 
 fn writeJson(f: *mut Fmt, v: JsonValue) throws:
@@ -257,32 +257,32 @@ fn writeJson(f: *mut Fmt, v: JsonValue) throws:
     else if s = v.str:
         writeJsonString(f, s.all())
     else if arr = v.items:
-        _ = f.outChar(u8('['))
+        _ = f.outChar('[')
 
         for i in range(arr.size()):
             if i:
-                _ = f.outChar(u8(','))
+                _ = f.outChar(',')
 
             writeJson(f, arr[i])
 
-        _ = f.outChar(u8(']'))
+        _ = f.outChar(']')
     else if obj = v.obj:
-        _     = f.outChar(u8('{'))
+        _     = f.outChar('{')
         first = true
 
         for k, child in obj:
             if not first:
-                _ = f.outChar(u8(','))
+                _ = f.outChar(',')
 
             first = false
 
             writeJsonString(f, k.all())
 
-            _ = f.outChar(u8(':'))
+            _ = f.outChar(':')
 
             writeJson(f, child)
 
-        _ = f.outChar(u8('}'))
+        _ = f.outChar('}')
 
 
 fn output(f: *mut Fmt, v: JsonValue) throws writeJson(f, v)

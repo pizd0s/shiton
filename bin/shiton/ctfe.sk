@@ -3675,10 +3675,10 @@ fn evalExpr(m: *mut CtMachine, v: *Value) -> ?CtVal:
 
 fn appendConstKey(b: *mut Buffer, v: *Value):
     b.append(said(v.t))
-    b.pushBack(u8(':'))
+    b.pushBack(':')
 
     if n = v.known():
-        b.pushBack(u8('N'))
+        b.pushBack('N')
         b.append(said(n))
 
         return
@@ -3686,143 +3686,143 @@ fn appendConstKey(b: *mut Buffer, v: *Value):
     is_ = &v.is
 
     if is_.vUnit != null:
-        b.pushBack(u8('U'))
+        b.pushBack('U')
 
         return
 
     if is_.vNull != null:
-        b.pushBack(u8('0'))
+        b.pushBack('0')
 
         return
 
     if s = is_.vText:
-        b.pushBack(u8('S'))
+        b.pushBack('S')
         b.append(toStr(s.all().size()))
-        b.pushBack(u8(':'))
+        b.pushBack(':')
         b.append(s)
 
         return
 
     if s = is_.vEmbed:
-        b.pushBack(u8('E'))
+        b.pushBack('E')
         b.append(toStr(s.all().size()))
-        b.pushBack(u8(':'))
+        b.pushBack(':')
         b.append(s)
 
         return
 
     if bg = is_.vBig:
-        b.pushBack(u8('B'))
+        b.pushBack('B')
         b.append(toStr(bg.val))
 
         return
 
     if fam = is_.vFam:
-        b.pushBack(u8('F'))
+        b.pushBack('F')
 
         if h = fam.head:
             appendConstKey(b, h)
-            b.pushBack(u8('['))
+            b.pushBack('[')
 
             for it in fam.items:
                 appendConstKey(b, it)
-                b.pushBack(u8(','))
+                b.pushBack(',')
 
-            b.pushBack(u8(']'))
+            b.pushBack(']')
         else:
-            b.pushBack(u8('0'))
+            b.pushBack('0')
 
         return
 
     if fnInst = is_.vFunction:
-        b.pushBack(u8('P'))
+        b.pushBack('P')
         b.append(toStr(fnInst.id))
 
         return
 
     if g = is_.vGlobal:
-        b.pushBack(u8('G'))
+        b.pushBack('G')
         b.append(g.name)
-        b.pushBack(u8(';'))
+        b.pushBack(';')
 
         return
 
     if wf = is_.vField:
-        b.pushBack(u8('.'))
+        b.pushBack('.')
         b.append(toStr(wf.index))
-        b.pushBack(u8(':'))
+        b.pushBack(':')
         appendConstKey(b, v.of[0])
 
         return
 
     if is_.vIndex != null:
-        b.pushBack(u8('I'))
+        b.pushBack('I')
         appendConstKey(b, v.of[0])
-        b.pushBack(u8('['))
+        b.pushBack('[')
         appendConstKey(b, v.of[1])
-        b.pushBack(u8(']'))
+        b.pushBack(']')
 
         return
 
     if is_.vAddress != null:
-        b.pushBack(u8('&'))
+        b.pushBack('&')
         appendConstKey(b, v.of[0])
 
         return
 
     if is_.vSlice != null:
-        b.pushBack(u8('L'))
+        b.pushBack('L')
         appendConstKey(b, v.of[0])
 
         return
 
     if is_.vItems != null:
-        b.pushBack(u8('M'))
+        b.pushBack('M')
         appendConstKey(b, v.of[0])
 
         return
 
     if is_.vListed != null:
-        b.pushBack(u8('A'))
+        b.pushBack('A')
         appendConstKey(b, v.of[0])
 
         return
 
     if w = is_.vWhole:
-        b.pushBack(u8('W'))
+        b.pushBack('W')
 
         for i in range(v.of.size()):
             b.append(w.which[i].name)
-            b.pushBack(u8('#'))
+            b.pushBack('#')
             b.append(toStr(w.which[i].index))
-            b.pushBack(u8('='))
+            b.pushBack('=')
             appendConstKey(b, v.of[i])
-            b.pushBack(u8(','))
+            b.pushBack(',')
 
         return
 
-    b.pushBack(u8('('))
+    b.pushBack('(')
 
     for sub in v.of:
         appendConstKey(b, sub)
-        b.pushBack(u8(','))
+        b.pushBack(',')
 
-    b.pushBack(u8(')'))
+    b.pushBack(')')
 
 
 fn memoKeyOf(tag: Str, inst: *Instance, args: []*mut Value) -> Str:
     b = Buffer()
 
     b.append(tag)
-    b.pushBack(u8(':'))
+    b.pushBack(':')
     b.append(toStr(inst.id))
-    b.pushBack(u8('('))
+    b.pushBack('(')
 
     for a in args:
         appendConstKey(&b, a)
-        b.pushBack(u8(';'))
+        b.pushBack(';')
 
-    b.pushBack(u8(')'))
+    b.pushBack(')')
 
     return Str(b.all())
 
@@ -5247,7 +5247,7 @@ fn trySpecializeInst(
 
     kb.append("S:")
     kb.append(toStr(cal.id))
-    kb.pushBack(u8('('))
+    kb.pushBack('(')
 
     keptArgs = Vec<*mut Value>()
 
@@ -5256,13 +5256,13 @@ fn trySpecializeInst(
 
         if p.hasComptimeType(cal.params[i]):
             kb.append(toStr(i))
-            kb.pushBack(u8('='))
+            kb.pushBack('=')
             appendConstKey(&kb, arg)
-            kb.pushBack(u8(';'))
+            kb.pushBack(';')
         else:
             keptArgs.pushBack(arg)
 
-    kb.pushBack(u8(')'))
+    kb.pushBack(')')
 
     skey = Str(kb.all())
     st   = p.ctfeState()

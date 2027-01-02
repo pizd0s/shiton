@@ -282,8 +282,8 @@ fn main(args: []Str) -> i32:
     if (
         inSet(&s, n)
         or not inSet(&s, u32(9))
-        or inSlice(a.all(), u8('a'))
-        or not inSlice(a.all(), u8('b'))
+        or inSlice(a.all(), 'a')
+        or not inSlice(a.all(), 'b')
     ):
         return i32(9)
 

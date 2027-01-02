@@ -315,7 +315,7 @@ fn makeStep(tag: u32) throws -> Str:
     if tag == 999999:
         throw Err("unreachable")
 
-    return fmtStr(fn(f) _ = f.out("item-").out(tag).outChar(u8('-')).out(u64(tag) * u64(1000003)))
+    return fmtStr(fn(f) _ = f.out("item-").out(tag).outChar('-').out(u64(tag) * u64(1000003)))
 
 
 fn buildBox(base: u32) throws -> PairBox:

@@ -46,7 +46,7 @@ fn ended(which: Str, zero: usize):
     if which == "commit-more":
         b = Buffer()
 
-        b.pushBack(u8('a'))
+        b.pushBack('a')
         b.commit(zero + 100_000)
 
     if which == "part":

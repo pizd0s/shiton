@@ -1038,7 +1038,7 @@ fn output(o: *mut Fmt, m: *Module) throws:
         _ = o.out(block if d.changes break "var" else break "const")
             .out(" d")
             .out(i)
-            .outChar(u8(' '))
+            .outChar(' ')
             .out(d.name)
             .out(" size ")
             .out(d.size)
@@ -1049,12 +1049,12 @@ fn output(o: *mut Fmt, m: *Module) throws:
             _ = o.out(" = ").out(inText(d.bytes.all()))
 
         for link in d.links:
-            _ = o.outChar(u8(' ')).out(link.at).out(": ")
+            _ = o.outChar(' ').out(link.at).out(": ")
 
             if link.code:
                 _ = o.out(m.funcs[link.of].name)
             else:
-                _ = o.outChar(u8('d')).out(link.of)
+                _ = o.outChar('d').out(link.of)
 
             _ = o.out(" + ").out(link.more)
 
@@ -1068,15 +1068,15 @@ fn output(o: *mut Fmt, m: *Module) throws:
 
 fn inText(s: []u8) -> Str:
     return fmtStr fn(o):
-        _ = o.outChar(u8('"'))
+        _ = o.outChar('"')
 
         for x in s:
             if x >= ' ' and x < 127 and x != '"' and x != '\\':
                 _ = o.outChar(x)
             else:
-                _ = o.outChar(u8('\\')).outHex(x, u32(2))
+                _ = o.outChar('\\').outHex(x, u32(2))
 
-        _ = o.outChar(u8('"'))
+        _ = o.outChar('"')
 
 
 fn kindsOf(all: []u8) -> Str:
@@ -1091,9 +1091,9 @@ fn kindsOf(all: []u8) -> Str:
 fn emitIr(o: *mut Fmt, m: *Module, f: *mut Func) throws:
     _ = o.out(block if f.known break "fn " else break "extern fn ")
         .out(f.name)
-        .outChar(u8('('))
+        .outChar('(')
         .out(kindsOf(f.shape.takes.all()))
-        .outChar(u8(')'))
+        .outChar(')')
 
     if f.shape.gives.size():
         _ = o.out(" -> ").out(kindsOf(f.shape.gives.all()))
@@ -1108,7 +1108,7 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *mut Func) throws:
 
     for i in range(g.order.size()):
         x = g.order[i]
-        _ = o.outChar(u8('b')).out(x.id)
+        _ = o.outChar('b').out(x.id)
 
         for j in range(x.params.size()):
             v = x.params[j]
@@ -1119,7 +1119,7 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *mut Func) throws:
                 .out(KIND_NAMES[u32(f.vals[v].kind)])
 
         if x.params.size():
-            _ = o.outChar(u8(')'))
+            _ = o.outChar(')')
 
         _ = o.out(block if x.cold break " cold:\n" else break ":\n")
 
@@ -1145,7 +1145,7 @@ fn named(f: *Func, v: u32) -> Str:
     x = f.vals[v]
 
     if x.op != OP_CONST:
-        return fmtStr(fn(o) _ = o.outChar(u8('v')).out(v))
+        return fmtStr(fn(o) _ = o.outChar('v').out(v))
 
     if x.kind == W32:
         return said(int(I32).wrapped(num(x.n)))
@@ -1154,7 +1154,7 @@ fn named(f: *Func, v: u32) -> Str:
         return fmtStr(fn(o) _ = o.out(int(I64).wrapped(num(x.n))).out(":w64"))
 
     return fmtStr(
-        fn(o) _ = o.out(x.n).outChar(u8(':')).out(KIND_NAMES[u32(x.kind)])
+        fn(o) _ = o.out(x.n).outChar(':').out(KIND_NAMES[u32(x.kind)])
     )
 
 
@@ -1177,24 +1177,24 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *Func, v: u32) throws:
     op = u32(x.op)
 
     if x.kind != NOTHING:
-        _ = o.outChar(u8('v')).out(v).out(" = ")
+        _ = o.outChar('v').out(v).out(" = ")
 
     _ = o.out(DOES[op].name)
 
     if isTyped(op):
-        _ = o.outChar(u8('.')).out(STORED[u32(x.of)].name)
+        _ = o.outChar('.').out(STORED[u32(x.of)].name)
 
     if op == OP_CODE or op == OP_CALL:
-        _ = o.outChar(u8(' ')).out(m.funcs[u32(x.n)].name)
+        _ = o.outChar(' ').out(m.funcs[u32(x.n)].name)
     else if op == OP_DATA:
         _ = o.out(" d").out(x.n)
 
     args = f.named(f.argsOf(v))
 
     if op == OP_CALL:
-        _ = o.outChar(u8('(')).out(args).outChar(u8(')'))
+        _ = o.outChar('(').out(args).outChar(')')
     else if x.count != 0:
-        _ = o.outChar(u8(' ')).out(args)
+        _ = o.outChar(' ').out(args)
 
     if op == OP_MORE or op == OP_ITEM:
         _ = o.out(", ").out(x.n)
@@ -1210,10 +1210,10 @@ fn emitIr(o: *mut Fmt, m: *Module, f: *Func, v: u32) throws:
 
 
 fn emitIr(o: *mut Fmt, f: *Func, e: *Edge) throws:
-    _ = o.outChar(u8('b')).out(e.to.id)
+    _ = o.outChar('b').out(e.to.id)
 
     if e.gives.size():
-        _ = o.outChar(u8('(')).out(f.named(e.gives.all())).outChar(u8(')'))
+        _ = o.outChar('(').out(f.named(e.gives.all())).outChar(')')
 
 
 fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
@@ -1224,7 +1224,7 @@ fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
 
         o.emitIr(f, x.to[0])
     else if x.end == BRANCHES:
-        _ = o.out("if ").out(f.named(x.test)).outChar(u8(' '))
+        _ = o.out("if ").out(f.named(x.test)).outChar(' ')
 
         o.emitIr(f, x.to[0])
 
@@ -1236,15 +1236,15 @@ fn endIr(o: *mut Fmt, f: *Func, x: *Basic) throws:
     else if x.end == TAILS:
         _ = o.out("tail f")
             .out(x.test)
-            .outChar(u8('('))
+            .outChar('(')
             .out(f.named(x.gives.all()))
-            .outChar(u8(')'))
+            .outChar(')')
     else if x.end == TAILS_BY:
         _ = o.out("tail_by s")
             .out(x.test)
-            .outChar(u8('('))
+            .outChar('(')
             .out(f.named(x.gives.all()))
-            .outChar(u8(')'))
+            .outChar(')')
     else:
         _ = o.out("stop")
 
@@ -2342,7 +2342,7 @@ fn unique(w: *mut Low, name: Str) -> Str:
 // Compact, space-free type name for readable disambiguated Wasm/IR symbols.
 fn shortType(o: *mut Fmt, t: *Type) throws:
     if t.kind == IS_POINTER:
-        _ = o.outChar(block if t.changes break u8('&') else break u8('*'))
+        _ = o.outChar(block if t.changes break '&' else break '*')
 
         shortType(o, t.to())
     else if t.isSlice():
@@ -2350,52 +2350,52 @@ fn shortType(o: *mut Fmt, t: *Type) throws:
 
         shortType(o, t.to())
     else if t.kind == IS_ARRAY:
-        _ = o.outChar(u8('[')).out(t.count).outChar(u8(']'))
+        _ = o.outChar('[').out(t.count).outChar(']')
 
         shortType(o, t.to())
     else if t.kind == IS_MAYBE:
-        _ = o.outChar(u8('?'))
+        _ = o.outChar('?')
 
         shortType(o, t.to())
     else if t.kind == IS_TUPLE:
-        _ = o.outChar(u8('('))
+        _ = o.outChar('(')
 
         for i in range(t.of.size()):
             if i:
-                _ = o.outChar(u8(','))
+                _ = o.outChar(',')
 
             shortType(o, t.of[i])
 
-        _ = o.outChar(u8(')'))
+        _ = o.outChar(')')
     else if item = t.iterated():
         _ = o.out(block if t.throws_ break "TryIter<" else break "Iter<")
 
         shortType(o, item)
 
-        _ = o.outChar(u8('>'))
+        _ = o.outChar('>')
     else if t.kind == IS_FUNCTION:
         _ = o.out("fn[")
 
         for i in range(t.takes().size()):
             if i:
-                _ = o.outChar(u8(','))
+                _ = o.outChar(',')
 
             shortType(o, t.takes()[i])
 
-        _ = o.outChar(u8(']'))
+        _ = o.outChar(']')
     else:
         _ = o.out(t.name)
 
         if t.of.size():
-            _ = o.outChar(u8('<'))
+            _ = o.outChar('<')
 
             for i in range(t.of.size()):
                 if i:
-                    _ = o.outChar(u8(','))
+                    _ = o.outChar(',')
 
                 shortType(o, t.of[i])
 
-            _ = o.outChar(u8('>'))
+            _ = o.outChar('>')
 
 
 fn instanceName(w: *Low, of: *Instance, suffix: Str) -> Str:
@@ -2424,32 +2424,32 @@ fn instanceName(w: *Low, of: *Instance, suffix: Str) -> Str:
         return fmtStr fn(o):
             shortType(o, recv)
 
-            _ = o.outChar(u8('.')).out(name).out(suffix)
+            _ = o.outChar('.').out(name).out(suffix)
 
             if sameRecv > 1:
-                _ = o.outChar(u8('['))
+                _ = o.outChar('[')
 
                 for i in range(u32(1), of.params.size()):
                     if i > 1:
-                        _ = o.outChar(u8(','))
+                        _ = o.outChar(',')
 
                     shortType(o, of.params[i])
 
-                _ = o.outChar(u8(']'))
+                _ = o.outChar(']')
 
     return fmtStr fn(o):
-        _ = o.out(name).out(suffix).outChar(u8('['))
+        _ = o.out(name).out(suffix).outChar('[')
 
         if of.params.size() != 0:
             for i in range(of.params.size()):
                 if i:
-                    _ = o.outChar(u8(','))
+                    _ = o.outChar(',')
 
                 shortType(o, of.params[i])
         else:
             shortType(o, of.result)
 
-        _ = o.outChar(u8(']'))
+        _ = o.outChar(']')
 
 
 fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:

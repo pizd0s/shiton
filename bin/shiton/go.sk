@@ -81,7 +81,7 @@ fn no(at: *Token, what: Str, of: Str) -> Wrong:
 
 
 fn say(g: *mut Go, what: Str):
-    g.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat(u8('\t'), g.deep).out(what)))
+    g.lines.pushBack(fmtStr(fn(o) _ = o.outRepeat('\t', g.deep).out(what)))
 
 
 fn say(g: *mut Go, what: Str, of: Str) g.say(filled(what, [of]))
@@ -177,10 +177,10 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
         for i in range(t.of.size()):
             _ = o.out(block if i == 0 break "a" else break "; a")
                 .out(i)
-                .outChar(u8(' '))
+                .outChar(' ')
                 .out(g.goType(t.of[i]))
 
-        _ = o.outChar(u8('}'))
+        _ = o.outChar('}')
 
         return Str(b.all())
 
@@ -568,17 +568,17 @@ fn onBig(_: *mut Go, _: *VBig, _: *mut Value) throws -> Str:
 // A string as Go has it: a byte that is no letter of ASCII is \xNN there.
 fn inGo(s: []u8) -> Str:
     return fmtStr fn(o):
-        _ = o.outChar(u8('"'))
+        _ = o.outChar('"')
 
         for x in s:
             if x == '"' or x == '\\':
-                _ = o.outChar(u8('\\')).outChar(x)
+                _ = o.outChar('\\').outChar(x)
             else if x >= ' ' and x < 127:
                 _ = o.outChar(x)
             else:
                 _ = o.out("\\x").outHex(x, u32(2))
 
-        _ = o.outChar(u8('"'))
+        _ = o.outChar('"')
 
 
 fn onFunction(g: *mut Go, x: *mut Instance, _: *mut Value) throws -> Str:
@@ -638,7 +638,7 @@ fn onGlobal(g: *mut Go, x: *mut Global_, _: *mut Value) throws -> Str:
     t = g.p.knownGlobal(of)
     b = Buffer()
     o = Fmt(&b)
-    _ = o.out("var ").out(name).outChar(u8(' ')).out(g.goType(t))
+    _ = o.out("var ").out(name).outChar(' ').out(g.goType(t))
 
     if v = of.value:
         val = g.go(v)
@@ -934,7 +934,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
 
     b = Buffer()
     o = Fmt(&b)
-    _ = o.out(g.goType(t)).outChar(u8('{'))
+    _ = o.out(g.goType(t)).outChar('{')
 
     if t.kind == IS_UNION:
         if which.size():
@@ -945,7 +945,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
                 .out(": ")
                 .out(all.of[0])
 
-        _ = o.outChar(u8('}'))
+        _ = o.outChar('}')
 
         return Str(b.all())
 
@@ -962,7 +962,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
 
         _ = o.out(": ").out(all.of[i])
 
-    _ = o.outChar(u8('}'))
+    _ = o.outChar('}')
 
     return Str(b.all())
 
@@ -1357,12 +1357,12 @@ fn made(g: *mut Go, head: Str, steps: []Act, t: *Type) throws -> Str:
     g.inlineEach = wasInl
 
     return fmtStr fn(o):
-        _ = o.outChar(u8('(')).out(head).out(" {\n")
+        _ = o.outChar('(').out(head).out(" {\n")
 
         for line in was:
             _ = o.out(line).nl()
 
-        _ = o.outRepeat(u8('\t'), g.deep).out("})")
+        _ = o.outRepeat('\t', g.deep).out("})")
 
 
 // Go is told that the end of a function that gives something is never come to.
@@ -1399,7 +1399,7 @@ fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> Str:
         if x = vars[i]:
             name = g.local(x)
 
-        _ = o.out(name).outChar(u8(' ')).out(g.goType(types[i]))
+        _ = o.out(name).outChar(' ').out(g.goType(types[i]))
 
     return Str(b.all())
 
@@ -2156,11 +2156,11 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
 
     words(&g.words, GO_WORDS.all())
 
-    for line in GO_RUNTIME.split(u8('\n')):
+    for line in GO_RUNTIME.split('\n'):
         if of = line.after("func c__"):
-            g.cs[Str(of.upTo(u8('(')))] = true
+            g.cs[Str(of.upTo('('))] = true
         else if of = line.after("type c__"):
-            g.cStructs[Str(of.upTo(u8(' ')))] = true
+            g.cStructs[Str(of.upTo(' '))] = true
 
     initName = ?Str()
 
@@ -2212,7 +2212,7 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
             for line in g.inits:
                 _ = o.out(line).nl()
 
-            _ = o.outChar(u8('}')).nl()
+            _ = o.outChar('}').nl()
 
 
 fn structOf(g: *mut Go, t: *Type, name: Str) throws:

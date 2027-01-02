@@ -385,9 +385,12 @@ fn desugarExpr(lp: *mut LitPools, e: Expr) throws -> Expr:
                 if s.all().size() != 1:
                     throw at.error("a character is one byte")
 
-                idx = lp.internInt(BigInt(u32(s[0])))
+                idx  = lp.internInt(BigInt(u32(s[0])))
+                byte = &Args()
 
-                return poolRefExpr(INTS_POOL_NAME, idx, at)
+                byte.of.pushBack(poolRefExpr(INTS_POOL_NAME, idx, at))
+
+                return asExpr(&Call(?Expr(), "u8", Vec<Shape>(), byte), at)
 
             if at.kind == STRING:
                 idx = lp.internStr(literal(at))

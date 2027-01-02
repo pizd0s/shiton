@@ -31,7 +31,7 @@ fn isLess(a: Num, b: Num) -> bool:
 
 fn output(f: *mut Fmt, n: Num) throws:
     if n.below:
-        _ = f.outChar(u8('-'))
+        _ = f.outChar('-')
 
     _ = f.out(n.size)
 

@@ -517,7 +517,7 @@ fn writeTomlTagged(f: *mut Fmt, kind: Str, val: Str) throws:
 
     writeJsonString(f, val.all())
 
-    _ = f.outChar(u8('}'))
+    _ = f.outChar('}')
 
 
 fn writeTomlTestJson(f: *mut Fmt, v: TomlValue) throws:
@@ -538,32 +538,32 @@ fn writeTomlTestJson(f: *mut Fmt, v: TomlValue) throws:
     else if tl = v.timeLocal:
         writeTomlTagged(f, "time-local", tl)
     else if arr = v.items:
-        _ = f.outChar(u8('['))
+        _ = f.outChar('[')
 
         for i in range(arr.size()):
             if i:
-                _ = f.outChar(u8(','))
+                _ = f.outChar(',')
 
             writeTomlTestJson(f, arr[i])
 
-        _ = f.outChar(u8(']'))
+        _ = f.outChar(']')
     else if tbl = v.table:
-        _     = f.outChar(u8('{'))
+        _     = f.outChar('{')
         first = true
 
         for k, child in tbl:
             if not first:
-                _ = f.outChar(u8(','))
+                _ = f.outChar(',')
 
             first = false
 
             writeJsonString(f, k.all())
 
-            _ = f.outChar(u8(':'))
+            _ = f.outChar(':')
 
             writeTomlTestJson(f, child)
 
-        _ = f.outChar(u8('}'))
+        _ = f.outChar('}')
 
 
 fn formatTomlTestJson(v: TomlValue) -> Str:

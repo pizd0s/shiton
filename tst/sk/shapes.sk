@@ -55,4 +55,4 @@ fn say(m: *Mark, to: *mut Buffer) throws:
 
         to.pushBack(wrap<u8>('0' + deep))
     else:
-        to.pushBack(u8('.'))
+        to.pushBack('.')
